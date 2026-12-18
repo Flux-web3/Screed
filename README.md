@@ -52,7 +52,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
 | Build 0 — Repository and engineering foundation | Integrated on `main` |
 | Build 1 — API and database foundation | CI verified in PR #2; not merged |
 | Build 2 — Source connector framework (fixtures only) | Implemented and tested; stacked on Build 1 |
-| Batch 2 — Job intelligence, search API, worker | Implemented and locally tested; stacked on Build 2 |
+| Batch 2 — Job intelligence, search API, worker | CI verified; draft PR #5, stacked on Build 2 |
 | Accounts, preferences, matching | Not started |
 | Telegram bot, notifications, Mini App, website | Not started |
 | Live sources | Blocked on source authorization review |

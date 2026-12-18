@@ -8,7 +8,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Build 0 | Repository, docs, baseline checks | `main` | Integrated |
 | Build 1 | FastAPI + Neon/PostgreSQL foundation | `build/1-api-neon-foundation`, PR #2 | CI verified; **not merged** (awaiting owner) |
 | Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
-| Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, stacked on PR #4 | Implemented and locally tested; CI evidence in its PR; not merged |
+| Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
 | Batch 3 | Identity, preferences, saved jobs, matching | — | Not started |
 | Batch 4 | Notifications + Telegram bot | — | Not started |
 | Batch 5 | Public website + Telegram Mini App | — | Not started |
