@@ -67,7 +67,7 @@ class Job(Base):
     employment_type: Mapped[str | None] = mapped_column(String(40))
     seniority: Mapped[str | None] = mapped_column(String(40))
     salary_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
-    salary_max: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    salary_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     salary_currency: Mapped[str | None] = mapped_column(String(3))
     salary_period: Mapped[str | None] = mapped_column(String(20))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -110,7 +110,12 @@ class JobSource(Base):
         Index("ix_job_sources_source_last_seen", "source_id", "last_seen_at"),
     )
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     job_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
     )
