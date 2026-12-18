@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -26,7 +27,12 @@ class Source(Base):
         CheckConstraint("rate_limit_per_minute > 0", name="positive_rate_limit"),
     )
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     source_key: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(180), nullable=False)
     base_url: Mapped[str | None] = mapped_column(String(2048))
@@ -50,6 +56,7 @@ class SourceRun(Base):
         CheckConstraint("fetched_count >= 0", name="nonnegative_fetched_count"),
         CheckConstraint("accepted_count >= 0", name="nonnegative_accepted_count"),
         CheckConstraint("rejected_count >= 0", name="nonnegative_rejected_count"),
+        Index("ix_source_runs_source_started", "source_id", "started_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
