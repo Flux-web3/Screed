@@ -6,7 +6,7 @@ endpoint can start without waking or requiring Neon.
 
 from functools import lru_cache
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,6 +39,38 @@ class Settings(BaseSettings):
     ingestion_retry_max_attempts: int = 4
     ingestion_retry_base_delay_seconds: float = 1.0
     ingestion_retry_max_delay_seconds: float = 30.0
+
+    log_format: str = "text"  # "text" or "json"
+
+    # Job lifecycle (Batch 2).
+    lifecycle_stale_after_hours: int = Field(default=72, ge=1)
+    lifecycle_close_after_days: int = Field(default=21, ge=1)
+
+    # Background worker (Batch 2).
+    worker_ingestion_interval_minutes: int = Field(default=60, ge=1)
+    worker_lifecycle_interval_minutes: int = Field(default=60, ge=1)
+    worker_reclassify_interval_minutes: int = Field(default=360, ge=1)
+    worker_schedule_fixture_sources: bool = True
+    worker_lease_seconds: int = Field(default=7200, ge=60)
+    worker_max_sleep_seconds: int = Field(default=3600, ge=10)
+    worker_retry_base_seconds: int = Field(default=60, ge=1)
+    worker_retry_max_seconds: int = Field(default=3600, ge=1)
+    worker_history_retention_days: int = Field(default=30, ge=1)
+
+    # Public API (Batch 2).
+    api_rate_limit_per_minute: int = Field(default=120, ge=0)  # 0 disables
+    api_trust_proxy_headers: bool = False
+    api_statement_timeout_ms: int = Field(default=5000, ge=100)
+    #: Bearer token for /v1/admin endpoints. Admin endpoints are disabled when unset.
+    admin_api_token: SecretStr | None = None
+    cors_allowed_origins: list[str] = []
+
+    @field_validator("admin_api_token", mode="before")
+    @classmethod
+    def _blank_token_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("database_url", "database_direct_url", mode="before")
     @classmethod

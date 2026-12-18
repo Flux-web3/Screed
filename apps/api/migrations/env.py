@@ -8,6 +8,7 @@ from sqlalchemy import engine_from_config, pool
 from screed_api import models  # noqa: F401 — register model metadata
 from screed_api.config import get_settings
 from screed_api.db.base import Base
+from screed_api.db.search import include_object
 from screed_api.db.session import normalize_postgres_url
 
 config = context.config
@@ -30,6 +31,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -51,6 +53,7 @@ def run_migrations_online() -> None:
                 target_metadata=target_metadata,
                 compare_type=True,
                 compare_server_default=True,
+                include_object=include_object,
             )
             with context.begin_transaction():
                 context.run_migrations()

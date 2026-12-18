@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 screed-ingest = "screed_api.ingestion.cli:main"
+screed-worker = "screed_api.worker.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

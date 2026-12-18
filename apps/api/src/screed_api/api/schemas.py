@@ -1,0 +1,104 @@
+"""Public API response models (v1)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class CompanyRef(BaseModel):
+    id: UUID
+    name: str
+
+
+class Salary(BaseModel):
+    """Exactly what the source published. ``annual_*`` are derived by fixed
+    multipliers (month x12, week x52, day x260, hour x2080) for filtering."""
+
+    min: Decimal | None
+    max: Decimal | None
+    currency: str | None
+    period: str | None
+    annual_min: Decimal | None
+    annual_max: Decimal | None
+
+
+class JobSummary(BaseModel):
+    id: UUID
+    title: str
+    company: CompanyRef | None
+    location_text: str | None
+    country_code: str | None
+    city: str | None
+    work_mode: str | None
+    employment_type: str | None
+    seniority: str | None
+    job_function: str | None
+    skills: list[str]
+    salary: Salary | None
+    published_at: datetime | None
+    listed_at: datetime
+    closes_at: datetime | None
+    status: str
+    quality_score: int | None
+    is_synthetic: bool = Field(
+        description="True for synthetic fixture data used in development. Never a real job."
+    )
+
+
+class JobPage(BaseModel):
+    items: list[JobSummary]
+    next_cursor: str | None
+    sort: str
+    limit: int
+
+
+class Listing(BaseModel):
+    source_key: str
+    source_name: str
+    original_url: str
+    external_job_id: str | None
+    source_published_at: datetime | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    missing_since: datetime | None
+    attribution: str | None
+
+
+class JobDetail(JobSummary):
+    description: str | None
+    responsibilities: list[str]
+    required_qualifications: list[str]
+    preferred_qualifications: list[str]
+    first_seen_at: datetime
+    last_verified_at: datetime | None
+    closed_at: datetime | None
+    closed_reason: str | None
+    apply_url: str | None
+    quality_flags: list[str]
+    field_provenance: dict[str, Any]
+    classifier_version: str | None
+    listings: list[Listing]
+
+
+class CompanySummary(BaseModel):
+    id: UUID
+    name: str
+    website_url: str | None
+    open_jobs: int
+
+
+class CompanyPage(BaseModel):
+    items: list[CompanySummary]
+    next_cursor: str | None
+
+
+class PublicSource(BaseModel):
+    source_key: str
+    display_name: str
+    kind: str
+    attribution: str | None

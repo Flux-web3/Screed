@@ -1,0 +1,98 @@
+"""``screed-worker`` — the independently deployable background worker.
+
+    screed-worker run      # long-running process (Render background worker)
+    screed-worker once     # sync schedules, run everything due now, exit
+    screed-worker status   # print schedules and worker heartbeats as JSON
+
+The worker needs only ``DATABASE_URL``; it never calls the API over HTTP.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import sys
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+
+from screed_api.config import get_settings
+from screed_api.db.session import dispose_engine, get_session_factory
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.logging_config import configure_logging
+from screed_api.models import ScheduledTask, WorkerHeartbeat
+from screed_api.worker.runner import Worker
+
+
+def _status() -> dict[str, object]:
+    with get_session_factory()() as session:
+        tasks = session.scalars(select(ScheduledTask).order_by(ScheduledTask.task_key)).all()
+        workers = session.scalars(
+            select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen_at.desc()).limit(20)
+        ).all()
+        return {
+            "now": datetime.now(UTC).isoformat(),
+            "schedules": [
+                {
+                    "task_key": t.task_key,
+                    "enabled": t.enabled,
+                    "next_run_at": t.next_run_at.isoformat(),
+                    "last_status": t.last_status,
+                    "consecutive_failures": t.consecutive_failures,
+                    "leased_by": t.lease_owner,
+                    "last_error": t.last_error,
+                }
+                for t in tasks
+            ],
+            "workers": [
+                {
+                    "worker_id": w.worker_id,
+                    "last_seen_at": w.last_seen_at.isoformat(),
+                    "stopped_at": w.stopped_at.isoformat() if w.stopped_at else None,
+                    "current_task": w.current_task,
+                    "succeeded": w.tasks_succeeded,
+                    "failed": w.tasks_failed,
+                }
+                for w in workers
+            ],
+        }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="screed-worker", description=__doc__)
+    parser.add_argument("command", choices=("run", "once", "status"))
+    args = parser.parse_args(argv)
+    settings = get_settings()
+    configure_logging(settings)
+
+    try:
+        if args.command == "status":
+            print(json.dumps(_status(), indent=2))
+            return 0
+        worker = Worker(
+            get_session_factory(),
+            settings,
+            build_default_registry(),
+            release_connections=dispose_engine,
+        )
+        if args.command == "once":
+            worker.start()
+            tick = worker.run_due()
+            worker.shutdown()
+            print(json.dumps({"worker_id": worker.worker_id, "ran": tick.ran}, indent=2))
+            return 0 if all(r["status"] != "failed" for r in tick.ran) else 1
+
+        def handle_signal(signum: int, _frame: object) -> None:
+            worker.stop()
+
+        signal.signal(signal.SIGTERM, handle_signal)
+        signal.signal(signal.SIGINT, handle_signal)
+        worker.run_forever()
+        return 0
+    finally:
+        dispose_engine()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

@@ -32,6 +32,7 @@ from screed_api.ingestion.contracts import (
     FetchContext,
     RejectionReason,
     SourceConnector,
+    SourceKind,
     SourcePage,
     rejection_from_validation_error,
 )
@@ -80,6 +81,7 @@ class RunReport:
     retries: int = 0
     rate_limit_wait_seconds: float = 0.0
     recovered_stale_runs: int = 0
+    missing_marked: int = 0
     error_code: str | None = None
     error_summary: str | None = None
     rejection_reasons: dict[str, int] = field(default_factory=dict)
@@ -182,6 +184,7 @@ class IngestionPipeline:
             source_id=source_id,
             urls_identify_jobs=descriptor.urls_identify_jobs,
             store_raw_payload=descriptor.policy.store_raw_payload,
+            is_synthetic=descriptor.kind is SourceKind.FIXTURE,
         )
         fetch_context = FetchContext(
             source_key=descriptor.source_key,
@@ -191,6 +194,7 @@ class IngestionPipeline:
         limiter = RateLimiter(rate_limit, self.clock)
         rejection_budget = self.settings.ingestion_max_rejections_recorded
         cursor: str | None = None
+        seen_cursors: set[str] = set()
         status = "succeeded"
         error_code: str | None = None
         error_summary: str | None = None
@@ -290,6 +294,12 @@ class IngestionPipeline:
                 cursor = page.next_cursor
                 if cursor is None:
                     break
+                if cursor in seen_cursors:
+                    # A connector bug would otherwise loop until the page limit.
+                    status, error_code = "partial", "cursor_loop"
+                    error_summary = "connector returned a cursor it had already returned"
+                    break
+                seen_cursors.add(cursor)
         except BaseException as error:
             # Database failure, programming error or interruption mid-run.
             status = "partial" if report.pages > 0 else "failed"
@@ -304,7 +314,16 @@ class IngestionPipeline:
         new_state = None
         if status == "succeeded":
             new_state = connector.next_sync_state(sync_state, self.now())
-        self._finish(report, source_id, status, error_code, error_summary, new_state, limiter)
+        self._finish(
+            report,
+            source_id,
+            status,
+            error_code,
+            error_summary,
+            new_state,
+            limiter,
+            mark_missing=status == "succeeded" and descriptor.full_snapshot,
+        )
         return report
 
     def _finish(
@@ -316,6 +335,8 @@ class IngestionPipeline:
         error_summary: str | None,
         new_state: dict[str, Any] | None,
         limiter: RateLimiter,
+        *,
+        mark_missing: bool = False,
     ) -> None:
         report.status = status
         report.error_code = error_code
@@ -323,7 +344,7 @@ class IngestionPipeline:
         report.rate_limit_wait_seconds = round(limiter.total_wait_seconds, 3)
         try:
             with self.session_factory() as session, session.begin():
-                finish_run(
+                report.missing_marked = finish_run(
                     session,
                     source_id=source_id,
                     run_id=report.run_id,
@@ -332,6 +353,7 @@ class IngestionPipeline:
                     error_code=error_code,
                     error_summary=error_summary,
                     new_sync_state=new_state,
+                    mark_missing=mark_missing,
                 )
         except Exception:
             # The run stays "running" until stale-run recovery reclaims it.

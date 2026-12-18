@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -51,6 +52,31 @@ class Job(Base):
         ),
         Index("ix_jobs_company_id", "company_id"),
         Index("ix_jobs_canonical_url", "canonical_url"),
+        # Build 3 (Batch 2): search, lifecycle and intelligence.
+        CheckConstraint(
+            "closed_reason IS NULL OR closed_reason IN ('expired', 'delisted', 'unverified')",
+            name="valid_closed_reason",
+        ),
+        CheckConstraint(
+            "quality_score IS NULL OR (quality_score >= 0 AND quality_score <= 100)",
+            name="valid_quality_score",
+        ),
+        CheckConstraint(
+            "salary_annual_min IS NULL OR salary_annual_max IS NULL "
+            "OR salary_annual_max >= salary_annual_min",
+            name="salary_annual_range_ordered",
+        ),
+        Index("ix_jobs_status_listed_at", "status", "listed_at", "id"),
+        Index("ix_jobs_job_function", "job_function"),
+        Index("ix_jobs_seniority", "seniority"),
+        Index("ix_jobs_salary_annual_max", "salary_currency", "salary_annual_max"),
+        Index("ix_jobs_closes_at", "closes_at"),
+        Index("ix_jobs_classifier_version", "classifier_version"),
+        Index(
+            "ix_jobs_skills",
+            "skills",
+            postgresql_using="gin",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -94,6 +120,44 @@ class Job(Base):
     primary_source_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="SET NULL")
     )
+    # Batch 2: lifecycle and ordering. listed_at = coalesce(published_at, first_seen_at),
+    # maintained by ingestion so browse ordering is a plain indexed column.
+    listed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_reason: Mapped[str | None] = mapped_column(String(32))
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: True when the job came from a synthetic fixture source. Never shown as
+    #: real: excluded from search where fixtures are not allowed and always
+    #: labelled in API responses.
+    is_synthetic: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    # Batch 2: intelligence.
+    job_function: Mapped[str | None] = mapped_column(String(40))
+    skills: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    responsibilities: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    required_qualifications: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    preferred_qualifications: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    salary_annual_min: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
+    salary_annual_max: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
+    quality_score: Mapped[int | None] = mapped_column(SmallInteger)
+    quality_flags: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    field_provenance: Mapped[dict[str, Any]] = mapped_column(
+        JSONDocument, default=dict, server_default=text("'{}'"), nullable=False
+    )
+    classifier_version: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -154,6 +218,9 @@ class JobSource(Base):
     )
     # Stored only when the source policy permits raw payload retention.
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONDocument)
+    #: Set when a successful full-snapshot run of this source no longer returned
+    #: the listing; cleared when it is seen again.
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
