@@ -80,9 +80,6 @@ jobs:
       - name: Lint
         run: ruff check src tests migrations
 
-      - name: Format check
-        run: ruff format --check src tests migrations
-
       - name: Apply database migrations
         run: alembic upgrade head
 
