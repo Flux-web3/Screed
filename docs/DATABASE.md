@@ -5,20 +5,39 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0002_ingestion_framework`)
+## Implemented schema (Alembic head: `0003_intelligence_search_worker`)
 
 | Revision | Tables / changes |
 |---|---|
 | `0001_initial_schema` (Build 1) | `companies`, `sources`, `source_runs`, `jobs`, `job_sources` with constraints and indexes. |
 | `0002_ingestion_framework` (Build 2, additive) | `sources`: `source_kind`, `authorization_status`, `policy` (JSONB), `sync_state` (JSONB), `health_status`, `consecutive_failures`, `last_run_started_at`, `last_success_at`, `last_failure_at`, `last_error_summary`. `source_runs`: `trigger`, `heartbeat_at`, `error_code`, `last_cursor`, counters (`inserted`, `updated`, `unchanged`, `merged`, `duplicate`, `pages_fetched`, `retry`, `rate_limit_wait_ms`), partial unique index `uq_source_runs_one_running_per_source`. New `source_run_rejections`. `jobs.primary_source_id` + `ix_jobs_canonical_url`. `job_sources`: `url_is_job_specific`, `last_source_run_id`, `source_metadata` (JSONB), `raw_payload` (JSONB, only when source policy permits), `updated_at`, `ix_job_sources_canonical_url`. |
+| `0003_intelligence_search_worker` (Batch 2, additive) | `jobs`: lifecycle (`listed_at` NOT NULL, `closes_at`, `closed_reason` ∈ expired/delisted/unverified, `status_changed_at`), `is_synthetic`, enrichment (`job_function`, JSON `skills`, `responsibilities`, `required_qualifications`, `preferred_qualifications`, `quality_flags`, `field_provenance`, `quality_score` 0–100, `classifier_version`), `salary_annual_min/max` NUMERIC(16,2), generated `search_vector` tsvector. Indexes: `ix_jobs_status_listed_at (status, listed_at, id)`, `job_function`, `seniority`, `(salary_currency, salary_annual_max)`, `closes_at`, `classifier_version`, GIN `skills`, GIN `search_vector`, trigram GIN `location_text` (`pg_trgm` extension). `job_sources.missing_since`; `source_runs.missing_count`. New tables `scheduled_tasks`, `task_runs`, `worker_heartbeats`. Backfill: `listed_at = coalesce(published_at, first_seen_at)`; `is_synthetic` from the primary source's kind. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
+
+Downgrading 0003 drops its columns, indexes and tables but deliberately leaves the `pg_trgm` extension installed (other objects may depend on it).
+
+### Migration-only objects
+`jobs.search_vector` (a `GENERATED ALWAYS … STORED` column) and the two expression/operator-class indexes `ix_jobs_search_vector` and `ix_jobs_location_text_trgm` exist only in the migration. They are listed in `screed_api.db.search` (`MIGRATION_ONLY_COLUMNS`, `MIGRATION_ONLY_INDEXES`) and excluded from autogenerate through `include_object`, so `alembic check` stays meaningful for everything else. Queries reference the vector through `JOBS_SEARCH_VECTOR`. The text-search configuration is fixed to `english`; changing it requires a new migration that recreates the column.
+
+### Search query pattern
+- Filters always start from `status = 'open'` (plus `possibly_stale` on request) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
+- Default ordering `listed_at DESC, id DESC` uses keyset pagination (cursor = last row's `(listed_at, id)`), which stays constant-cost at any depth.
+- `relevance` (`ts_rank_cd`) and `salary` orderings use bounded offsets (max 1000) because their keys are not stable keyset columns.
+- Salary filters and ordering compare `coalesce(salary_annual_max, salary_annual_min)` **within one currency**. Annualization multipliers: year 1, month 12, week 52, day 260, hour 2080. There is no currency conversion; jobs without a published salary never match a salary filter.
+- Only the list columns needed for a result card are selected.
+- Each API request sets `statement_timeout` transaction-locally.
+
+### Worker state
+`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. Catalogue rows (jobs, listings, companies, source runs) are never pruned.
 
 ### Ingestion write pattern
 - Per page: fetch with no connection checked out → validate in memory → one transaction with a constant number of statements (company upsert + lookup, listing lookup, cross-source lookup, one batched `INSERT` per table, batched `UPDATE`s, run counters).
 - Job IDs are generated client-side (UUIDv4) so job inserts are a single batched statement.
 - Run exclusivity uses the partial unique index rather than session advisory locks, which are unsafe behind Neon's transaction-mode PgBouncer.
 - `updated_at` is set explicitly by ingestion writes (core-level bulk statements bypass ORM `onupdate`).
+- Enrichment runs in memory before the write; its columns are part of the same batched statements. Changing `CLASSIFIER_VERSION` changes the content fingerprint, so the first run after an upgrade reports existing jobs as `updated` once.
+- Successful full-snapshot runs mark absent listings `missing_since` in one set-based `UPDATE`.
 
 ## Proposed entities
 | Entity | Purpose |

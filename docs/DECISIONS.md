@@ -43,6 +43,27 @@ Implemented in Build 2. The listing that created a job owns its content fields; 
 ### D-013 — Stacked delivery while Build 1 is unmerged
 Build 2 is developed on a branch stacked on the verified Build 1 head (`9d8a2ea`, PR #2) and its PR targets `build/1-api-neon-foundation`, so its diff contains only Build 2. When PR #2 merges, the Build 2 PR is retargeted to `main`. Nothing is merged without owner authorization.
 
+### D-014 — Deterministic, versioned enrichment with source precedence
+Implemented in Batch 2. Enrichment is rule-based and versioned (`CLASSIFIER_VERSION`). A value the source published always wins; inference only fills gaps, at confidence ≥ 0.5, for whitelisted fields; extracted text must appear verbatim in the source; per-field provenance is stored. An `Extractor` protocol allows a future model-based extractor under the same guards, but **no AI provider is selected** — that remains an owner decision. Rationale: explainable, reproducible results and no fabricated job facts.
+
+### D-015 — Lifecycle closes, never deletes; only full snapshots prove absence
+Implemented in Batch 2. Jobs move `open → possibly_stale → closed` (`expired`/`delisted`/`unverified`) using thresholds `LIFECYCLE_STALE_AFTER_HOURS` (72) and `LIFECYCLE_CLOSE_AFTER_DAYS` (21). A listing is marked missing only after a successful run of a connector that declares `full_snapshot`; partial/failed runs prove nothing. Job rows are kept for history and deduplication. The thresholds are engineering defaults, adjustable by configuration, pending product review.
+
+### D-016 — Search in PostgreSQL; migration-only search objects
+Implemented in Batch 2. Full-text search uses a generated weighted `tsvector` with a GIN index (`english` configuration), skills use JSONB GIN, location uses `pg_trgm`. No external search service. The generated column and operator-class indexes are owned by the migration and excluded from autogenerate (`screed_api.db.search`). Revisit only when measured query plans or relevance demand it.
+
+### D-017 — Keyset pagination by default, bounded offsets for ranked orderings
+Implemented in Batch 2. `recent` uses `(listed_at, id)` keyset cursors; `relevance` and `salary` use offsets capped at 1000. Cursors are opaque, bound to their ordering and validated. Salary ordering/filtering is per currency with fixed annualization multipliers and no currency conversion (open decision: salary normalization and currencies).
+
+### D-018 — Database-backed scheduler with leases, not a queue service
+Implemented in Batch 2. Schedules and history live in PostgreSQL (`scheduled_tasks`, `task_runs`, `worker_heartbeats`); claims use `FOR UPDATE SKIP LOCKED` plus an expiring lease (no session advisory locks — PgBouncer transaction mode). The worker sleeps until the next due task and releases connections so Neon can suspend. No Redis/queue/workflow platform is required (D-004). Revisit if task volume outgrows a table-based scheduler.
+
+### D-019 — Synthetic data is labelled and never served in production
+Implemented in Batch 2. Jobs from fixture sources carry `is_synthetic = true`, exposed in every API response; when fixtures are not allowed (production) synthetic jobs, their companies and fixture sources are excluded from all public endpoints and fixture ingestion is not scheduled.
+
+### D-020 — Interim operator authentication and abuse controls
+Implemented in Batch 2. Admin endpoints use a single bearer token (`ADMIN_API_TOKEN`, off when unset) until accounts and roles exist; public endpoints use an in-process per-IP token bucket. Both are documented as interim; per-user roles and a shared/edge rate limiter are expected with Batch 3 / Batch 7.
+
 ## Proposed, not yet accepted
 - Next.js + React frontend.
 - Python + FastAPI backend.

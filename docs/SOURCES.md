@@ -22,7 +22,7 @@ A connector subclasses `SourceConnector` (`ingestion/contracts.py`) and provides
 
 | Member | Purpose |
 |---|---|
-| `descriptor: ConnectorDescriptor` | Stable `source_key`, display name, `kind` (`fixture`/`live`), `authorization_status`, `SourcePolicy`, base URL, `rate_limit_per_minute`, `urls_identify_jobs`. |
+| `descriptor: ConnectorDescriptor` | Stable `source_key`, display name, `kind` (`fixture`/`live`), `authorization_status`, `SourcePolicy`, base URL, `rate_limit_per_minute`, `urls_identify_jobs`, `full_snapshot` (each successful run returns the complete current listing set, so absent listings may be marked missing — set only when the source guarantees it). |
 | `fetch_page(cursor, context) -> SourcePage` | Fetch one bounded page of `RawListing`s and return the opaque `next_cursor` (`None` when done). Raise `ConnectorError(code, message, retryable=..., retry_after_seconds=...)` on failure. |
 | `normalize(listing) -> JobCandidate` | Map one raw record to a validated `JobCandidate`, or raise `CandidateRejected(reason)`. |
 | `next_sync_state(previous, completed_at)` | Optional incremental watermark, persisted only after a fully successful run. |
@@ -30,7 +30,7 @@ A connector subclasses `SourceConnector` (`ingestion/contracts.py`) and provides
 Connectors never receive a database session, so network I/O cannot run inside a database transaction. Live connectors should use `HttpJsonClient` (`ingestion/http.py`), which applies timeouts, a response-size cap, a host allowlist (also enforced on redirects), status-code → error-code mapping and query-string redaction in error messages.
 
 ### `JobCandidate` fields
-External ID, title, company name and website, description, location text, ISO country code, city, work mode (`remote`/`hybrid`/`on_site`/`unknown`), employment type, seniority, salary min/max/currency/period, publication time (timezone-aware, stored in UTC), original URL, derived canonical URL and source metadata. Missing values stay `null`; salary amounts require a currency; ranges must be ordered.
+External ID, title, company name and website, description, location text, ISO country code, city, work mode (`remote`/`hybrid`/`on_site`/`unknown`), employment type, seniority, salary min/max/currency/period, publication time and closing date (timezone-aware, stored in UTC), source-provided skills (≤ 50), original URL, derived canonical URL and source metadata. Fields the source does not provide may be filled by deterministic enrichment, which never overrides a source value and records provenance (`docs/ARCHITECTURE.md`, D-014). Missing values stay `null`; salary amounts require a currency; ranges must be ordered.
 
 ### Rejection reason codes
 `invalid_record`, `missing_title`, `invalid_url`, `invalid_external_id`, `invalid_location`, `invalid_salary`, `invalid_date`, `published_in_future`, `duplicate_in_page` (counted, not stored), `canonical_url_conflict`. Each run stores up to `INGESTION_MAX_REJECTIONS_RECORDED` rejections in `source_run_rejections`; `source_runs.rejected_count` is the authoritative total.
