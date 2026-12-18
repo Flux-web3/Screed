@@ -7,7 +7,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 |---|---|---|---|
 | Build 0 | Repository, docs, baseline checks | `main` | Integrated |
 | Build 1 | FastAPI + Neon/PostgreSQL foundation | `build/1-api-neon-foundation`, PR #2 | CI verified; **not merged** (awaiting owner) |
-| Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1 | Implemented, locally tested; CI evidence recorded in its PR |
+| Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
 | Batch 2 | Job intelligence, search API, worker + scheduling | — | Not started |
 | Batch 3 | Identity, preferences, saved jobs, matching | — | Not started |
 | Batch 4 | Notifications + Telegram bot | — | Not started |
