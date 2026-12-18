@@ -1,0 +1,39 @@
+name: Repository checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    name: Foundation integrity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check required foundation files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md workers/jobs/README.md database/migrations/README.md; do
+            test -s "$path"
+          done
+
+      - name: Check whitespace errors
+        run: git diff --check
+
+      - name: Check placeholder environment file
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -E '(^|=)(sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})' .env.example; then
+            echo "A credential-like value was found in .env.example"
+            exit 1
+          fi
+          grep -q '^DATABASE_URL=' .env.example
+          grep -q '^TELEGRAM_BOT_TOKEN=' .env.example
