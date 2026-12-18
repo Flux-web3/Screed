@@ -1,6 +1,7 @@
 """Canonical vacancies and their original source listings."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -60,7 +61,7 @@ class Job(Base):
     work_mode: Mapped[str | None] = mapped_column(String(20))
     employment_type: Mapped[str | None] = mapped_column(String(40))
     seniority: Mapped[str | None] = mapped_column(String(40))
-    salary_min: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    salary_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     salary_max: Mapped[float | None] = mapped_column(Numeric(14, 2))
     salary_currency: Mapped[str | None] = mapped_column(String(3))
     salary_period: Mapped[str | None] = mapped_column(String(20))
@@ -73,7 +74,12 @@ class Job(Base):
     )
     last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(24), default="unverified", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24),
+        default="unverified",
+        server_default=text("'unverified'"),
+        nullable=False,
+    )
     canonical_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
