@@ -86,6 +86,9 @@ jobs:
       - name: Verify migration head
         run: alembic current
 
+      - name: Check ORM and migration schema parity
+        run: alembic check
+
       - name: Verify migration downgrade and re-upgrade
         run: |
           alembic downgrade base
