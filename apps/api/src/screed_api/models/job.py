@@ -2,9 +2,11 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from screed_api.db.base import Base
+from screed_api.db.types import JSONDocument
 
 
 class Job(Base):
@@ -47,6 +50,7 @@ class Job(Base):
             "employment_type",
         ),
         Index("ix_jobs_company_id", "company_id"),
+        Index("ix_jobs_canonical_url", "canonical_url"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -86,6 +90,10 @@ class Job(Base):
         nullable=False,
     )
     canonical_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    # Build 2: the source whose listing created the job and owns its content fields.
+    primary_source_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -108,6 +116,7 @@ class JobSource(Base):
         ),
         Index("ix_job_sources_job_id", "job_id"),
         Index("ix_job_sources_source_last_seen", "source_id", "last_seen_at"),
+        Index("ix_job_sources_canonical_url", "canonical_url"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -133,3 +142,18 @@ class JobSource(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     source_fingerprint: Mapped[str | None] = mapped_column(String(128))
+    # Build 2 provenance.
+    url_is_job_specific: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    last_source_run_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("source_runs.id", ondelete="SET NULL")
+    )
+    source_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSONDocument, default=dict, server_default=text("'{}'"), nullable=False
+    )
+    # Stored only when the source policy permits raw payload retention.
+    raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONDocument)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

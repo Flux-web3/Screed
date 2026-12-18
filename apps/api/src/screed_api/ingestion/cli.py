@@ -1,0 +1,65 @@
+"""Command-line entry point for manual ingestion runs.
+
+    screed-ingest list
+    screed-ingest run fixture_board_a
+
+The scheduled worker (Batch 2) will call the same pipeline. Uses the runtime
+``DATABASE_URL``; the process connects only when a run starts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+
+from screed_api.config import get_settings
+from screed_api.db.session import dispose_engine, get_session_factory
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.pipeline import IngestionPipeline
+from screed_api.ingestion.registry import SourceNotRunnable
+from screed_api.ingestion.runs import SourceBusy
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="screed-ingest", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="list registered connectors")
+    run = commands.add_parser("run", help="run one connector now")
+    run.add_argument("source_key")
+    args = parser.parse_args(argv)
+
+    settings = get_settings()
+    logging.basicConfig(
+        level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
+    )
+    registry = build_default_registry()
+
+    if args.command == "list":
+        for key in registry.keys():
+            descriptor = registry.descriptor(key)
+            print(
+                f"{key}\tkind={descriptor.kind.value}\t"
+                f"authorization={descriptor.authorization_status.value}"
+            )
+        return 0
+
+    try:
+        connector = registry.create(args.source_key)
+        pipeline = IngestionPipeline(get_session_factory(), settings)
+        report = pipeline.run(connector, trigger="cli")
+    except SourceNotRunnable as error:
+        print(json.dumps({"error": error.code, "message": str(error)}), file=sys.stderr)
+        return 2
+    except SourceBusy as error:
+        print(json.dumps({"error": "source_busy", "message": str(error)}), file=sys.stderr)
+        return 3
+    finally:
+        dispose_engine()
+    print(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+    return 0 if report.status == "succeeded" else 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
