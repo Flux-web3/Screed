@@ -20,6 +20,8 @@
 - Prevent SSRF and access to internal/private network destinations.
 - Cap field sizes and validate types before persistence.
 
+Implemented in Build 2: every candidate is validated by `JobCandidate` (lengths, http(s)-only URLs, ISO codes, salary consistency, timezone-aware dates); pages and responses are size-capped; `HttpJsonClient` supports a per-connector host allowlist enforced on redirects and https-only when set; error messages and run summaries never include URL query strings (where provider keys often live) and are truncated; raw payloads are stored only when the source policy permits (`store_raw_payload`); fixture (synthetic) sources are refused in production by default. Rendering-time sanitization of descriptions is still required when job pages are built.
+
 ## Data protection
 - Define privacy notice, retention rules, user export and deletion workflow before public launch.
 - Keep user application notes private.

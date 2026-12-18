@@ -1,5 +1,22 @@
 # SCREED Roadmap and Acceptance Gates
 
+## Delivery batches and status
+Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*, *integrated* (merged to `main`), *deployed*, *production verified*. These are never used interchangeably.
+
+| Batch | Scope | Branch / PR | Status |
+|---|---|---|---|
+| Build 0 | Repository, docs, baseline checks | `main` | Integrated |
+| Build 1 | FastAPI + Neon/PostgreSQL foundation | `build/1-api-neon-foundation`, PR #2 | CI verified; **not merged** (awaiting owner) |
+| Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
+| Batch 2 | Job intelligence, search API, worker + scheduling | — | Not started |
+| Batch 3 | Identity, preferences, saved jobs, matching | — | Not started |
+| Batch 4 | Notifications + Telegram bot | — | Not started |
+| Batch 5 | Public website + Telegram Mini App | — | Not started |
+| Batch 6 | Approved live sources (after source review) | — | Blocked on owner source approval |
+| Batch 7 | Production hardening, deployment, launch readiness | — | Not started |
+
+The older milestone list below is retained for its acceptance criteria; the batch table above is the current plan.
+
 ## Build 0 — Repository and engineering foundation
 - [x] Create public GitHub repository.
 - [ ] Add project docs, layout, environment example and secret-safe ignore rules.
@@ -18,13 +35,14 @@ Acceptance: Repository is understandable from a clean checkout; no secrets are p
 
 Acceptance: Fresh migration succeeds; API connects using pooled URL; liveness does not wake Neon; integration tests cover constraints and idempotency.
 
-## Build 2 — First source connector
-- Connector interface and source-run telemetry.
-- One approved source.
-- Normalization, URL validation, rate limiting and retries.
-- Batch upsert and idempotency.
+## Build 2 — Source connector framework (Issue #3)
+- [x] Connector interface and source-run telemetry.
+- [x] Deterministic fixture connectors (synthetic data).
+- [ ] One approved live source — moved to Batch 6; blocked on source review.
+- [x] Normalization, URL validation, rate limiting and retries.
+- [x] Batch upsert and idempotency.
 
-Acceptance: Reprocessing the same fixture creates no duplicates; invalid rows have reason codes; source errors are observable.
+Acceptance: Reprocessing the same fixture creates no duplicates; invalid rows have reason codes; source errors are observable. (Met for fixture sources; see PR evidence.)
 
 ## Build 3 — Search API and website catalogue
 - Public list/detail API.

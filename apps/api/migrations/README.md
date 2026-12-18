@@ -16,4 +16,4 @@ Commands from apps/api:
 - alembic history
 - alembic downgrade -1
 
-The first revision creates sources, source_runs, companies, jobs and job_sources.
+The first revision creates sources, source_runs, companies, jobs and job_sources. `0002_ingestion_framework` adds source authorization/health/sync state, run telemetry, `source_run_rejections` and listing provenance columns (additive only).

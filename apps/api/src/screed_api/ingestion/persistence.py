@@ -1,0 +1,445 @@
+"""Batched, idempotent catalogue writes for one page of candidates.
+
+Deduplication is deliberately conservative:
+
+1. Within a source, a listing is identified by its stable external ID, or by
+   its canonical URL when the source provides no ID.
+2. Across sources, a new listing joins an existing job only when *both*
+   listings carry a job-specific canonical URL (declared by the connector) and
+   resolve to the same company. Title similarity is never used.
+
+Everything here runs inside one short transaction opened by the caller after
+all network I/O for the page has finished. The number of statements per page
+is constant (it does not grow with the number of candidates).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from screed_api.ingestion.contracts import JobCandidate, RejectionReason
+from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
+from screed_api.models import Company, Job, JobSource
+
+
+@dataclass(frozen=True)
+class PreparedCandidate:
+    candidate: JobCandidate
+    raw_payload: dict[str, Any] | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        return candidate_fingerprint(self.candidate)
+
+
+@dataclass(frozen=True)
+class SourceContext:
+    source_id: UUID
+    urls_identify_jobs: bool
+    store_raw_payload: bool
+
+
+@dataclass(frozen=True)
+class Rejection:
+    external_id: str | None
+    reason: RejectionReason
+    detail: str | None = None
+
+
+@dataclass
+class BatchResult:
+    inserted: int = 0
+    merged: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    duplicates: int = 0
+    rejections: list[Rejection] = field(default_factory=list)
+
+    @property
+    def accepted(self) -> int:
+        return self.inserted + self.merged + self.updated + self.unchanged
+
+
+_CONTENT_FIELDS = (
+    "title",
+    "company_name",
+    "description",
+    "location_text",
+    "country_code",
+    "city",
+    "work_mode",
+    "employment_type",
+    "seniority",
+    "salary_min",
+    "salary_max",
+    "salary_currency",
+    "salary_period",
+    "published_at",
+    "canonical_url",
+)
+
+
+def candidate_fingerprint(candidate: JobCandidate) -> str:
+    return content_fingerprint({name: getattr(candidate, name) for name in _CONTENT_FIELDS})
+
+
+def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, Any]:
+    return {
+        "company_id": company_id,
+        "title": candidate.title,
+        "description": candidate.description,
+        "location_text": candidate.location_text,
+        "country_code": candidate.country_code,
+        "city": candidate.city,
+        "work_mode": candidate.work_mode.value if candidate.work_mode else None,
+        "employment_type": candidate.employment_type,
+        "seniority": candidate.seniority,
+        "salary_min": candidate.salary_min,
+        "salary_max": candidate.salary_max,
+        "salary_currency": candidate.salary_currency,
+        "salary_period": candidate.salary_period,
+        "published_at": candidate.published_at,
+    }
+
+
+def dedupe_within_page(
+    prepared: Sequence[PreparedCandidate],
+) -> tuple[list[PreparedCandidate], int, list[Rejection]]:
+    """Drop exact repeats inside one page; reject conflicting identities."""
+    unique: list[PreparedCandidate] = []
+    duplicates = 0
+    rejections: list[Rejection] = []
+    seen_ids: set[str] = set()
+    url_owner: dict[str, str | None] = {}
+    for item in prepared:
+        candidate = item.candidate
+        ext, url = candidate.external_id, candidate.canonical_url
+        if ext is not None and ext in seen_ids:
+            duplicates += 1
+            continue
+        if url in url_owner:
+            owner = url_owner[url]
+            if ext is None or owner is None or owner == ext:
+                duplicates += 1
+            else:
+                rejections.append(
+                    Rejection(
+                        ext,
+                        RejectionReason.CANONICAL_URL_CONFLICT,
+                        f"canonical URL already used by listing {owner!r} in this page",
+                    )
+                )
+            continue
+        if ext is not None:
+            seen_ids.add(ext)
+        url_owner[url] = ext
+        unique.append(item)
+    return unique, duplicates, rejections
+
+
+def resolve_companies(session: Session, candidates: Iterable[JobCandidate]) -> dict[str, UUID]:
+    """Return normalized-name → company ID, inserting unknown companies once."""
+    wanted: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        if not candidate.company_name:
+            continue
+        key = normalize_company_name(candidate.company_name)
+        if key and key not in wanted:
+            wanted[key] = {
+                "name": candidate.company_name,
+                "normalized_name": key,
+                "website_url": candidate.company_website_url,
+            }
+    if not wanted:
+        return {}
+    rows = [wanted[key] for key in sorted(wanted)]  # stable lock order
+    session.execute(
+        pg_insert(Company).values(rows).on_conflict_do_nothing(index_elements=["normalized_name"])
+    )
+    found = session.execute(
+        select(Company.normalized_name, Company.id).where(Company.normalized_name.in_(list(wanted)))
+    )
+    return {name: company_id for name, company_id in found}
+
+
+@dataclass
+class _ExistingListing:
+    id: UUID
+    job_id: UUID
+    external_job_id: str | None
+    canonical_url: str
+    fingerprint: str | None
+    job_primary_source_id: UUID | None
+
+
+def _load_existing(
+    session: Session, source_id: UUID, items: Sequence[PreparedCandidate]
+) -> tuple[dict[str, _ExistingListing], dict[str, _ExistingListing]]:
+    ext_ids = [i.candidate.external_id for i in items if i.candidate.external_id is not None]
+    urls = [i.candidate.canonical_url for i in items]
+    columns = (
+        JobSource.id,
+        JobSource.job_id,
+        JobSource.external_job_id,
+        JobSource.canonical_url,
+        JobSource.source_fingerprint,
+        Job.primary_source_id,
+    )
+    by_ext: dict[str, _ExistingListing] = {}
+    by_url: dict[str, _ExistingListing] = {}
+    base = select(*columns).join(Job, Job.id == JobSource.job_id)
+    conditions = []
+    if ext_ids:
+        conditions.append(JobSource.external_job_id.in_(ext_ids))
+    if urls:
+        conditions.append(JobSource.canonical_url.in_(urls))
+    if not conditions:
+        return by_ext, by_url
+    rows = session.execute(base.where(JobSource.source_id == source_id, or_(*conditions)))
+    for row in rows:
+        listing = _ExistingListing(*row)
+        if listing.external_job_id is not None:
+            by_ext[listing.external_job_id] = listing
+        by_url[listing.canonical_url] = listing
+    return by_ext, by_url
+
+
+def _cross_source_matches(
+    session: Session,
+    source_id: UUID,
+    pending: Sequence[tuple[PreparedCandidate, UUID | None]],
+) -> dict[str, UUID]:
+    """canonical_url → existing job ID for safe cross-source merges."""
+    pairs = {(p.candidate.canonical_url, company) for p, company in pending if company is not None}
+    if not pairs:
+        return {}
+    urls = sorted({url for url, _ in pairs})
+    rows = session.execute(
+        select(JobSource.canonical_url, Job.company_id, Job.id, Job.first_seen_at)
+        .join(Job, Job.id == JobSource.job_id)
+        .where(
+            JobSource.canonical_url.in_(urls),
+            JobSource.url_is_job_specific.is_(True),
+            JobSource.source_id != source_id,
+            Job.company_id.is_not(None),
+        )
+        .order_by(Job.first_seen_at, Job.id)
+    )
+    matches: dict[str, UUID] = {}
+    for url, company_id, job_id, _ in rows:
+        if (url, company_id) in pairs and url not in matches:
+            matches[url] = job_id  # earliest canonical job wins, deterministically
+    return matches
+
+
+def write_batch(
+    session: Session,
+    *,
+    source: SourceContext,
+    run_id: UUID,
+    observed_at: datetime,
+    prepared: Sequence[PreparedCandidate],
+) -> BatchResult:
+    result = BatchResult()
+    unique, result.duplicates, conflict_rejections = dedupe_within_page(prepared)
+    result.rejections.extend(conflict_rejections)
+    if not unique:
+        return result
+
+    companies = resolve_companies(session, (item.candidate for item in unique))
+
+    def company_for(candidate: JobCandidate) -> UUID | None:
+        if not candidate.company_name:
+            return None
+        key = normalize_company_name(candidate.company_name)
+        return companies.get(key) if key else None
+
+    by_ext, by_url = _load_existing(session, source.source_id, unique)
+
+    listing_updates: list[dict[str, Any]] = []
+    job_content_updates: list[dict[str, Any]] = []
+    touched_jobs: set[UUID] = set()
+    new_items: list[tuple[PreparedCandidate, UUID | None]] = []
+
+    for item in unique:
+        candidate = item.candidate
+        ext = candidate.external_id
+        existing: _ExistingListing | None = None
+        if ext is not None:
+            existing = by_ext.get(ext)
+            if existing is None:
+                url_match = by_url.get(candidate.canonical_url)
+                if url_match is not None:
+                    if url_match.external_job_id is None:
+                        existing = url_match  # adopt: the source started supplying IDs
+                    else:
+                        result.rejections.append(
+                            Rejection(
+                                ext,
+                                RejectionReason.CANONICAL_URL_CONFLICT,
+                                f"canonical URL already belongs to listing "
+                                f"{url_match.external_job_id!r}",
+                            )
+                        )
+                        continue
+        else:
+            existing = by_url.get(candidate.canonical_url)
+
+        if existing is None:
+            new_items.append((item, company_for(candidate)))
+            continue
+
+        url_changed = candidate.canonical_url != existing.canonical_url
+        if url_changed:
+            holder = by_url.get(candidate.canonical_url)
+            if holder is not None and holder.id != existing.id:
+                result.rejections.append(
+                    Rejection(
+                        ext,
+                        RejectionReason.CANONICAL_URL_CONFLICT,
+                        "new canonical URL already belongs to another listing of this source",
+                    )
+                )
+                continue
+
+        fingerprint = item.fingerprint
+        changed = fingerprint != existing.fingerprint
+        listing_updates.append(
+            {
+                "id": existing.id,
+                "canonical_url": candidate.canonical_url,
+                "external_job_id": existing.external_job_id or ext,
+                "original_url": candidate.original_url,
+                "source_published_at": candidate.published_at,
+                "source_fingerprint": fingerprint,
+                "source_metadata": candidate.source_metadata,
+                "raw_payload": item.raw_payload if source.store_raw_payload else None,
+                "url_is_job_specific": source.urls_identify_jobs,
+                "last_source_run_id": run_id,
+                "last_seen_at": observed_at,
+                "updated_at": observed_at,
+            }
+        )
+        touched_jobs.add(existing.job_id)
+        if changed:
+            result.updated += 1
+            owns_content = existing.job_primary_source_id in (None, source.source_id)
+            if owns_content:
+                job_content_updates.append(
+                    {
+                        "id": existing.job_id,
+                        "canonical_url": candidate.canonical_url,
+                        **_job_content(candidate, company_for(candidate)),
+                    }
+                )
+        else:
+            result.unchanged += 1
+
+    new_listings: list[dict[str, Any]] = []
+    if new_items:
+        merges = (
+            _cross_source_matches(session, source.source_id, new_items)
+            if source.urls_identify_jobs
+            else {}
+        )
+        to_create: list[tuple[PreparedCandidate, UUID | None]] = []
+        for item, company_id in new_items:
+            job_id = merges.get(item.candidate.canonical_url)
+            if job_id is not None:
+                result.merged += 1
+                touched_jobs.add(job_id)
+                new_listings.append(_listing_row(item, job_id, source, run_id, observed_at))
+            else:
+                to_create.append((item, company_id))
+
+        if to_create:
+            # IDs are generated here so the insert is one batched statement
+            # with no RETURNING round-trips and an unambiguous ID mapping.
+            created_ids = [uuid4() for _ in to_create]
+            job_rows = [
+                {
+                    "id": job_id,
+                    **_job_content(item.candidate, company_id),
+                    "canonical_url": item.candidate.canonical_url,
+                    "primary_source_id": source.source_id,
+                    "status": "open",
+                    "first_seen_at": observed_at,
+                    "last_seen_at": observed_at,
+                    "last_verified_at": observed_at,
+                }
+                for (item, company_id), job_id in zip(to_create, created_ids, strict=True)
+            ]
+            session.execute(insert(Job), job_rows)
+            for (item, _), job_id in zip(to_create, created_ids, strict=True):
+                new_listings.append(_listing_row(item, job_id, source, run_id, observed_at))
+            result.inserted += len(created_ids)
+
+    if new_listings:
+        session.execute(insert(JobSource), new_listings)
+    if listing_updates:
+        session.execute(update(JobSource), listing_updates)
+    if job_content_updates:
+        for row in job_content_updates:
+            row["updated_at"] = observed_at
+        session.execute(update(Job), job_content_updates)
+    if touched_jobs:
+        # Seen again from a source that lists it now: it is verifiably open.
+        session.execute(
+            update(Job)
+            .where(Job.id.in_(sorted(touched_jobs)))
+            .values(
+                status="open",
+                closed_at=None,
+                last_seen_at=func.greatest(Job.last_seen_at, observed_at),
+                last_verified_at=observed_at,
+                updated_at=observed_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+    return result
+
+
+def _listing_row(
+    item: PreparedCandidate,
+    job_id: UUID,
+    source: SourceContext,
+    run_id: UUID,
+    observed_at: datetime,
+) -> dict[str, Any]:
+    candidate = item.candidate
+    return {
+        "job_id": job_id,
+        "source_id": source.source_id,
+        "external_job_id": candidate.external_id,
+        "canonical_url": candidate.canonical_url,
+        "original_url": candidate.original_url,
+        "source_published_at": candidate.published_at,
+        "first_seen_at": observed_at,
+        "last_seen_at": observed_at,
+        "source_fingerprint": item.fingerprint,
+        "url_is_job_specific": source.urls_identify_jobs,
+        "last_source_run_id": run_id,
+        "source_metadata": candidate.source_metadata,
+        "raw_payload": item.raw_payload if source.store_raw_payload else None,
+        "updated_at": observed_at,
+    }
+
+
+__all__ = [
+    "BatchResult",
+    "PreparedCandidate",
+    "Rejection",
+    "SourceContext",
+    "candidate_fingerprint",
+    "dedupe_within_page",
+    "resolve_companies",
+    "write_batch",
+]

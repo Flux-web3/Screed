@@ -50,15 +50,27 @@ alembic history
 
 Use `DATABASE_DIRECT_URL` for migrations. The migration environment falls back to `DATABASE_URL` only when a direct URL is not configured, which is useful for local PostgreSQL development. Prefer a direct Neon URL for migrations.
 
+## Ingestion
+
+The source connector framework lives in `src/screed_api/ingestion/` (contract, registry, pipeline, persistence, run lifecycle, fixture connectors). Run a source manually:
+
+```bash
+screed-ingest list
+screed-ingest run fixture_board_a
+```
+
+See `docs/SOURCES.md` for the connector contract and authorization rules and `docs/OPERATIONS.md` for run statuses.
+
 ## Tests and checks
 
 ```bash
-pytest
 ruff check src tests migrations
-ruff format --check src tests migrations
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/screed_test pytest
 ```
 
-Unit tests use an in-memory SQLite database to verify ORM metadata and constraints without waking Neon. CI separately applies Alembic migrations to a disposable PostgreSQL service.
+- Unit tests (SQLite / no database) always run.
+- PostgreSQL integration tests (`tests/test_ingestion_postgres.py`) migrate `DATABASE_URL` to head and **truncate catalogue tables** — point them only at a disposable database, never Neon production. Without a PostgreSQL URL they are skipped locally; CI sets `SCREED_REQUIRE_POSTGRES_TESTS=1` so they fail instead of skipping.
+- CI enforces `ruff format --check` on Build 2 modules. Build 1 files predate format enforcement and are unchanged.
 
 ## Design constraints
 

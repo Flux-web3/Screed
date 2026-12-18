@@ -6,7 +6,7 @@ endpoint can start without waking or requiring Neon.
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,37 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: SecretStr | None = None
     database_direct_url: SecretStr | None = None
+
+    # Ingestion (Build 2). Fixture sources are synthetic test data: they are
+    # allowed by default outside production and refused in production unless
+    # explicitly enabled (for example, for a production smoke test).
+    ingestion_allow_fixture_sources: bool | None = None
+    ingestion_max_pages_per_run: int = 50
+    ingestion_max_items_per_page: int = 500
+    ingestion_stale_run_after_seconds: int = 1800
+    ingestion_http_timeout_seconds: float = 20.0
+    ingestion_http_max_response_bytes: int = 10_000_000
+    ingestion_max_rejections_recorded: int = 200
+    ingestion_retry_max_attempts: int = 4
+    ingestion_retry_base_delay_seconds: float = 1.0
+    ingestion_retry_max_delay_seconds: float = 30.0
+
+    @field_validator("database_url", "database_direct_url", mode="before")
+    @classmethod
+    def _blank_url_is_unset(cls, value: object) -> object:
+        """Treat empty or whitespace-only URLs (common in hosting dashboards) as unset."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
+        return value
+
+    @property
+    def fixture_sources_allowed(self) -> bool:
+        """Whether synthetic fixture sources may be ingested in this environment."""
+        if self.ingestion_allow_fixture_sources is not None:
+            return self.ingestion_allow_fixture_sources
+        return self.environment.strip().lower() != "production"
 
     @property
     def runtime_database_url(self) -> str:
