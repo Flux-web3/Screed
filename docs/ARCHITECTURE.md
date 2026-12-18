@@ -6,13 +6,31 @@ Start with a modular monolith and a separately deployed background worker. Do no
 ## Components
 
 ### Web application
-Next.js + React. Serves the public job-search website and Telegram Mini App. The browser calls the backend API; it must not connect directly to PostgreSQL.
+Proposed: Next.js + React (see DECISIONS — not yet accepted; no frontend code exists yet). Serves the public job-search website and Telegram Mini App. The browser calls the backend API; it must not connect directly to PostgreSQL.
 
 ### Backend API
 Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests.
 
+### Ingestion framework (implemented, Build 2)
+`screed_api.ingestion` — connector contract, registry and authorization gate, rate limiter, retry with exponential backoff and full jitter, HTTP helper, normalization, batched persistence with conservative deduplication, and run lifecycle. Entry points: the `IngestionPipeline` class and the `screed-ingest` CLI. Only synthetic fixture connectors exist. See `docs/SOURCES.md`.
+
+```mermaid
+sequenceDiagram
+  participant P as Pipeline
+  participant C as Connector
+  participant DB as PostgreSQL
+  P->>DB: tx: register source, authorization gate, reclaim stale runs, start run
+  loop each page (bounded)
+    P->>P: rate limiter wait
+    P->>C: fetch_page(cursor) [retry/backoff, no DB connection held]
+    P->>P: normalize + validate in memory
+    P->>DB: tx: batched upserts + run counters + cursor checkpoint
+  end
+  P->>DB: tx: finish run (succeeded / partial / failed), source health, sync state
+```
+
 ### Background worker
-Separate Python process for source fetches, normalization, validation, deduplication, batch upserts, stale-listing checks, preference matching and Telegram notification delivery.
+Planned (next batch). Separate Python process for source fetches, normalization, validation, deduplication, batch upserts, stale-listing checks, preference matching and Telegram notification delivery.
 
 ### Database
 PostgreSQL. Neon is the initial hosting target. Keep provider-specific connection settings at the infrastructure boundary and migrations portable.

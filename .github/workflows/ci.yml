@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -61,6 +61,8 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://screed:screed-ci-password@localhost:5432/screed_test
       DATABASE_DIRECT_URL: postgresql+psycopg://screed:screed-ci-password@localhost:5432/screed_test
+      # PostgreSQL integration tests must run in CI; a missing database fails instead of skipping.
+      SCREED_REQUIRE_POSTGRES_TESTS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -80,6 +82,15 @@ jobs:
       - name: Lint
         run: ruff check src tests migrations
 
+      - name: Check formatting of Build 2 modules
+        run: >-
+          ruff format --check
+          src/screed_api/ingestion
+          src/screed_api/db/types.py
+          migrations/versions/0002_ingestion_framework.py
+          tests/conftest.py tests/support.py
+          tests/test_ingestion_unit.py tests/test_ingestion_postgres.py
+
       - name: Apply database migrations
         run: alembic upgrade head
 
@@ -94,5 +105,23 @@ jobs:
           alembic downgrade base
           alembic upgrade head
 
-      - name: Run API unit tests
+      - name: Run API unit and PostgreSQL integration tests
         run: pytest -q
+
+      - name: Smoke-test fixture ingestion CLI (repeat run must insert nothing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          screed-ingest list
+          screed-ingest run fixture_board_a > first.json
+          screed-ingest run fixture_board_a > second.json
+          python - <<'PY'
+          import json
+          first = json.load(open("first.json"))
+          second = json.load(open("second.json"))
+          print({k: first[k] for k in ("status", "inserted", "rejected")})
+          print({k: second[k] for k in ("status", "inserted", "unchanged")})
+          assert first["status"] == second["status"] == "succeeded"
+          assert first["inserted"] > 0
+          assert second["inserted"] == 0 and second["unchanged"] == first["inserted"]
+          PY

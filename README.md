@@ -4,7 +4,7 @@ Automated job discovery with a searchable website, Telegram bot and Telegram Min
 
 SCREED collects vacancies from supported public and authorized sources, normalizes and deduplicates listings, lets candidates search and save opportunities, and delivers preference-based alerts through Telegram.
 
-> Repository status: Foundation scaffold. This repository is public by owner choice.
+> Repository status: API/database foundation (Build 1, PR #2, unmerged) and ingestion framework with synthetic fixture sources (Build 2). No live job sources, user features or deployments yet. This repository is public by owner choice.
 
 ## Product surfaces
 - Website: Full responsive job-search platform.
@@ -45,14 +45,17 @@ The production database plan must be selected from measured workload, capacity a
 - [Decision log](docs/DECISIONS.md)
 
 ## Current build status
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
+
 | Milestone | Status |
 |---|---|
-| Build 0 — Repository and engineering foundation | In progress |
-| Build 1 — API and database foundation | Not started |
-| Build 2 — First source connector | Not started |
-| Build 3 — Search API and website catalogue | Not started |
-| Build 4 — Accounts and preferences | Not started |
-| Build 5 — Telegram bot and Mini App | Not started |
+| Build 0 — Repository and engineering foundation | Integrated on `main` |
+| Build 1 — API and database foundation | CI verified in PR #2; not merged |
+| Build 2 — Source connector framework (fixtures only) | Implemented and tested; stacked on Build 1 |
+| Job intelligence, search API, worker | Not started |
+| Accounts, preferences, matching | Not started |
+| Telegram bot, notifications, Mini App, website | Not started |
+| Live sources | Blocked on source authorization review |
 
 ## Security and source policy
 Never commit secrets, database URLs, bot tokens, private user data or production exports. Integrate only sources whose APIs, feeds or page access permit the intended use. Preserve source attribution and original application URLs. Do not bypass access controls or anti-bot protections.

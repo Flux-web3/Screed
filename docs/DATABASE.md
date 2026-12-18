@@ -5,9 +5,25 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
+## Implemented schema (Alembic head: `0002_ingestion_framework`)
+
+| Revision | Tables / changes |
+|---|---|
+| `0001_initial_schema` (Build 1) | `companies`, `sources`, `source_runs`, `jobs`, `job_sources` with constraints and indexes. |
+| `0002_ingestion_framework` (Build 2, additive) | `sources`: `source_kind`, `authorization_status`, `policy` (JSONB), `sync_state` (JSONB), `health_status`, `consecutive_failures`, `last_run_started_at`, `last_success_at`, `last_failure_at`, `last_error_summary`. `source_runs`: `trigger`, `heartbeat_at`, `error_code`, `last_cursor`, counters (`inserted`, `updated`, `unchanged`, `merged`, `duplicate`, `pages_fetched`, `retry`, `rate_limit_wait_ms`), partial unique index `uq_source_runs_one_running_per_source`. New `source_run_rejections`. `jobs.primary_source_id` + `ix_jobs_canonical_url`. `job_sources`: `url_is_job_specific`, `last_source_run_id`, `source_metadata` (JSONB), `raw_payload` (JSONB, only when source policy permits), `updated_at`, `ix_job_sources_canonical_url`. |
+
+Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
+
+### Ingestion write pattern
+- Per page: fetch with no connection checked out → validate in memory → one transaction with a constant number of statements (company upsert + lookup, listing lookup, cross-source lookup, one batched `INSERT` per table, batched `UPDATE`s, run counters).
+- Job IDs are generated client-side (UUIDv4) so job inserts are a single batched statement.
+- Run exclusivity uses the partial unique index rather than session advisory locks, which are unsafe behind Neon's transaction-mode PgBouncer.
+- `updated_at` is set explicitly by ingestion writes (core-level bulk statements bypass ORM `onupdate`).
+
 ## Proposed entities
 | Entity | Purpose |
 |---|---|
+| source_run_rejections | Bounded sample of rejected candidates with reason codes (implemented) |
 | users | Internal user identity and auth-provider mapping |
 | user_preferences | Candidate and notification preferences |
 | companies | Normalized employer identity |
@@ -32,7 +48,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 - Store raw source payloads only when source terms and retention policy permit.
 - Add a unique constraint for a stable source ID within a source.
 - Add a unique constraint on user_id + job_id for saved jobs.
-- Use migrations checked into database/migrations/.
+- Use Alembic migrations checked into `apps/api/migrations/versions/` (`database/migrations/` holds only notes).
 
 ## Multi-tenant authorization
 Every user-owned row must be scoped to the authenticated principal. A user must never read or mutate another user's preferences, searches, saved jobs or application records. Test both allowed and denied paths. Never expose privileged database credentials to the browser.
