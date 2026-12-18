@@ -3,7 +3,17 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
@@ -20,8 +30,8 @@ class Source(Base):
     source_key: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(180), nullable=False)
     base_url: Mapped[str | None] = mapped_column(String(2048))
-    is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
-    rate_limit_per_minute: Mapped[int] = mapped_column(default=30, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
+    rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -46,12 +56,12 @@ class SourceRun(Base):
     source_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="RESTRICT"), nullable=False
     )
-    status: Mapped[str] = mapped_column(String(20), default="running", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="running", server_default=text("'running'"), nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fetched_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    fetched_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     accepted_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     rejected_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_summary: Mapped[str | None] = mapped_column(Text)
