@@ -26,7 +26,7 @@ def test_normalize_postgres_url(incoming: str, expected: str) -> None:
 
 
 def test_database_urls_are_not_required_to_construct_settings() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, database_url=None, database_direct_url=None)
 
     with pytest.raises(RuntimeError, match="DATABASE_URL is not configured"):
         _ = settings.runtime_database_url
