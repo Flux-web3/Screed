@@ -59,7 +59,12 @@ class SourceRun(Base):
         Index("ix_source_runs_source_started", "source_id", "started_at"),
     )
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     source_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="RESTRICT"), nullable=False
     )
@@ -69,6 +74,6 @@ class SourceRun(Base):
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fetched_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    accepted_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    rejected_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    accepted_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    rejected_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     error_summary: Mapped[str | None] = mapped_column(Text)
