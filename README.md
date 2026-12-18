@@ -4,7 +4,7 @@ Automated job discovery with a searchable website, Telegram bot and Telegram Min
 
 SCREED collects vacancies from supported public and authorized sources, normalizes and deduplicates listings, lets candidates search and save opportunities, and delivers preference-based alerts through Telegram.
 
-> Repository status: API/database foundation (Build 1, PR #2, unmerged) and ingestion framework with synthetic fixture sources (Build 2). No live job sources, user features or deployments yet. This repository is public by owner choice.
+> Repository status: API/database foundation (Build 1, PR #2, unmerged), ingestion framework with synthetic fixture sources (Build 2, PR #4) and job intelligence, public search API and background worker (Batch 2, stacked PR). No live job sources, user features or deployments yet; all listed jobs are synthetic fixtures and are labelled as such. This repository is public by owner choice.
 
 ## Product surfaces
 - Website: Full responsive job-search platform.
@@ -26,7 +26,7 @@ The production database plan must be selected from measured workload, capacity a
 ## Repository map
 - apps/web — Website and Telegram Mini App.
 - apps/api — FastAPI backend.
-- workers/jobs — Ingestion, matching and notifications.
+- workers/jobs — Worker notes; the worker itself is `screed-worker` in `apps/api` (D-008).
 - packages/contracts — Shared API/data contracts.
 - database/migrations — Version-controlled PostgreSQL migrations.
 - database/seeds — Safe local development fixtures.
@@ -52,7 +52,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
 | Build 0 — Repository and engineering foundation | Integrated on `main` |
 | Build 1 — API and database foundation | CI verified in PR #2; not merged |
 | Build 2 — Source connector framework (fixtures only) | Implemented and tested; stacked on Build 1 |
-| Job intelligence, search API, worker | Not started |
+| Batch 2 — Job intelligence, search API, worker | CI verified; draft PR #5, stacked on Build 2 |
 | Accounts, preferences, matching | Not started |
 | Telegram bot, notifications, Mini App, website | Not started |
 | Live sources | Blocked on source authorization review |

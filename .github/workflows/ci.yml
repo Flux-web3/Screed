@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -86,10 +86,18 @@ jobs:
         run: >-
           ruff format --check
           src/screed_api/ingestion
-          src/screed_api/db/types.py
+          src/screed_api/intelligence
+          src/screed_api/catalogue
+          src/screed_api/worker
+          src/screed_api/api
+          src/screed_api/db/types.py src/screed_api/db/search.py
+          src/screed_api/logging_config.py src/screed_api/main.py
           migrations/versions/0002_ingestion_framework.py
+          migrations/versions/0003_intelligence_search_worker.py
           tests/conftest.py tests/support.py
           tests/test_ingestion_unit.py tests/test_ingestion_postgres.py
+          tests/test_intelligence_unit.py tests/test_api_unit.py
+          tests/test_search_api_postgres.py tests/test_lifecycle_worker_postgres.py
 
       - name: Apply database migrations
         run: alembic upgrade head
@@ -102,11 +110,19 @@ jobs:
 
       - name: Verify migration downgrade and re-upgrade
         run: |
+          alembic downgrade 0002_ingestion_framework
+          alembic upgrade head
           alembic downgrade base
           alembic upgrade head
 
       - name: Run API unit and PostgreSQL integration tests
         run: pytest -q
+
+      - name: Reset the disposable CI database for smoke tests
+        # pytest leaves the last test's rows behind; smoke tests start empty.
+        run: |
+          alembic downgrade base
+          alembic upgrade head
 
       - name: Smoke-test fixture ingestion CLI (repeat run must insert nothing)
         shell: bash
@@ -124,4 +140,47 @@ jobs:
           assert first["status"] == second["status"] == "succeeded"
           assert first["inserted"] > 0
           assert second["inserted"] == 0 and second["unchanged"] == first["inserted"]
+          PY
+
+      - name: Smoke-test background worker (second pass must find nothing due)
+        shell: bash
+        run: |
+          set -euo pipefail
+          screed-worker once > worker-first.json
+          screed-worker once > worker-second.json
+          screed-worker status > worker-status.json
+          python - <<'PY'
+          import json
+          first = json.load(open("worker-first.json"))["ran"]
+          second = json.load(open("worker-second.json"))["ran"]
+          print([(r["task_key"], r["status"]) for r in first])
+          assert len(first) == 6 and {r["status"] for r in first} == {"succeeded"}
+          assert second == []
+          status = json.load(open("worker-status.json"))
+          assert all(s["consecutive_failures"] == 0 for s in status["schedules"])
+          PY
+
+      - name: Smoke-test public search API over HTTP
+        shell: bash
+        env:
+          ADMIN_API_TOKEN: ci-admin-token-not-a-secret
+        run: |
+          set -euo pipefail
+          uvicorn screed_api.main:app --port 8000 > uvicorn.log 2>&1 &
+          trap 'kill %1' EXIT
+          for _ in $(seq 30); do curl -fs localhost:8000/health/live > /dev/null && break; sleep 1; done
+          curl -fsS 'localhost:8000/v1/jobs?q=backend%20python' > search.json
+          curl -fsS 'localhost:8000/v1/jobs?skill=react&work_mode=remote' > filtered.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/admin/overview)" = 401
+          curl -fsS -H "Authorization: Bearer $ADMIN_API_TOKEN" localhost:8000/v1/admin/overview > admin.json
+          python - <<'PY'
+          import json
+          search = json.load(open("search.json"))
+          filtered = json.load(open("filtered.json"))
+          print(search["sort"], [i["title"] for i in search["items"]])
+          assert search["sort"] == "relevance" and search["items"]
+          assert search["items"][0]["title"] == "Senior Backend Engineer"
+          assert all(i["is_synthetic"] for i in search["items"])
+          assert [i["title"] for i in filtered["items"]] == ["Frontend Engineer"]
+          print(json.load(open("admin.json"))["catalogue"])
           PY

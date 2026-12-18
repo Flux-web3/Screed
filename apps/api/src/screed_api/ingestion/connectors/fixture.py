@@ -63,6 +63,7 @@ def fixture_descriptor(source_key: str, display_name: str) -> ConnectorDescripto
         base_url=None,
         rate_limit_per_minute=600,
         urls_identify_jobs=True,
+        full_snapshot=True,
     )
 
 
@@ -149,9 +150,20 @@ class FixtureConnector(SourceConnector):
             salary_currency=salary.get("currency"),
             salary_period=salary.get("period"),
             published_at=published_at,
+            closes_at=_datetime(record.get("closes_at")),
+            skills=record.get("skills") or (),
             original_url=record["url"],
             source_metadata={"department": record.get("department"), "synthetic": True},
         )
+
+
+def _datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise CandidateRejected(RejectionReason.INVALID_DATE, "unparseable date") from None
 
 
 def _decimal(value: Any) -> Decimal | None:

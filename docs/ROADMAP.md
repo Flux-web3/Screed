@@ -8,7 +8,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Build 0 | Repository, docs, baseline checks | `main` | Integrated |
 | Build 1 | FastAPI + Neon/PostgreSQL foundation | `build/1-api-neon-foundation`, PR #2 | CI verified; **not merged** (awaiting owner) |
 | Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
-| Batch 2 | Job intelligence, search API, worker + scheduling | — | Not started |
+| Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
 | Batch 3 | Identity, preferences, saved jobs, matching | — | Not started |
 | Batch 4 | Notifications + Telegram bot | — | Not started |
 | Batch 5 | Public website + Telegram Mini App | — | Not started |
@@ -45,12 +45,12 @@ Acceptance: Fresh migration succeeds; API connects using pooled URL; liveness do
 Acceptance: Reprocessing the same fixture creates no duplicates; invalid rows have reason codes; source errors are observable. (Met for fixture sources; see PR evidence.)
 
 ## Build 3 — Search API and website catalogue
-- Public list/detail API.
-- Filters, sorting and pagination.
+- [x] Public list/detail API (Batch 2).
+- [x] Filters, sorting and pagination (Batch 2).
 - Responsive catalogue and job details.
 - Attribution and freshness labels.
 
-Acceptance: Filters combine correctly; pagination is deterministic; undisclosed fields remain unknown; query plans use intended indexes.
+Acceptance: Filters combine correctly; pagination is deterministic; undisclosed fields remain unknown; query plans use intended indexes. (API side met in Batch 2 with PostgreSQL tests, including EXPLAIN checks; the website remains Batch 5.)
 
 ## Build 4 — Accounts and preferences
 - Authentication provider and account model.

@@ -119,6 +119,10 @@ class ConnectorDescriptor:
     #: (not a generic careers page). Only such URLs are used for cross-source
     #: deduplication.
     urls_identify_jobs: bool = False
+    #: True when each successful run returns the source's complete current set
+    #: of listings. Only then may listings absent from a successful run be marked
+    #: missing (the first step of the stale/closed lifecycle).
+    full_snapshot: bool = False
 
     def __post_init__(self) -> None:
         if not self.source_key or len(self.source_key) > 80:
@@ -212,6 +216,10 @@ class JobCandidate(BaseModel):
     salary_currency: str | None = None
     salary_period: str | None = Field(default=None, max_length=20)
     published_at: datetime | None = None
+    #: Application closing date, only when the source states one.
+    closes_at: datetime | None = None
+    #: Skills explicitly listed by the source (not extracted from text).
+    skills: tuple[str, ...] = ()
     original_url: str = Field(max_length=2048)
     canonical_url: str = Field(default="", max_length=2048)
     source_metadata: dict[str, Any] = Field(default_factory=dict)
@@ -270,13 +278,27 @@ class JobCandidate(BaseModel):
             raise ValueError("salary_currency must be an ISO 4217 code")
         return code
 
-    @field_validator("published_at")
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _skills(cls, value: Any) -> Any:
+        if value is None:
+            return ()
+        if isinstance(value, str) or not isinstance(value, list | tuple):
+            raise ValueError("skills must be a list of strings")
+        cleaned = []
+        for item in value:
+            text = clean_text(str(item)) if item is not None else None
+            if text and len(text) <= 80 and text.casefold() not in {c.casefold() for c in cleaned}:
+                cleaned.append(text)
+        return tuple(cleaned[:50])
+
+    @field_validator("published_at", "closes_at")
     @classmethod
     def _utc(cls, value: datetime | None) -> datetime | None:
         if value is None:
             return None
         if value.tzinfo is None:
-            raise ValueError("published_at must be timezone-aware")
+            raise ValueError("dates must be timezone-aware")
         return value.astimezone(UTC)
 
     @field_validator("company_website_url")
@@ -313,6 +335,7 @@ _FIELD_REASONS: dict[str, RejectionReason] = {
     "salary_max": RejectionReason.INVALID_SALARY,
     "salary_currency": RejectionReason.INVALID_SALARY,
     "published_at": RejectionReason.INVALID_DATE,
+    "closes_at": RejectionReason.INVALID_DATE,
 }
 
 

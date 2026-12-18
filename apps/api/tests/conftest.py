@@ -28,6 +28,9 @@ CATALOGUE_TABLES = (
     "companies",
     "source_runs",
     "sources",
+    "task_runs",
+    "scheduled_tasks",
+    "worker_heartbeats",
 )
 
 

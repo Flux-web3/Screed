@@ -123,6 +123,7 @@ class SourceRun(Base):
         CheckConstraint("pages_fetched >= 0", name="nonnegative_pages_fetched"),
         CheckConstraint("retry_count >= 0", name="nonnegative_retry_count"),
         CheckConstraint("rate_limit_wait_ms >= 0", name="nonnegative_rate_limit_wait_ms"),
+        CheckConstraint("missing_count >= 0", name="nonnegative_missing_count"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -158,6 +159,7 @@ class SourceRun(Base):
     pages_fetched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     rate_limit_wait_ms: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    missing_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
 
 
 class SourceRunRejection(Base):

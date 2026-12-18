@@ -21,12 +21,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import and_, bindparam, case, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
+from screed_api.intelligence import EnrichmentInput, enrich
 from screed_api.models import Company, Job, JobSource
 
 
@@ -45,6 +46,7 @@ class SourceContext:
     source_id: UUID
     urls_identify_jobs: bool
     store_raw_payload: bool
+    is_synthetic: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,11 +89,42 @@ _CONTENT_FIELDS = (
 )
 
 
+# Fields added after Batch 1 are fingerprinted only when present, so existing
+# listings do not all register as "changed" after an upgrade.
+_OPTIONAL_CONTENT_FIELDS = ("closes_at", "skills")
+
+
 def candidate_fingerprint(candidate: JobCandidate) -> str:
-    return content_fingerprint({name: getattr(candidate, name) for name in _CONTENT_FIELDS})
+    fields = {name: getattr(candidate, name) for name in _CONTENT_FIELDS}
+    for name in _OPTIONAL_CONTENT_FIELDS:
+        value = getattr(candidate, name)
+        if value:
+            fields[name] = list(value) if isinstance(value, tuple) else value
+    return content_fingerprint(fields)
+
+
+def enrichment_input(candidate: JobCandidate, has_company: bool) -> EnrichmentInput:
+    return EnrichmentInput(
+        title=candidate.title,
+        description=candidate.description,
+        location_text=candidate.location_text,
+        source_seniority=candidate.seniority,
+        source_employment_type=candidate.employment_type,
+        source_work_mode=candidate.work_mode.value if candidate.work_mode else None,
+        source_skills=candidate.skills,
+        salary_min=candidate.salary_min,
+        salary_max=candidate.salary_max,
+        salary_currency=candidate.salary_currency,
+        salary_period=candidate.salary_period,
+        has_company=has_company,
+        has_location=bool(candidate.country_code or candidate.city or candidate.location_text),
+        published_at=candidate.published_at,
+    )
 
 
 def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, Any]:
+    """Canonical job columns: source values plus deterministic enrichment."""
+    enrichment = enrich(enrichment_input(candidate, company_id is not None))
     return {
         "company_id": company_id,
         "title": candidate.title,
@@ -99,14 +132,14 @@ def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, 
         "location_text": candidate.location_text,
         "country_code": candidate.country_code,
         "city": candidate.city,
-        "work_mode": candidate.work_mode.value if candidate.work_mode else None,
-        "employment_type": candidate.employment_type,
-        "seniority": candidate.seniority,
         "salary_min": candidate.salary_min,
         "salary_max": candidate.salary_max,
         "salary_currency": candidate.salary_currency,
-        "salary_period": candidate.salary_period,
         "published_at": candidate.published_at,
+        "closes_at": candidate.closes_at,
+        # seniority, employment_type, work_mode, salary_period come back
+        # normalized to controlled vocabularies, with field provenance.
+        **enrichment.as_columns(),
     }
 
 
@@ -164,6 +197,24 @@ def resolve_companies(session: Session, candidates: Iterable[JobCandidate]) -> d
     session.execute(
         pg_insert(Company).values(rows).on_conflict_do_nothing(index_elements=["normalized_name"])
     )
+    websites = [
+        {"key": row["normalized_name"], "website": row["website_url"]}
+        for row in rows
+        if row["website_url"]
+    ]
+    if websites:
+        # Fill a missing website for companies first seen without one.
+        session.execute(
+            update(Company.__table__)
+            .where(
+                and_(
+                    Company.__table__.c.normalized_name == bindparam("key"),
+                    Company.__table__.c.website_url.is_(None),
+                )
+            )
+            .values(website_url=bindparam("website"), updated_at=func.now()),
+            websites,
+        )
     found = session.execute(
         select(Company.normalized_name, Company.id).where(Company.normalized_name.in_(list(wanted)))
     )
@@ -325,6 +376,7 @@ def write_batch(
                 "url_is_job_specific": source.urls_identify_jobs,
                 "last_source_run_id": run_id,
                 "last_seen_at": observed_at,
+                "missing_since": None,
                 "updated_at": observed_at,
             }
         )
@@ -370,7 +422,14 @@ def write_batch(
                     **_job_content(item.candidate, company_id),
                     "canonical_url": item.candidate.canonical_url,
                     "primary_source_id": source.source_id,
-                    "status": "open",
+                    "is_synthetic": source.is_synthetic,
+                    "listed_at": item.candidate.published_at or observed_at,
+                    "status": _initial_status(item.candidate, observed_at),
+                    "closed_at": _expired_at(item.candidate, observed_at),
+                    "closed_reason": "expired"
+                    if _expired_at(item.candidate, observed_at)
+                    else None,
+                    "status_changed_at": observed_at,
                     "first_seen_at": observed_at,
                     "last_seen_at": observed_at,
                     "last_verified_at": observed_at,
@@ -391,13 +450,21 @@ def write_batch(
             row["updated_at"] = observed_at
         session.execute(update(Job), job_content_updates)
     if touched_jobs:
-        # Seen again from a source that lists it now: it is verifiably open.
+        # Seen again from a source that lists it now: verifiably open, unless
+        # the source-stated closing date has passed.
+        expired = and_(Job.closes_at.is_not(None), Job.closes_at < observed_at)
+        new_status = case((expired, "closed"), else_="open")
         session.execute(
             update(Job)
             .where(Job.id.in_(sorted(touched_jobs)))
             .values(
-                status="open",
-                closed_at=None,
+                status=new_status,
+                status_changed_at=case(
+                    (Job.status != new_status, observed_at), else_=Job.status_changed_at
+                ),
+                closed_at=case((expired, func.coalesce(Job.closed_at, observed_at)), else_=None),
+                closed_reason=case((expired, "expired"), else_=None),
+                listed_at=func.coalesce(Job.published_at, Job.first_seen_at),
                 last_seen_at=func.greatest(Job.last_seen_at, observed_at),
                 last_verified_at=observed_at,
                 updated_at=observed_at,
@@ -405,6 +472,16 @@ def write_batch(
             .execution_options(synchronize_session=False)
         )
     return result
+
+
+def _expired_at(candidate: JobCandidate, observed_at: datetime) -> datetime | None:
+    if candidate.closes_at is not None and candidate.closes_at < observed_at:
+        return observed_at
+    return None
+
+
+def _initial_status(candidate: JobCandidate, observed_at: datetime) -> str:
+    return "closed" if _expired_at(candidate, observed_at) else "open"
 
 
 def _listing_row(

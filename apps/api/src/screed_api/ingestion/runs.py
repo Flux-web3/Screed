@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from screed_api.ingestion.persistence import BatchResult, Rejection
-from screed_api.models import Source, SourceRun, SourceRunRejection
+from screed_api.models import JobSource, Source, SourceRun, SourceRunRejection
 
 MAX_SUMMARY_LENGTH = 1000
 FAILING_AFTER_CONSECUTIVE_FAILURES = 3
@@ -154,13 +154,38 @@ def finish_run(
     error_code: str | None = None,
     error_summary: str | None = None,
     new_sync_state: dict[str, Any] | None = None,
-) -> None:
+    mark_missing: bool = False,
+) -> int:
+    """Finish a run; returns how many listings were newly marked missing.
+
+    ``mark_missing`` is only valid for a fully successful run of a
+    full-snapshot source: listings that run did not return are marked
+    ``missing_since`` (they are never deleted; lifecycle decides what follows).
+    """
+    if mark_missing and status != "succeeded":
+        raise ValueError("listings can only be marked missing after a successful run")
     if status not in ("succeeded", "partial", "failed"):
         raise ValueError(f"invalid terminal status {status!r}")
+    missing = 0
+    if mark_missing:
+        missing = (
+            session.execute(
+                update(JobSource)
+                .where(
+                    JobSource.source_id == source_id,
+                    JobSource.missing_since.is_(None),
+                    JobSource.last_source_run_id.is_distinct_from(run_id),
+                )
+                .values(missing_since=now, updated_at=now)
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            or 0
+        )
     session.execute(
         update(SourceRun)
         .where(SourceRun.id == run_id, SourceRun.status == "running")
         .values(
+            missing_count=missing,
             status=status,
             finished_at=now,
             heartbeat_at=now,
@@ -194,6 +219,7 @@ def finish_run(
         .values(**source_values)
         .execution_options(synchronize_session=False)
     )
+    return missing
 
 
 def _failure_health(failures: Any) -> Any:

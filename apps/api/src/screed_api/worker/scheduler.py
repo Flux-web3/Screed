@@ -1,0 +1,270 @@
+"""Durable task scheduling for the background worker.
+
+Schedules live in ``scheduled_tasks``. A worker claims a due task by taking a
+time-limited lease (``FOR UPDATE SKIP LOCKED`` so concurrent workers never
+claim the same task). If a worker dies, its lease expires and the task becomes
+claimable again; the orphaned ``task_runs`` row is closed as ``failed``.
+
+Retry policy: a failed task is retried after ``base * 2**(failures-1)`` seconds
+(capped, never later than its normal interval) with up to 10% jitter.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from screed_api.models import ScheduledTask, TaskRun, WorkerHeartbeat
+
+MAX_ERROR_LENGTH = 1000
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    task_key: str
+    task_type: str
+    interval_seconds: int
+    params: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ClaimedTask:
+    id: UUID
+    task_key: str
+    task_type: str
+    params: dict[str, Any]
+    interval_seconds: int
+    consecutive_failures: int
+    run_id: UUID
+
+    @property
+    def attempt(self) -> int:
+        return self.consecutive_failures + 1
+
+
+def _truncate(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value if len(value) <= MAX_ERROR_LENGTH else value[: MAX_ERROR_LENGTH - 3] + "..."
+
+
+def sync_schedules(session: Session, specs: list[TaskSpec], now: datetime) -> dict[str, int]:
+    """Upsert desired schedules; disable (never delete) schedules no longer desired.
+
+    Existing ``next_run_at``, leases and history are preserved; a schedule that
+    was disabled by sync and is desired again is re-enabled.
+    """
+    desired = {spec.task_key for spec in specs}
+    for spec in specs:
+        statement = pg_insert(ScheduledTask).values(
+            task_key=spec.task_key,
+            task_type=spec.task_type,
+            interval_seconds=spec.interval_seconds,
+            params=spec.params,
+            enabled=True,
+            next_run_at=now,
+        )
+        session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[ScheduledTask.task_key],
+                set_={
+                    "task_type": statement.excluded.task_type,
+                    "interval_seconds": statement.excluded.interval_seconds,
+                    "params": statement.excluded.params,
+                    "enabled": True,
+                    "updated_at": now,
+                },
+            )
+        )
+    disabled = (
+        session.execute(
+            update(ScheduledTask)
+            .where(ScheduledTask.task_key.not_in(desired), ScheduledTask.enabled.is_(True))
+            .values(enabled=False, updated_at=now)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        or 0
+    )
+    return {"desired": len(desired), "disabled": disabled}
+
+
+def claim_next(
+    session: Session, *, worker_id: str, now: datetime, lease: timedelta
+) -> ClaimedTask | None:
+    """Atomically lease the most overdue task, or return ``None``."""
+    row = session.execute(
+        text(
+            """
+            UPDATE scheduled_tasks AS t
+               SET lease_owner = :worker_id,
+                   lease_expires_at = :lease_until,
+                   last_started_at = :now,
+                   updated_at = :now
+             WHERE t.id = (
+                   SELECT id FROM scheduled_tasks
+                    WHERE enabled
+                      AND next_run_at <= :now
+                      AND (lease_expires_at IS NULL OR lease_expires_at < :now)
+                    ORDER BY next_run_at, task_key
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+         RETURNING t.id, t.task_key, t.task_type, t.params, t.interval_seconds,
+                   t.consecutive_failures, t.lease_owner
+            """
+        ),
+        {"worker_id": worker_id, "now": now, "lease_until": now + lease},
+    ).one_or_none()
+    if row is None:
+        return None
+    task_id, task_key, task_type, params, interval, failures, _ = row
+    # A previous holder whose lease expired left its run open: close it.
+    session.execute(
+        update(TaskRun)
+        .where(TaskRun.task_key == task_key, TaskRun.status == "running")
+        .values(status="failed", finished_at=now, error="lease expired before completion")
+        .execution_options(synchronize_session=False)
+    )
+    run_id = session.execute(
+        insert(TaskRun)
+        .values(
+            task_key=task_key,
+            task_type=task_type,
+            worker_id=worker_id,
+            attempt=failures + 1,
+            status="running",
+            started_at=now,
+        )
+        .returning(TaskRun.id)
+    ).scalar_one()
+    return ClaimedTask(task_id, task_key, task_type, dict(params or {}), interval, failures, run_id)
+
+
+def retry_delay(failures: int, interval: int, base: int, cap: int, rng: random.Random) -> float:
+    delay = min(cap, interval, base * (2 ** max(0, failures - 1)))
+    return delay + rng.uniform(0, delay * 0.1)
+
+
+def complete(
+    session: Session,
+    task: ClaimedTask,
+    *,
+    worker_id: str,
+    status: str,
+    now: datetime,
+    started_at: datetime,
+    details: dict[str, Any] | None = None,
+    error: str | None = None,
+    retry_base_seconds: int = 60,
+    retry_cap_seconds: int = 3600,
+    rng: random.Random | None = None,
+) -> datetime:
+    """Record the outcome, release the lease and schedule the next run."""
+    if status not in ("succeeded", "failed", "skipped"):
+        raise ValueError(f"invalid task status {status!r}")
+    rng = rng or random.Random()
+    if status == "failed":
+        failures = task.consecutive_failures + 1
+        delay = retry_delay(
+            failures, task.interval_seconds, retry_base_seconds, retry_cap_seconds, rng
+        )
+    else:
+        failures = 0
+        delay = task.interval_seconds + rng.uniform(0, min(60.0, task.interval_seconds * 0.05))
+    next_run = now + timedelta(seconds=delay)
+    session.execute(
+        update(ScheduledTask)
+        .where(ScheduledTask.id == task.id, ScheduledTask.lease_owner == worker_id)
+        .values(
+            lease_owner=None,
+            lease_expires_at=None,
+            last_finished_at=now,
+            last_status=status,
+            last_error=_truncate(error),
+            consecutive_failures=failures,
+            next_run_at=next_run,
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    session.execute(
+        update(TaskRun)
+        .where(TaskRun.id == task.run_id)
+        .values(
+            status=status,
+            finished_at=now,
+            duration_ms=max(0, int((now - started_at).total_seconds() * 1000)),
+            error=_truncate(error),
+            details=details or {},
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return next_run
+
+
+def next_due_at(session: Session) -> datetime | None:
+    """Earliest moment any enabled task becomes claimable."""
+    return session.scalar(
+        select(
+            func.min(
+                func.greatest(
+                    ScheduledTask.next_run_at,
+                    func.coalesce(ScheduledTask.lease_expires_at, ScheduledTask.next_run_at),
+                )
+            )
+        ).where(ScheduledTask.enabled.is_(True))
+    )
+
+
+def record_heartbeat(
+    session: Session,
+    *,
+    worker_id: str,
+    now: datetime,
+    hostname: str | None = None,
+    version: str | None = None,
+    current_task: str | None = None,
+    succeeded: int = 0,
+    failed: int = 0,
+    starting: bool = False,
+    stopping: bool = False,
+) -> None:
+    statement = pg_insert(WorkerHeartbeat).values(
+        worker_id=worker_id,
+        hostname=hostname,
+        version=version,
+        started_at=now,
+        last_seen_at=now,
+        current_task=current_task,
+        tasks_succeeded=succeeded,
+        tasks_failed=failed,
+        stopped_at=now if stopping else None,
+    )
+    values: dict[str, Any] = {
+        "last_seen_at": now,
+        "current_task": current_task,
+        "tasks_succeeded": WorkerHeartbeat.tasks_succeeded + succeeded,
+        "tasks_failed": WorkerHeartbeat.tasks_failed + failed,
+    }
+    if starting:
+        values.update(started_at=now, stopped_at=None, hostname=hostname, version=version)
+    if stopping:
+        values["stopped_at"] = now
+    session.execute(statement.on_conflict_do_update(index_elements=["worker_id"], set_=values))
+
+
+def prune_history(session: Session, *, now: datetime, keep: timedelta) -> int:
+    return (
+        session.execute(
+            delete(TaskRun)
+            .where(TaskRun.started_at < now - keep, TaskRun.status != "running")
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        or 0
+    )
