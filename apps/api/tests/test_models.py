@@ -1,7 +1,7 @@
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-import pytest
 
 from screed_api.db.base import Base
 from screed_api.models import Company, Job, JobSource, Source
