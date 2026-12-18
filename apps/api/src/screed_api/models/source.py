@@ -37,7 +37,7 @@ class Source(Base):
     display_name: Mapped[str] = mapped_column(String(180), nullable=False)
     base_url: Mapped[str | None] = mapped_column(String(2048))
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
-    rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
+    rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30, server_default="30", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
