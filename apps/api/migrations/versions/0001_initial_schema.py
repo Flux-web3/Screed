@@ -4,7 +4,7 @@ Revision ID: 0001_initial_schema
 Revises:
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
