@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from screed_api.api.deps import AdminDep, DbDep
+from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit
+from screed_api.auth import service as auth_service
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.models import (
     Company,
@@ -235,3 +237,20 @@ def admin_quality(db: DbDep) -> dict[str, Any]:
         "flags": {flag: n for flag, n in flags},
         "unclassified": db.scalar(select(func.count()).where(Job.classifier_version.is_(None))),
     }
+
+
+class AccountStatusChange(BaseModel):
+    status: Literal["active", "disabled"]
+
+
+@router.post(
+    "/users/{user_id}/status",
+    summary="Disable or re-enable an account (revokes sessions on disable)",
+)
+def admin_set_account_status(
+    user_id: UUID, body: AccountStatusChange, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    if not auth_service.set_account_status(db, user_id=user_id, status=body.status, now=now):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    commit(db, settings)
+    return {"user_id": str(user_id), "status": body.status}

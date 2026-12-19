@@ -430,6 +430,7 @@ def write_batch(
                     if _expired_at(item.candidate, observed_at)
                     else None,
                     "status_changed_at": observed_at,
+                    "content_changed_at": observed_at,
                     "first_seen_at": observed_at,
                     "last_seen_at": observed_at,
                     "last_verified_at": observed_at,
@@ -448,6 +449,7 @@ def write_batch(
     if job_content_updates:
         for row in job_content_updates:
             row["updated_at"] = observed_at
+            row["content_changed_at"] = observed_at
         session.execute(update(Job), job_content_updates)
     if touched_jobs:
         # Seen again from a source that lists it now: verifiably open, unless
@@ -461,6 +463,9 @@ def write_batch(
                 status=new_status,
                 status_changed_at=case(
                     (Job.status != new_status, observed_at), else_=Job.status_changed_at
+                ),
+                content_changed_at=case(
+                    (Job.status != new_status, observed_at), else_=Job.content_changed_at
                 ),
                 closed_at=case((expired, func.coalesce(Job.closed_at, observed_at)), else_=None),
                 closed_reason=case((expired, "expired"), else_=None),

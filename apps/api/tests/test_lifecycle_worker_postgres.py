@@ -342,12 +342,13 @@ def schedules(factory) -> dict[str, ScheduledTask]:  # noqa: ANN001
 def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None:
     clock = MutableClock(T0)
     worker = make_worker(pg_session_factory, clock)
-    assert worker.start() == {"desired": 6, "disabled": 0}
+    assert worker.start() == {"desired": 7, "disabled": 0}
     tick = worker.run_due()
     assert sorted(r["task_key"] for r in tick.ran) == [
         "ingest:fixture_board_a",
         "ingest:fixture_board_b",
         "maintenance:lifecycle",
+        "maintenance:matching",
         "maintenance:prune",
         "maintenance:reclassify",
         "maintenance:recover_runs",
@@ -360,8 +361,8 @@ def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None
     with pg_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(Job)) == 12
         beat = session.get(WorkerHeartbeat, "w-test")
-        assert (beat.tasks_succeeded, beat.tasks_failed, beat.current_task) == (6, 0, None)
-        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 6
+        assert (beat.tasks_succeeded, beat.tasks_failed, beat.current_task) == (7, 0, None)
+        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 7
 
     clock.advance(minutes=62)
     again = {r["task_key"] for r in worker.run_due().ran}
@@ -369,6 +370,7 @@ def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None
         "ingest:fixture_board_a",
         "ingest:fixture_board_b",
         "maintenance:lifecycle",
+        "maintenance:matching",
         "maintenance:recover_runs",  # hourly; reclassify (6h) and prune (24h) are not due
     }
     worker.shutdown()
@@ -521,9 +523,9 @@ def test_schedules_follow_source_authorization_and_environment(pg_session_factor
         sync_schedules(session, plan_schedules(registry, settings()), T0)
     with pg_session_factory() as session, session.begin():
         result = sync_schedules(session, plan_schedules(registry, production), T0)
-    assert result == {"desired": 4, "disabled": 2}
+    assert result == {"desired": 5, "disabled": 2}
     tasks = schedules(pg_session_factory)
-    assert len(tasks) == 6 and not tasks["ingest:fixture_board_a"].enabled
+    assert len(tasks) == 7 and not tasks["ingest:fixture_board_a"].enabled
 
 
 def test_recover_runs_and_prune_tasks(pg_session_factory) -> None:

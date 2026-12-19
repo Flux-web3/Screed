@@ -69,9 +69,12 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `maintenance:lifecycle` | 60 min | `WORKER_LIFECYCLE_INTERVAL_MINUTES` | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21). |
 | `maintenance:reclassify` | 6 h | `WORKER_RECLASSIFY_INTERVAL_MINUTES` | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500. |
 | `maintenance:recover_runs` | max(1 h, stale-run threshold) | — | Mark ingestion runs without a recent heartbeat `failed/abandoned`. |
-| `maintenance:prune` | 24 h | `WORKER_HISTORY_RETENTION_DAYS`=30 | Delete old `task_runs` and old runs' rejection samples. Never catalogue rows. |
+| `maintenance:prune` | 24 h | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows. |
+| `maintenance:matching` | 60 min | `MATCH_REFRESH_INTERVAL_MINUTES` | Recalculate stored matches for due preference profiles (Batch 3). |
 
 Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
+
+`maintenance:matching` (every `MATCH_REFRESH_INTERVAL_MINUTES`, default 60) recalculates up to `MATCH_MAX_PROFILES_PER_RUN` (200) due preference profiles, one short transaction each: incremental (only jobs changed since the last run) unless the criteria or scoring model changed, it was never calculated, or the last full run is over 24 h old. A failing profile is counted in the task details and retried next run without blocking others. `maintenance:prune` also deletes expired/revoked sessions and used tokens (7-day grace) and audit events older than `SECURITY_AUDIT_RETENTION_DAYS`.
 
 ### Neon idle behaviour
 The worker never polls on a fixed short interval. After each pass it sleeps until the next due task (at most `WORKER_MAX_SLEEP_SECONDS`, default 3600) and closes its pooled connections before sleeping, so with hourly schedules Neon can suspend between passes. Shorter intervals keep compute awake longer — measure before tightening.
@@ -87,6 +90,13 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 | `GET /v1/admin/runs/{id}/rejections` | Recorded rejection samples with reason codes. |
 | `GET /v1/admin/worker` | Schedules, recent task runs and worker heartbeats. |
 | `GET /v1/admin/jobs/quality` | Quality-score buckets, quality-flag counts and the number of jobs not yet classified by the current version. |
+
+### Accounts (Batch 3)
+- Disable or re-enable an account (revokes its sessions on disable):
+  `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status`
+- No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
+- Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
+- Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`
 
 ### Useful worker queries
 ```sql

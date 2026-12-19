@@ -1,0 +1,139 @@
+"""/v1/me/saved-jobs — the authenticated user's bookmarks.
+
+Saving is idempotent (``PUT``); unsaving keeps the row as history and saving
+again reactivates it with a new ``saved_at``. Closed jobs stay in the list with
+their status. Synthetic fixture jobs cannot be saved where fixtures are not
+allowed (production), and are hidden from the list there.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import Response
+from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from screed_api.api.account_schemas import SavedJobOut, SavedJobPage
+from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.api.jobs import summary_fields
+from screed_api.api.schemas import JobSummary
+from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
+from screed_api.models import Company, Job, SavedJob
+
+router = APIRouter(prefix="/v1/me/saved-jobs", tags=["saved jobs"])
+
+_SORT = "saved"
+
+
+def _visible_job(db: DbDep, job_id: UUID, fixtures_allowed: bool) -> Job:
+    job = db.get(Job, job_id)
+    if job is None or (job.is_synthetic and not fixtures_allowed):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return job
+
+
+def _saved_statement(user_id: UUID, fixtures_allowed: bool) -> Any:
+    statement = (
+        select(*LIST_COLUMNS, SavedJob.saved_at, SavedJob.id.label("saved_id"))
+        .join(Job, Job.id == SavedJob.job_id)
+        .outerjoin(Company, Company.id == Job.company_id)
+        .where(SavedJob.user_id == user_id, SavedJob.unsaved_at.is_(None))
+    )
+    if not fixtures_allowed:
+        statement = statement.where(Job.is_synthetic.is_(False))
+    return statement
+
+
+def _out(row: Any) -> SavedJobOut:
+    return SavedJobOut(
+        job=JobSummary(**summary_fields(row, row.company_name)), saved_at=row.saved_at
+    )
+
+
+@router.get("", response_model=SavedJobPage, summary="List saved jobs, newest first")
+def list_saved_jobs(
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[str | None, Query(max_length=500)] = None,
+) -> SavedJobPage:
+    statement = _saved_statement(principal.user_id, settings.fixture_sources_allowed)
+    if cursor:
+        try:
+            payload = decode_cursor(cursor, _SORT)  # type: ignore[arg-type]
+            after_at = datetime.fromisoformat(payload["t"])
+            after_id = UUID(payload["i"])
+        except (InvalidCursor, KeyError, TypeError, ValueError):
+            raise HTTPException(422, "Invalid cursor") from None
+        statement = statement.where(
+            or_(
+                SavedJob.saved_at < after_at,
+                and_(SavedJob.saved_at == after_at, SavedJob.id < after_id),
+            )
+        )
+    rows = db.execute(
+        statement.order_by(SavedJob.saved_at.desc(), SavedJob.id.desc()).limit(limit + 1)
+    ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        rows = rows[:limit]
+        last = rows[-1]
+        next_cursor = encode_cursor(
+            {"s": _SORT, "t": last.saved_at.isoformat(), "i": str(last.saved_id)}
+        )
+    return SavedJobPage(items=[_out(row) for row in rows], next_cursor=next_cursor, limit=limit)
+
+
+@router.get("/{job_id}", response_model=SavedJobOut, summary="One saved job")
+def get_saved_job(
+    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep
+) -> SavedJobOut:
+    row = db.execute(
+        _saved_statement(principal.user_id, settings.fixture_sources_allowed).where(
+            SavedJob.job_id == job_id
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved job not found")
+    return _out(row)
+
+
+@router.put("/{job_id}", response_model=SavedJobOut, summary="Save a job (idempotent)")
+def save_job(
+    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> SavedJobOut:
+    _visible_job(db, job_id, settings.fixture_sources_allowed)
+    statement = pg_insert(SavedJob).values(
+        user_id=principal.user_id, job_id=job_id, saved_at=now, unsaved_at=None
+    )
+    # Concurrency-safe: the unique constraint decides. An active save keeps its
+    # original timestamp; a previously unsaved row is reactivated.
+    db.execute(
+        statement.on_conflict_do_update(
+            constraint="uq_saved_jobs_user_job",
+            set_={"saved_at": now, "unsaved_at": None},
+            where=SavedJob.unsaved_at.is_not(None),
+        )
+    )
+    commit(db, settings)
+    return get_saved_job(job_id, principal, db, settings)
+
+
+@router.delete(
+    "/{job_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Unsave a job (idempotent)"
+)
+def unsave_job(
+    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Response:
+    saved = db.scalar(
+        select(SavedJob).where(SavedJob.user_id == principal.user_id, SavedJob.job_id == job_id)
+    )
+    if saved is not None and saved.unsaved_at is None:
+        saved.unsaved_at = now
+        commit(db, settings)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -63,7 +63,7 @@ def _salary(row: Any) -> Salary | None:
     )
 
 
-def _summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
+def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
     return {
         "id": row.id,
         "title": row.title,
@@ -160,7 +160,7 @@ def search_jobs(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     rows = db.execute(statement).all()
     return JobPage(
-        items=[JobSummary(**_summary_fields(r, r.company_name)) for r in rows[:limit]],
+        items=[JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]],
         next_cursor=next_cursor(rows, params, effective_sort, offset),
         sort=effective_sort,
         limit=limit,
@@ -205,7 +205,7 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         if listing.missing_since is None and (apply_url is None or is_primary):
             apply_url = listing.original_url
     return JobDetail(
-        **_summary_fields(job, company_name),
+        **summary_fields(job, company_name),
         description=job.description,
         responsibilities=list(job.responsibilities or []),
         required_qualifications=list(job.required_qualifications or []),

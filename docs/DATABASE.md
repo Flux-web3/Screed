@@ -5,13 +5,14 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0003_intelligence_search_worker`)
+## Implemented schema (Alembic head: `0004_accounts_prefs_matching`)
 
 | Revision | Tables / changes |
 |---|---|
 | `0001_initial_schema` (Build 1) | `companies`, `sources`, `source_runs`, `jobs`, `job_sources` with constraints and indexes. |
 | `0002_ingestion_framework` (Build 2, additive) | `sources`: `source_kind`, `authorization_status`, `policy` (JSONB), `sync_state` (JSONB), `health_status`, `consecutive_failures`, `last_run_started_at`, `last_success_at`, `last_failure_at`, `last_error_summary`. `source_runs`: `trigger`, `heartbeat_at`, `error_code`, `last_cursor`, counters (`inserted`, `updated`, `unchanged`, `merged`, `duplicate`, `pages_fetched`, `retry`, `rate_limit_wait_ms`), partial unique index `uq_source_runs_one_running_per_source`. New `source_run_rejections`. `jobs.primary_source_id` + `ix_jobs_canonical_url`. `job_sources`: `url_is_job_specific`, `last_source_run_id`, `source_metadata` (JSONB), `raw_payload` (JSONB, only when source policy permits), `updated_at`, `ix_job_sources_canonical_url`. |
 | `0003_intelligence_search_worker` (Batch 2, additive) | `jobs`: lifecycle (`listed_at` NOT NULL, `closes_at`, `closed_reason` ∈ expired/delisted/unverified, `status_changed_at`), `is_synthetic`, enrichment (`job_function`, JSON `skills`, `responsibilities`, `required_qualifications`, `preferred_qualifications`, `quality_flags`, `field_provenance`, `quality_score` 0–100, `classifier_version`), `salary_annual_min/max` NUMERIC(16,2), generated `search_vector` tsvector. Indexes: `ix_jobs_status_listed_at (status, listed_at, id)`, `job_function`, `seniority`, `(salary_currency, salary_annual_max)`, `closes_at`, `classifier_version`, GIN `skills`, GIN `search_vector`, trigram GIN `location_text` (`pg_trgm` extension). `job_sources.missing_since`; `source_runs.missing_count`. New tables `scheduled_tasks`, `task_runs`, `worker_heartbeats`. Backfill: `listed_at = coalesce(published_at, first_seen_at)`; `is_synthetic` from the primary source's kind. |
+| `0004_accounts_prefs_matching` (Batch 3, additive) | `jobs.content_changed_at` (NOT NULL, backfilled from `updated_at`, indexed): bumped only by material content, enrichment or status changes. New tables: `users` (status), `user_identities` (unique `(provider, provider_subject)`; partial unique one identity per provider per user except `oauth`), `user_credentials` (PK `user_id`; Argon2id hash, failure counter, lock), `auth_sessions` (unique `token_hash`, expiry, revocation), `auth_tokens` (one-time verification/reset digests), `security_audit_events` (`user_id` ON DELETE SET NULL), `user_profiles` (PK `user_id`), `preference_profiles` (JSONB `criteria`/`notifications`, `version`, `fingerprint`, matching watermarks; unique `(user_id, name)`, partial unique one default per user), `saved_jobs` (unique `(user_id, job_id)`, soft unsave, partial index on active saves; `job_id` ON DELETE RESTRICT), `job_matches` (unique `(preference_id, job_id)`, score 0–100 check, category check, `model_version`, `preference_fingerprint`, `job_version`, JSONB explanation, `previous_score`/`score_changed_at`; index `(preference_id, score, job_id)`). All user-owned tables cascade from `users`. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -28,6 +29,12 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 - Only the list columns needed for a result card are selected.
 - Each API request sets `statement_timeout` transaction-locally.
 
+### Account and matching query patterns (Batch 3)
+- Session lookup is one indexed query on `auth_sessions.token_hash` joined to `users`; `last_used_at` is written at most every 5 minutes per session.
+- Saved jobs and recommendations use keyset pagination (`(saved_at, id)`, `(score, job_id)` / `(first_matched_at, job_id)`) joined to `jobs`/`companies` for card columns in a single query (no N+1).
+- Recalculation reads candidates in one query (open/possibly-stale jobs listed within `MATCH_CANDIDATE_WINDOW_DAYS`, at most `MATCH_MAX_CANDIDATES`), scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
+- Downgrading 0004 drops all account tables (account data is lost by design) and `jobs.content_changed_at`; catalogue data is preserved (verified in CI).
+
 ### Worker state
 `scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. Catalogue rows (jobs, listings, companies, source runs) are never pruned.
 
@@ -43,8 +50,9 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 | Entity | Purpose |
 |---|---|
 | source_run_rejections | Bounded sample of rejected candidates with reason codes (implemented) |
-| users | Internal user identity and auth-provider mapping |
-| user_preferences | Candidate and notification preferences |
+| users, user_identities, user_credentials, auth_sessions, auth_tokens, security_audit_events | Accounts, identities, sessions and audit trail (implemented, Batch 3) |
+| user_profiles, preference_profiles | Profile and preference profiles incl. stored notification settings (implemented, Batch 3) |
+| job_matches | Stored, versioned match results (implemented, Batch 3) |
 | companies | Normalized employer identity |
 | sources | Registered job providers/connectors |
 | source_runs | Connector execution history and counts |
@@ -52,7 +60,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 | job_sources | Original source records and provenance |
 | job_history | Material changes to a job |
 | saved_searches | User-owned search and alert rules |
-| saved_jobs | User bookmarks |
+| saved_jobs | User bookmarks (implemented, Batch 3) |
 | applications | User-managed application pipeline |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |

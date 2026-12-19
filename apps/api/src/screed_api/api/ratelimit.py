@@ -29,9 +29,18 @@ MAX_TRACKED_CLIENTS = 10_000
 
 
 class TokenBucketLimiter:
-    def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic) -> None:
+    """``per_minute`` requests per ``period_seconds`` (default one minute), with
+    bursts up to the same number."""
+
+    def __init__(
+        self,
+        per_minute: int,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        period_seconds: float = 60.0,
+    ) -> None:
         self.capacity = float(per_minute)
-        self.refill_per_second = per_minute / 60.0
+        self.refill_per_second = per_minute / period_seconds
         self.clock = clock
         self._buckets: dict[str, tuple[float, float]] = {}
         self._lock = Lock()
@@ -66,6 +75,18 @@ class TokenBucketLimiter:
         return len(self._buckets)
 
 
+def client_ip(request: Request, trust_proxy: bool) -> str:
+    if trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.rsplit(",", 1)[-1].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def retry_after(wait_seconds: float) -> str:
+    return str(max(1, math.ceil(wait_seconds)))
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, limiter: TokenBucketLimiter, trust_proxy: bool, prefix: str = "/v1"):  # noqa: ANN001
         super().__init__(app)
@@ -74,11 +95,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.prefix = prefix
 
     def client_key(self, request: Request) -> str:
-        if self.trust_proxy:
-            forwarded = request.headers.get("x-forwarded-for")
-            if forwarded:
-                return forwarded.rsplit(",", 1)[-1].strip()
-        return request.client.host if request.client else "unknown"
+        return client_ip(request, self.trust_proxy)
 
     async def dispatch(self, request: Request, call_next) -> Response:  # noqa: ANN001
         if not request.url.path.startswith(self.prefix):
@@ -88,6 +105,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 {"detail": "Too many requests"},
                 status_code=429,
-                headers={"Retry-After": str(max(1, math.ceil(wait)))},
+                headers={"Retry-After": retry_after(wait)},
             )
         return await call_next(request)
