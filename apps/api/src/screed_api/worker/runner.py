@@ -26,6 +26,7 @@ from screed_api import __version__
 from screed_api.config import Settings
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry
+from screed_api.telegram.client import TelegramClient
 from screed_api.worker.scheduler import (
     ClaimedTask,
     claim_next,
@@ -64,6 +65,7 @@ class Worker:
         pipeline_factory: Callable[[], IngestionPipeline] | None = None,
         release_connections: Callable[[], None] | None = None,
         rng: random.Random | None = None,
+        telegram_factory: Callable[[], TelegramClient | None] | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.settings = settings
@@ -80,6 +82,8 @@ class Worker:
             now=self.now,
             pipeline_factory=pipeline_factory
             or (lambda: IngestionPipeline(session_factory, settings, now=self.now)),
+            worker_id=self.worker_id,
+            telegram_factory=telegram_factory,
         )
 
     # -- lifecycle ---------------------------------------------------------

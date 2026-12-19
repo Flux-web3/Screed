@@ -18,7 +18,13 @@ from screed_api.matching.engine import (
     evaluate,
     title_similarity,
 )
-from screed_api.preferences import Criteria, NotificationSettings, fingerprint, load_criteria
+from screed_api.preferences import (
+    AlertSettingsUpdate,
+    Criteria,
+    NotificationSettings,
+    fingerprint,
+    load_criteria,
+)
 
 NOW = datetime(2026, 12, 1, 12, tzinfo=UTC)
 
@@ -408,28 +414,42 @@ def test_preferred_skills_that_are_required_are_dropped() -> None:
 @pytest.mark.parametrize(
     "values",
     [
-        {"enabled": True},
+        {"enabled": None},
         {"quiet_hours_start": "22:00"},
-        {"quiet_hours_start": "22:00", "quiet_hours_end": "07:00"},
-        {"quiet_hours_start": "25:00", "quiet_hours_end": "07:00", "timezone": "UTC"},
+        {"quiet_hours_start": "22:00", "quiet_hours_end": None},
+        {"quiet_hours_start": "22:00", "quiet_hours_end": "22:00"},
+        {"quiet_hours_start": "25:00", "quiet_hours_end": "07:00"},
         {"timezone": "Mars/Olympus"},
         {"timezone": "../../etc/passwd"},
         {"min_score": 101},
+        {"max_per_day": 0},
+        {"frequency": "hourly"},
+        {"unknown": 1},
     ],
 )
-def test_invalid_notification_settings(values: dict[str, Any]) -> None:
+def test_invalid_alert_settings(values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
-        NotificationSettings(**values)
+        AlertSettingsUpdate(**values)
 
 
-def test_notifications_are_off_by_default_without_an_invented_frequency() -> None:
-    settings = NotificationSettings()
-    assert (settings.enabled, settings.frequency) == (False, None)
-    ok = NotificationSettings(
-        enabled=True,
-        frequency="daily",
-        quiet_hours_start="22:00",
-        quiet_hours_end="07:00",
-        timezone="Africa/Lagos",
+def test_alert_settings_accept_a_partial_update() -> None:
+    update = AlertSettingsUpdate(
+        enabled=True, quiet_hours_start="22:00", quiet_hours_end="07:00", timezone="Africa/Lagos"
     )
-    assert ok.enabled
+    assert update.model_fields_set == {
+        "enabled",
+        "quiet_hours_start",
+        "quiet_hours_end",
+        "timezone",
+    }
+    cleared = AlertSettingsUpdate(quiet_hours_start=None, quiet_hours_end=None)
+    assert cleared.quiet_hours_start is None
+
+
+def test_profile_alert_settings() -> None:
+    settings = NotificationSettings()
+    assert (settings.include_in_alerts, settings.min_score) == (True, None)
+    with pytest.raises(ValidationError):
+        NotificationSettings(frequency="daily")  # delivery settings are account-level
+    with pytest.raises(ValidationError):
+        NotificationSettings(min_score=101)

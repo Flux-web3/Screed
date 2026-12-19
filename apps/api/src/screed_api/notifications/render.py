@@ -1,0 +1,246 @@
+"""Telegram message templates (HTML parse mode).
+
+Every dynamic value is passed through ``html.escape``; only the fixed tags
+``<b>``, ``<i>`` and ``<a href>`` are produced, with http(s) URLs only. Missing
+values are omitted, never shown as if known. Messages are kept within
+Telegram's 4096-character limit (``chunk`` splits on line boundaries).
+"""
+
+from __future__ import annotations
+
+import html
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from screed_api.telegram.client import MAX_MESSAGE_LENGTH
+
+TEMPLATE_VERSION = "tg-alert-1"
+MAX_TITLE = 200
+MAX_EXPLANATION_ITEMS = 2
+MAX_DIGEST_ITEMS = 10
+
+WORK_MODES = {"remote": "Remote", "hybrid": "Hybrid", "on_site": "On-site"}
+PERIODS = {"year": "year", "month": "month", "week": "week", "day": "day", "hour": "hour"}
+
+
+@dataclass(frozen=True)
+class JobCard:
+    id: UUID
+    title: str
+    company: str | None = None
+    location_text: str | None = None
+    city: str | None = None
+    country_code: str | None = None
+    work_mode: str | None = None
+    employment_type: str | None = None
+    salary_min: Decimal | None = None
+    salary_max: Decimal | None = None
+    salary_currency: str | None = None
+    salary_period: str | None = None
+    published_at: datetime | None = None
+    apply_url: str | None = None
+    status: str = "open"
+
+
+@dataclass(frozen=True)
+class AlertItem:
+    job: JobCard
+    score: int
+    category: str
+    matched: tuple[str, ...] = ()
+    kind: str = "new_match"
+
+
+@dataclass
+class OutboundMessage:
+    text: str
+    reply_markup: dict[str, Any] | None = None
+    #: Notification ids this message delivers (alerts and digests).
+    notification_ids: list[UUID] = field(default_factory=list)
+
+
+def esc(value: object) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def safe_url(url: str | None) -> str | None:
+    if not url or len(url) > 2048:
+        return None
+    lowered = url.lower()
+    if not (lowered.startswith("https://") or lowered.startswith("http://")):
+        return None
+    return url
+
+
+def _amount(value: Decimal) -> str:
+    whole = value.to_integral_value() if value == value.to_integral_value() else value
+    return f"{whole:,}"
+
+
+def salary_text(job: JobCard) -> str | None:
+    if not job.salary_currency or (job.salary_min is None and job.salary_max is None):
+        return None
+    currency = job.salary_currency.upper()
+    if (
+        job.salary_min is not None
+        and job.salary_max is not None
+        and job.salary_min != job.salary_max
+    ):
+        amount = f"{_amount(job.salary_min)}–{_amount(job.salary_max)}"
+    elif job.salary_min is not None:
+        amount = (
+            _amount(job.salary_min)
+            if job.salary_max is not None
+            else f"from {_amount(job.salary_min)}"
+        )
+    else:
+        assert job.salary_max is not None
+        amount = f"up to {_amount(job.salary_max)}"
+    period = PERIODS.get(job.salary_period or "")
+    return f"{currency} {amount}" + (f" / {period}" if period else "")
+
+
+def location_text(job: JobCard) -> str | None:
+    if job.location_text:
+        return job.location_text
+    parts = [p for p in (job.city, job.country_code) if p]
+    return ", ".join(parts) or None
+
+
+def _facts(job: JobCard) -> list[str]:
+    lines = []
+    if job.company:
+        lines.append(f"🏢 {esc(job.company)}")
+    place = location_text(job)
+    arrangement = WORK_MODES.get(job.work_mode or "")
+    if place or arrangement:
+        lines.append("📍 " + " · ".join(esc(p) for p in (place, arrangement) if p))
+    if job.employment_type:
+        lines.append(f"🕒 {esc(job.employment_type.replace('_', '-').capitalize())}")
+    salary = salary_text(job)
+    if salary:
+        lines.append(f"💰 {esc(salary)}")
+    if job.published_at:
+        lines.append(f"🗓 Published {job.published_at.strftime('%d %b %Y')}")
+    return lines
+
+
+def _title(job: JobCard) -> str:
+    return esc(job.title[:MAX_TITLE])
+
+
+def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> dict[str, Any]:
+    rows: list[list[dict[str, str]]] = []
+    first: list[dict[str, str]] = []
+    apply = safe_url(job.apply_url)
+    if apply:
+        first.append({"text": "Apply", "url": apply})
+    first.append({"text": "Why this match?", "callback_data": f"why:{job.id}"})
+    rows.append(first)
+    second = [{"text": "Saved ✓" if saved else "Save", "callback_data": f"save:{job.id}"}]
+    if web_url:
+        second.append({"text": "View on SCREED", "url": f"{web_url.rstrip('/')}/jobs/{job.id}"})
+    rows.append(second)
+    return {"inline_keyboard": rows}
+
+
+def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
+    heading = "🔁 Reopened job" if item.kind == "job_reopened" else "🆕 New job match"
+    lines = [f"<b>{heading} · {item.score}/100</b>", "", f"<b>{_title(item.job)}</b>"]
+    lines += _facts(item.job)
+    reasons = [esc(r) for r in item.matched[:MAX_EXPLANATION_ITEMS]]
+    if reasons:
+        lines += ["", "<i>Why: " + "; ".join(reasons) + "</i>"]
+    text = "\n".join(lines)
+    return OutboundMessage(
+        text=_truncate(text), reply_markup=job_keyboard(item.job, web_url=web_url)
+    )
+
+
+def render_digest(items: list[AlertItem], *, frequency: str) -> OutboundMessage:
+    label = "Weekly" if frequency == "weekly" else "Daily"
+    lines = [
+        f"<b>📬 {label} job digest · {len(items)} new match{'es' if len(items) != 1 else ''}</b>"
+    ]
+    for index, item in enumerate(items[:MAX_DIGEST_ITEMS], start=1):
+        job = item.job
+        details = [p for p in (job.company, location_text(job), salary_text(job)) if p]
+        entry = f"\n{index}. <b>{_title(job)}</b> · {item.score}/100"
+        if details:
+            entry += "\n" + esc(" · ".join(details))
+        apply = safe_url(job.apply_url)
+        if apply:
+            entry += f'\n<a href="{esc(apply)}">Apply</a>'
+        lines.append(entry)
+    lines.append("\nSend /recommendations for details or /alerts to change settings.")
+    return OutboundMessage(text=_truncate("\n".join(lines)))
+
+
+def job_detail(
+    job: JobCard, *, score: int | None = None, web_url: str | None = None, saved: bool = False
+) -> OutboundMessage:
+    lines = [f"<b>{_title(job)}</b>"] + _facts(job)
+    if job.status != "open":
+        lines.append(f"⚠️ Status: {esc(job.status.replace('_', ' '))}")
+    if score is not None:
+        lines.append(f"🎯 Match {score}/100")
+    return OutboundMessage(
+        text=_truncate("\n".join(lines)),
+        reply_markup=job_keyboard(job, web_url=web_url, saved=saved),
+    )
+
+
+def explanation_text(job: JobCard, explanation: dict[str, Any]) -> str:
+    lines = [
+        f"<b>Why “{_title(job)}”?</b>",
+        f"Score {esc(explanation.get('score'))}/100 · {esc(str(explanation.get('category', '')).replace('_', ' '))}",
+    ]
+    for label, key in (
+        ("✅ Matched", "matched"),
+        ("➗ Partly", "partially_matched"),
+        ("❌ Not matched", "unmatched"),
+        ("❔ Unknown", "missing_information"),
+    ):
+        values = explanation.get(key) or []
+        if values:
+            lines.append(f"\n<b>{label}</b>")
+            lines += [f"• {esc(v)}" for v in values[:8]]
+    failures = explanation.get("hard_constraints_failed") or []
+    if failures:
+        lines.append("\n<b>⛔ Requirements not met</b>")
+        lines += [f"• {esc(f.get('message', ''))}" for f in failures[:5]]
+    return _truncate("\n".join(lines))
+
+
+def _truncate(text: str, limit: int = MAX_MESSAGE_LENGTH) -> str:
+    if len(text) <= limit:
+        return text
+    # Cut on a line boundary so no HTML tag (all are single-line) is split.
+    cut = text.rfind("\n", 0, limit - 2)
+    return text[: cut if cut > 0 else limit - 2] + "\n…"
+
+
+def chunk(text: str, limit: int = MAX_MESSAGE_LENGTH) -> list[str]:
+    """Split plain or single-line-tag HTML text into messages within ``limit``,
+    on line boundaries (a single over-long line is hard-split)."""
+    parts: list[str] = []
+    current = ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) > limit:
+            parts.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        parts.append(current)
+    return parts

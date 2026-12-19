@@ -10,7 +10,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
 | Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
 | Batch 3 | Identity, auth, profiles, preferences, saved jobs, matching engine | `build/4-auth-preferences-matching`, draft PR #6 (stacked on PR #5) | CI verified ([run 50441582022](https://github.com/Flux-web3/Screed/actions/runs/50441582022)); not merged |
-| Batch 4 | Notifications + Telegram bot | — | Not started |
+| Batch 4 | Notifications + Telegram bot | `build/5-notifications-telegram`, draft PR (stacked on PR #6) | Implemented and locally tested with a mocked Telegram API; CI: CI_PENDING; **no live Telegram verification** (no bot configured); not merged |
 | Batch 5 | Public website + Telegram Mini App | — | Not started |
 | Batch 6 | Approved live sources (after source review) | — | Blocked on owner source approval |
 | Batch 7 | Production hardening, deployment, launch readiness | — | Not started |
@@ -57,17 +57,18 @@ Acceptance: Filters combine correctly; pagination is deterministic; undisclosed 
 - [x] Profile, preference profiles and saved jobs (Batch 3).
 - [x] Deterministic matching engine with stored, versioned recommendations (Batch 3).
 - [x] Cross-user authorization tests (Batch 3).
-- [ ] Saved searches as alert rules — arrives with notifications (Batch 4).
+- [x] Preference profiles act as alert rules (Batch 4: per-profile opt-in, threshold and job-function filter; account-level pause/edit).
 
 Acceptance: A user cannot access another user's private records; searches persist and can be paused/edited.
 
 ## Build 5 — Telegram bot and Mini App
-- Bot onboarding and account linking.
-- Secure Mini App init-data validation.
-- Deep links and alert templates.
-- Notification outbox, retries and delivery logs.
+- [x] Bot onboarding and account linking (Batch 4; mocked Telegram API only).
+- [ ] Secure Mini App init-data validation (Batch 5).
+- [x] Deep links and alert templates (Batch 4).
+- [x] Notification outbox, retries and delivery logs (Batch 4).
+- [ ] Live smoke test with an owner-authorized bot and registered webhook (needs credentials and approval).
 
-Acceptance: Telegram identity is verified server-side; duplicate alerts are prevented; paused users receive no alerts; delivery failures are recoverable.
+Acceptance: Telegram identity is verified server-side; duplicate alerts are prevented; paused users receive no alerts; delivery failures are recoverable. (Met in Batch 4 against a mocked Bot API with PostgreSQL tests; real delivery is unverified until a live smoke test.)
 
 ## Build 6 — Intelligence and product hardening
 - Explainable deterministic match scoring.

@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -97,6 +97,10 @@ jobs:
           src/screed_api/auth src/screed_api/matching src/screed_api/preferences.py
           src/screed_api/models/account.py src/screed_api/models/personal.py
           migrations/versions/0004_accounts_prefs_matching.py scripts
+          src/screed_api/notifications src/screed_api/telegram src/screed_api/config.py
+          src/screed_api/models/notification.py
+          migrations/versions/0005_notifications_telegram.py
+          tests/test_notifications_unit.py tests/test_notifications_postgres.py
           tests/conftest.py tests/support.py
           tests/test_matching_unit.py tests/test_accounts_postgres.py tests/test_matching_postgres.py
           tests/test_ingestion_unit.py tests/test_ingestion_postgres.py
@@ -114,6 +118,8 @@ jobs:
 
       - name: Verify migration downgrade and re-upgrade
         run: |
+          alembic downgrade 0004_accounts_prefs_matching
+          alembic upgrade head
           alembic downgrade 0003_intelligence_search_worker
           alembic upgrade head
           alembic downgrade 0002_ingestion_framework
@@ -129,6 +135,17 @@ jobs:
           python scripts/migration_probe_0004.py check
           alembic downgrade 0003_intelligence_search_worker
           python scripts/migration_probe_0004.py after_downgrade
+          alembic upgrade head
+          alembic check
+
+      - name: Verify migration 0005 converts and restores profile alert settings
+        run: |
+          alembic downgrade 0004_accounts_prefs_matching
+          python scripts/migration_probe_0005.py seed
+          alembic upgrade head
+          python scripts/migration_probe_0005.py check
+          alembic downgrade 0004_accounts_prefs_matching
+          python scripts/migration_probe_0005.py after_downgrade
           alembic upgrade head
           alembic check
 
@@ -171,7 +188,7 @@ jobs:
           first = json.load(open("worker-first.json"))["ran"]
           second = json.load(open("worker-second.json"))["ran"]
           print([(r["task_key"], r["status"]) for r in first])
-          assert len(first) == 7 and {r["status"] for r in first} == {"succeeded"}
+          assert len(first) == 8 and {r["status"] for r in first} == {"succeeded"}
           assert second == []
           status = json.load(open("worker-status.json"))
           assert all(s["consecutive_failures"] == 0 for s in status["schedules"])

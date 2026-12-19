@@ -548,7 +548,8 @@ def test_preference_update_versioning_and_reset(env: Env) -> None:
         {"criteria": {"countries": ["GBR"]}},
         {"criteria": {"salary": {"minimum": 5, "maximum": 1, "currency": "USD"}}},
         {"criteria": {"required_skills": ["go"], "excluded_skills": ["Go"]}},
-        {"notifications": {"enabled": True}},
+        {"notifications": {"enabled": True}},  # delivery controls are account-level now
+        {"notifications": {"min_score": 101}},
         {"name": ""},
         {"name": "x" * 81},
     ],

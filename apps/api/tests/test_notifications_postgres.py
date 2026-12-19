@@ -1,0 +1,1117 @@
+"""PostgreSQL integration tests: Telegram linking, webhook, bot, alert
+generation, scheduling, delivery, recovery, history and admin endpoints.
+
+Telegram is never contacted: a recording fake (or ``httpx.MockTransport`` in
+the end-to-end test) stands in for the Bot API, and no real token is used.
+
+Jobs come from the synthetic fixture boards. Alert eligibility excludes
+synthetic jobs by design, so the ``env`` fixture marks the *test database's*
+copies as non-synthetic to exercise the pipeline; this never happens outside
+tests, and one test checks that synthetic jobs are never alerted.
+"""
+
+from __future__ import annotations
+
+import itertools
+import threading
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import Session, sessionmaker
+from support import FakeClock
+from test_accounts_postgres import ADMIN_TOKEN, Env
+from test_matching_postgres import create_profile, recalc
+from test_search_api_postgres import ingest
+
+from screed_api.models import (
+    Job,
+    Notification,
+    NotificationChannel,
+    NotificationTransition,
+    SavedJob,
+    SecurityAuditEvent,
+    TelegramLinkChallenge,
+    TelegramUpdate,
+    UserIdentity,
+)
+from screed_api.notifications import delivery
+from screed_api.notifications.generation import generate
+from screed_api.notifications.maintenance import run_maintenance
+from screed_api.telegram.client import (
+    BLOCKED,
+    INVALID_FORMAT,
+    RATE_LIMITED,
+    RETRYABLE,
+    SendThrottle,
+    SentMessage,
+    TelegramClient,
+    TelegramError,
+)
+from screed_api.worker.tasks import TaskContext, notifications_deliver
+
+pytestmark = pytest.mark.postgres
+
+TOKEN = "123456:TEST-token-not-real"
+SECRET = "test-webhook-secret_123"
+BROAD = {"job_functions": ["engineering"], "titles": ["Engineer"]}
+TELEGRAM = {
+    "telegram_bot_token": TOKEN,
+    "telegram_webhook_secret": SECRET,
+    "telegram_bot_username": "screed_test_bot",
+    "public_web_url": "https://screed.example",
+    "notify_max_job_age_days": 60,
+}
+
+
+class FakeTelegram:
+    """Records outgoing calls; ``failures`` are raised by the next sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.answers: list[tuple[str, str | None]] = []
+        self.failures: list[TelegramError] = []
+        self.next_id = itertools.count(100)
+
+    def send_message(
+        self, chat_id: Any, text: str, *, reply_markup: Any = None, **_: Any
+    ) -> SentMessage:
+        if self.failures:
+            raise self.failures.pop(0)
+        self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+        return SentMessage(message_id=next(self.next_id), chat_id=chat_id)
+
+    def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
+        self.answers.append((callback_query_id, text))
+
+    def texts(self, chat_id: int | None = None) -> list[str]:
+        return [m["text"] for m in self.sent if chat_id is None or int(m["chat_id"]) == chat_id]
+
+
+class NotifyEnv(Env):
+    def __init__(self, factory: sessionmaker[Session], **overrides: Any) -> None:
+        super().__init__(factory, **{**TELEGRAM, **overrides})
+        self.telegram = FakeTelegram()
+        self.client.app.state.telegram_client = self.telegram
+        self.update_ids = itertools.count(1)
+        self.ticks = FakeClock()
+
+    # -- Telegram updates -------------------------------------------------------------------
+
+    def post_update(self, update: dict[str, Any], secret: str | None = SECRET) -> httpx.Response:
+        headers = {"X-Telegram-Bot-Api-Secret-Token": secret} if secret is not None else {}
+        return self.client.post("/v1/telegram/webhook", json=update, headers=headers)
+
+    def message(
+        self,
+        text: str,
+        *,
+        tg: int = 1001,
+        chat: int | None = None,
+        chat_type: str = "private",
+        update_id: int | None = None,
+    ) -> httpx.Response:
+        update = {
+            "update_id": update_id if update_id is not None else next(self.update_ids),
+            "message": {
+                "message_id": 1,
+                "date": 0,
+                "from": {"id": tg, "is_bot": False, "first_name": "Test", "username": f"user{tg}"},
+                "chat": {"id": chat if chat is not None else tg, "type": chat_type},
+                "text": text,
+            },
+        }
+        response = self.post_update(update)
+        assert response.status_code == 200, response.text
+        return response
+
+    def callback(self, data: str, *, tg: int = 1001) -> httpx.Response:
+        update = {
+            "update_id": next(self.update_ids),
+            "callback_query": {
+                "id": f"cb{tg}",
+                "from": {"id": tg, "is_bot": False, "first_name": "Test"},
+                "message": {"message_id": 5, "chat": {"id": tg, "type": "private"}},
+                "data": data,
+            },
+        }
+        response = self.post_update(update)
+        assert response.status_code == 200, response.text
+        return response
+
+    # -- account helpers --------------------------------------------------------------------
+
+    def link_code(self, headers: dict[str, str]) -> str:
+        response = self.client.post("/v1/me/telegram/link", headers=headers)
+        assert response.status_code == 201, response.text
+        return response.json()["code"]
+
+    def link(self, headers: dict[str, str], tg: int = 1001) -> None:
+        self.message(f"/start {self.link_code(headers)}", tg=tg)
+        assert self.client.get("/v1/me/telegram", headers=headers).json()["linked"] is True
+
+    def alerts(self, headers: dict[str, str], **values: Any) -> httpx.Response:
+        return self.client.patch("/v1/me/notifications/settings", headers=headers, json=values)
+
+    def subscriber(
+        self, email: str = "ada@example.com", tg: int = 1001, **alert_settings: Any
+    ) -> dict[str, str]:
+        """A user with a broad profile, current matches, Telegram and alerts on."""
+        headers = self.user(email)
+        profile = create_profile(self, headers, BROAD)
+        recalc(self, headers, profile["id"])
+        self.link(headers, tg)
+        response = self.alerts(headers, enabled=True, **alert_settings)
+        assert response.status_code == 200, response.text
+        self.telegram.sent.clear()  # only alerts from here on
+        return headers
+
+    # -- pipeline ---------------------------------------------------------------------------
+
+    def generate(self) -> Any:
+        return generate(self.factory, self.settings, self.clock())
+
+    def deliver(
+        self, *, worker: str = "w1", remaining: float = 1000.0, factory: Any = None
+    ) -> delivery.DeliveryResult:
+        throttle = SendThrottle(
+            self.settings.telegram_global_messages_per_second,
+            self.settings.telegram_per_chat_interval_seconds,
+            monotonic=self.ticks.monotonic,
+            sleep=self.ticks.sleep,
+        )
+        return delivery.deliver(
+            factory or self.factory,
+            self.settings,
+            self.telegram,  # type: ignore[arg-type]
+            clock=self.clock,
+            worker_id=worker,
+            throttle=throttle,
+            remaining=lambda: remaining,
+        )
+
+    def notifications(self, **where: Any) -> list[Notification]:
+        with self.factory() as session:
+            statement = select(Notification).order_by(Notification.score.desc(), Notification.id)
+            for key, value in where.items():
+                statement = statement.where(getattr(Notification, key) == value)
+            return list(session.scalars(statement))
+
+    def statuses(self) -> dict[str, int]:
+        with self.factory() as session:
+            return dict(
+                session.execute(
+                    select(Notification.status, func.count()).group_by(Notification.status)
+                ).all()
+            )
+
+
+@pytest.fixture()
+def env(pg_session_factory: sessionmaker[Session]) -> NotifyEnv:
+    ingest(pg_session_factory, "fixture_board_a")
+    ingest(pg_session_factory, "fixture_board_b")
+    with pg_session_factory() as session, session.begin():
+        session.execute(update(Job).values(is_synthetic=False))  # test database only
+    return NotifyEnv(pg_session_factory)
+
+
+def tg_error(
+    kind: str, status: int, description: str, retry_after: float | None = None
+) -> TelegramError:
+    return TelegramError(kind, description, status=status, retry_after=retry_after)
+
+
+# --- linking ------------------------------------------------------------------------------------
+
+
+def test_link_flow_stores_only_a_digest_and_creates_an_active_channel(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    status = env.client.get("/v1/me/telegram", headers=headers).json()
+    assert status["configured"] is True and status["linked"] is False
+    response = env.client.post("/v1/me/telegram/link", headers=headers)
+    body = response.json()
+    assert response.status_code == 201
+    assert body["deep_link"] == f"https://t.me/screed_test_bot?start={body['code']}"
+    assert len(body["code"]) >= 32 and len(body["code"]) <= 64
+    with env.factory() as session:
+        challenge = session.scalar(select(TelegramLinkChallenge))
+        assert challenge.code_hash != body["code"] and body["code"] not in challenge.code_hash
+        assert challenge.expires_at == env.clock() + timedelta(minutes=10)
+    assert env.client.get("/v1/me/telegram", headers=headers).json()["pending_link_expires_at"]
+
+    env.message(f"/start {body['code']}", tg=4242)
+    assert "linked" in env.telegram.texts(4242)[-1]
+    status = env.client.get("/v1/me/telegram", headers=headers).json()
+    assert status["linked"] is True and status["channel_status"] == "active"
+    assert status["username"] == "user4242"
+    with env.factory() as session:
+        identity = session.scalar(select(UserIdentity).where(UserIdentity.provider == "telegram"))
+        assert identity.provider_subject == "4242" and identity.user_id == env.user_id(
+            "ada@example.com"
+        )
+        channel = session.scalar(select(NotificationChannel))
+        assert (channel.address, channel.status, channel.identity_id) == (
+            "4242",
+            "active",
+            identity.id,
+        )
+        assert session.scalar(select(TelegramLinkChallenge.status)) == "consumed"
+    assert {"telegram_link_requested", "telegram_linked"} <= set(env.audit_types("ada@example.com"))
+    # A new link request while linked is refused.
+    again = env.client.post("/v1/me/telegram/link", headers=headers)
+    assert again.status_code == 409 and again.json()["code"] == "already_linked"
+
+
+def test_link_codes_are_single_use_and_expire(env: NotifyEnv) -> None:
+    ada = env.user("ada@example.com")
+    code = env.link_code(ada)
+    env.message(f"/start {code}", tg=1)
+    env.message(f"/start {code}", tg=2)  # reuse by another Telegram account
+    assert "already used" in env.telegram.texts(2)[-1]
+    with env.factory() as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(UserIdentity)
+                .where(UserIdentity.provider == "telegram")
+            )
+            == 1
+        )
+
+    bob = env.user("bob@example.com")
+    expired = env.link_code(bob)
+    env.clock.advance(minutes=11)
+    env.message(f"/start {expired}", tg=3)
+    assert "expired" in env.telegram.texts(3)[-1]
+    env.message("/start not-a-real-code", tg=3)
+    assert "not valid" in env.telegram.texts(3)[-1]
+    # A newer code supersedes the older one.
+    first, second = env.link_code(bob), env.link_code(bob)
+    env.message(f"/start {first}", tg=3)
+    assert "already used or replaced" in env.telegram.texts(3)[-1]
+    env.message(f"/start {second}", tg=3)
+    assert env.client.get("/v1/me/telegram", headers=bob).json()["linked"] is True
+
+
+def test_one_telegram_account_cannot_link_two_users_and_attempts_are_limited(
+    env: NotifyEnv,
+) -> None:
+    ada = env.user("ada@example.com")
+    env.link(ada, tg=77)
+    bob = env.user("bob@example.com")
+    code = env.link_code(bob)
+    for _ in range(3):
+        env.message(f"/start {code}", tg=77)
+        assert "different SCREED account" in env.telegram.texts(77)[-1]
+    env.message(f"/start {code}", tg=77)
+    assert "already used or replaced" in env.telegram.texts(77)[-1]  # refused after 3 failures
+    with env.factory() as session:
+        challenge = session.scalar(
+            select(TelegramLinkChallenge).where(
+                TelegramLinkChallenge.user_id == env.user_id("bob@example.com")
+            )
+        )
+        assert (challenge.status, challenge.failed_attempts) == ("refused", 3)
+    assert env.client.get("/v1/me/telegram", headers=bob).json()["linked"] is False
+    assert "telegram_link_refused" in env.audit_types("bob@example.com")
+
+
+def test_link_code_in_a_group_chat_is_refused(env: NotifyEnv) -> None:
+    ada = env.user("ada@example.com")
+    code = env.link_code(ada)
+    env.message(f"/start {code}", tg=5, chat=-100123, chat_type="group")
+    assert "private chat" in env.telegram.texts(-100123)[-1]
+    assert env.client.get("/v1/me/telegram", headers=ada).json()["linked"] is False
+    env.message(f"/start {code}", tg=5)  # still valid in a private chat
+    assert env.client.get("/v1/me/telegram", headers=ada).json()["linked"] is True
+
+
+def test_linking_is_unavailable_without_telegram_configuration(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    plain = Env(pg_session_factory)
+    headers = plain.user("ada@example.com")
+    assert plain.client.get("/v1/me/telegram", headers=headers).json()["configured"] is False
+    response = plain.client.post("/v1/me/telegram/link", headers=headers)
+    assert response.status_code == 503 and response.json()["code"] == "telegram_unavailable"
+    assert plain.client.post("/v1/telegram/webhook", json={"update_id": 1}).status_code == 404
+
+
+def test_unlink_keeps_account_and_data_and_cancels_queued_alerts(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    target = env.notifications()
+    assert target == []
+    env.generate()
+    assert env.statuses() == {"pending": 6}
+    job = env.notifications()[0].job_id
+    env.client.put(f"/v1/me/saved-jobs/{job}", headers=headers)
+    response = env.client.delete("/v1/me/telegram", headers=headers)
+    assert response.status_code == 204
+    assert env.client.delete("/v1/me/telegram", headers=headers).status_code == 404
+    assert env.statuses() == {"cancelled": 6}
+    assert {n.status_reason for n in env.notifications()} == {"channel_revoked"}
+    status = env.client.get("/v1/me/telegram", headers=headers).json()
+    assert status["linked"] is False
+    # Account, preferences, saved jobs and history remain.
+    assert env.client.get("/v1/me", headers=headers).status_code == 200
+    assert len(env.client.get("/v1/me/preferences", headers=headers).json()) == 1
+    assert len(env.client.get("/v1/me/saved-jobs", headers=headers).json()["items"]) == 1
+    assert len(env.client.get("/v1/me/notifications", headers=headers).json()["items"]) == 6
+    with env.factory() as session:
+        assert session.scalar(select(NotificationChannel.status)) == "revoked"
+    # The bot no longer recognises the Telegram account; it can link again.
+    env.message("/settings")
+    assert "not linked" in env.telegram.texts(1001)[-1]
+    env.link(headers)
+    with env.factory() as session:
+        assert (
+            session.scalar(select(func.count()).where(NotificationChannel.status == "active")) == 1
+        )
+
+
+# --- webhook -----------------------------------------------------------------------------------
+
+
+def test_webhook_requires_the_secret_and_valid_updates(env: NotifyEnv) -> None:
+    update = {"update_id": 1, "message": {"text": "/help"}}
+    assert env.post_update(update, secret=None).status_code == 401
+    assert env.post_update(update, secret="wrong").status_code == 401
+    bad = env.client.post(
+        "/v1/telegram/webhook",
+        content=b"{not json",
+        headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+    )
+    assert bad.status_code == 400
+    assert env.post_update({"no": "update_id"}).status_code == 400
+    huge = {"update_id": 2, "message": {"text": "x" * 70_000}}
+    assert env.post_update(huge).status_code == 413
+    with env.factory() as session:
+        assert session.scalar(select(func.count()).select_from(TelegramUpdate)) == 0
+
+
+def test_duplicate_updates_are_acknowledged_but_handled_once(env: NotifyEnv) -> None:
+    ada = env.user("ada@example.com")
+    code = env.link_code(ada)
+    first = env.message(f"/start {code}", update_id=500)
+    again = env.message(f"/start {code}", update_id=500)
+    assert first.json() == {"ok": True} and again.json() == {"ok": True, "duplicate": True}
+    assert len(env.telegram.texts(1001)) == 1  # one reply only
+    with env.factory() as session:
+        row = session.get(TelegramUpdate, 500)
+        assert (row.kind, row.outcome, row.telegram_user_id) == ("message", "linked", "1001")
+
+
+def test_unknown_update_types_and_bot_senders_are_ignored(env: NotifyEnv) -> None:
+    assert env.post_update({"update_id": 9, "edited_message": {}}).json() == {"ok": True}
+    env.post_update(
+        {
+            "update_id": 10,
+            "message": {
+                "from": {"id": 3, "is_bot": True},
+                "chat": {"id": 3, "type": "private"},
+                "text": "/help",
+            },
+        }
+    )
+    assert env.telegram.sent == []
+
+
+# --- bot --------------------------------------------------------------------------------------
+
+
+def test_bot_for_unlinked_users(env: NotifyEnv) -> None:
+    env.message("/start")
+    assert "Welcome to SCREED" in env.telegram.texts()[-1]
+    env.message("/help")
+    assert "/recommendations" in env.telegram.texts()[-1]
+    env.message("/recommendations")
+    assert "not linked" in env.telegram.texts()[-1]
+    env.callback("save:00000000-0000-0000-0000-000000000001")
+    assert env.telegram.answers[-1][1] == "Link your SCREED account first."
+
+
+def test_bot_settings_commands_are_validated_server_side(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    env.link(headers)
+    env.message("/settings")
+    assert "<b>Alerts</b>: off" in env.telegram.texts()[-1]
+    env.message("/alerts on")
+    assert "Alerts are on" in env.telegram.texts()[-1]
+    env.message("/minscore 101")
+    assert "⚠️" in env.telegram.texts()[-1]
+    env.message("/minscore 60")
+    env.message("/frequency daily")
+    env.message("/quiet 22:00-07:00")
+    env.message("/timezone Not/AZone")
+    assert "IANA" in env.telegram.texts()[-1]
+    env.message("/timezone Africa/Lagos")
+    env.message("/pause 2d")
+    assert "paused until" in env.telegram.texts()[-1]
+    settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
+    assert {
+        k: settings[k]
+        for k in (
+            "enabled",
+            "min_score",
+            "frequency",
+            "quiet_hours_start",
+            "quiet_hours_end",
+            "timezone",
+        )
+    } == {
+        "enabled": True,
+        "min_score": 60,
+        "frequency": "daily",
+        "quiet_hours_start": "22:00",
+        "quiet_hours_end": "07:00",
+        "timezone": "Africa/Lagos",
+    }
+    assert settings["paused_until"] is not None
+    env.message("/resume")
+    env.message("/quiet off")
+    env.message("/pause 400d")
+    assert "⚠️" in env.telegram.texts()[-1]
+    settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
+    assert settings["paused_until"] is None and settings["quiet_hours_start"] is None
+    env.message("/nonsense")
+    assert "Unknown command" in env.telegram.texts()[-1]
+
+
+def test_bot_discovery_commands_and_callbacks(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    env.message("/recommendations")
+    listing = env.telegram.sent[-1]
+    assert "Latest recommendations" in listing["text"]
+    job_button = listing["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    job = job_button.split(":", 1)[1]
+    env.message("/top")
+    assert "Highest matches" in env.telegram.texts()[-1]
+    env.callback(f"job:{job}")
+    detail = env.telegram.sent[-1]
+    assert "🎯 Match" in detail["text"]
+    env.callback(f"save:{job}")
+    assert env.telegram.answers[-1][1] == "Saved to your SCREED jobs"
+    env.callback(f"save:{job}")  # idempotent
+    with env.factory() as session:
+        assert session.scalar(select(func.count()).select_from(SavedJob)) == 1
+    env.message("/saved")
+    assert "Saved jobs" in env.telegram.texts()[-1]
+    env.callback(f"why:{job}")
+    assert "Why" in env.telegram.texts()[-1] and "Matched" in env.telegram.texts()[-1]
+    env.callback("why:not-a-uuid")
+    assert env.telegram.answers[-1][1] == "This job is no longer available."
+    env.message("/history")
+    assert "No alerts yet" in env.telegram.texts()[-1]
+    # Unlink needs an explicit confirmation.
+    env.message("/unlink")
+    assert (
+        env.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        == "unlink:confirm"
+    )
+    env.callback("unlink:cancel")
+    assert env.client.get("/v1/me/telegram", headers=headers).json()["linked"] is True
+    env.callback("unlink:confirm")
+    assert env.client.get("/v1/me/telegram", headers=headers).json()["linked"] is False
+    assert "telegram_unlinked" in env.audit_types("ada@example.com")
+
+
+# --- generation ----------------------------------------------------------------------------------
+
+
+def test_generation_applies_eligibility_and_is_idempotent(env: NotifyEnv) -> None:
+    env.subscriber()
+    result = env.generate()
+    assert (result.created, result.duplicates) == (6, 0)
+    rows = env.notifications()
+    assert {n.status for n in rows} == {"pending"} and {n.kind for n in rows} == {"new_match"}
+    top = rows[0]
+    assert top.eligibility["category"] == "strong" and top.eligibility["threshold"] == 75
+    assert top.eligibility["threshold_source"] == "account" and top.eligibility["reasons"]
+    assert top.template_version == "tg-alert-1" and top.episode_key == "first"
+    assert top.expires_at == env.clock() + timedelta(hours=72)
+    with env.factory() as session:
+        log = session.execute(
+            select(
+                NotificationTransition.from_status,
+                NotificationTransition.to_status,
+                NotificationTransition.reason,
+            ).where(NotificationTransition.notification_id == top.id)
+        ).all()
+        assert log == [(None, "pending", "created:new_match")]
+    # Running again (even after the watermark is reset) creates nothing new.
+    assert env.generate().created == 0
+    assert env.alerts({}, enabled=True).status_code == 401  # settings need a session
+    # The database itself rejects a second notification for the same episode.
+    with env.factory() as session, pytest.raises(IntegrityError):
+        copy = {
+            c.name: getattr(top, c.name) for c in Notification.__table__.columns if c.name != "id"
+        }
+        session.add(Notification(**copy))
+        session.flush()
+
+
+def test_ineligible_jobs_and_users_are_not_alerted(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=79)
+    with env.factory() as session, session.begin():
+        jobs = {title: job_id for title, job_id in session.execute(select(Job.title, Job.id))}
+        session.execute(update(Job).where(Job.title == "DevOps Engineer").values(is_synthetic=True))
+        session.execute(
+            update(Job).where(Job.title == "Site Reliability Engineer").values(status="closed")
+        )
+    env.generate()
+    titles = {n.job_id for n in env.notifications()}
+    assert jobs["DevOps Engineer"] not in titles  # synthetic, never alerted
+    assert jobs["Site Reliability Engineer"] not in titles  # closed
+    assert all(n.score >= 79 for n in env.notifications())
+    assert len(env.notifications()) >= 1
+
+    # Paused, disabled or unlinked users get nothing new.
+    bob = env.subscriber("bob@example.com", tg=2002)
+    env.client.post(
+        "/v1/me/notifications/pause",
+        headers=bob,
+        json={"until": (env.clock() + timedelta(days=1)).isoformat()},
+    )
+    cara = env.subscriber("cara@example.com", tg=3003)
+    env.alerts(cara, enabled=False)
+    dan = env.subscriber("dan@example.com", tg=4004)
+    env.client.delete("/v1/me/telegram", headers=dan)
+    env.generate()
+    for email in ("bob@example.com", "cara@example.com", "dan@example.com"):
+        assert env.notifications(user_id=env.user_id(email)) == []
+    # A profile can opt out of alerts entirely.
+    profile = env.client.get("/v1/me/preferences", headers=headers).json()[0]
+    assert profile["notifications"]["include_in_alerts"] is True
+
+
+def test_profile_threshold_and_function_filter(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    profile = create_profile(env, headers, BROAD, notifications={"min_score": 85})
+    recalc(env, headers, profile["id"])
+    env.link(headers)
+    env.alerts(headers, enabled=True, min_score=50)
+    env.generate()
+    rows = env.notifications()
+    assert [n.score for n in rows] == [89]  # only the DevOps job reaches 85
+    assert rows[0].eligibility["threshold_source"] == "profile"
+
+
+def test_settings_change_finds_newly_eligible_matches(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=85)
+    env.generate()
+    assert len(env.notifications()) == 1
+    env.clock.advance(hours=2)
+    assert env.generate().created == 0  # watermark: nothing new
+    env.alerts(headers, min_score=75)  # resets the watermark
+    assert env.generate().created == 5
+    assert len(env.notifications()) == 6
+
+
+def test_reopened_job_starts_a_new_episode(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=85)
+    env.generate()
+    first = env.notifications()[0]
+    env.deliver()
+    with env.factory() as session, session.begin():
+        session.execute(
+            update(Job)
+            .where(Job.id == first.job_id)
+            .values(status="closed", closed_reason="delisted")
+        )
+    env.clock.advance(days=1)
+    env.generate()
+    assert len(env.notifications()) == 1  # closed: nothing
+    # The same listing is seen again: ingestion reopens the job.
+    ingest(env.factory, "fixture_board_a", at=env.clock())
+    ingest(env.factory, "fixture_board_b", at=env.clock())
+    with env.factory() as session:
+        job = session.get(Job, first.job_id)
+        assert job.status == "open" and job.reopened_at == env.clock()
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(is_synthetic=False))  # test database only
+    # Reopening is a content change: the matching worker re-scores the job.
+    profile = env.client.get("/v1/me/preferences", headers=headers).json()[0]
+    recalc(env, headers, profile["id"])
+    env.generate()
+    rows = env.notifications(job_id=first.job_id)
+    assert sorted(n.kind for n in rows) == ["job_reopened", "new_match"]
+    reopened = next(n for n in rows if n.kind == "job_reopened")
+    assert reopened.episode_key.startswith("reopen:")
+    assert env.generate().created == 0
+
+
+# --- scheduling ----------------------------------------------------------------------------------
+
+
+def test_quiet_hours_and_digests_schedule_delivery(env: NotifyEnv) -> None:
+    # T0 is 09:00 UTC (10:00 in Lagos).
+    env.subscriber(quiet_hours_start="09:30", quiet_hours_end="12:00", timezone="Africa/Lagos")
+    bob = env.subscriber("bob@example.com", tg=2002, frequency="daily", timezone="Africa/Lagos")
+    env.generate()
+    ada_rows = env.notifications(user_id=env.user_id("ada@example.com"))
+    assert {n.status for n in ada_rows} == {"scheduled"}
+    assert {n.scheduled_at for n in ada_rows} == {env.clock().replace(hour=11)}
+    bob_rows = env.notifications(user_id=env.user_id("bob@example.com"))
+    next_digest = (env.clock() + timedelta(days=1)).replace(hour=8)  # 09:00 Lagos tomorrow
+    assert {n.scheduled_at for n in bob_rows} == {next_digest}
+    assert env.deliver().claimed == 0  # nothing due yet
+    env.clock.value = next_digest
+    result = env.deliver()
+    assert result.sent == 12 and result.messages == 1 + 6  # one digest + six alerts
+    digest = env.telegram.texts(2002)
+    assert len(digest) == 1 and "Daily job digest · 6 new matches" in digest[0]
+    assert len(env.telegram.texts(1001)) == 6
+    assert bob is not None
+
+
+def test_quiet_hours_set_after_queueing_are_respected_at_delivery(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    env.generate()
+    with env.factory() as session, session.begin():
+        session.execute(update(Notification).values(status="retrying"))  # simulate retries
+    env.alerts(headers, quiet_hours_start="08:00", quiet_hours_end="10:00")
+    result = env.deliver()
+    assert result.sent == 0 and result.rescheduled == 6
+    assert {n.scheduled_at for n in env.notifications()} == {env.clock().replace(hour=10)}
+
+
+def test_daily_cap_defers_extra_alerts(env: NotifyEnv) -> None:
+    env.subscriber(max_per_day=2)
+    env.generate()
+    result = env.deliver()
+    assert (result.sent, result.rescheduled) == (2, 4)
+    assert env.statuses() == {"sent": 2, "scheduled": 4}
+    assert {n.status_reason for n in env.notifications(status="scheduled")} == {"daily_cap"}
+    env.clock.advance(hours=1)
+    assert env.deliver().sent == 0  # still within the rolling 24 hours
+    env.clock.advance(hours=24)
+    assert env.deliver().sent == 2
+
+
+def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:
+    env.subscriber()
+    env.generate()
+    env.clock.advance(hours=73)
+    with env.factory() as session, session.begin():
+        details = run_maintenance(session, env.settings, env.clock())
+    assert details["expired"] == 6
+    assert env.statuses() == {"expired": 6}
+    assert env.deliver().sent == 0
+
+
+# --- delivery ------------------------------------------------------------------------------------
+
+
+def test_successful_delivery_records_the_telegram_message_id(env: NotifyEnv) -> None:
+    env.subscriber()
+    env.generate()
+    result = env.deliver()
+    assert (result.claimed, result.sent, result.messages) == (6, 6, 6)
+    rows = env.notifications()
+    assert {n.status for n in rows} == {"sent"}
+    assert all(
+        n.provider_message_id and n.sent_at == env.clock() and n.attempt_count == 1 for n in rows
+    )
+    assert all(n.lease_owner is None for n in rows)
+    message = env.telegram.sent[0]
+    assert message["chat_id"] == 1001 and "New job match" in message["text"]
+    assert "Apply" in str(message["reply_markup"]) and "https://screed.example/jobs/" in str(
+        message["reply_markup"]
+    )
+    with env.factory() as session:
+        reasons = session.scalars(
+            select(NotificationTransition.to_status)
+            .where(NotificationTransition.notification_id == rows[0].id)
+            .order_by(NotificationTransition.id)
+        ).all()
+        assert reasons == ["pending", "processing", "sent"]
+        assert session.scalar(select(NotificationChannel.last_delivered_at)) == env.clock()
+    assert env.deliver().claimed == 0  # nothing sent twice
+
+
+def test_temporary_failures_retry_with_backoff(env: NotifyEnv) -> None:
+    env.subscriber(min_score=85)
+    env.generate()
+    env.telegram.failures = [
+        tg_error(RETRYABLE, 502, "Bad Gateway"),
+        tg_error(RETRYABLE, 0, "timeout (ReadTimeout)"),
+    ]
+    first = env.deliver()
+    assert first.retrying == 1
+    row = env.notifications()[0]
+    assert (row.status, row.attempt_count, row.last_error_code) == ("retrying", 1, RETRYABLE)
+    assert row.scheduled_at == env.clock() + timedelta(seconds=60)
+    assert env.deliver().claimed == 0  # not yet due
+    env.clock.advance(seconds=60)
+    env.deliver()
+    row = env.notifications()[0]
+    assert row.scheduled_at == env.clock() + timedelta(seconds=120)  # doubled
+    env.clock.advance(seconds=120)
+    assert env.deliver().sent == 1
+    row = env.notifications()[0]
+    assert (row.status, row.attempt_count, row.last_error_code) == ("sent", 3, None)
+
+
+def test_rate_limits_honour_retry_after_without_consuming_attempts(env: NotifyEnv) -> None:
+    env.subscriber()
+    env.generate()
+    env.telegram.failures = [tg_error(RATE_LIMITED, 429, "Too Many Requests", retry_after=30)]
+    result = env.deliver(remaining=20)
+    # The 30 s pause exceeds the remaining budget: the rest is handed back.
+    assert result.errors == {RATE_LIMITED: 1} and result.stopped == "backpressure"
+    limited = [n for n in env.notifications() if n.last_error_code == RATE_LIMITED][0]
+    assert limited.status == "retrying" and limited.attempt_count == 0
+    assert limited.scheduled_at >= env.clock() + timedelta(seconds=60)
+    released = env.notifications(status="pending")
+    assert len(released) == 5 and all(
+        n.attempt_count == 0 and n.lease_owner is None for n in released
+    )
+    assert env.telegram.sent == []
+    env.clock.advance(minutes=2)
+    assert env.deliver().sent == 6
+
+
+def test_blocked_bot_fails_permanently_and_stops_the_channel(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    env.generate()
+    env.telegram.failures = [tg_error(BLOCKED, 403, "Forbidden: bot was blocked by the user")]
+    result = env.deliver()
+    assert result.failed == 1 and result.sent == 0
+    statuses = env.statuses()
+    assert statuses == {"failed": 1, "cancelled": 5}
+    with env.factory() as session:
+        channel = session.scalar(select(NotificationChannel))
+        assert (channel.status, channel.status_reason) == ("blocked", BLOCKED)
+    status = env.client.get("/v1/me/telegram", headers=headers).json()
+    assert status["linked"] is True and status["channel_status"] == "blocked"
+    env.generate()
+    assert env.statuses() == statuses  # no new alerts while blocked
+    # Writing to the bot again reactivates delivery.
+    env.message("/settings")
+    assert "active again" in env.telegram.texts(1001)[0]
+    with env.factory() as session:
+        assert session.scalar(select(NotificationChannel.status)) == "active"
+
+
+def test_invalid_formatting_is_a_permanent_failure(env: NotifyEnv) -> None:
+    env.subscriber(min_score=85)
+    env.generate()
+    env.telegram.failures = [tg_error(INVALID_FORMAT, 400, "Bad Request: can't parse entities")]
+    env.deliver()
+    row = env.notifications()[0]
+    assert (row.status, row.status_reason, row.last_error_code) == (
+        "failed",
+        INVALID_FORMAT,
+        INVALID_FORMAT,
+    )
+    env.clock.advance(hours=2)
+    assert env.deliver().claimed == 0  # never retried
+
+
+def test_attempts_are_bounded(pg_session_factory: sessionmaker[Session]) -> None:
+    ingest(pg_session_factory, "fixture_board_a")
+    ingest(pg_session_factory, "fixture_board_b")
+    with pg_session_factory() as session, session.begin():
+        session.execute(update(Job).values(is_synthetic=False))
+    env = NotifyEnv(pg_session_factory, notify_max_attempts=2)
+    env.subscriber(min_score=85)
+    env.generate()
+    env.telegram.failures = [tg_error(RETRYABLE, 500, "error")] * 3
+    env.deliver()
+    env.clock.advance(minutes=5)
+    env.deliver()
+    row = env.notifications()[0]
+    assert (row.status, row.status_reason, row.attempt_count) == ("failed", "attempts_exhausted", 2)
+
+
+def test_unlink_or_disable_between_claim_and_send_prevents_delivery(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=85)
+    env.generate()
+    result = delivery.DeliveryResult()
+    with env.factory() as session:
+        batch = delivery.claim(session, env.settings, env.clock(), "w1", 10, result)
+        session.commit()
+    assert len(batch) == 1
+    env.client.delete("/v1/me/telegram", headers=headers)  # while the row is leased
+    throttle = SendThrottle(20, 1, monotonic=env.ticks.monotonic, sleep=env.ticks.sleep)
+    delivery._send_batch(
+        env.factory,
+        env.settings,
+        env.telegram,
+        batch,
+        env.clock,
+        "w1",
+        throttle,
+        lambda: 100,
+        result,
+    )  # type: ignore[arg-type]
+    assert env.telegram.sent == []
+    row = env.notifications()[0]
+    assert (row.status, row.status_reason) == ("cancelled", "channel_inactive")
+
+
+def test_queued_alerts_are_cancelled_when_account_or_job_state_changes(env: NotifyEnv) -> None:
+    env.subscriber(min_score=79)
+    env.generate()
+    rows = env.notifications()
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).where(Job.id == rows[0].job_id).values(status="closed"))
+    env.client.post(
+        f"/v1/admin/users/{env.user_id('ada@example.com')}/status",
+        json={"status": "disabled"},
+        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
+    )
+    env.deliver()
+    reasons = {n.job_id: n.status_reason for n in env.notifications()}
+    assert set(reasons.values()) <= {"job_closed", "account_inactive"}
+    assert env.statuses() == {"cancelled": len(rows)}
+    assert env.telegram.sent == []
+
+
+def test_worker_crash_mid_delivery_is_recovered_by_lease_expiry(env: NotifyEnv) -> None:
+    env.subscriber(min_score=85)
+    env.generate()
+    with env.factory() as session:
+        delivery.claim(session, env.settings, env.clock(), "crashed", 10, delivery.DeliveryResult())
+        session.commit()  # the worker dies here, before sending or recording
+    assert env.deliver(worker="w2").claimed == 0  # leased: not touched
+    env.clock.advance(seconds=env.settings.notify_lease_seconds + 1)
+    result = env.deliver(worker="w2")
+    assert (result.recovered_leases, result.sent) == (1, 1)
+    row = env.notifications()[0]
+    assert (row.status, row.attempt_count) == ("sent", 2)
+    with env.factory() as session:
+        reasons = session.scalars(
+            select(NotificationTransition.reason)
+            .where(NotificationTransition.notification_id == row.id)
+            .order_by(NotificationTransition.id)
+        ).all()
+        assert "lease_expired" in reasons
+
+
+def test_database_failure_while_recording_leaves_a_recoverable_lease(env: NotifyEnv) -> None:
+    env.subscriber(min_score=85)
+    env.generate()
+    calls = itertools.count()
+
+    def flaky_factory() -> Session:
+        # Session 1: lease recovery, 2: claim, 3: pre-send check, 4: record → fails.
+        if next(calls) == 3:
+            raise OperationalError("SELECT 1", {}, Exception("connection lost"))
+        return env.factory()
+
+    with pytest.raises(OperationalError):
+        env.deliver(factory=flaky_factory)
+    assert len(env.telegram.sent) == 1  # Telegram accepted the message
+    row = env.notifications()[0]
+    assert row.status == "processing"  # never marked sent without a recorded confirmation
+    env.clock.advance(seconds=env.settings.notify_lease_seconds + 1)
+    env.deliver()
+    # At-least-once: the message is sent again (documented limitation).
+    assert len(env.telegram.sent) == 2 and env.notifications()[0].status == "sent"
+
+
+def test_concurrent_workers_never_claim_the_same_notification(env: NotifyEnv) -> None:
+    env.subscriber()
+    bob = env.subscriber("bob@example.com", tg=2002)
+    assert bob
+    env.generate()
+    claimed: dict[str, list[UUID]] = {}
+    barrier = threading.Barrier(2)
+
+    def worker(name: str) -> None:
+        with env.factory() as session:
+            barrier.wait()
+            batch = delivery.claim(
+                session, env.settings, env.clock(), name, 8, delivery.DeliveryResult()
+            )
+            claimed[name] = [i for out in batch for i in out.message.notification_ids]
+            session.commit()
+
+    threads = [threading.Thread(target=worker, args=(name,)) for name in ("a", "b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not set(claimed["a"]) & set(claimed["b"])
+    assert len(claimed["a"]) + len(claimed["b"]) == 12
+
+
+def test_end_to_end_through_the_worker_task_and_http_client(env: NotifyEnv) -> None:
+    env.subscriber(min_score=85)
+    env.generate()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200, json={"ok": True, "result": {"message_id": 777, "chat": {"id": 1001}}}
+        )
+
+    client = TelegramClient(TOKEN, transport=httpx.MockTransport(handler))
+    ctx = TaskContext(
+        session_factory=env.factory,
+        settings=env.settings,
+        registry=None,  # type: ignore[arg-type]
+        now=env.clock,
+        pipeline_factory=None,  # type: ignore[arg-type]
+        worker_id="w-e2e",
+        telegram_factory=lambda: client,
+        monotonic=env.ticks.monotonic,
+        sleep=env.ticks.sleep,
+    )
+    details = notifications_deliver(ctx, {})
+    assert details["sent"] == 1 and len(requests) == 1
+    assert requests[0].url.path.endswith("/sendMessage")
+    row = env.notifications()[0]
+    assert (row.status, row.provider_message_id) == ("sent", "777")
+
+
+# --- history, settings and admin API --------------------------------------------------------------
+
+
+def test_history_is_private_paginated_and_markable(env: NotifyEnv) -> None:
+    ada = env.subscriber()
+    bob = env.subscriber("bob@example.com", tg=2002)
+    env.generate()
+    env.deliver()
+    seen: list[str] = []
+    cursor = None
+    while True:
+        params = {"limit": 4, **({"cursor": cursor} if cursor else {})}
+        page = env.client.get("/v1/me/notifications", headers=ada, params=params).json()
+        seen += [item["id"] for item in page["items"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert len(seen) == len(set(seen)) == 6
+    target = seen[0]
+    detail = env.client.get(f"/v1/me/notifications/{target}", headers=ada).json()
+    assert detail["status"] == "sent" and [t["to_status"] for t in detail["transitions"]] == [
+        "pending",
+        "processing",
+        "sent",
+    ]
+    assert detail["job_title"] and detail["eligibility"]["category"] == "strong"
+    # Bob cannot see or modify Ada's notification.
+    assert env.client.get(f"/v1/me/notifications/{target}", headers=bob).status_code == 404
+    assert env.client.post(f"/v1/me/notifications/{target}/read", headers=bob).status_code == 404
+    assert {
+        i["id"]
+        for i in env.client.get("/v1/me/notifications", headers=bob, params={"limit": 100}).json()[
+            "items"
+        ]
+    }.isdisjoint(seen)
+    assert env.client.post(f"/v1/me/notifications/{target}/read", headers=ada).status_code == 204
+    assert env.client.post(f"/v1/me/notifications/{target}/read", headers=ada).status_code == 204
+    unread = env.client.get("/v1/me/notifications", headers=ada, params={"unread": True}).json()[
+        "items"
+    ]
+    assert len(unread) == 5 and target not in {i["id"] for i in unread}
+    assert (
+        env.client.get("/v1/me/notifications", headers=ada, params={"cursor": "junk"}).status_code
+        == 422
+    )
+    assert env.client.get("/v1/me/notifications").status_code == 401
+
+
+def test_settings_api_defaults_validation_pause_and_disable(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
+    assert (
+        settings["enabled"] is False
+        and settings["min_score"] == 75
+        and settings["timezone"] == "UTC"
+    )
+    assert set(settings["defaults"]) == {"frequency", "min_score", "max_per_day", "timezone"}
+    refused = env.alerts(headers, enabled=True)
+    assert refused.status_code == 409 and refused.json()["code"] == "no_active_channel"
+    for bad in (
+        {"min_score": 101},
+        {"timezone": "Nowhere/City"},
+        {"quiet_hours_start": "22:00"},
+        {"frequency": "hourly"},
+        {"enabled": None},
+        {"unknown": 1},
+        {"quiet_hours_start": "25:00", "quiet_hours_end": "07:00"},
+    ):
+        assert env.alerts(headers, **bad).status_code == 422, bad
+    env.link(headers)
+    assert env.alerts(headers, enabled=True, min_score=60).json()["min_score"] == 60
+    assert "min_score" not in env.alerts(headers, max_per_day=3).json()["defaults"]
+    assert env.alerts(headers, min_score=None).json()["min_score"] == 75  # back to the default
+    past = env.client.post(
+        "/v1/me/notifications/pause", headers=headers, json={"until": env.clock().isoformat()}
+    )
+    assert past.status_code == 422
+    too_far = (env.clock() + timedelta(days=91)).isoformat()
+    assert (
+        env.client.post(
+            "/v1/me/notifications/pause", headers=headers, json={"until": too_far}
+        ).status_code
+        == 422
+    )
+    until = (env.clock() + timedelta(days=2)).isoformat()
+    paused = env.client.post(
+        "/v1/me/notifications/pause", headers=headers, json={"until": until}
+    ).json()
+    assert datetime.fromisoformat(paused["paused_until"]) == env.clock() + timedelta(days=2)
+    assert (
+        env.client.post("/v1/me/notifications/resume", headers=headers).json()["paused_until"]
+        is None
+    )
+
+
+def test_disabling_alerts_cancels_queued_notifications(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    env.generate()
+    env.alerts(headers, enabled=False)
+    assert env.statuses() == {"cancelled": 6}
+    assert {n.status_reason for n in env.notifications()} == {"alerts_disabled"}
+
+
+def test_admin_notification_endpoints(env: NotifyEnv) -> None:
+    admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    assert env.client.get("/v1/admin/notifications/health").status_code == 401
+    env.subscriber(min_score=85)
+    env.generate()
+    env.telegram.failures = [tg_error(INVALID_FORMAT, 400, "Bad Request: can't parse entities")]
+    env.deliver()
+    health = env.client.get("/v1/admin/notifications/health", headers=admin).json()
+    assert health["telegram_configured"] is True and health["by_status"] == {"failed": 1}
+    assert health["failed_last_24h_by_error"] == {INVALID_FORMAT: 1}
+    failed = env.client.get("/v1/admin/notifications/failed", headers=admin).json()
+    assert len(failed) == 1 and failed[0]["last_error_code"] == INVALID_FORMAT
+    assert "text" not in failed[0] and "address" not in failed[0]
+    target = failed[0]["id"]
+    retried = env.client.post(f"/v1/admin/notifications/{target}/retry", headers=admin)
+    assert retried.status_code == 200 and retried.json()["status"] == "pending"
+    again = env.client.post(f"/v1/admin/notifications/{target}/retry", headers=admin)
+    assert again.status_code == 409
+    assert env.deliver().sent == 1
+    with env.factory() as session:
+        reasons = session.scalars(
+            select(NotificationTransition.reason)
+            .where(NotificationTransition.notification_id == UUID(target))
+            .order_by(NotificationTransition.id)
+        ).all()
+        assert "admin_retry" in reasons
+
+
+def test_maintenance_prunes_bounded_logs(env: NotifyEnv) -> None:
+    env.message("/help", update_id=1)
+    headers = env.user("ada@example.com")
+    env.link_code(headers)
+    env.clock.advance(days=40)
+    with env.factory() as session, session.begin():
+        details = run_maintenance(session, env.settings, env.clock())
+    assert details["pruned_telegram_updates"] == 1 and details["pruned_link_challenges"] == 1
+    assert "by_status" in details["health"]
+    with env.factory() as session:
+        assert (
+            session.scalar(select(func.count()).select_from(SecurityAuditEvent)) > 0
+        )  # audit kept

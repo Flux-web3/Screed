@@ -22,7 +22,14 @@ from screed_api.db.session import build_engine, normalize_postgres_url
 
 API_ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_TABLES = (
-    # Personal data (Batch 3) first: saved_jobs references jobs with RESTRICT.
+    # Notifications (Batch 4) and personal data (Batch 3) first: saved_jobs
+    # references jobs with RESTRICT.
+    "notification_transitions",
+    "notifications",
+    "notification_channels",
+    "telegram_link_challenges",
+    "user_notification_settings",
+    "telegram_updates",
     "job_matches",
     "saved_jobs",
     "preference_profiles",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from screed_api.models import (
     Company,
     Job,
     JobSource,
+    Notification,
     ScheduledTask,
     Source,
     SourceRun,
@@ -24,6 +25,8 @@ from screed_api.models import (
     TaskRun,
     WorkerHeartbeat,
 )
+from screed_api.notifications.maintenance import queue_health
+from screed_api.notifications.service import log_transitions
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[AdminDep])
 
@@ -254,3 +257,81 @@ def admin_set_account_status(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     commit(db, settings)
     return {"user_id": str(user_id), "status": body.status}
+
+
+# --- notifications (Batch 4) --------------------------------------------------------------
+
+
+@router.get("/notifications/health", summary="Notification queue and delivery health")
+def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> dict[str, Any]:
+    return {
+        "telegram_configured": settings.telegram_enabled,
+        "webhook_secret_configured": settings.telegram_webhook_secret is not None,
+        **queue_health(db, now),
+    }
+
+
+@router.get("/notifications/failed", summary="Recent permanently failed notifications")
+def admin_failed_notifications(
+    db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(Notification)
+        .where(Notification.status == "failed")
+        .order_by(Notification.updated_at.desc(), Notification.id.desc())
+        .limit(limit)
+    ).all()
+    # No message text, chat ids or personal data: identifiers and sanitized errors only.
+    return [
+        _row(
+            n,
+            (
+                "id",
+                "user_id",
+                "job_id",
+                "kind",
+                "status_reason",
+                "attempt_count",
+                "last_attempt_at",
+                "last_error_code",
+                "last_error",
+                "created_at",
+                "updated_at",
+            ),
+        )
+        for n in rows
+    ]
+
+
+@router.post("/notifications/{notification_id}/retry", summary="Requeue a failed notification")
+def admin_retry_notification(
+    notification_id: UUID, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    n = db.scalar(select(Notification).where(Notification.id == notification_id).with_for_update())
+    if n is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+    if n.status != "failed":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Only failed notifications can be retried (status: {n.status})",
+        )
+    log_transitions(
+        db,
+        [
+            {
+                "notification_id": n.id,
+                "from_status": n.status,
+                "to_status": "pending",
+                "reason": "admin_retry",
+                "attempt": n.attempt_count,
+                "at": now,
+                "details": {"previous_error": n.last_error_code},
+            }
+        ],
+    )
+    n.status, n.status_reason, n.scheduled_at, n.updated_at = "pending", "admin_retry", now, now
+    n.attempt_count = 0
+    # A fresh delivery window; the worker still re-checks channel and job state.
+    n.expires_at = max(n.expires_at, now + timedelta(hours=settings.notify_expiry_hours))
+    commit(db, settings)
+    return {"id": str(n.id), "status": n.status}

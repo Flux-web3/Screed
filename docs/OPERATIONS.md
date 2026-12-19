@@ -71,12 +71,17 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `maintenance:recover_runs` | max(1 h, stale-run threshold) | — | Mark ingestion runs without a recent heartbeat `failed/abandoned`. |
 | `maintenance:prune` | 24 h | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows. |
 | `maintenance:matching` | 60 min | `MATCH_REFRESH_INTERVAL_MINUTES` | Recalculate stored matches for due preference profiles (Batch 3). |
+| `notifications:maintenance` | 60 min | `NOTIFY_HISTORY_RETENTION_DAYS`=180 | Expire overdue alerts, recover expired delivery leases, prune Telegram updates (7 d), link challenges (30 d), transitions (90 d) and finished notifications; queue health in the task details (Batch 4). |
+| `notifications:generate` | 15 min | `NOTIFY_GENERATE_INTERVAL_MINUTES` | Queue alerts for new eligible matches. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.** |
+| `notifications:deliver` | 5 min | `NOTIFY_DELIVERY_INTERVAL_MINUTES` | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.** |
 
 Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
 `maintenance:matching` (every `MATCH_REFRESH_INTERVAL_MINUTES`, default 60) recalculates up to `MATCH_MAX_PROFILES_PER_RUN` (200) due preference profiles, one short transaction each: incremental (only jobs changed since the last run) unless the criteria or scoring model changed, it was never calculated, or the last full run is over 24 h old. A failing profile is counted in the task details and retried next run without blocking others. `maintenance:prune` also deletes expired/revoked sessions and used tokens (7-day grace) and audit events older than `SECURITY_AUDIT_RETENTION_DAYS`.
 
 ### Neon idle behaviour
+With a bot token configured, `notifications:deliver` wakes the database every 5 minutes (and generation every 15), which keeps Neon compute from suspending for long; raise `NOTIFY_DELIVERY_INTERVAL_MINUTES` to trade alert latency for compute. Without a token neither task is scheduled.
+
 The worker never polls on a fixed short interval. After each pass it sleeps until the next due task (at most `WORKER_MAX_SLEEP_SECONDS`, default 3600) and closes its pooled connections before sleeping, so with hourly schedules Neon can suspend between passes. Shorter intervals keep compute awake longer — measure before tightening.
 
 ## Operator API (Batch 2)
@@ -97,6 +102,46 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 - No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
 - Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
 - Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`
+
+## Telegram bot and alerts (Batch 4)
+Nothing below has been run against a real bot: no token has been provided, no webhook is registered, and delivery is verified only against a mocked Bot API. Each step changes a live external service and needs owner authorization.
+
+1. Create the bot with @BotFather (owner), then set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, a random `TELEGRAM_WEBHOOK_SECRET` (1–256 of `A-Z a-z 0-9 _ -`) and `PUBLIC_WEB_URL` on the API **and** worker services. Never commit them.
+2. Deploy the API over HTTPS, then from `apps/api` with the same environment:
+   ```bash
+   screed-telegram me                 # verifies the token (prints id and username only)
+   screed-telegram set-webhook https://<api-host>/v1/telegram/webhook
+   screed-telegram webhook-info       # url, pending updates, last error (never the token)
+   screed-telegram delete-webhook     # rollback
+   ```
+   `set-webhook` sends the secret token and restricts updates to `message` and `callback_query`.
+3. Live smoke test: link a test account (`POST /v1/me/telegram/link`, open the deep link), send `/settings`, enable alerts, let `notifications:deliver` run, and confirm the message arrives and the row is `sent` with a `provider_message_id`.
+
+Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 minutes, single use). Unlinking: `DELETE /v1/me/telegram` or `/unlink` in the bot.
+
+Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, daily cap, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
+
+Defaults (provisional, D-029): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=75`, `NOTIFY_DEFAULT_MAX_PER_DAY=10`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
+
+Operator endpoints:
+| Endpoint | Returns / does |
+|---|---|
+| `GET /v1/admin/notifications/health` | Counts by status, oldest due backlog (s), stale leases, sent and failed (by error) in 24 h, channels by status. |
+| `GET /v1/admin/notifications/failed?limit=` | Recent failed notifications: ids, error code and sanitized description, attempts (no message text or chat ids). |
+| `POST /v1/admin/notifications/{id}/retry` | Requeue a **failed** notification (attempts reset, new expiry window, logged as `admin_retry`). |
+
+Useful queries:
+```sql
+SELECT status, count(*) FROM notifications GROUP BY 1;
+SELECT last_error_code, count(*) FROM notifications WHERE status = 'failed'
+  AND updated_at > now() - interval '1 day' GROUP BY 1;
+SELECT status, status_reason, count(*) FROM notification_channels GROUP BY 1, 2;
+SELECT outcome, count(*) FROM telegram_updates WHERE received_at > now() - interval '1 day' GROUP BY 1;
+```
+
+Duplicate risk: delivery is at-least-once. If a worker dies between Telegram accepting a message and the outcome commit, the lease (`NOTIFY_LEASE_SECONDS`, 300) expires and the alert is sent again; such rows show `lease_expired` in their transitions.
+
+A token rejected by Telegram (401/404) fails `notifications:deliver` with "telegram rejected the bot token" and leaves alerts queued; fix the token and the next run continues.
 
 ### Useful worker queries
 ```sql
@@ -132,8 +177,8 @@ These are internal guardrails, not Neon limits or guarantees.
 
 ## Recovery
 - Source failures: exponential backoff, source disable switch and visible run status.
-- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. The durable notification outbox (later batch) will prevent duplicate delivery.
+- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications leased by a dead worker are retried after their lease (at-least-once; see Telegram bot and alerts).
 - Stuck task: inspect `scheduled_tasks.lease_owner/lease_expires_at`; it is reclaimed automatically after the lease. To pause a task, `UPDATE scheduled_tasks SET enabled = false WHERE task_key = '...'` (the next worker start re-enables tasks that are still planned — remove the source's approval or disable the source instead for a durable stop).
-- Telegram failure: retry transient errors; mark permanent user/channel failures.
+- Telegram failure: transient errors and 429s retry with backoff; a blocked bot or missing chat marks the channel `blocked` and cancels its queued alerts until the user writes to the bot again; invalid formatting fails the notification permanently; a rejected token stops delivery runs. Failed alerts can be requeued through the admin API.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
 - Data recovery: maintain a tested backup/export and restore procedure before public launch.
