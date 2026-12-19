@@ -9,7 +9,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Build 1 | FastAPI + Neon/PostgreSQL foundation | `build/1-api-neon-foundation`, PR #2 | CI verified; **not merged** (awaiting owner) |
 | Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
 | Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
-| Batch 3 | Identity, auth, profiles, preferences, saved jobs, matching engine | `build/4-auth-preferences-matching`, draft PR (stacked on PR #5) | Implemented and locally tested; CI evidence recorded in the PR; not merged |
+| Batch 3 | Identity, auth, profiles, preferences, saved jobs, matching engine | `build/4-auth-preferences-matching`, draft PR #6 (stacked on PR #5) | CI verified ([run 50441582022](https://github.com/Flux-web3/Screed/actions/runs/50441582022)); not merged |
 | Batch 4 | Notifications + Telegram bot | — | Not started |
 | Batch 5 | Public website + Telegram Mini App | — | Not started |
 | Batch 6 | Approved live sources (after source review) | — | Blocked on owner source approval |
