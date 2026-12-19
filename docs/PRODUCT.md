@@ -40,11 +40,13 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 Implemented so far (Batch 3, API only, no UI): email + password accounts with sessions, password reset and email verification (delivery provider not yet chosen), profile, up to five named preference profiles (titles, functions, industries, excluded keywords, countries/cities, work arrangement, relocation, employment types, seniority, required/preferred/excluded skills, salary in one currency), stored notification settings (not yet delivered), saved jobs, and explainable recommendations with match categories (strong, partial, weak, insufficient information, ineligible), self-service data export and account deletion. Saved searches as alert rules arrive with notifications.
 
 ### Telegram
-- Bot onboarding and account linking.
-- Mini App launch and deep links.
-- Individual alerts and daily/weekly digests.
-- User-controlled notification frequency, quiet hours, pause/resume.
-- Delivery logging and retries.
+- Bot onboarding and account linking. *(Batch 4: implemented; tested against a mocked Bot API only.)*
+- Mini App launch and deep links. *(Link deep links done; Mini App is Batch 5.)*
+- Individual alerts and daily/weekly digests. *(Batch 4.)*
+- User-controlled notification frequency, minimum score, daily cap, quiet hours, time zone, pause/resume — from the API and from the bot. *(Batch 4.)*
+- Delivery logging and retries; notification history with read state. *(Batch 4.)*
+
+Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), open, not past its closing date, recently listed, has an apply link, and its current match is strong or partial with a score at or above the user's minimum. Each job is alerted once per listing period; a job that closes and reopens can be alerted once more. A **material** change to a job the user was already alerted about (salary, location, work arrangement, employment type, closing date, skills or qualifications) sends one update alert listing what changed, after the match is recalculated, at most once per 24 hours per job, with changes in between combined; wording or formatting edits never do. Defaults: alerts off until the user enables them; immediate delivery; minimum match score 50; at most 10 alerts per 24 hours; the user's time zone (UTC if unset); daily digest at 09:00 local, weekly on Monday; no quiet hours. All users have the same capabilities; there are no plans or tiers.
 
 ## Core journey
 1. Discover SCREED through the web or Telegram.
@@ -65,7 +67,6 @@ Implemented so far (Batch 3, API only, no UI): email + password accounts with se
 - Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
 - Initial approved source list and rights.
 - Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
-- Notification frequency and caps defaults (stored per profile; no defaults chosen).
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.
 - Monetization and feature entitlements; no pricing is approved.

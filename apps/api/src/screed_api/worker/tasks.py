@@ -6,6 +6,7 @@ network I/O (ingestion fetches happen inside the pipeline, outside transactions)
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -24,6 +25,10 @@ from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
 from screed_api.ingestion.runs import SourceBusy
 from screed_api.matching.service import profiles_due, recalculate
 from screed_api.models import SourceRun, SourceRunRejection
+from screed_api.notifications.delivery import deliver
+from screed_api.notifications.generation import generate
+from screed_api.notifications.maintenance import run_maintenance
+from screed_api.telegram.client import SendThrottle, TelegramClient
 from screed_api.worker.scheduler import TaskSpec, prune_history
 
 
@@ -46,6 +51,11 @@ class TaskContext:
     registry: ConnectorRegistry
     now: Callable[[], datetime]
     pipeline_factory: Callable[[], IngestionPipeline]
+    worker_id: str = "worker"
+    #: Returns the Telegram client (None when no bot token is configured).
+    telegram_factory: Callable[[], TelegramClient | None] | None = None
+    monotonic: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
 
 
 Handler = Callable[[TaskContext, dict[str, Any]], dict[str, Any]]
@@ -178,6 +188,65 @@ def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     return details
 
 
+def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Queue notifications for new eligible matches (database only)."""
+    started = ctx.monotonic()
+    budget = float(
+        params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
+    )
+    result = generate(
+        ctx.session_factory,
+        ctx.settings,
+        ctx.now(),
+        deadline=lambda: ctx.monotonic() - started >= budget,
+    )
+    return result.as_dict()
+
+
+def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Send due notifications through Telegram (rate limited, time bounded)."""
+    client = (
+        ctx.telegram_factory()
+        if ctx.telegram_factory
+        else TelegramClient.from_settings(ctx.settings)
+    )
+    if client is None:
+        raise TaskSkipped("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+    throttle = SendThrottle(
+        ctx.settings.telegram_global_messages_per_second,
+        ctx.settings.telegram_per_chat_interval_seconds,
+        monotonic=ctx.monotonic,
+        sleep=ctx.sleep,
+    )
+    started = ctx.monotonic()
+    budget = float(
+        params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
+    )
+    try:
+        result = deliver(
+            ctx.session_factory,
+            ctx.settings,
+            client,
+            clock=ctx.now,
+            worker_id=ctx.worker_id,
+            throttle=throttle,
+            remaining=lambda: budget - (ctx.monotonic() - started),
+        )
+    finally:
+        if ctx.telegram_factory is None:
+            client.close()  # created for this run only
+    details = result.as_dict()
+    if result.stopped == "configuration_error":
+        raise TaskFailed("telegram rejected the bot token (check TELEGRAM_BOT_TOKEN)", details)
+    return details
+
+
+def notifications_maintenance(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Expire overdue notifications, recover leases, prune logs, report health."""
+    with ctx.session_factory() as session, session.begin():
+        return run_maintenance(session, ctx.settings, ctx.now())
+
+
 HANDLERS: dict[str, Handler] = {
     "ingest": ingest,
     "lifecycle": lifecycle,
@@ -185,6 +254,9 @@ HANDLERS: dict[str, Handler] = {
     "recover_runs": recover_runs,
     "prune": prune,
     "matching": matching,
+    "notifications_generate": notifications_generate,
+    "notifications_deliver": notifications_deliver,
+    "notifications_maintenance": notifications_maintenance,
 }
 
 
@@ -228,5 +300,23 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
             settings.match_refresh_interval_minutes * 60,
             {},
         ),
+        TaskSpec("notifications:maintenance", "notifications_maintenance", 3600, {}),
     ]
+    if settings.telegram_enabled:
+        # Without a bot token nothing can be delivered, so neither task is
+        # scheduled (no idle polling of the database).
+        specs += [
+            TaskSpec(
+                "notifications:generate",
+                "notifications_generate",
+                settings.notify_generate_interval_minutes * 60,
+                {},
+            ),
+            TaskSpec(
+                "notifications:deliver",
+                "notifications_deliver",
+                settings.notify_delivery_interval_minutes * 60,
+                {},
+            ),
+        ]
     return specs

@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, bindparam, case, func, insert, or_, select, update
+from sqlalchemy import and_, bindparam, case, func, insert, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -466,6 +466,11 @@ def write_batch(
                 ),
                 content_changed_at=case(
                     (Job.status != new_status, observed_at), else_=Job.content_changed_at
+                ),
+                # A closed job listed again starts a new alert episode (Batch 4).
+                reopened_at=case(
+                    (and_(Job.status == "closed", not_(expired)), observed_at),
+                    else_=Job.reopened_at,
                 ),
                 closed_at=case((expired, func.coalesce(Job.closed_at, observed_at)), else_=None),
                 closed_reason=case((expired, "expired"), else_=None),

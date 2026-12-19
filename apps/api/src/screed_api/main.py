@@ -17,9 +17,11 @@ from screed_api.api.health import router as health_router
 from screed_api.api.jobs import router as jobs_router
 from screed_api.api.matches import router as matches_router
 from screed_api.api.me import router as me_router
+from screed_api.api.notifications_api import router as notifications_router
 from screed_api.api.preferences_api import router as preferences_router
 from screed_api.api.ratelimit import RateLimitMiddleware, TokenBucketLimiter
 from screed_api.api.saved_jobs import router as saved_jobs_router
+from screed_api.api.telegram_webhook import router as telegram_webhook_router
 from screed_api.auth.errors import AuthError
 from screed_api.auth.passwords import PasswordPolicyError
 from screed_api.auth.service import InvalidEmail
@@ -61,6 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(preferences_router)
     application.include_router(matches_router)
     application.include_router(saved_jobs_router)
+    application.include_router(notifications_router)
+    application.include_router(telegram_webhook_router)
 
     @application.exception_handler(AuthError)
     async def auth_error(_: Request, error: AuthError) -> JSONResponse:

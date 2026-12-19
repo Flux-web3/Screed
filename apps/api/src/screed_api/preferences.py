@@ -242,20 +242,50 @@ class Criteria(BaseModel):
         )
 
 
-class NotificationSettings(BaseModel):
-    """Stored now; delivery arrives with the Telegram/notification batch.
+def valid_hhmm(value: str | None) -> str | None:
+    if value is not None and not _HHMM.fullmatch(value):
+        raise ValueError("times must be HH:MM (24-hour)")
+    return value
 
-    No defaults are invented for frequency or caps (open product decision):
-    notifications are off until the user chooses a frequency.
+
+def valid_timezone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("timezone must be an IANA time zone such as Africa/Lagos") from None
+    return value
+
+
+class NotificationSettings(BaseModel):
+    """How one preference profile takes part in alerts (Batch 4 shape).
+
+    Delivery controls (on/off, frequency, quiet hours, timezone, caps) are
+    account-level: ``UserNotificationSettings``. A profile only says whether
+    its matches may be alerted and can raise or lower the score threshold and
+    narrow the job functions alerted.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = False
-    frequency: Literal["immediate", "daily", "weekly"] | None = None
-    job_functions: list[JobFunction] = Field(default_factory=list, max_length=12)
+    include_in_alerts: bool = True
+    #: Overrides the account's minimum alert score for this profile.
     min_score: int | None = Field(default=None, ge=0, le=100)
-    max_per_period: int | None = Field(default=None, ge=1, le=100)
+    #: When set, only jobs in these functions are alerted for this profile.
+    job_functions: list[JobFunction] = Field(default_factory=list, max_length=12)
+
+
+class AlertSettingsUpdate(BaseModel):
+    """Account-level alert controls, as sent by the API or the bot (PATCH:
+    omitted fields stay unchanged; ``null`` restores the configured default)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    frequency: Literal["immediate", "daily", "weekly"] | None = None
+    min_score: int | None = Field(default=None, ge=0, le=100)
+    max_per_day: int | None = Field(default=None, ge=1, le=100)
     quiet_hours_start: str | None = None
     quiet_hours_end: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
@@ -263,29 +293,24 @@ class NotificationSettings(BaseModel):
     @field_validator("quiet_hours_start", "quiet_hours_end")
     @classmethod
     def _hhmm(cls, value: str | None) -> str | None:
-        if value is not None and not _HHMM.fullmatch(value):
-            raise ValueError("quiet hours must be HH:MM (24-hour)")
-        return value
+        return valid_hhmm(value)
 
     @field_validator("timezone")
     @classmethod
     def _tz(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError):
-            raise ValueError("timezone must be an IANA time zone such as Africa/Lagos") from None
-        return value
+        return valid_timezone(value)
 
     @model_validator(mode="after")
-    def _consistent(self) -> NotificationSettings:
-        if self.enabled and self.frequency is None:
-            raise ValueError("choose a notification frequency to enable notifications")
-        if (self.quiet_hours_start is None) != (self.quiet_hours_end is None):
+    def _consistent(self) -> AlertSettingsUpdate:
+        fields = self.model_fields_set
+        if ("quiet_hours_start" in fields) != ("quiet_hours_end" in fields) or (
+            (self.quiet_hours_start is None) != (self.quiet_hours_end is None)
+        ):
             raise ValueError("set both quiet_hours_start and quiet_hours_end, or neither")
-        if self.quiet_hours_start is not None and self.timezone is None:
-            raise ValueError("quiet hours need a timezone")
+        if self.quiet_hours_start is not None and self.quiet_hours_start == self.quiet_hours_end:
+            raise ValueError("quiet hours must not start and end at the same time")
+        if "enabled" in fields and self.enabled is None:
+            raise ValueError("enabled must be true or false")
         return self
 
 

@@ -12,6 +12,14 @@ from screed_api.models.account import (
 )
 from screed_api.models.company import Company
 from screed_api.models.job import Job, JobSource
+from screed_api.models.notification import (
+    Notification,
+    NotificationChannel,
+    NotificationTransition,
+    TelegramLinkChallenge,
+    TelegramUpdate,
+    UserNotificationSettings,
+)
 from screed_api.models.personal import JobMatch, PreferenceProfile, SavedJob
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
@@ -24,6 +32,9 @@ __all__ = [
     "Job",
     "JobMatch",
     "JobSource",
+    "Notification",
+    "NotificationChannel",
+    "NotificationTransition",
     "PreferenceProfile",
     "SavedJob",
     "ScheduledTask",
@@ -32,9 +43,12 @@ __all__ = [
     "SourceRun",
     "SourceRunRejection",
     "TaskRun",
+    "TelegramLinkChallenge",
+    "TelegramUpdate",
     "User",
     "UserCredential",
     "UserIdentity",
+    "UserNotificationSettings",
     "UserProfile",
     "WorkerHeartbeat",
 ]

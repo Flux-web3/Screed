@@ -27,6 +27,15 @@ Implemented in Batch 2 (interim, until accounts and roles exist): `/v1/admin/*` 
 - Operators can disable/enable an account via `POST /v1/admin/users/{id}/status` (still the interim shared admin token; per-user roles remain future work).
 - Telegram identities: model and verified-linking contract only; Mini App init-data validation is not implemented yet.
 
+### Telegram bot and notifications (Batch 4)
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are server-side settings (`SecretStr`), blank means unset. The token appears only in Bot API request URLs: the client never puts URLs or transport exception text into errors, `repr` hides it, `httpx`/`httpcore` request logging is held at WARNING, and a log filter replaces anything shaped like `bot<id>:<secret>` with `bot<redacted>`. No token is stored in the database. The admin and history APIs never return message text, chat ids or tokens.
+- Webhook: 404 unless a token and secret are configured; `X-Telegram-Bot-Api-Secret-Token` compared in constant time (401 otherwise); body ≤ `TELEGRAM_WEBHOOK_MAX_BODY_BYTES`; malformed updates 400; each `update_id` handled once. Telegram user ids are trusted only because the request is authenticated this way; no endpoint accepts a client-supplied Telegram id.
+- Linking codes: 192 random bits, SHA-256 digest stored, 10-minute expiry, single use (row locked while consumed), newer codes supersede older ones, 5 per user per hour, refused after 3 failed attempts, private chats only. One Telegram account maps to at most one SCREED account and vice versa (database unique constraints). Link, refusal and unlink events are audited without secrets.
+- Unlinking requires the signed-in user (API) or the linked Telegram account plus an explicit confirmation (bot). It removes the identity and stops deliveries; queued alerts are cancelled and every delivery re-checks the channel immediately before sending.
+- Messages escape all dynamic text (HTML parse mode) and only emit http(s) links.
+- Notification history and settings endpoints are scoped to the session's user; another user's notification answers 404. Admin retry is limited to failed notifications and is logged as a transition.
+- Not yet verified with a real bot: the behaviour above is tested against a mocked Bot API only.
+
 ## Untrusted source data
 - Treat job descriptions and source payloads as untrusted.
 - Sanitize rendered content and validate outbound URLs.

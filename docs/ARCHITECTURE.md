@@ -70,7 +70,15 @@ flowchart LR
 PostgreSQL. Neon is the initial hosting target. Keep provider-specific connection settings at the infrastructure boundary and migrations portable.
 
 ### Telegram
-Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend. Telegram Mini App initialization data must be validated server-side using the official procedure.
+Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend. Telegram Mini App initialization data must be validated server-side using the official procedure (Batch 5).
+
+### Notifications and Telegram bot (implemented, Batch 4; mocked Telegram only)
+- `screed_api.telegram.client` — a minimal client for the official Bot API over HTTPS (`httpx`), with timeouts, envelope validation, error classification (retryable, rate limited, blocked, invalid chat, invalid format, bad request, configuration) and no token in any error or log line. `SendThrottle` paces messages globally and per chat and honours `retry_after`.
+- `POST /v1/telegram/webhook` (`api/telegram_webhook.py`) — secret-token authenticated, idempotent per `update_id`, short database work only; replies are sent after the response. The bot (`telegram/bot.py`) handles `/start [code]`, `/help`, `/settings`, `/alerts`, `/pause`, `/resume`, `/minscore`, `/frequency`, `/quiet`, `/timezone`, `/recommendations`, `/top`, `/saved`, `/history`, `/unlink` and inline buttons (job details, why this match, save, unlink confirmation). It reads stored matches and the matching engine's explanation; it never runs matching or ingestion.
+- `notifications/service.py` — linking challenges, unlinking, channel state and alert settings, shared by the API and the bot.
+- `notifications/generation.py` → `notifications/delivery.py` → `notifications/maintenance.py` — worker tasks (below). `notifications/schedule.py` holds the pure time rules (quiet hours, digests, time zones, expiry, backoff) and `notifications/render.py` the HTML templates. `notifications/facts.py` normalizes the material job facts compared for update alerts (D-033).
+
+Pipeline stages are separate: match detection (Batch 3 matching) → eligibility and event creation (generation, SQL) → scheduling (`scheduled_at`, `expires_at`) → claim and re-check (lease) → rendering → Telegram call (no transaction open) → outcome recording → retry, expiry and lease recovery. Delivery is at-least-once (D-034).
 
 ### Hosting
 Render is the proposed initial hosting platform:
@@ -85,12 +93,13 @@ flowchart TD
   C --> N[Normalize and validate]
   N --> D[Deduplicate and upsert]
   D --> DB[(PostgreSQL catalogue)]
-  DB --> M[Saved-search matching]
-  M --> Q[Notification outbox]
-  Q --> W[Telegram delivery worker]
-  W --> T[Telegram bot]
-  U[Website / Telegram Mini App] --> API[FastAPI]
-  T --> API
+  DB --> M[Preference matching - worker]
+  M --> G[Alert generation - worker]
+  G --> Q[(notifications outbox)]
+  Q --> W[Delivery worker: claim, send, record]
+  W -->|sendMessage| T[Telegram Bot API]
+  T -->|webhook updates| API[FastAPI]
+  U[Website / Telegram Mini App] --> API
   API --> DB
 \`\`\`
 

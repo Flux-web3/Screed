@@ -93,7 +93,58 @@ class Settings(BaseSettings):
     match_max_profiles_per_run: int = Field(default=200, ge=1)
     match_recalculations_per_hour: int = Field(default=6, ge=1)
 
-    @field_validator("admin_api_token", mode="before")
+    # Telegram (Batch 4). The token and webhook secret are server-side secrets;
+    # with no token the bot and Telegram delivery are disabled.
+    telegram_bot_token: SecretStr | None = None
+    telegram_webhook_secret: SecretStr | None = None
+    #: Bot username without "@", used to build t.me deep links.
+    telegram_bot_username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{5,32}$")
+    telegram_api_base_url: str = "https://api.telegram.org"
+    telegram_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    #: Per-process sending budget. Telegram allows about 30 messages/second per
+    #: bot overall: keep (this × number of delivering workers) below that.
+    telegram_global_messages_per_second: float = Field(default=20.0, gt=0, le=30)
+    #: Telegram allows about one message per second to the same chat.
+    telegram_per_chat_interval_seconds: float = Field(default=1.0, ge=0)
+    telegram_link_ttl_minutes: int = Field(default=10, ge=1, le=60)
+    telegram_link_max_failed_attempts: int = Field(default=3, ge=1, le=20)
+    telegram_webhook_max_body_bytes: int = Field(default=65_536, ge=1024)
+    #: Public website origin for "View on SCREED" buttons; unset hides them
+    #: (no public website exists yet).
+    public_web_url: str | None = Field(default=None, pattern=r"^https://[^\s]+$")
+
+    # Notifications (Batch 4). Provisional, configurable defaults used when a
+    # user has not chosen a value; none is a commercial policy.
+    notify_default_frequency: str = Field(default="immediate", pattern="^(immediate|daily|weekly)$")
+    notify_default_min_score: int = Field(default=50, ge=0, le=100)
+    notify_default_max_per_day: int = Field(default=10, ge=1, le=100)
+    notify_default_timezone: str = "UTC"
+    notify_digest_local_time: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    #: Jobs listed longer ago than this are never alerted (no backlog floods).
+    notify_max_job_age_days: int = Field(default=7, ge=1, le=60)
+    notify_expiry_hours: int = Field(default=72, ge=1)
+    notify_max_attempts: int = Field(default=6, ge=1, le=20)
+    notify_retry_base_seconds: int = Field(default=60, ge=1)
+    notify_retry_max_seconds: int = Field(default=3600, ge=1)
+    notify_lease_seconds: int = Field(default=300, ge=30)
+    notify_claim_batch_size: int = Field(default=50, ge=1, le=500)
+    notify_delivery_max_per_run: int = Field(default=500, ge=1)
+    notify_delivery_time_budget_seconds: int = Field(default=240, ge=10)
+    notify_generate_max_per_run: int = Field(default=5000, ge=1)
+    notify_generate_user_batch: int = Field(default=200, ge=1, le=5000)
+    notify_delivery_interval_minutes: int = Field(default=5, ge=1)
+    notify_generate_interval_minutes: int = Field(default=15, ge=1)
+    #: Update alerts (D-033): at most one per user and job per cooldown; only
+    #: for jobs alerted within the lookback window.
+    notify_update_cooldown_hours: int = Field(default=24, ge=1, le=24 * 30)
+    notify_update_lookback_days: int = Field(default=30, ge=1, le=180)
+    #: A queued update whose match is not yet recalculated waits this long.
+    notify_update_rescore_wait_minutes: int = Field(default=15, ge=1, le=24 * 60)
+    notify_history_retention_days: int = Field(default=180, ge=7)
+
+    @field_validator(
+        "admin_api_token", "telegram_bot_token", "telegram_webhook_secret", mode="before"
+    )
     @classmethod
     def _blank_token_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -109,6 +160,28 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr) and not value.get_secret_value().strip():
             return None
         return value
+
+    @field_validator("notify_default_timezone")
+    @classmethod
+    def _valid_timezone(cls, value: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("NOTIFY_DEFAULT_TIMEZONE must be an IANA time zone") from None
+        return value
+
+    @field_validator("telegram_bot_username", "public_web_url", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return self.telegram_bot_token is not None
 
     @property
     def fixture_sources_allowed(self) -> bool:
