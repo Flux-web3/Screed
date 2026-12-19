@@ -1,0 +1,147 @@
+import { expect, test } from "@playwright/test";
+
+import { expectAccessible, jobId, mock } from "./helpers";
+
+test.beforeEach(() => mock("reset"));
+
+test("landing page links to search and sign-up @mobile", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Find work that fits");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "http://localhost:3100",
+  );
+  await expectAccessible(page);
+});
+
+test("search lists jobs, filters by keyword and paginates with the API cursor", async ({
+  page,
+}) => {
+  await page.goto("/jobs");
+  await expect(page.getByRole("heading", { name: "Find jobs" })).toBeVisible();
+  await expect(page.getByText("Showing 20 jobs.")).toBeVisible();
+  // The closed job is not in search results.
+  await expect(page.getByRole("link", { name: "Data Analyst" })).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page
+    .getByRole("navigation", { name: "Pagination" })
+    .getByRole("link", { name: /Next/ })
+    .click();
+  await expect(page).toHaveURL(/cursor=o%3A20/);
+  await expect(page.getByText(/\(later page\)/)).toBeVisible();
+  await expect(page.getByText("End of results")).toBeVisible();
+
+  await page.goto("/jobs");
+  await page.getByLabel("Keywords").fill("backend");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/q=backend/);
+  await expect(page.getByRole("link", { name: "Senior Backend Engineer" })).toBeVisible();
+  await expect(page.getByText("Showing 1 job.")).toBeVisible();
+});
+
+test("work arrangement filter is sent to the API", async ({ page }) => {
+  await page.goto("/jobs?work_mode=remote");
+  await expect(page.getByRole("checkbox", { name: "Remote" })).toBeChecked();
+  const cards = page.locator(".job-list > li");
+  await expect(cards.first()).toContainText("Remote");
+});
+
+test("no matching jobs shows an empty state with a way out", async ({ page }) => {
+  await page.goto("/jobs?q=no-such-role-anywhere");
+  await expect(page.getByRole("heading", { name: "No jobs match these filters" })).toBeVisible();
+  await page.getByRole("link", { name: "Clear all filters" }).click();
+  await expect(page).toHaveURL(/\/jobs$/);
+});
+
+test("an empty catalogue is explained, not filled with invented jobs", async ({ page }) => {
+  await mock("mode", { mode: "empty" });
+  await page.goto("/jobs?q=empty-catalogue-check");
+  await expect(page.getByRole("heading", { name: /No jobs/ })).toBeVisible();
+  await expect(page.locator(".job-list > li")).toHaveCount(0);
+});
+
+test("API failure shows an error state with retry", async ({ page }) => {
+  await mock("mode", { mode: "error" });
+  await page.goto("/jobs?q=error-state-check");
+  const alert = page.locator("#main").getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(alert.getByRole("button", { name: /Try again/ })).toBeVisible();
+  await mock("mode", { mode: "normal" });
+});
+
+test("job details show API facts, an apply link and JobPosting JSON-LD for a genuine listing", async ({
+  page,
+}) => {
+  await page.goto(`/jobs/${jobId(1)}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Senior Backend Engineer");
+  await expect(page.getByText("NGN 1,200,000–1,800,000 / month")).toBeVisible();
+  const apply = page.getByRole("link", { name: /Apply on the original posting/ });
+  await expect(apply).toHaveAttribute("href", /^https:\/\//);
+  await expect(apply).toHaveAttribute("rel", /noopener/);
+  await expect(page.getByText("Synthetic test data")).toHaveCount(0);
+  const jsonLd = JSON.parse(
+    (await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}",
+  );
+  expect(jsonLd["@type"]).toBe("JobPosting");
+  expect(jsonLd.title).toBe("Senior Backend Engineer");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    `http://localhost:3100/jobs/${jobId(1)}`,
+  );
+  await expectAccessible(page);
+
+  await page.getByRole("link", { name: "Example Payments Ltd" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Example Payments Ltd");
+});
+
+test("synthetic listings are labelled and never get JSON-LD", async ({ page }) => {
+  await page.goto(`/jobs/${jobId(2)}`);
+  await expect(page.getByText("Synthetic test data — not a real job").first()).toBeVisible();
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+});
+
+test("closed jobs stay viewable but are marked closed and get no JSON-LD", async ({ page }) => {
+  await page.goto(`/jobs/${jobId(3)}`);
+  await expect(page.getByText(/closed/i).first()).toBeVisible();
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+});
+
+test("unknown job shows not found", async ({ page }) => {
+  const response = await page.goto(`/jobs/${jobId(999)}`);
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Job not found" })).toBeVisible();
+});
+
+test("private pages are not indexable and redirect to sign-in", async ({ page, request }) => {
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login\?next=%2Fdashboard/);
+  const robots = await (await request.get("/robots.txt")).text();
+  for (const path of ["/dashboard", "/account", "/api/", "/miniapp"])
+    expect(robots).toContain(`Disallow: ${path}`);
+  const proxied = await request.get("/api/proxy/me");
+  expect(proxied.status()).toBe(401);
+  expect(proxied.headers()["cache-control"]).toContain("no-store");
+});
+
+test("mobile navigation opens and closes @mobile", async ({ page }) => {
+  await page.goto("/");
+  const toggle = page.getByRole("button", { name: /Menu/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Find jobs" })
+    .click();
+  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page.getByRole("button", { name: /Menu/ })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  // No horizontal scrolling on a phone.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});

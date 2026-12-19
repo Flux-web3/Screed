@@ -112,8 +112,41 @@ Implemented in Batch 4. A per-process `SendThrottle` keeps under 20 messages/s g
 ### D-036 — HTML message templates with strict escaping
 Implemented in Batch 4 (`tg-alert-1`). Messages use Telegram HTML; every dynamic value is escaped, only `<b>`, `<i>` and `<a href>` with http(s) URLs are produced, missing fields are omitted (never shown as known), and messages stay within 4096 characters. Alerts carry Apply, Why this match?, Save and View on SCREED buttons (the last only when `PUBLIC_WEB_URL` is set). Digests list at most 10 jobs per message.
 
+### D-037 — Next.js + React + TypeScript for the website and Mini App
+Accepted in Batch 5. One Next.js (App Router) application serves the website and the Telegram Mini App, with shared components, routes, design tokens and API types.
+
+Why Next.js:
+- server rendering gives SEO and fast first paint for public job pages;
+- route handlers give a same-origin backend-for-frontend without another service;
+- it has a large ecosystem.
+
+Pinned exactly in `package-lock.json`: Next 16, React 19 and TypeScript 5.9 (TypeScript 7 was skipped for tooling compatibility). Types are generated from the FastAPI OpenAPI export with `openapi-typescript`, and business rules stay in the API. Alternatives: a Vite SPA (weaker SEO, needs a separate BFF) and Remix (smaller ecosystem).
+
+### D-038 — Same-origin BFF with HttpOnly cookie sessions
+Accepted in Batch 5. The browser never sees API tokens: they live in an HttpOnly cookie set by Next.js route handlers, and browser calls go through an allow-listed proxy. State changes need a custom CSRF header plus a same-origin check.
+
+Alternatives:
+- bearer tokens in `localStorage` (exposed to XSS; forbidden by the directive);
+- CORS calls from the browser to the API (cross-site cookies and a wider attack surface).
+
+Cost: one extra hop per browser action.
+
+### D-039 — Mini App sign-in only for already-linked Telegram identities
+Accepted in Batch 5. The API validates raw `initData` with Telegram's HMAC procedure, a freshness window (default 1 h) and strict parsing. It signs in only an identity already linked through the bot's single-use code flow (D-030), and never creates or attaches accounts from init data. Unlinked users are shown how to link.
+
+Ed25519 third-party validation is not used, because SCREED holds the bot token. Mini App sessions use `SameSite=None; Secure; Partitioned` cookies so they work in Telegram Web's frame.
+
+### D-040 — JobPosting structured data only for verified genuine listings
+Accepted in Batch 5. JSON-LD is emitted only for listings that are non-synthetic and open, and that have a description, a publication date, a company and a place (or remote with a country). It uses only API facts. Unknown salary, closing date and employment type are omitted, never guessed.
+
+Synthetic, closed and incomplete listings get none. Private pages are `noindex`. The sitemap lists only the public entry points (home and search); job pages are discovered through search.
+
+### D-041 — Frontend testing against a contract-checked mock API
+Accepted in Batch 5. The end-to-end tests run the production build against an in-memory mock API. Contract tests validate the mock's responses, the frontend's enums and the preference payloads against `openapi.json` with Ajv. CI also fails when `openapi.json` or the generated types are stale, so the mock cannot drift silently from the real API.
+
+The real API is covered by its own PostgreSQL test suite. No live-environment verification is claimed.
+
 ## Proposed, not yet accepted
-- Next.js + React frontend.
 - Python + FastAPI backend.
 - Python background workers.
 - Render hosting.

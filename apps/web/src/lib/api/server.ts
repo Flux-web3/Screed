@@ -1,0 +1,139 @@
+/**
+ * Server-side API access (Server Components and route handlers only).
+ * Authenticated requests are never cached; public catalogue reads may be
+ * revalidated briefly because they carry no user data.
+ */
+import "server-only";
+
+import { cookies, headers as requestHeaders } from "next/headers";
+
+import { apiBaseUrl, trustProxyHeaders } from "../config";
+import { SESSION_COOKIE } from "../session";
+import { ApiError, errorFromBody } from "./errors";
+import type {
+  AccountOut,
+  AlertSettingsOut,
+  CompanySummary,
+  JobDetail,
+  JobPage,
+  MatchDetail,
+  NotificationPage,
+  PreferenceOut,
+  ProfileOut,
+  RecommendationPage,
+  SavedJobPage,
+  TelegramStatus,
+} from "./types";
+
+type Options = {
+  method?: string;
+  body?: unknown;
+  token?: string | null;
+  revalidate?: number;
+  headers?: Record<string, string>;
+};
+
+const IP = /^[0-9A-Fa-f:.]{2,45}$/;
+
+/**
+ * The browser's address as seen by the trusted proxy in front of this server,
+ * forwarded so the API rate-limits per visitor rather than per web server.
+ * Only the rightmost X-Forwarded-For entry (added by that proxy) is used;
+ * without SCREED_TRUST_PROXY_HEADERS nothing is forwarded.
+ */
+async function forwardedFor(): Promise<string | null> {
+  if (!trustProxyHeaders()) return null;
+  try {
+    const value = (await requestHeaders()).get("x-forwarded-for");
+    const last = value?.split(",").pop()?.trim();
+    return last && IP.test(last) ? last : null;
+  } catch {
+    return null; // outside a request (e.g. build time)
+  }
+}
+
+export async function apiRequest(path: string, options: Options = {}): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  const init: RequestInit & { next?: { revalidate: number } } = {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  };
+  if (options.token || options.revalidate === undefined || init.method !== "GET") {
+    init.cache = "no-store";
+    // Shared cached reads carry no per-visitor header (it would split the cache).
+    const client = await forwardedFor();
+    if (client) headers["X-Forwarded-For"] = client;
+  } else {
+    init.next = { revalidate: options.revalidate };
+  }
+  try {
+    return await fetch(`${apiBaseUrl()}${path}`, init);
+  } catch {
+    // Network failure: never leak the internal API address to the client.
+    throw new ApiError(
+      503,
+      "api_unreachable",
+      "SCREED is unreachable right now. Please try again.",
+    );
+  }
+}
+
+export async function apiJson<T>(path: string, options: Options = {}): Promise<T> {
+  const response = await apiRequest(path, options);
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+  if (!response.ok) throw errorFromBody(response.status, body);
+  return body as T;
+}
+
+export async function sessionToken(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(SESSION_COOKIE)?.value ?? null;
+}
+
+// --- public catalogue -----------------------------------------------------------------
+
+export function searchJobs(query: URLSearchParams): Promise<JobPage> {
+  const qs = query.toString();
+  return apiJson<JobPage>(`/v1/jobs${qs ? `?${qs}` : ""}`, { revalidate: 60 });
+}
+
+export function getJob(id: string): Promise<JobDetail> {
+  return apiJson<JobDetail>(`/v1/jobs/${encodeURIComponent(id)}`, { revalidate: 60 });
+}
+
+export function getCompany(id: string): Promise<CompanySummary> {
+  return apiJson<CompanySummary>(`/v1/companies/${encodeURIComponent(id)}`, { revalidate: 300 });
+}
+
+// --- signed-in user (never cached) -------------------------------------------------------
+
+async function authed<T>(path: string): Promise<T> {
+  const token = await sessionToken();
+  if (!token) throw new ApiError(401, "not_authenticated", "Please sign in to continue.");
+  return apiJson<T>(path, { token });
+}
+
+export const me = {
+  account: () => authed<AccountOut>("/v1/me"),
+  profile: () => authed<ProfileOut>("/v1/me/profile"),
+  preferences: () => authed<PreferenceOut[]>("/v1/me/preferences"),
+  recommendations: (query: URLSearchParams) =>
+    authed<RecommendationPage>(`/v1/me/recommendations?${query.toString()}`),
+  saved: (query: URLSearchParams) => authed<SavedJobPage>(`/v1/me/saved-jobs?${query.toString()}`),
+  match: (jobId: string) => authed<MatchDetail>(`/v1/me/matches/${encodeURIComponent(jobId)}`),
+  alertSettings: () => authed<AlertSettingsOut>("/v1/me/notifications/settings"),
+  notifications: (query: URLSearchParams) =>
+    authed<NotificationPage>(`/v1/me/notifications?${query.toString()}`),
+  telegram: () => authed<TelegramStatus>("/v1/me/telegram"),
+};

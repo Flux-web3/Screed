@@ -39,9 +39,11 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 
 Implemented so far (Batch 3, API only, no UI): email + password accounts with sessions, password reset and email verification (delivery provider not yet chosen), profile, up to five named preference profiles (titles, functions, industries, excluded keywords, countries/cities, work arrangement, relocation, employment types, seniority, required/preferred/excluded skills, salary in one currency), stored notification settings (not yet delivered), saved jobs, and explainable recommendations with match categories (strong, partial, weak, insufficient information, ineligible), self-service data export and account deletion. Saved searches as alert rules arrive with notifications.
 
+Batch 5 adds the website for all of the above: public search and job pages, sign-in and recovery flows, and the signed-in workspace. The workspace covers recommendations with explanations, preference profiles, saved jobs (including closed ones), alert settings with pause/resume and history, Telegram linking, profile, export and deletion. It is the same app in the Telegram Mini App. When no genuine jobs exist, search shows an explanatory empty state instead of filler.
+
 ### Telegram
 - Bot onboarding and account linking. *(Batch 4: implemented; tested against a mocked Bot API only.)*
-- Mini App launch and deep links. *(Link deep links done; Mini App is Batch 5.)*
+- Mini App launch and deep links. *(Batch 5: implemented: `/miniapp` signs in linked accounts and routes by start parameter (`job_<id>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences`, `telegram`); not yet opened in a real Telegram client.)*
 - Individual alerts and daily/weekly digests. *(Batch 4.)*
 - User-controlled notification frequency, minimum score, daily cap, quiet hours, time zone, pause/resume — from the API and from the bot. *(Batch 4.)*
 - Delivery logging and retries; notification history with read state. *(Batch 4.)*

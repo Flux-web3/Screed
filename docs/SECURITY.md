@@ -7,7 +7,7 @@
 - Rotate credentials after suspected exposure.
 
 ## Authentication and authorization
-- Validate Telegram Mini App initialization data server-side using Telegram's official verification procedure and freshness checks.
+- Validate Telegram Mini App initialization data server-side using Telegram's official verification procedure and freshness checks (implemented in Batch 5; see below).
 - Authorize every user-owned resource at the API boundary.
 - Test cross-user access denial for preferences, saved searches, bookmarks and application records.
 - Keep admin operations authenticated and role-restricted.
@@ -25,7 +25,7 @@ Implemented in Batch 2 (interim, until accounts and roles exist): `/v1/admin/*` 
 - Security audit trail (`security_audit_events`): registration, logins (success/failure/blocked with reason code), session revocation, password change/reset, verification, identity linking, status changes, deletion. Details hold ids and reason codes only — never passwords, tokens, digests or email links.
 - Logging: the default `NullMailer` logs only the message kind; tests assert that passwords, session tokens, one-time tokens and their digests never reach logs. Alembic's logging setup no longer disables application loggers.
 - Operators can disable/enable an account via `POST /v1/admin/users/{id}/status` (still the interim shared admin token; per-user roles remain future work).
-- Telegram identities: model and verified-linking contract only; Mini App init-data validation is not implemented yet.
+- Telegram identities: linked through the bot (Batch 4). Mini App sign-in validates init data (Batch 5).
 
 ### Telegram bot and notifications (Batch 4)
 - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are server-side settings (`SecretStr`), blank means unset. The token appears only in Bot API request URLs: the client never puts URLs or transport exception text into errors, `repr` hides it, `httpx`/`httpcore` request logging is held at WARNING, and a log filter replaces anything shaped like `bot<id>:<secret>` with `bot<redacted>`. No token is stored in the database. The admin and history APIs never return message text, chat ids or tokens.
@@ -35,6 +35,41 @@ Implemented in Batch 2 (interim, until accounts and roles exist): `/v1/admin/*` 
 - Messages escape all dynamic text (HTML parse mode) and only emit http(s) links.
 - Notification history and settings endpoints are scoped to the session's user; another user's notification answers 404. Admin retry is limited to failed notifications and is logged as a transition.
 - Not yet verified with a real bot: the behaviour above is tested against a mocked Bot API only.
+
+### Website, BFF sessions and Mini App sign-in (Batch 5)
+- **Session handling.** The browser never holds an API token. `/api/auth/*` route handlers call the API and store its session token in the `screed_session` cookie:
+  - attributes: `HttpOnly`, `Path=/`, expiry equal to the API session's;
+  - on the website it is `SameSite=Lax` and `Secure` in production;
+  - after Mini App sign-in it is `SameSite=None; Secure; Partitioned` (CHIPS), because Telegram embeds the app in a third-party frame on Telegram Web.
+
+  Tokens are never put in URLs, `localStorage`, `sessionStorage`, logs or client-visible errors. A 401 from the API clears the cookie. Sign-out revokes the API session first.
+- **CSRF and origin checks.** Every state-changing request to `/api/auth/*` and `/api/proxy/*` must carry `x-screed-csrf: 1`. A cross-site form cannot set that header, and a cross-origin script would need CORS, which is not offered. The request must also have an `Origin` equal to the site's own origin, or `Sec-Fetch-Site: same-origin`. Otherwise it gets 403.
+- **Proxy allow-list.** `/api/proxy/*` forwards only:
+  - `me/*` (authenticated);
+  - public catalogue GETs;
+  - password-reset and email-verification calls.
+
+  Paths with `..`, `%` or empty segments are rejected. `/v1/admin`, the Telegram webhook and login/registration (which have their own handlers) are not reachable. Request bodies are capped at 64 KB.
+- **Caching.** Private pages and every `/api` response send `Cache-Control: private, no-store`. Authenticated API reads are `no-store` on the server. Only public catalogue reads are cached, and they never carry a session. Private pages are `noindex` and disallowed in `robots.txt`.
+- **Headers.** Responses send:
+  - `X-Content-Type-Options: nosniff`;
+  - `Referrer-Policy: strict-origin-when-cross-origin` (`no-referrer` on token pages);
+  - a restrictive `Permissions-Policy`;
+  - `Content-Security-Policy: frame-ancestors 'self' https://web.telegram.org https://*.telegram.org`, so only Telegram may embed the app.
+- **Rate limiting through the BFF.** With `SCREED_TRUST_PROXY_HEADERS=true`, the web server forwards the visitor's address to the API: the rightmost `X-Forwarded-For` entry added by its own trusted proxy. Otherwise every visitor would share the web server's rate-limit bucket. The API must then run with `API_TRUST_PROXY_HEADERS=true`, and the web server must reach it over a private network.
+- **Mini App sign-in** (`POST /v1/auth/telegram/miniapp`, D-039):
+  - The browser sends only the raw `initData` string. The request schema forbids any other field. `initDataUnsafe` and any browser-supplied Telegram id are never trusted; the start parameter only picks a page.
+  - The API recomputes the HMAC-SHA-256 signature with the bot token (secret key = HMAC("WebAppData", token)) over the sorted data-check string and compares it in constant time.
+  - It rejects:
+    - missing, oversized (> 4096 chars), malformed or duplicate fields, and bad encoding;
+    - a missing or ill-formed hash, or a tampered payload;
+    - a missing or non-numeric `auth_date`, one older than `TELEGRAM_INIT_DATA_MAX_AGE_SECONDS` (default 3600), or one more than 60 s in the future;
+    - a missing user, or one that is malformed, non-positive or a bot.
+  - Every failure answers the same generic 401 `invalid_init_data`; the specific reason goes only to the audit log.
+  - Only an identity already linked through the bot signs in (403 `telegram_not_linked` otherwise). Nothing is created or attached from init data.
+  - Disabled accounts are refused. The endpoint is rate-limited like other auth endpoints. Without a bot token it answers 503.
+  - Tests use synthetic init data signed with a test-only token. They also assert that neither the token nor init data reaches logs.
+- **No Telegram code on the website.** The Telegram script loads only on `/miniapp` and inside an active Mini App session. Telegram theme colours are applied only when well-formed and only if they keep 4.5:1 contrast.
 
 ## Untrusted source data
 - Treat job descriptions and source payloads as untrusted.

@@ -1,0 +1,196 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+
+import { JobFacts } from "@/components/JobFacts";
+import { MatchPanel } from "@/components/MatchPanel";
+import { SaveJobButton } from "@/components/SaveJobButton";
+import { SyntheticBadge } from "@/components/SyntheticBadge";
+import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
+import { ApiError } from "@/lib/api/errors";
+import type { JobDetail, MatchDetail } from "@/lib/api/types";
+import { siteUrl } from "@/lib/config";
+import { JOB_FUNCTION_LABELS, formatDate, freshness, label } from "@/lib/format";
+import { jobPostingJsonLd, jsonLdScript } from "@/lib/jsonld";
+
+type Props = { params: Promise<{ id: string }> };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const loadJob = cache(async (id: string): Promise<JobDetail | null> => {
+  if (!UUID.test(id)) return null;
+  try {
+    return await getJob(id);
+  } catch (caught) {
+    if (caught instanceof ApiError && (caught.status === 404 || caught.status === 422)) return null;
+    throw caught;
+  }
+});
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  const job = await loadJob(id);
+  if (!job) return { title: "Job not found", robots: { index: false } };
+  const company = job.company ? ` at ${job.company.name}` : "";
+  return {
+    title: `${job.title}${company}`,
+    description: job.description?.slice(0, 160) ?? undefined,
+    alternates: { canonical: `/jobs/${job.id}` },
+    // Synthetic test data and closed jobs are never offered to search engines.
+    robots:
+      job.is_synthetic || job.status === "closed" ? { index: false, follow: false } : undefined,
+  };
+}
+
+async function savedState(
+  jobId: string,
+): Promise<{ signedIn: boolean; saved: boolean; match: MatchDetail | null }> {
+  const token = await sessionToken();
+  if (!token) return { signedIn: false, saved: false, match: null };
+  const [saved, match] = await Promise.all([
+    apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
+      .then(() => true)
+      .catch(() => false),
+    me.match(jobId).catch(() => null),
+  ]);
+  return { signedIn: true, saved, match };
+}
+
+export default async function JobPage({ params }: Props) {
+  const { id } = await params;
+  const job = await loadJob(id);
+  if (!job) notFound();
+  const { signedIn, saved, match } = await savedState(job.id);
+  const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
+  const posted = freshness(job.published_at, new Date());
+  const presentListings = job.listings.filter((listing) => !listing.missing_since);
+  return (
+    <article aria-labelledby="job-title">
+      {jsonLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
+        />
+      ) : null}
+      <p>
+        <Link href="/jobs">← All jobs</Link>
+      </p>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h1 id="job-title" style={{ marginBottom: 0 }}>
+          {job.title}
+        </h1>
+        {job.is_synthetic ? <SyntheticBadge /> : null}
+      </div>
+      {job.company ? (
+        <p style={{ fontSize: "1.1rem" }}>
+          <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
+        </p>
+      ) : null}
+      {job.status !== "open" ? (
+        <p className="notice notice--warning" role="status">
+          {job.status === "closed"
+            ? `This job is closed${job.closed_at ? ` (since ${formatDate(job.closed_at)})` : ""}. It is shown for reference only.`
+            : "This listing has not been re-confirmed recently and may be closed."}
+        </p>
+      ) : null}
+      <JobFacts job={job} />
+      {posted ? <p className="small muted">{posted}</p> : null}
+
+      <div className="row" style={{ margin: "16px 0" }}>
+        {job.apply_url && job.status !== "closed" ? (
+          <a
+            className="button"
+            href={job.apply_url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+          >
+            Apply on the original posting
+            <span className="visually-hidden"> (opens in a new tab)</span>
+          </a>
+        ) : null}
+        {signedIn ? (
+          <SaveJobButton jobId={job.id} initiallySaved={saved} />
+        ) : (
+          <Link href={`/login?next=/jobs/${job.id}`}>Sign in to save this job</Link>
+        )}
+      </div>
+
+      <div className="layout-sidebar" style={{ gridTemplateColumns: "1fr 320px" }}>
+        <div className="stack">
+          {job.description ? (
+            <section aria-labelledby="desc">
+              <h2 id="desc">Description</h2>
+              <p className="description">{job.description}</p>
+            </section>
+          ) : (
+            <p className="muted">The source did not provide a description.</p>
+          )}
+          {[
+            ["Responsibilities", job.responsibilities],
+            ["Required qualifications", job.required_qualifications],
+            ["Preferred qualifications", job.preferred_qualifications],
+          ].map(([title, items]) =>
+            (items as string[]).length ? (
+              <section key={title as string}>
+                <h2>{title as string}</h2>
+                <ul>
+                  {(items as string[]).map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </section>
+            ) : null,
+          )}
+        </div>
+        <aside className="stack" aria-label="Job summary">
+          {match ? <MatchPanel match={match} /> : null}
+          <section className="card">
+            <h2>Details</h2>
+            <dl>
+              {label(JOB_FUNCTION_LABELS, job.job_function) ? (
+                <>
+                  <dt>Function</dt>
+                  <dd>{label(JOB_FUNCTION_LABELS, job.job_function)}</dd>
+                </>
+              ) : null}
+              {job.skills.length ? (
+                <>
+                  <dt>Skills</dt>
+                  <dd>{job.skills.join(", ")}</dd>
+                </>
+              ) : null}
+              {job.last_verified_at ? (
+                <>
+                  <dt>Last confirmed at source</dt>
+                  <dd>{formatDate(job.last_verified_at)}</dd>
+                </>
+              ) : null}
+            </dl>
+          </section>
+          {presentListings.length ? (
+            <section className="card">
+              <h2>Sources</h2>
+              <ul className="list-plain stack">
+                {presentListings.map((listing) => (
+                  <li key={`${listing.source_key}-${listing.original_url}`}>
+                    <a
+                      href={listing.original_url}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                    >
+                      {listing.source_name}
+                    </a>
+                    {listing.attribution ? (
+                      <div className="small muted">{listing.attribution}</div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </aside>
+      </div>
+    </article>
+  );
+}

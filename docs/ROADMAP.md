@@ -11,7 +11,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
 | Batch 3 | Identity, auth, profiles, preferences, saved jobs, matching engine | `build/4-auth-preferences-matching`, draft PR #6 (stacked on PR #5) | CI verified ([run 50441582022](https://github.com/Flux-web3/Screed/actions/runs/50441582022)); not merged |
 | Batch 4 | Notifications + Telegram bot | `build/5-notifications-telegram`, draft PR #7 (stacked on PR #6) | CI verified with a mocked Telegram API ([run 50470493150](https://github.com/Flux-web3/Screed/actions/runs/50470493150)); follow-up (owner-confirmed alert defaults, minimum score 50, update alerts for material job changes, migration 0006) CI verified ([run 50472294263](https://github.com/Flux-web3/Screed/actions/runs/50472294263)); draft PR #7; **no live Telegram verification** (no bot configured); not merged |
-| Batch 5 | Public website + Telegram Mini App | — | Not started |
+| Batch 5 | Public website + Telegram Mini App (Next.js, BFF sessions, Mini App init-data sign-in) | `build/6-web-miniapp`, draft PR (stacked on PR #7) | Implemented; tested against a mock API (unit, contract, Playwright e2e, axe) and API PostgreSQL tests; CI: CI_PENDING; **not deployed; not verified inside Telegram**; not merged |
 | Batch 6 | Approved live sources (after source review) | — | Blocked on owner source approval |
 | Batch 7 | Production hardening, deployment, launch readiness | — | Not started |
 
@@ -47,10 +47,10 @@ Acceptance: Reprocessing the same fixture creates no duplicates; invalid rows ha
 ## Build 3 — Search API and website catalogue
 - [x] Public list/detail API (Batch 2).
 - [x] Filters, sorting and pagination (Batch 2).
-- Responsive catalogue and job details.
-- Attribution and freshness labels.
+- [x] Responsive catalogue and job details (Batch 5).
+- [x] Attribution and freshness labels (Batch 5; source publication date only).
 
-Acceptance: Filters combine correctly; pagination is deterministic; undisclosed fields remain unknown; query plans use intended indexes. (API side met in Batch 2 with PostgreSQL tests, including EXPLAIN checks; the website remains Batch 5.)
+Acceptance: Filters combine correctly; pagination is deterministic; undisclosed fields remain unknown; query plans use intended indexes. (API side met in Batch 2 with PostgreSQL tests, including EXPLAIN checks; the website met in Batch 5 against a mock API.)
 
 ## Build 4 — Accounts and preferences
 - [x] Account model, built-in email/password auth, sessions, reset and verification architecture (Batch 3; provider choice still open, email delivery not configured).
@@ -63,7 +63,8 @@ Acceptance: A user cannot access another user's private records; searches persis
 
 ## Build 5 — Telegram bot and Mini App
 - [x] Bot onboarding and account linking (Batch 4; mocked Telegram API only).
-- [ ] Secure Mini App init-data validation (Batch 5).
+- [x] Secure Mini App init-data validation and sign-in for linked accounts (Batch 5; synthetic signed data in tests).
+- [x] Mini App mode of the website: theme, safe areas, Back button, deep links, browser fallback (Batch 5; not yet opened in a real Telegram client).
 - [x] Deep links and alert templates (Batch 4).
 - [x] Notification outbox, retries and delivery logs (Batch 4).
 - [x] Update alerts for material job changes with a 24 h cooldown and coalescing (Batch 4 follow-up, D-033).

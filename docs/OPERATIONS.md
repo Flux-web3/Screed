@@ -1,10 +1,26 @@
 # SCREED Operations and Observability
 
 ## Processes
-- Web/API: interactive requests only; keep request work bounded.
+- Web (Next.js, `apps/web`): serves the website and Mini App and holds no state. `npm ci && npm run build && npm run start`. It needs `SCREED_API_URL`, `NEXT_PUBLIC_SITE_URL` and, behind Render's proxy, `SCREED_TRUST_PROXY_HEADERS=true`. See apps/web/README.md.
+- API: interactive requests only; keep request work bounded.
 - Worker: scheduled ingestion, matching, verification and Telegram notifications.
 - Database: shared Neon PostgreSQL.
 - Telegram: Bot API webhook or controlled polling according to deployment configuration.
+
+## Website and Mini App (Batch 5)
+Launch dependencies (owner actions; none done):
+1. Host the web service on HTTPS at the public origin. Set:
+   - `NEXT_PUBLIC_SITE_URL` to that origin, and the API's `APP_BASE_URL` to the same value (email links);
+   - the API's `PUBLIC_WEB_URL` to the same value ("View on SCREED" buttons).
+2. Point `SCREED_API_URL` at the API's **private-network** address. Set `SCREED_TRUST_PROXY_HEADERS=true` on the web service and `API_TRUST_PROXY_HEADERS=true` on the API, so rate limits apply per visitor.
+3. In BotFather, set the bot's Mini App / menu button URL to `<origin>/miniapp`. Deep links use `startapp=<param>`, where param is `job_<uuid>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences` or `telegram`.
+4. Smoke test in a real Telegram client:
+   - a linked account opens signed in;
+   - an unlinked one sees the linking steps;
+   - reopening after `TELEGRAM_INIT_DATA_MAX_AGE_SECONDS` still works, because Telegram re-signs on each launch.
+5. Add privacy notice and terms pages before public launch (not built; no legal text has been approved).
+
+Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed` with a reason code (`bad_signature`, `expired`, `malformed`, …). The client only ever sees a generic message.
 
 ## Neon operations
 - Autosuspend enabled.

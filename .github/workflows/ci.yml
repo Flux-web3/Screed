@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -102,11 +102,15 @@ jobs:
           migrations/versions/0005_notifications_telegram.py
           migrations/versions/0006_job_update_alerts.py
           tests/test_notifications_unit.py tests/test_notifications_postgres.py
+          tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py
           tests/conftest.py tests/support.py
           tests/test_matching_unit.py tests/test_accounts_postgres.py tests/test_matching_postgres.py
           tests/test_ingestion_unit.py tests/test_ingestion_postgres.py
           tests/test_intelligence_unit.py tests/test_api_unit.py
           tests/test_search_api_postgres.py tests/test_lifecycle_worker_postgres.py
+
+      - name: Check the committed OpenAPI document is current
+        run: python scripts/export_openapi.py --check ../web/openapi.json
 
       - name: Apply database migrations
         run: alembic upgrade head
@@ -266,3 +270,52 @@ jobs:
           assert len(export["saved_jobs"]) == 1 and "password_hash" not in json.dumps(export)
           PY
           ! grep -E "scr_s_|scr_t_|smoke test passphrase" uvicorn-auth.log
+
+  web:
+    name: Web app (website and Mini App)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies from the lockfile
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Check generated API types match openapi.json
+        run: npm run api:types:check
+
+      - name: Unit and API contract tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests (mock API, no live services)
+        run: npm run e2e
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"

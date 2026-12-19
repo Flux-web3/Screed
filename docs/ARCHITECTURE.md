@@ -6,7 +6,12 @@ Start with a modular monolith and a separately deployed background worker. Do no
 ## Components
 
 ### Web application
-Proposed: Next.js + React (see DECISIONS — not yet accepted; no frontend code exists yet). Serves the public job-search website and Telegram Mini App. The browser calls the backend API; it must not connect directly to PostgreSQL.
+Implemented in Batch 5 (`apps/web`): Next.js + React + TypeScript (D-037). It serves the public job-search website and the Telegram Mini App from the same routes and components. The browser talks only to the Next.js server, which is a backend-for-frontend (D-038):
+- Server Components and route handlers call the FastAPI API server-side. The API session token is kept in an HttpOnly cookie.
+- Browser actions go through an allow-listed, CSRF-checked proxy (`/api/proxy/*` → `/v1/*`, never `/v1/admin`).
+- The web server has no database access and no secrets.
+
+API types are generated from the exported OpenAPI document. Mini App sign-in posts Telegram's raw `initData` to `POST /v1/auth/telegram/miniapp` (D-039).
 
 ### Backend API
 Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests. Implemented so far: health endpoints (Build 1), the read-only search, catalogue and operator endpoints (Batch 2) and the authenticated account, profile, preference, saved-job and recommendation endpoints (Batch 3). Applications and saved searches are later batches.
@@ -70,7 +75,7 @@ flowchart LR
 PostgreSQL. Neon is the initial hosting target. Keep provider-specific connection settings at the infrastructure boundary and migrations portable.
 
 ### Telegram
-Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend. Telegram Mini App initialization data must be validated server-side using the official procedure (Batch 5).
+Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend (`/miniapp` entry). Its initialization data is validated by the API using Telegram's official HMAC procedure, with freshness checks, before an already-linked account is signed in (Batch 5, D-039).
 
 ### Notifications and Telegram bot (implemented, Batch 4; mocked Telegram only)
 - `screed_api.telegram.client` — a minimal client for the official Bot API over HTTPS (`httpx`), with timeouts, envelope validation, error classification (retryable, rate limited, blocked, invalid chat, invalid format, bad request, configuration) and no token in any error or log line. `SendThrottle` paces messages globally and per chat and honours `retry_after`.
@@ -99,7 +104,8 @@ flowchart TD
   Q --> W[Delivery worker: claim, send, record]
   W -->|sendMessage| T[Telegram Bot API]
   T -->|webhook updates| API[FastAPI]
-  U[Website / Telegram Mini App] --> API
+  U[Browser: website / Telegram Mini App] --> BFF[Next.js server - BFF, HttpOnly session cookie]
+  BFF --> API
   API --> DB
 \`\`\`
 

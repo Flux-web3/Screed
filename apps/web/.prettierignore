@@ -1,0 +1,7 @@
+.next
+node_modules
+openapi.json
+playwright-report
+test-results
+next-env.d.ts
+src/lib/api/schema.ts

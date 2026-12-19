@@ -1,0 +1,349 @@
+// In-memory mock of the SCREED API for Playwright e2e tests (no network, no
+// database, no Telegram). Control endpoints under /__mock let tests reset
+// state and simulate empty or failing catalogues.
+import { createServer } from "node:http";
+
+import * as F from "./fixtures.mjs";
+
+const PORT = Number(process.env.MOCK_API_PORT || 4010);
+
+let state;
+function reset() {
+  state = {
+    mode: "normal", // normal | empty | error
+    users: new Map(), // email -> {preferences: [], saved: Map, alerts, telegramLinked, profile}
+    tokens: new Map(), // token -> email
+    lastInitData: null,
+    lastForwardedFor: null,
+    seq: 0,
+  };
+}
+reset();
+
+function user(email) {
+  if (!state.users.has(email)) {
+    state.users.set(email, {
+      preferences: [],
+      saved: new Map(),
+      alerts: F.alertSettings(),
+      telegramLinked: false,
+      profile: F.profile(),
+    });
+  }
+  return state.users.get(email);
+}
+
+function send(res, status, body) {
+  res.writeHead(status, body === undefined ? {} : { "Content-Type": "application/json" });
+  res.end(body === undefined ? undefined : JSON.stringify(body));
+}
+const error = (res, status, detail, code) =>
+  send(res, status, code ? { detail, code } : { detail });
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text ? JSON.parse(text) : undefined;
+}
+
+function page(items, url, limit) {
+  const offset = Number((url.searchParams.get("cursor") || "o:0").slice(2)) || 0;
+  const slice = items.slice(offset, offset + limit);
+  const next = offset + limit < items.length ? `o:${offset + limit}` : null;
+  return { slice, next };
+}
+
+function issue(email) {
+  const token = `tok-${++state.seq}`;
+  state.tokens.set(token, email);
+  return {
+    access_token: token,
+    token_type: "bearer",
+    session_id: "00000000-0000-4000-c000-000000000001",
+    expires_at: "2027-01-19T09:00:00Z",
+  };
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const path = url.pathname;
+  const method = req.method;
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return error(res, 400, "bad json");
+  }
+
+  // --- control ---------------------------------------------------------------
+  if (path === "/__mock/reset") return (reset(), send(res, 204));
+  if (path === "/__mock/mode") return ((state.mode = body.mode), send(res, 204));
+  if (path === "/__mock/last-init-data") return send(res, 200, { init_data: state.lastInitData });
+  if (path === "/__mock/last-forwarded-for")
+    return send(res, 200, { value: state.lastForwardedFor });
+  if (path === "/__mock/link-telegram")
+    return ((user(body.email).telegramLinked = true), send(res, 204));
+
+  // --- public catalogue ------------------------------------------------------
+  if (path.startsWith("/v1/jobs") || path.startsWith("/v1/companies")) {
+    if (state.mode === "error") return error(res, 500, "Internal Server Error");
+  }
+  if (method === "GET" && path === "/v1/jobs") {
+    if (state.mode === "empty")
+      return send(res, 200, { items: [], next_cursor: null, limit: 20, sort: "recent" });
+    let jobs = F.JOBS.filter((j) => j.status !== "closed");
+    const q = url.searchParams.get("q")?.toLowerCase();
+    if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
+    const modes = url.searchParams.getAll("work_mode");
+    if (modes.length) jobs = jobs.filter((j) => modes.includes(j.work_mode));
+    const company = url.searchParams.get("company_id");
+    if (company) jobs = jobs.filter((j) => j.company?.id === company);
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(jobs, url, limit);
+    return send(res, 200, {
+      items: slice,
+      next_cursor: next,
+      limit,
+      sort: url.searchParams.get("sort") || "recent",
+    });
+  }
+  let m;
+  if (method === "GET" && (m = path.match(/^\/v1\/jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    return found ? send(res, 200, F.detail(found)) : error(res, 404, "Job not found");
+  }
+  if (method === "GET" && (m = path.match(/^\/v1\/companies\/([0-9a-f-]{36})$/))) {
+    const found = F.COMPANIES.find((c) => c.id === m[1]);
+    return found ? send(res, 200, found) : error(res, 404, "Company not found");
+  }
+
+  // --- auth --------------------------------------------------------------------
+  if (method === "POST" && path === "/v1/auth/register") {
+    return send(res, 202, {
+      message:
+        "If this email can be used, the account is ready: sign in, and check your inbox to verify your address.",
+      status: "accepted",
+    });
+  }
+  if (method === "POST" && path === "/v1/auth/login") {
+    state.lastForwardedFor = req.headers["x-forwarded-for"] ?? null;
+    if (body?.password !== F.PASSWORD)
+      return error(res, 401, "Invalid email or password", "invalid_credentials");
+    user(body.email);
+    return send(res, 200, issue(body.email));
+  }
+  if (method === "POST" && path === "/v1/auth/telegram/miniapp") {
+    state.lastInitData = body?.init_data ?? null;
+    const raw = String(body?.init_data ?? "");
+    if (raw.includes("signed=linked")) {
+      const email = "telegram@example.com";
+      user(email).telegramLinked = true;
+      return send(res, 200, issue(email));
+    }
+    if (raw.includes("signed=unlinked")) {
+      return error(
+        res,
+        403,
+        "This Telegram account is not linked to a SCREED account.",
+        "telegram_not_linked",
+      );
+    }
+    return error(
+      res,
+      401,
+      "Telegram sign-in data is invalid or expired. Reopen the Mini App.",
+      "invalid_init_data",
+    );
+  }
+  if (method === "POST" && path === "/v1/auth/password-reset/request") {
+    return send(res, 202, {
+      message: "If an account exists for this email, a reset link has been sent.",
+      status: "accepted",
+    });
+  }
+  if (method === "POST" && path === "/v1/auth/password-reset/confirm") {
+    return body?.token === "good-token"
+      ? send(res, 204)
+      : error(res, 400, "This link is invalid or has expired", "invalid_token");
+  }
+  if (method === "POST" && path === "/v1/auth/email-verification/confirm") {
+    return body?.token === "good-token"
+      ? send(res, 204)
+      : error(res, 400, "This link is invalid or has expired", "invalid_token");
+  }
+
+  // --- signed-in ----------------------------------------------------------------
+  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+  const email = state.tokens.get(token);
+  if (
+    path.startsWith("/v1/me") ||
+    path === "/v1/auth/logout" ||
+    path === "/v1/auth/email-verification/request"
+  ) {
+    if (!email) return error(res, 401, "Not authenticated", "not_authenticated");
+  }
+  const u = email ? user(email) : null;
+
+  if (method === "POST" && path === "/v1/auth/logout")
+    return (state.tokens.delete(token), send(res, 204));
+  if (method === "POST" && path === "/v1/auth/email-verification/request") {
+    return send(res, 202, {
+      message: "If your email is not yet verified, a new link has been sent.",
+      status: "accepted",
+    });
+  }
+  if (method === "GET" && path === "/v1/me") return send(res, 200, F.account(email));
+  if (method === "DELETE" && path === "/v1/me") {
+    if (body?.password !== F.PASSWORD)
+      return error(res, 403, "Password is incorrect", "wrong_password");
+    state.users.delete(email);
+    state.tokens.delete(token);
+    return send(res, 204);
+  }
+  if (path === "/v1/me/profile") {
+    if (method === "PATCH") Object.assign(u.profile, body, { updated_at: F.NOW });
+    return send(res, 200, u.profile);
+  }
+  if (method === "GET" && path === "/v1/me/export") {
+    return send(res, 200, {
+      account: F.account(email),
+      profile: u.profile,
+      preferences: u.preferences,
+    });
+  }
+  if (path === "/v1/me/preferences") {
+    if (method === "GET") return send(res, 200, u.preferences);
+    if (u.preferences.length >= 5)
+      return error(res, 409, "At most 5 preference profiles are allowed");
+    const created = F.preference(
+      `00000000-0000-4000-d000-${String(++state.seq).padStart(12, "0")}`,
+      body ?? {},
+      {
+        isDefault: u.preferences.length === 0 || Boolean(body?.make_default),
+      },
+    );
+    u.preferences.push(created);
+    return send(res, 201, created);
+  }
+  if ((m = path.match(/^\/v1\/me\/preferences\/([0-9a-f-]{36})(?:\/(\w+))?$/))) {
+    const pref = u.preferences.find((p) => p.id === m[1]);
+    if (!pref) return error(res, 404, "Preference profile not found");
+    const action = m[2];
+    if (!action && method === "GET") return send(res, 200, pref);
+    if (!action && method === "PUT") {
+      Object.assign(
+        pref,
+        F.preference(pref.id, body, { isDefault: pref.is_default, version: pref.version + 1 }),
+      );
+      return send(res, 200, pref);
+    }
+    if (!action && method === "DELETE") {
+      u.preferences = u.preferences.filter((p) => p !== pref);
+      if (pref.is_default && u.preferences[0]) u.preferences[0].is_default = true;
+      return send(res, 204);
+    }
+    if (action === "activate" || action === "deactivate") {
+      pref.is_active = action === "activate";
+      pref.matching = F.matching(pref.is_active ? "stale" : "inactive");
+      return send(res, 200, pref);
+    }
+    if (action === "default") {
+      for (const p of u.preferences) p.is_default = p === pref;
+      return send(res, 200, pref);
+    }
+    if (action === "recalculate") {
+      pref.matching = F.matching("current");
+      return send(res, 200, {
+        preference_id: pref.id,
+        mode: "full",
+        evaluated: 25,
+        stored: 4,
+        removed: 0,
+        matching: pref.matching,
+      });
+    }
+  }
+  if (method === "GET" && path === "/v1/me/recommendations") {
+    if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
+    const pref =
+      u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
+    const scored = F.JOBS.slice(0, 4)
+      .filter((j) => j.status !== "closed")
+      .map((j, i) => F.recommendation(j, 90 - i * 15));
+    const min = Number(url.searchParams.get("min_score") || 0);
+    const categories = url.searchParams.getAll("category");
+    const items = scored.filter(
+      (r) => r.score >= min && (!categories.length || categories.includes(r.category)),
+    );
+    return send(res, 200, {
+      items,
+      next_cursor: null,
+      limit: 20,
+      sort: url.searchParams.get("sort") || "score",
+      preference_id: pref.id,
+      matching: pref.matching,
+    });
+  }
+  if (method === "GET" && path === "/v1/me/saved-jobs") {
+    const items = [...u.saved.values()];
+    return send(res, 200, { items, next_cursor: null, limit: 100 });
+  }
+  if ((m = path.match(/^\/v1\/me\/saved-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (!found) return error(res, 404, "Job not found");
+    if (method === "PUT") {
+      if (!u.saved.has(found.id)) u.saved.set(found.id, { job: found, saved_at: F.NOW });
+      return send(res, 200, u.saved.get(found.id));
+    }
+    if (method === "DELETE") return (u.saved.delete(found.id), send(res, 204));
+    return u.saved.has(found.id)
+      ? send(res, 200, u.saved.get(found.id))
+      : error(res, 404, "Saved job not found");
+  }
+  if ((m = path.match(/^\/v1\/me\/matches\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
+    return found
+      ? send(res, 200, F.matchDetail(found, u.preferences[0].id))
+      : error(res, 404, "Job not found");
+  }
+  if (path === "/v1/me/notifications/settings") {
+    if (method === "PATCH") {
+      if (body.enabled && !u.telegramLinked)
+        return error(res, 409, "Link Telegram before enabling alerts", "no_active_channel");
+      for (const [key, value] of Object.entries(body))
+        u.alerts[key] = value ?? F.alertSettings()[key];
+      if (!u.alerts.timezone) u.alerts.timezone = "UTC";
+    }
+    return send(res, 200, u.alerts);
+  }
+  if (method === "POST" && path === "/v1/me/notifications/pause") {
+    u.alerts.paused_until = body.until;
+    return send(res, 200, u.alerts);
+  }
+  if (method === "POST" && path === "/v1/me/notifications/resume") {
+    u.alerts.paused_until = null;
+    return send(res, 200, u.alerts);
+  }
+  if (method === "GET" && path === "/v1/me/notifications") {
+    const items = u.telegramLinked
+      ? [F.notification(2, "job_updated", ["salary"]), F.notification(1)]
+      : [];
+    return send(res, 200, { items, next_cursor: null, limit: 20 });
+  }
+  if (path === "/v1/me/telegram") {
+    if (method === "DELETE") return ((u.telegramLinked = false), send(res, 204));
+    return send(res, 200, F.telegramStatus(u.telegramLinked));
+  }
+  if (method === "POST" && path === "/v1/me/telegram/link") {
+    return send(res, 201, {
+      code: "test-code",
+      deep_link: "https://t.me/screed_test_bot?start=test-code",
+      expires_at: "2026-12-19T09:10:00Z",
+    });
+  }
+  return error(res, 404, "Not Found");
+});
+
+server.listen(PORT, "127.0.0.1", () => console.log(`mock SCREED API on http://127.0.0.1:${PORT}`));
