@@ -493,6 +493,8 @@ No retention period was changed in Batch 8, and no new deletion of user data was
 
 Credentials go to `pg_dump` and `pg_restore` only through libpq environment variables. They never appear in arguments, output or the manifest (CI-tested).
 
+The client tools must have the **same major version as the server**. `backup` and `restore` check this before doing anything and refuse a mismatch. A newer `pg_dump` writes settings that an older server rejects partway through a restore; CI hit this with a newer runner client against PostgreSQL 16. Set `SCREED_PG_BIN_DIR` to choose the binaries, for example `/usr/lib/postgresql/16/bin`. Neon gives the server version of each project.
+
 ---
 
 ## Neon facts (audited)

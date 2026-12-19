@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,10 +72,44 @@ def libpq_env(url: str) -> dict[str, str]:
 
 
 def _tool(name: str) -> str:
-    path = shutil.which(name)
+    """``name`` from ``$SCREED_PG_BIN_DIR`` when set (e.g. /usr/lib/postgresql/16/bin), else PATH."""
+    directory = os.environ.get("SCREED_PG_BIN_DIR")
+    path = shutil.which(name, path=directory) if directory else shutil.which(name)
     if path is None:
         raise RecoveryError(f"{name} is not installed (PostgreSQL client tools are required)")
     return path
+
+
+def _client_major(tool: str) -> int:
+    output = subprocess.run([tool, "--version"], capture_output=True, text=True, check=False).stdout
+    match = re.search(r"(\d+)(?:\.\d+)?", output)
+    if match is None:
+        raise RecoveryError(f"could not read the version of {Path(tool).name}")
+    return int(match.group(1))
+
+
+def _server_major(url: str) -> int:
+    engine = _connect(url)
+    try:
+        with engine.connect() as connection:
+            return int(connection.execute(text("SHOW server_version_num")).scalar()) // 10000
+    finally:
+        engine.dispose()
+
+
+def _require_matching_client(tool: str, url: str) -> None:
+    """Refuse before starting when client and server major versions differ.
+
+    A newer pg_dump writes settings an older server rejects (for example
+    ``transaction_timeout`` from version 17 on a 16 server), which would only
+    surface part-way through a restore. Neon also advises matching versions.
+    """
+    client, server = _client_major(tool), _server_major(url)
+    if client != server:
+        raise RecoveryError(
+            f"{Path(tool).name} is version {client} but the server is version {server}; "
+            "use client tools of the same major version (set SCREED_PG_BIN_DIR)"
+        )
 
 
 def _run(argv: list[str], url: str) -> None:
@@ -258,10 +293,12 @@ def backup(url: str, dump: Path) -> dict[str, Any]:
     """Dump ``url`` to ``dump`` and write its manifest. Read-only for the source."""
     if dump.exists():
         raise RecoveryError(f"{dump} already exists; refusing to overwrite a backup")
+    pg_dump = _tool("pg_dump")
+    _require_matching_client(pg_dump, url)
     before = fingerprint(url)
     _run(
         [
-            _tool("pg_dump"),
+            pg_dump,
             "--format=custom",
             "--no-owner",
             "--no-privileges",
@@ -295,9 +332,11 @@ def restore(dump: Path, target_url: str) -> dict[str, Any]:
             f"target database already has {len(existing)} table(s); restore only into an "
             "empty database (replacing data is an owner-approved manual step)"
         )
+    pg_restore = _tool("pg_restore")
+    _require_matching_client(pg_restore, target_url)
     _run(
         [
-            _tool("pg_restore"),
+            pg_restore,
             "--no-owner",
             "--no-privileges",
             "--exit-on-error",

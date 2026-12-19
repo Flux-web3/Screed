@@ -82,15 +82,15 @@ jobs:
       - name: Lint
         run: ruff check src tests migrations
 
-      - name: Ensure a PostgreSQL 16 client (pg_dump/pg_restore for the recovery tests)
+      - name: Install the PostgreSQL 16 client (matches the server; used by the recovery tests)
+        # The runner's default pg_dump can be newer than the server; the recovery tool
+        # refuses a major-version mismatch, so pin the 16 binaries explicitly.
         shell: bash
         run: |
           set -euo pipefail
-          major() { pg_dump --version 2>/dev/null | sed -E 's/.* ([0-9]+)\..*/\1/'; }
-          if [ "$(major || echo 0)" -lt 16 ]; then
-            sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
-          fi
-          pg_dump --version && pg_restore --version
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/16/bin/pg_dump --version
 
       - name: Check formatting of Build 2 modules
         run: >-
@@ -487,14 +487,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
 
-      - name: Ensure a PostgreSQL 16 client
+      - name: Install the PostgreSQL 16 client (matches the server)
         run: |
           set -euo pipefail
-          major() { pg_dump --version 2>/dev/null | sed -E 's/.* ([0-9]+)\..*/\1/'; }
-          if [ "$(major || echo 0)" -lt 16 ]; then
-            sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
-          fi
-          pg_dump --version
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/16/bin/pg_dump --version
 
       - name: Seed synthetic data and run the worker once
         run: |

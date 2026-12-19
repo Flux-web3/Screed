@@ -275,3 +275,26 @@ def test_verify_detects_lost_rows_orphans_and_unvalidated_constraints(
         with session_factory(target_url) as factory, factory() as session:
             assert session.scalar(select(func.count()).select_from(AuthSession)) == 0
             assert session.scalar(select(func.count()).select_from(User)) == 1
+
+
+def test_mismatched_client_version_is_refused_before_anything_runs(
+    pg_session_factory: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer pg_dump writes settings an older server rejects mid-restore (seen in CI)."""
+    source_url = pg_session_factory.kw["bind"].url.render_as_string(hide_password=False)
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for tool in ("pg_dump", "pg_restore"):
+        script = fake_bin / tool
+        script.write_text(f'#!/bin/sh\necho "{tool} (PostgreSQL) 99.1"\n')
+        script.chmod(0o755)
+    monkeypatch.setenv("SCREED_PG_BIN_DIR", str(fake_bin))
+    dump = tmp_path / "screed.dump"
+    with pytest.raises(recovery.RecoveryError, match="version 99 but the server is version"):
+        recovery.backup(source_url, dump)
+    assert not dump.exists() and not recovery.manifest_path(dump).exists()
+    with scratch_database("screed_restore") as target_url:
+        dump.write_bytes(b"not a dump")
+        with pytest.raises(recovery.RecoveryError, match="pg_restore is version 99"):
+            recovery.restore(dump, target_url)
+        assert recovery.fingerprint(target_url)["tables"] == {}
