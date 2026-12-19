@@ -268,7 +268,12 @@ def test_admin_health_reports_worker_and_delivery_state(pg_session_factory) -> N
     report = client.get("/v1/admin/health", headers=HEADERS).json()
     assert report["status"] == "failing" and "worker_not_running" in report["reasons"]
     assert report["email_delivery"] == "unavailable"
-    assert report["database"] == {"database": "ok", "migrations": "ok"}
+    assert report["database"] == {
+        "database": "ok",
+        "migrations": "ok",
+        "current_revision": "0008_shared_rate_limits",
+        "expected_revision": "0008_shared_rate_limits",
+    }
     with pg_session_factory() as session, session.begin():
         session.add(WorkerHeartbeat(worker_id="w-1", started_at=T0, last_seen_at=T0))
     report = client.get("/v1/admin/health", headers=HEADERS).json()

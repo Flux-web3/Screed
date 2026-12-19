@@ -16,8 +16,6 @@ admin API: ``GET /v1/admin/health``.
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -29,38 +27,16 @@ from screed_api import __version__
 from screed_api.api.deps import get_mailer
 from screed_api.auth.mailer import delivery_mode
 from screed_api.config import Settings
+from screed_api.db.migration_state import (
+    current_revision,
+    expected_migration_head,
+    migration_state,
+)
 from screed_api.db.session import get_session_factory
 
 logger = logging.getLogger("screed.health")
 router = APIRouter(tags=["health"])
-MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 READINESS_TIMEOUT_MS = 2000
-
-
-@lru_cache(maxsize=1)
-def expected_migration_head() -> str | None:
-    """The newest Alembic revision shipped with this code (None if unknown)."""
-    try:
-        from alembic.script import ScriptDirectory
-
-        return ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
-    except Exception:  # noqa: BLE001 - reported as "unknown"
-        return None
-
-
-def migration_state(current: str | None, expected: str | None) -> str:
-    if expected is None:
-        return "unknown"
-    if current is None:
-        return "not_migrated"
-    if current == expected:
-        return "ok"
-    from alembic.script import ScriptDirectory
-
-    script = ScriptDirectory(str(MIGRATIONS_DIR))
-    known = {revision.revision for revision in script.walk_revisions()}
-    # A database ahead of the code (a newer deploy migrated it) is not "pending".
-    return "pending" if current in known else "ahead"
 
 
 def database_checks(request: Request) -> dict[str, str]:
@@ -73,12 +49,7 @@ def database_checks(request: Request) -> dict[str, str]:
                 {"ms": str(READINESS_TIMEOUT_MS)},
             )
             session.execute(text("SELECT 1"))
-            current = session.execute(
-                text(
-                    "SELECT version_num FROM alembic_version "
-                    "WHERE to_regclass('alembic_version') IS NOT NULL"
-                )
-            ).scalar()
+            current = current_revision(session)
     except (SQLAlchemyError, RuntimeError) as error:
         # RuntimeError: DATABASE_URL unset. Log the class only (no URL).
         logger.warning("readiness: database unavailable", extra={"error": type(error).__name__})

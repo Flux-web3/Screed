@@ -1,0 +1,579 @@
+# Recovery runbook (Batch 8)
+
+How to recover SCREED from database loss, failed migrations, bad releases, worker outages, a notification backlog, accidental source activation, compromised credentials, and account-data requests.
+
+**Status.** The procedures marked *CI-tested* run in CI against disposable PostgreSQL 16 with synthetic data (see [Evidence](#evidence)).
+- None has been run against Neon or Render; nothing is deployed.
+- Steps that touch a real Neon project are written from Neon's documentation (audited on 2026-12-19, [Neon facts](#neon-facts-audited)) and have **not** been rehearsed.
+
+**Approval rule.** Anything listed under *Requires owner approval* must not be done without the owner's explicit go-ahead for that specific incident. Previous approval does not carry over. Record the approval, the time and what will be lost in the incident log before acting.
+
+Conventions:
+- `$API` is the API base URL.
+- `$ADMIN` is a header file holding `Authorization: Bearer <ADMIN_API_TOKEN>`. Use `curl -H @"$ADMIN"` so the token never appears in shell history or `ps`.
+- Database URLs are exported as environment variables (`DATABASE_URL` pooled, `DATABASE_DIRECT_URL` direct), never pasted into commands.
+- All times are UTC.
+
+## Contents
+1. [Database restoration](#1-database-restoration)
+2. [Migration failure](#2-migration-failure)
+3. [Bad release](#3-bad-release)
+4. [Worker outage](#4-worker-outage)
+5. [Notification backlog](#5-notification-backlog)
+6. [Accidental source activation](#6-accidental-source-activation)
+7. [Credential compromise](#7-credential-compromise)
+8. [Account-data recovery requests](#8-account-data-recovery-requests)
+
+Also in this document: [Destructive operations](#destructive-operations), [Retention](#retention), [Tooling reference](#tooling-reference), [Neon facts](#neon-facts-audited), [Evidence](#evidence), [Limitations and owner decisions](#limitations-and-owner-decisions).
+
+---
+
+## Safe diagnostics (read-only, usable in every procedure)
+
+```bash
+curl -fsS "$API/health/live"                         # process up; never touches the database
+curl -sS  "$API/health/ready"                        # database, migrations, configuration (states only)
+curl -sS -H @"$ADMIN" "$API/v1/admin/health"         # worker, leases, failures, backlog, sources, storage, revisions
+curl -sS -H @"$ADMIN" "$API/v1/admin/worker"         # schedules, recent task runs, heartbeats
+curl -sS -H @"$ADMIN" "$API/v1/admin/sources"        # authorization, enabled state, health per source
+curl -sS -H @"$ADMIN" "$API/v1/admin/notifications/health"
+cd apps/api
+screed-worker status                                 # schedules and heartbeats as JSON
+alembic current                                      # database revision (needs DATABASE_DIRECT_URL)
+python -m screed_api.recovery verify                 # integrity report (read-only; reads every row)
+```
+
+`/v1/admin/health` reports the following (counts, ages, keys and sizes only; no personal data, tokens, URLs or error text):
+
+| Section | Fields |
+|---|---|
+| `worker` | `last_seen_seconds_ago`, `overdue_tasks`, `expired_task_leases`, `oldest_task_lease_seconds`, `unclean_stops_7d` (workers that went silent without recording a stop), `failing_tasks` (3 or more consecutive failures) |
+| `ingestion` | `failing_enabled_sources`, `disabled_sources` |
+| `notifications` | queue by status, `due_backlog_oldest_seconds`, `stale_leases`, sent and failed in the last 24 h |
+| `database` | `database`, `migrations` (`ok`, `pending`, `ahead`, `not_migrated`, `unknown`), `current_revision`, `expected_revision` |
+| `storage` | `database_bytes`, the 8 largest tables (bytes and estimated rows), the exact `source_runs` count (that table is never pruned) |
+
+`verify` reads every row of every table. On a large production database, run it on a restored copy or a Neon branch, not on the primary during peak use.
+
+---
+
+## 1. Database restoration
+
+There are two restore paths:
+- **A. Neon instant restore** (point in time, within the history window).
+- **B. Logical restore** from a `pg_dump` file taken with `python -m screed_api.recovery backup`.
+
+Prefer A for recent mistakes. Use B when the history window has passed, the project is lost, or the data must move to another project or provider.
+
+**Symptoms**
+- Data deleted or corrupted by an operator, a bug or a bad migration.
+- `/health/ready` reports `database: unavailable` for a long time while Neon reports a project problem.
+- `verify` reports orphans, duplicate keys or constraints that are not validated.
+
+**Safe diagnostic commands**
+- The safe diagnostics above.
+- `python -m screed_api.recovery fingerprint` gives per-table counts and checksums, which you can compare against a backup manifest.
+- Neon Console: Branches, and the branch's history window and snapshots. Use Time Travel Assist for read-only queries at a past timestamp before choosing a restore point.
+
+**Recovery steps**
+
+*A. Neon instant restore (not rehearsed)*
+1. Stop writers: suspend the worker (see 4) and put the API in maintenance by scaling it down or redeploying with no traffic.
+2. Use Time Travel Assist to find the last good timestamp, and confirm it is inside the history window.
+3. Restore the production branch from its own history to that timestamp (Console: Backup & Restore, Restore from history). Neon keeps the pre-restore state as a branch named `<branch>_old_<timestamp>`. The connection string does not change; existing connections are interrupted for a few seconds.
+4. Run `alembic current` and `python -m screed_api.recovery verify` against the restored branch.
+5. Bring the API back, then the worker (section 4, verification).
+
+*B. Logical restore (CI-tested on disposable PostgreSQL)*
+1. Create an **empty** database: a new Neon branch or project, or a new database. The tool refuses a database that already has tables.
+2. Restore, verify against the backup's manifest, then migrate if the backup is from an older release:
+   ```bash
+   cd apps/api
+   export SCREED_RESTORE_TARGET_URL='<direct URL of the EMPTY target>'   # not on the command line
+   python -m screed_api.recovery restore /secure/screed-2026-12-19.dump
+   python -m screed_api.recovery verify --url "$SCREED_RESTORE_TARGET_URL" \
+       --manifest /secure/screed-2026-12-19.dump.manifest.json
+   DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" alembic upgrade head   # no-op when at head
+   ```
+3. `restore` runs `pg_restore --single-transaction --exit-on-error`. A damaged or truncated dump leaves the target empty, never half-loaded (CI-tested).
+4. Point the services at the restored database. This means changing `DATABASE_URL` and `DATABASE_DIRECT_URL` on Render and redeploying.
+
+*Taking backups.* Use `python -m screed_api.recovery backup FILE` with `DATABASE_DIRECT_URL` set to the **direct (unpooled)** URL, as Neon advises for `pg_dump`. Use `pg_dump` version 16 or later, matching the server.
+- It writes a custom-format dump using a serializable, deferrable snapshot, plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data).
+- It never overwrites an existing file.
+- The dump **contains personal data and password hashes**. Store it encrypted with restricted access, and delete it according to the retention decision (owner).
+
+**Data-loss risks**
+- A: every write after the restore point is discarded, across **all databases on the branch**. It is recoverable only from the `_old_` backup branch until that branch is deleted.
+- B: every write after the dump was taken is lost.
+- Both:
+  - users who registered, saved jobs or changed settings after the restore point lose those changes;
+  - notifications sent after that point may be **sent again**, because the restored rows say "queued";
+  - Telegram link codes issued since then stop working.
+- The worker's leases and rate-limit windows are restored as they were. Leases expire on their own (CI-tested), and rate-limit windows age out.
+
+**Verification**
+- `verify` returns `ok: true`, `migration_state: ok`, no problems; with a manifest, also `matches_backup: true`.
+- `/health/ready` returns 200, and `/v1/admin/health` has no `migrations_*` reason.
+- A known test account can sign in, and its saved jobs and export are present.
+- `screed-worker status` shows schedules, and leases clear within `WORKER_LEASE_SECONDS`.
+
+**Requires owner approval**
+- Any restore that replaces or redirects production data (A, or B followed by switching the services' database URLs).
+- Deleting the `_old_` backup branch.
+- Changing the Neon history window or snapshot schedule (affects cost).
+- Restoring a dump outside Neon (moves personal data).
+
+---
+
+## 2. Migration failure
+
+**Symptoms**
+- `alembic upgrade head` exits non-zero.
+- The deploy process died during a migration.
+- `/health/ready` returns 503 with `migrations: pending`.
+- The worker exits with code 3 and `{"error": "schema_not_ready", ...}`.
+
+**Safe diagnostic commands**
+- `alembic current` and `alembic history --indicate-current`.
+- `/health/ready`, and `/v1/admin/health` (`database.current_revision`, `database.expected_revision`).
+- Look for a stuck session:
+  ```sql
+  SELECT pid, state, wait_event_type, now() - xact_start AS age, left(query, 80)
+  FROM pg_stat_activity
+  WHERE datname = current_database();
+  ```
+- Held migration locks: `SELECT * FROM pg_locks WHERE locktype = 'advisory'`.
+
+**Recovery steps (CI-tested)**
+1. The whole `alembic upgrade` runs in **one transaction**. A failed or killed upgrade rolls back every migration in that run, and the database stays at the revision it had before. There is nothing to repair by hand: no partial columns and no half-created tables (CI-tested by killing the process with SIGKILL mid-migration, and by forcing a conflict in 0008 after 0007 ran).
+2. If the process was killed, PostgreSQL rolls back once it notices the dead connection. Wait until no other session of the deployer is listed in `pg_stat_activity`.
+3. Upgrades take a transaction-scoped PostgreSQL advisory lock (`migrations/env.py`). A second concurrent `alembic upgrade` waits, then finds nothing to do (CI-tested). The lock is released automatically on commit, rollback or disconnect, so a crashed run never leaves a lock behind.
+4. Fix the cause: the error text names the object; for a lock timeout, retry outside peak hours. Then rerun `alembic upgrade head`.
+5. Keep the previous release running. It is compatible with the old schema, and the worker refuses to run against a schema that is behind the code.
+
+**Data-loss risks**
+- None from the rollback itself.
+- Manual "fixes" (dropping a conflicting object, editing `alembic_version`) can lose data and need approval.
+- Never edit an applied migration.
+
+**Verification**
+- `alembic current` shows the head.
+- `alembic check` reports no new operations.
+- `/health/ready` reports `migrations: ok`.
+- `screed-worker once` exits 0.
+
+**Requires owner approval**
+- Running migrations against production at all (a deploy step).
+- `alembic downgrade` (drops columns or tables and their data).
+- Manually dropping or altering objects.
+- Editing `alembic_version`.
+
+---
+
+## 3. Bad release
+
+**Symptoms**
+- Error rates rise after a deploy, or smoke tests fail (`docs/DEPLOYMENT.md`).
+- `/v1/admin/health` turns `degraded` or `failing` after a deploy.
+
+**Safe diagnostic commands**
+- Render deploy history and logs: search by `X-Request-ID`; logs carry no secrets.
+- `/health/ready` and `/v1/admin/health`.
+- `git log` between the two commits; the list of migrations that the release added.
+
+**Recovery steps**
+1. **Code:** redeploy the previous commit from Render's deploy history.
+   - Migrations are additive, so the old code runs against the new schema.
+   - A database that is "ahead" of the code is reported as `migrations: ahead`: readiness returns 503 so the mismatch is visible, while the worker logs a warning and keeps running (CI-tested).
+2. **Configuration:** revert the environment variable and redeploy.
+3. **Data written by the bad release:** decide whether to correct it with a reviewed script (preferred) or with a point-in-time restore (section 1, destructive).
+4. Do **not** downgrade the schema to "match" the old code unless a migration itself is broken. Downgrades drop data.
+
+**Data-loss risks**
+- A code rollback loses nothing.
+- A schema downgrade or a point-in-time restore loses data (see sections 1 and 2).
+
+**Verification**
+- The smoke tests in `docs/DEPLOYMENT.md` pass.
+- `/v1/admin/health` returns to `ok`, or only the expected `migrations_ahead` remains until the fix is redeployed.
+
+**Requires owner approval**
+- Every production deploy and rollback.
+- Schema downgrade.
+- Data restore.
+- Data-correction scripts that touch user data.
+
+---
+
+## 4. Worker outage
+
+**Symptoms**
+- `/v1/admin/health` shows `worker_not_running`, `tasks_overdue`, `task_leases_expired` or `tasks_failing`, or a rising `unclean_stops_7d`.
+- The catalogue stops refreshing.
+- Alerts stop being delivered.
+
+**Safe diagnostic commands**
+- `screed-worker status`.
+- `/v1/admin/worker`: recent runs, with sanitized errors.
+- `/v1/admin/health`: `oldest_task_lease_seconds`, `expired_task_leases`, `failing_tasks`.
+- To see who holds what:
+  ```sql
+  SELECT task_key, lease_owner, lease_expires_at, consecutive_failures
+  FROM scheduled_tasks
+  WHERE lease_owner IS NOT NULL OR consecutive_failures > 0;
+  ```
+
+**What the worker already does on its own (CI-tested)**
+
+| Event | Behaviour |
+|---|---|
+| `SIGTERM` or `SIGINT` | Finishes the current task, records it, releases its lease, records a clean stop and leases nothing more. Unstarted work stays due for the next worker. |
+| SIGKILL, OOM or host loss | The claimed task keeps its lease and an open `task_runs` row. After `WORKER_LEASE_SECONDS` (default 7200 s) any worker reclaims it, closes the orphaned run as `failed: lease expired before completion` and runs the task once. Nothing is lost; the cost is a delay of up to one lease period. |
+| Database unavailable | The `run` loop does not exit. It logs `database unavailable; worker will retry` with the error class only, drops pooled connections and retries with capped exponential backoff and jitter (5 s doubling to 300 s). It logs `database available again` and resumes. |
+| Database lost after a task ran but before its result was stored | The lease stays, and the task reruns after expiry (at-least-once). |
+| Overlapping `screed-worker once` runs | Each task runs exactly once across them (`FOR UPDATE SKIP LOCKED`). |
+| Poison task (always fails) | Backs off exponentially to `WORKER_RETRY_MAX_SECONDS` and is never disabled silently. Other tasks keep their schedules. It shows in `failing_tasks`. |
+| Schema behind the code | `screed-worker run` and `once` exit with code 3 before touching anything. |
+
+**Recovery steps**
+1. If no worker is running, start one (or run `screed-worker once`). Overdue work is picked up immediately.
+2. If a dead worker holds a long lease and waiting is unacceptable, release that one lease by hand:
+   ```sql
+   UPDATE scheduled_tasks
+   SET lease_expires_at = now()
+   WHERE task_key = '<key>' AND lease_owner = '<dead worker id>';
+   ```
+   **Only after confirming that worker process is gone**, otherwise the task runs twice concurrently.
+3. For a poison task, read its sanitized `last_error` and fix the cause in code. For an ingest task, use the source's kill switch to stop it durably (section 6). `UPDATE scheduled_tasks SET enabled = false` is undone by the next worker start.
+
+**Data-loss risks**
+- None from waiting.
+- Releasing a lease of a live worker runs a task twice. Tasks are idempotent, but a second notification delivery run could resend a message that is in flight.
+
+**Verification**
+- `last_seen_seconds_ago` is small.
+- `overdue_tasks` and `expired_task_leases` are 0.
+- The task's `consecutive_failures` resets to 0 after a success.
+
+**Requires owner approval**
+- Changing worker hosting (a cost; `docs/DEPLOYMENT.md` "Worker options").
+- Manually releasing a lease in production.
+- Disabling a maintenance task.
+
+---
+
+## 5. Notification backlog
+
+**Symptoms**
+- `/v1/admin/health` shows `notification_backlog`, `notification_leases_expired` or `notifications_failed_24h`.
+- Users report missing alerts.
+
+**Safe diagnostic commands**
+- `/v1/admin/notifications/health`: queue by status, oldest due backlog, stale leases, failures by error code, channels by status.
+- `/v1/admin/notifications/failed`: identifiers and sanitized errors only.
+- Check that the worker is running and that `notifications:deliver` is not failing (section 4).
+
+**Recovery steps**
+1. Restore the worker first; most backlogs are a stopped worker.
+2. Delivery leases expire after `NOTIFY_LEASE_SECONDS` and are retried automatically.
+   - A notification becomes `sent` **only after Telegram confirms delivery**.
+   - A restart after an interrupted batch sends each alert exactly once when Telegram had not confirmed it (CI-tested).
+   - A crash between Telegram's confirmation and recording it can send that one message twice (at-least-once, documented in Batch 4).
+3. Transient Telegram errors and 429s retry with backoff. A rejected bot token stops delivery runs: rotate it (section 7).
+4. Alerts past `NOTIFY_EXPIRY_HOURS` expire instead of being delivered late. This is intended; do not requeue them in bulk.
+5. Requeue individual permanently failed notifications with `POST /v1/admin/notifications/{id}/retry` once the cause is fixed.
+
+**Data-loss risks**
+- Expired alerts are not delivered; this is by design.
+- Bulk requeueing can spam users with stale alerts.
+
+**Verification**
+- `due_backlog_oldest_seconds` falls below 30 minutes.
+- `stale_leases` is 0.
+- `sent_last_24h` rises.
+
+**Requires owner approval**
+- Bulk requeue.
+- Any change to alert policy (frequency, limits, expiry).
+- Messaging users about an outage.
+
+---
+
+## 6. Accidental source activation
+
+**Symptoms**
+- A source that is not approved appears enabled, or `ingest:<key>` runs appear in `/v1/admin/worker`.
+- `/v1/admin/sources` shows an unexpected `is_enabled`.
+- Unknown jobs appear in the catalogue.
+
+**Safe diagnostic commands**
+- `/v1/admin/sources`.
+- `/v1/admin/health` (`ingestion.disabled_sources`).
+- `/v1/admin/runs?source_key=<key>`.
+- Check `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` at the deployed commit. It is a reviewed code constant, not configuration, and it must stay empty until the owner approves a source.
+
+**Recovery steps**
+1. Kill switch, immediate and durable:
+   ```bash
+   curl -X POST -H @"$ADMIN" -H 'Content-Type: application/json' \
+        -d '{"enabled": false, "reason": "accidental activation <incident id>"}' \
+        "$API/v1/admin/sources/<source_key>/status"
+   ```
+   The next ingest task for that source is skipped, not failed.
+2. If the source was approved in code by mistake, remove it from `APPROVED_SOURCES` through a reviewed commit and redeploy. The kill switch cannot enable an unapproved live source (409), so an unapproved source can only have been enabled by a direct database write; find out who made it.
+3. Decide what to do with the jobs it ingested. They carry source provenance (`job_sources.source_id`, `source_runs`), so they can be identified exactly. Removing them is a data operation (see approval).
+
+**Data-loss risks**
+- Disabling loses nothing.
+- Deleting ingested jobs also removes users' saved jobs and alerts that reference them (foreign keys), so prefer closing them through the lifecycle.
+
+**Verification**
+- The source shows `is_enabled: false` and appears in `disabled_sources`.
+- No new `source_runs` rows for it.
+- The schedule shows the task skipped.
+
+**Requires owner approval**
+- Re-enabling or approving any source.
+- Deleting or closing jobs that came from it.
+- Notifying the source operator if its terms were breached.
+
+---
+
+## 7. Credential compromise
+
+**Symptoms**
+- A secret appears in a log, a commit, a screenshot or a chat.
+- Unexpected admin API use.
+- Telegram reports the bot token was used elsewhere.
+- Neon shows unknown connections.
+
+**Safe diagnostic commands**
+- Render and Neon access logs.
+- `security_audit_events` (sign-ins, password changes, lockouts; no secrets stored).
+- `git log -S '<fragment>'` to find a committed secret (never paste the full secret anywhere).
+
+**Recovery steps.** Rotate the exposed secret first, then investigate. All values live only in Render or Neon and the password manager.
+
+| Secret | Rotate by | Side effects |
+|---|---|---|
+| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
+| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
+| `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
+| `RATE_LIMIT_HASH_SECRET` | New value, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
+| `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
+| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Render. | Email delivery pauses. |
+| User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
+
+Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.
+
+**Data-loss risks**
+- No data loss.
+- Revoking all sessions signs everyone out.
+
+**Verification**
+- The old credential is rejected (for example, an admin call with the old token returns 401).
+- `/health/ready` is 200.
+- `/v1/admin/health` returns to `ok`.
+
+**Requires owner approval**
+- Mass session revocation.
+- Re-registering the Telegram webhook.
+- Breach notification to users or authorities (legal decision; see `docs/SECURITY.md`).
+
+---
+
+## 8. Account-data recovery requests
+
+There are three kinds of request:
+- **Access:** a user wants a copy of their data.
+- **Erasure:** a user wants their data deleted.
+- **Restore:** a user wants deleted data back.
+
+**Symptoms**
+- A support request about an account.
+
+**Safe diagnostic commands**
+- `GET /v1/me/export` (by the signed-in user). It returns all personal data held for the account as JSON.
+- Admins must not browse personal data. Use counts or identifiers.
+
+**Recovery steps**
+1. **Access:** the user downloads `/v1/me/export` themselves, from the website's account page. There is no admin export endpoint, by design.
+2. **Erasure:** the user deletes the account (`DELETE /v1/me`). This removes their personal data permanently, and is tested since Batch 3.
+   - Copies remain in backups: Neon history up to the window, and any `pg_dump` files.
+   - They age out with the retention decision. Restoring a backup restores the deleted account, so **after any restore, re-apply erasures made since the backup** (keep a log of erasure request IDs and times, not of personal data).
+3. **Restore of deleted data:** there is no self-service undo. Recovering a deleted account means extracting one user's rows from a backup or Neon branch into production. This is a manual, owner-approved data operation and is rarely appropriate.
+4. **Lost access** (forgotten password, no email provider yet): password reset needs an email provider (not configured). Until then, there is no recovery path that would not hand an account to whoever asks. Do not change passwords on request.
+
+**Data-loss risks**
+- Erasure is permanent by design.
+- A restore can resurrect erased data; this is a compliance risk.
+
+**Verification**
+- After erasure: the user's sign-in fails and the user ID has no rows (check with counts only).
+- After a restore: the erasure log has been re-applied.
+
+**Requires owner approval**
+- Any manual extraction from backups.
+- Response timelines and wording (legal).
+- Backup retention length.
+
+---
+
+## Destructive operations
+
+Never run these without owner approval for the specific incident:
+
+| Operation | Why it is destructive |
+|---|---|
+| Neon instant restore of a production branch | Overwrites every database on the branch with the past state. Later writes survive only in the `_old_` backup branch. |
+| Pointing services at a restored database | Writes since the backup are abandoned. |
+| Deleting a Neon branch, snapshot or backup file | Removes a recovery point. |
+| `alembic downgrade` | Drops the columns and tables a migration added, with their data (CI shows 0007's `disabled_reason` values are lost). |
+| Editing `alembic_version` or dropping objects by hand | Can desynchronise the schema from the code. |
+| `pg_restore` with `--clean`, or into a non-empty database | Our tool refuses both. Replacing a live database is done with Neon restore or a URL switch instead. |
+| Releasing a lease held by a possibly live worker | A task may run twice concurrently. |
+| Deleting jobs, users, saved jobs or notifications in bulk | Permanent loss. Foreign keys cascade or block. |
+| Mass session revocation | Signs out every user. |
+| Changing retention periods | Deletes history earlier, or keeps personal data longer. |
+
+The following are **not** destructive and need no approval:
+- `backup`, `fingerprint` and `verify`;
+- `restore` into a new, empty database;
+- the safe diagnostics;
+- a code rollback to a previous commit;
+- the source kill switch (disabling).
+
+---
+
+## Retention
+
+Audit of every pruning rule (Batch 8). "Safe default" means operational data with no user content, where the period only bounds debugging history. "Owner/legal" means the period is personal data or a commitment to users, and the value in the code is an engineering placeholder until approved.
+
+| Data | Rule (where) | Default | Class |
+|---|---|---|---|
+| `task_runs` (worker history; not `running`) | `prune` task, `WORKER_HISTORY_RETENTION_DAYS` | 30 days | Safe default |
+| `worker_heartbeats` of stopped or silent workers | `prune` task, same setting (**added in Batch 8**: each worker start added a row, and the table grew with every deploy and `once` run) | 30 days after last seen | Safe default |
+| `source_run_rejections` of old runs | `prune` task, same setting | 30 days | Safe default (rejected source records, which may include employer contact text: owner may want shorter) |
+| `rate_limit_counters` | `prune` task, when expired | About 2 windows | Safe default (HMAC keys only) |
+| `telegram_updates` (processed IDs) | `notifications:maintenance` | 7 days | Safe default (duplicate-delivery window) |
+| `telegram_link_challenges` | `notifications:maintenance` | 30 days after expiry | Safe default (digests only) |
+| `notification_transitions` | `notifications:maintenance` | 90 days | Owner/legal (per-user delivery history) |
+| Finished `notifications` | `notifications:maintenance`, `NOTIFY_HISTORY_RETENTION_DAYS` | 180 days | Owner/legal |
+| Ended `auth_sessions` and used or expired `auth_tokens` | `prune` task | 7 days after end | Safe default (digests; needed briefly for audit) |
+| `security_audit_events` | `prune` task, `SECURITY_AUDIT_RETENTION_DAYS` (minimum 30) | 365 days | Owner/legal (contains IP addresses and user IDs) |
+| `source_runs` | **Never pruned** | — | Owner decision. This is the provenance and ingestion history the catalogue cites; it grows by about one row per source per run. Its count is shown in `/v1/admin/health` `storage.source_runs`. |
+| Jobs, companies, listings | Never pruned; closed by lifecycle | — | Owner decision (catalogue history; saved jobs reference jobs) |
+| Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |
+| Backups (`pg_dump` files, Neon history and snapshots) | Not managed by the code | Neon Free: 6 h history | Owner/legal (erased users persist in backups until they age out) |
+
+Orphans and stale records:
+- Foreign keys prevent orphans. `verify` checks every foreign key for orphans and every key for duplicates; the CI round trip checks 69 keys.
+- Stale records are handled by the code:
+  - `running` source runs are recovered by `maintenance:recover_runs`;
+  - orphaned `running` task runs are closed when their task is reclaimed;
+  - expired leases are reported (`expired_task_leases`) and reclaimed.
+- A `running` task run whose task was **disabled** before it could be reclaimed is never closed and is not pruned (the pruning skips `running`). It is harmless but permanent. It is listed under limitations.
+
+No retention period was changed in Batch 8, and no new deletion of user data was introduced.
+
+---
+
+## Tooling reference
+
+`python -m screed_api.recovery` (`apps/api/src/screed_api/recovery.py`):
+
+| Command | Effect | Exit codes |
+|---|---|---|
+| `backup FILE` | `pg_dump -Fc --no-owner --no-privileges --serializable-deferrable` of `DATABASE_DIRECT_URL` (falls back to `DATABASE_URL`), plus `FILE.manifest.json`. Refuses an existing file. | 0 ok, 2 refused or failed |
+| `restore FILE` | `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL` (or `--target-url`). Refuses a target that has tables. | 0, 2 |
+| `verify [--url URL] [--manifest M]` | Migration state; every constraint validated; foreign-key orphans; primary-key and unique duplicates. With a manifest, also an exact comparison of schema, row counts and checksums. | 0 ok, 1 problems, 2 error |
+| `fingerprint [--url URL]` | Revision, per-table counts and md5 checksums, constraints, indexes (JSON). | 0, 2 |
+
+Credentials go to `pg_dump` and `pg_restore` only through libpq environment variables. They never appear in arguments, output or the manifest (CI-tested).
+
+---
+
+## Neon facts (audited)
+
+Audited 2026-12-19 from neon.com/docs: "Backup strategies", "Instant restore", "History window", "Backups with pg_dump". Re-check before relying on them; plans change.
+
+**History window** (point-in-time restore, Time Travel, branching from the past). WAL outside the window is deleted, so data older than the window cannot be restored from Neon.
+
+| Plan | Default | Maximum | Cost |
+|---|---|---|---|
+| Free | 6 hours | 6 hours (capped at 1 GB of history) | No charge |
+| Launch | 1 day | 7 days | $0.20/GB-month of history |
+| Scale | 1 day | 30 days | $0.20/GB-month of history |
+
+Neon suggests 7 days for production.
+
+**Instant restore**
+- Replaces the whole branch (all databases) with the past state.
+- Keeps the previous state as `<branch>_old_<timestamp>`, which can be used to undo.
+- Keeps the branch ID and connection string, and interrupts connections for a few seconds.
+- Branches with children need `preserve_under_name`; protected branches have extra limits.
+- It is not supported on branches created from a snapshot restore.
+
+**Snapshots**
+- Manual snapshots are available on every plan (1 on Free, 100 on paid plans).
+- Scheduled backups are paid-only and work on root branches only.
+
+**`pg_dump`**
+- Use the **unpooled** connection string.
+- Use the custom format (`-Fc`).
+- Match the client to the server version.
+
+**Not a restore point**
+- Neon's own 30-day storage retention cannot be used for restores.
+- A deleted project can be recovered within 7 days.
+
+**Implications for SCREED**
+- On the Free plan, a mistake noticed more than 6 hours later can only be repaired from a `pg_dump` file or a manual snapshot.
+- A backup schedule, its storage location and its retention are **owner decisions**. A scheduled `backup` needs somewhere encrypted to keep the files; nothing is set up.
+
+---
+
+## Evidence
+
+All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts, and a fake Telegram API.
+
+| Area | Test |
+|---|---|
+| Backup, restore, verify round trip through the real CLI. Covers users, credentials, sessions, preferences, saved jobs, Telegram channel, notifications and transitions, sources, runs, listings, jobs, companies, schedules with a held lease, task runs, heartbeats, rate-limit window and audit events. After restore: identical checksums, 69 keys checked, sign-in and saved jobs work, the held lease is honoured then reclaimed, `alembic upgrade head` is a no-op and `alembic check` passes. | `test_recovery_postgres.py::test_backup_restore_round_trip_preserves_everything` |
+| Restore refuses a non-empty target, a missing file and a missing target; backup refuses to overwrite | `::test_restore_refuses_a_database_that_has_tables` |
+| A truncated dump leaves the target empty, and the intact dump still restores | `::test_truncated_dump_restores_nothing` |
+| `verify` detects lost rows, orphaned foreign keys and unvalidated constraints | `::test_verify_detects_lost_rows_orphans_and_unvalidated_constraints` |
+| Upgrade from base and from each of 0001–0007 converges to a schema identical to a fresh install, with seeded rows preserved, integrity ok and `alembic check` clean | `test_migration_resilience_postgres.py::test_upgrade_from_every_previous_revision_converges_and_keeps_data` (8 cases) |
+| Downgrade 0008→0006 and re-upgrade (data preserved; 0007's column values lost as documented); full downgrade to base and back | `::test_downgrade_and_reupgrade_of_additive_migrations`, `::test_full_downgrade_to_base_and_back_on_an_empty_database` |
+| Upgrade killed with SIGKILL mid-migration: everything rolled back, no advisory lock left, rerun succeeds | `::test_killed_upgrade_rolls_back_completely_and_can_be_rerun` |
+| A failing migration rolls back the earlier migrations of the same run | `::test_failed_upgrade_leaves_the_previous_revision_intact` |
+| Concurrent upgrades are serialised | `::test_concurrent_upgrades_are_serialised_by_the_advisory_lock` |
+| Worker exits 3 on an unmigrated or behind schema; database ahead: readiness 503, worker runs | `::test_worker_refuses_a_database_that_is_behind_the_code`, `::test_database_ahead_of_the_code_is_reported_and_tolerated` |
+| Graceful stop; SIGKILL then lease reclaim; overlapping `once` ×3; poison task; database outage and resume; outage while recording; restart after interrupted delivery (each alert exactly once); diagnostics; heartbeat retention | `test_worker_resilience_postgres.py` (9 tests) |
+| CI also runs a CLI-level round trip on the seeded integration database | `.github/workflows/ci.yml`, job `recovery` |
+
+---
+
+## Limitations and owner decisions
+
+**Not verified against real infrastructure.**
+- No Neon restore, branch, snapshot or `pg_dump` against Neon has been run.
+- No Render deploy or rollback has been run.
+- Timings (restore duration, lease expiry) are from local or CI runs only.
+
+**At-least-once delivery.** A worker killed between Telegram's confirmation and recording it can send that one alert twice. A point-in-time restore can resend alerts sent after the restore point.
+
+**Recovery time after a hard kill** is up to `WORKER_LEASE_SECONDS`: 2 hours by default for the claimed task. Lowering it shortens recovery but risks a slow task being run twice. This is an engineering trade-off, unchanged.
+
+**A `running` task run of a task disabled before reclaim** is never closed.
+
+**Owner decisions:**
+- backup schedule, storage and retention;
+- the Neon plan and history window;
+- the `source_runs` retention;
+- inactive-account retention;
+- final values for notification, transition and audit retention;
+- the breach-notification process;
+- who may perform destructive operations.

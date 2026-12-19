@@ -4,6 +4,17 @@ The worker never polls the database at a fixed high frequency. After running
 whatever is due it reads the earliest ``next_run_at`` once, releases its pooled
 connections and sleeps until then (bounded by ``WORKER_MAX_SLEEP_SECONDS``), so
 Neon can scale to zero between scheduled runs.
+
+Batch 8 resilience:
+* ``check_schema`` reports the database's migration state. The CLI refuses to
+  run against a database that is behind this code (``pending``) or was never
+  migrated.
+* ``run_forever`` survives a temporarily unavailable database. A connection
+  error at startup, while claiming or while recording a result is logged with
+  its class name only; pooled connections are dropped, and the loop retries
+  with capped exponential backoff and jitter. Work is never lost: a task whose
+  completion could not be recorded keeps its lease, and that lease expires and
+  the task runs again (at-least-once, as before).
 """
 
 from __future__ import annotations
@@ -20,10 +31,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api import __version__
 from screed_api.config import Settings
+from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
 from screed_api.telegram.client import TelegramClient
@@ -38,6 +51,19 @@ from screed_api.worker.scheduler import (
 from screed_api.worker.tasks import HANDLERS, TaskContext, TaskFailed, TaskSkipped, plan_schedules
 
 logger = logging.getLogger("screed.worker")
+
+#: Connection-level failures the loop waits out instead of exiting.
+DATABASE_OUTAGE = (DBAPIError, DisconnectionError)
+OUTAGE_BACKOFF_BASE_SECONDS = 5.0
+OUTAGE_BACKOFF_CAP_SECONDS = 300.0
+
+
+class SchemaNotReady(RuntimeError):
+    """The database is behind this code (``pending``) or was never migrated."""
+
+
+#: States in which the worker must not run: its queries would hit missing tables or columns.
+REFUSED_SCHEMA_STATES = frozenset({"pending", "not_migrated"})
 
 
 @dataclass
@@ -66,7 +92,9 @@ class Worker:
         release_connections: Callable[[], None] | None = None,
         rng: random.Random | None = None,
         telegram_factory: Callable[[], TelegramClient | None] | None = None,
+        require_current_schema: bool = False,
     ) -> None:
+        self.require_current_schema = require_current_schema
         self.session_factory = session_factory
         self.settings = settings
         self.registry = registry
@@ -87,7 +115,23 @@ class Worker:
         )
 
     # -- lifecycle ---------------------------------------------------------
+    def check_schema(self) -> dict[str, str | None]:
+        """The database's migration state relative to this code."""
+        with self.session_factory() as session:
+            state, current, expected = database_migration_state(session)
+        return {"state": state, "current": current, "expected": expected}
+
     def start(self) -> dict[str, int]:
+        if self.require_current_schema:
+            schema = self.check_schema()
+            if schema["state"] in REFUSED_SCHEMA_STATES:
+                raise SchemaNotReady(
+                    f"database migration state is {schema['state']} "
+                    f"(database {schema['current']}, code {schema['expected']}); "
+                    "apply migrations before starting the worker"
+                )
+            if schema["state"] != "ok":
+                logger.warning("worker starting with migration state", extra=schema)
         now = self.now()
         with self.session_factory() as session, session.begin():
             record_heartbeat(
@@ -193,20 +237,56 @@ class Worker:
         delay = (due - self.now()).total_seconds()
         return max(1.0, min(float(self.settings.worker_max_sleep_seconds), delay))
 
+    def outage_delay(self, failures: int) -> float:
+        base = min(OUTAGE_BACKOFF_CAP_SECONDS, OUTAGE_BACKOFF_BASE_SECONDS * 2 ** (failures - 1))
+        return base * (0.5 + self.rng.random() / 2)
+
+    def _wait_out_outage(self, failures: int, error: Exception) -> None:
+        delay = self.outage_delay(failures)
+        logger.warning(
+            "database unavailable; worker will retry",
+            extra={
+                "worker_id": self.worker_id,
+                "error": type(error).__name__,
+                "consecutive_outages": failures,
+                "retry_in_seconds": round(delay, 1),
+            },
+        )
+        self.release_connections()
+        self.stop_event.wait(delay)
+
     def run_forever(self) -> None:
-        self.start()
+        started = False
+        outages = 0
         try:
             while not self.stop_event.is_set():
-                self.run_due()
-                if self.stop_event.is_set():
-                    break
-                delay = self.seconds_until_next()
+                try:
+                    if not started:
+                        self.start()
+                        started = True
+                    self.run_due()
+                    if self.stop_event.is_set():
+                        break
+                    delay = self.seconds_until_next()
+                except DATABASE_OUTAGE as error:
+                    outages += 1
+                    self._wait_out_outage(outages, error)
+                    continue
+                if outages:
+                    logger.info("database available again", extra={"worker_id": self.worker_id})
+                    outages = 0
                 # Close pooled connections before a long idle period.
                 self.release_connections()
                 logger.info("worker sleeping", extra={"seconds": round(delay, 1)})
                 self.stop_event.wait(delay)
         finally:
-            self.shutdown()
+            if started:
+                try:
+                    self.shutdown()
+                except DATABASE_OUTAGE as error:
+                    logger.warning(
+                        "could not record worker stop", extra={"error": type(error).__name__}
+                    )
             self.release_connections()
 
 

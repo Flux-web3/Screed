@@ -30,7 +30,7 @@ from screed_api.notifications.generation import generate
 from screed_api.notifications.maintenance import run_maintenance
 from screed_api.ratelimit import prune_rate_limits
 from screed_api.telegram.client import SendThrottle, TelegramClient
-from screed_api.worker.scheduler import TaskSpec, prune_history
+from screed_api.worker.scheduler import TaskSpec, prune_heartbeats, prune_history
 
 
 class TaskSkipped(Exception):
@@ -132,6 +132,7 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     keep = timedelta(days=ctx.settings.worker_history_retention_days)
     with ctx.session_factory() as session, session.begin():
         task_runs = prune_history(session, now=now, keep=keep)
+        heartbeats = prune_heartbeats(session, now=now, keep=keep)
         old_runs = select(SourceRun.id).where(SourceRun.started_at < now - keep)
         rejections = (
             session.execute(
@@ -151,6 +152,7 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         counters = prune_rate_limits(session, now=now)
     return {
         "task_runs_deleted": task_runs,
+        "worker_heartbeats_deleted": heartbeats,
         "rejections_deleted": rejections,
         "rate_limit_counters_deleted": counters,
         **auth,

@@ -48,7 +48,9 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 - Neon: generation and delivery are only scheduled when a bot token is configured; maintenance runs hourly.
 
 ### Worker state
-`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. Catalogue rows (jobs, listings, companies, source runs) are never pruned.
+Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A failed or interrupted upgrade leaves the previous revision intact, and concurrent upgrades are serialised. Upgrades from every earlier revision are tested to converge on the fresh-install schema, and downgrades of 0007 and 0008 drop only what they added, with its data (Batch 8; `docs/RECOVERY.md`).
+
+`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. `worker_heartbeats` of workers silent for the same period are pruned too (Batch 8). Catalogue rows (jobs, listings, companies, source runs) are never pruned. The full retention classification and the backup and restore tooling are in `docs/RECOVERY.md`.
 
 ### Ingestion write pattern
 - Per page: fetch with no connection checked out → validate in memory → one transaction with a constant number of statements (company upsert + lookup, listing lookup, cross-source lookup, one batched `INSERT` per table, batched `UPDATE`s, run counters).

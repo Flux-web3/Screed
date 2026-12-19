@@ -3,7 +3,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from screed_api import models  # noqa: F401 — register model metadata
 from screed_api.config import get_settings
@@ -17,6 +17,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
+
+#: Batch 8: serialises concurrent ``alembic upgrade``/``downgrade`` runs (two
+#: deploys, or a deploy racing an operator). The lock is transaction-scoped, so
+#: it is released on commit, on rollback, and when a killed process's
+#: connection closes; a second run waits, then sees the new version and does
+#: nothing. Arbitrary constant: "SCREED" in ASCII hex.
+MIGRATION_LOCK_KEY = 0x534352454544
 
 
 def get_migration_url() -> str:
@@ -57,6 +64,9 @@ def run_migrations_online() -> None:
                 include_object=include_object,
             )
             with context.begin_transaction():
+                connection.execute(
+                    text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
+                )
                 context.run_migrations()
     finally:
         connectable.dispose()

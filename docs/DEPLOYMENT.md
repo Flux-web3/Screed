@@ -45,7 +45,7 @@ Pricing and limits change, so confirm them on Render's and Neon's pricing pages 
 - Compute **scales to zero after a few minutes idle**; the first query after that pays a short resume delay.
   - For this reason Render's health check uses `/health/live`, which does not touch the database. Anything polling `/health/ready` more often than the suspend interval keeps the compute awake and spends compute hours.
 - Storage and monthly compute are limited per project.
-- History, which is used for point-in-time restore and branching, has a short retention window on the free plan.
+- History, which is used for point-in-time restore and branching, is kept for 6 hours on the free plan (capped at 1 GB; audited in Batch 8, `docs/RECOVERY.md`). A mistake found later can only be repaired from a dump or a manual snapshot.
 
 **Compatible alternatives if a limit is hit.** None of these has been adopted; each is an owner decision.
 - Render paid instances (always on, private network, pre-deploy command, background worker).
@@ -120,7 +120,7 @@ It refuses unsafe production configuration in the same way as the API.
 ## Migration procedure
 Run migrations as a separate, reviewed step before deploying code that needs them.
 
-1. Take a restore point: create a Neon branch (or snapshot) of the production branch, named after the commit.
+1. Take a restore point: create a Neon branch (or snapshot) of the production branch, named after the commit. For an off-platform copy, run `python -m screed_api.recovery backup FILE` over the direct URL (`docs/RECOVERY.md`).
 2. From a trusted machine with the repository at the commit to deploy, run:
    ```bash
    cd apps/api
@@ -132,6 +132,7 @@ Run migrations as a separate, reviewed step before deploying code that needs the
 3. Deploy the services (below), then check `GET /health/ready` on the API. The `migrations` field must be `ok`.
 
 Migrations are additive (`docs/DATABASE.md`), so the previous release keeps working against the new schema.
+The upgrade runs in one transaction under an advisory lock. If it fails or the process dies, the database stays at the previous revision and the command can simply be rerun. A worker started before the migration exits with code 3 until it is applied (`docs/RECOVERY.md` section 2).
 A downgrade is a destructive operation and needs owner approval.
 
 ## Deploy procedure (when authorized)
@@ -178,5 +179,5 @@ These have **never been run**, because nothing is deployed. Each is a real check
 ## Rollback
 - **Code:** redeploy the previous commit from Render's deploy history. The schema stays compatible because migrations are additive.
 - **Configuration:** revert the environment variable and redeploy.
-- **Data:** restore from the Neon branch or snapshot taken before the migration. This is destructive: it needs owner approval and a record of what will be lost.
+- **Data:** restore from the Neon branch or snapshot taken before the migration. This is destructive: it needs owner approval and a record of what will be lost. The procedures are in `docs/RECOVERY.md`.
 - **Sources:** each source has a kill switch, `POST /v1/admin/sources/{source_key}/status` (Batch 6).

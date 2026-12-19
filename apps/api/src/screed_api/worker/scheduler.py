@@ -259,6 +259,24 @@ def record_heartbeat(
     session.execute(statement.on_conflict_do_update(index_elements=["worker_id"], set_=values))
 
 
+def prune_heartbeats(session: Session, *, now: datetime, keep: timedelta) -> int:
+    """Delete heartbeat rows of workers that stopped, or went silent, before ``now - keep``.
+
+    Every worker process start adds a row (its id includes the pid), so without
+    this the table grows with every deploy and ``once`` run. A live worker
+    refreshes ``last_seen_at`` continually and is never touched.
+    """
+    cutoff = now - keep
+    return (
+        session.execute(
+            delete(WorkerHeartbeat)
+            .where(WorkerHeartbeat.last_seen_at < cutoff)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        or 0
+    )
+
+
 def prune_history(session: Session, *, now: datetime, keep: timedelta) -> int:
     return (
         session.execute(

@@ -9,13 +9,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
 from screed_api.api.health import database_checks
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
 from screed_api.catalogue.lifecycle import freshness_snapshot
+from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
@@ -401,6 +402,33 @@ WORKER_SILENT_AFTER = timedelta(minutes=10)
 TASK_OVERDUE_AFTER = timedelta(minutes=15)
 DELIVERY_BACKLOG_AFTER = timedelta(minutes=30)
 FAILING_STREAK = 3
+#: Tables reported in the storage section (largest first).
+STORAGE_TOP_TABLES = 8
+STORAGE = text(
+    """
+    SELECT c.relname, pg_total_relation_size(c.oid) AS bytes, greatest(c.reltuples, 0)::bigint
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r'
+    ORDER BY bytes DESC, c.relname LIMIT :limit
+    """
+)
+
+
+def storage_snapshot(db: Any) -> dict[str, Any]:
+    """Database and largest-table sizes (catalogue statistics; no row data).
+
+    Row counts are the planner's estimates (``reltuples``), so this stays cheap
+    enough for a health endpoint. ``source_runs`` is never pruned (see
+    docs/RECOVERY.md, retention), so its exact count is reported separately.
+    """
+    return {
+        "database_bytes": db.scalar(text("SELECT pg_database_size(current_database())")),
+        "largest_tables": [
+            {"table": name, "bytes": size, "rows_estimate": rows}
+            for name, size, rows in db.execute(STORAGE, {"limit": STORAGE_TOP_TABLES})
+        ],
+        "source_runs": db.scalar(select(func.count()).select_from(SourceRun)),
+    }
 
 
 @router.get("/health", summary="Operational health: worker, tasks, sources, delivery, email")
@@ -437,6 +465,21 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             )
         )
     )
+    oldest_lease = db.scalar(
+        select(func.min(ScheduledTask.last_started_at)).where(
+            ScheduledTask.lease_owner.is_not(None)
+        )
+    )
+    # Workers that went silent in the last week without recording a stop
+    # (killed, crashed, host lost). Informational: a restart is the remedy, and
+    # their leases are reported above once expired.
+    unclean = db.scalar(
+        select(func.count()).where(
+            WorkerHeartbeat.stopped_at.is_(None),
+            WorkerHeartbeat.last_seen_at < now - WORKER_SILENT_AFTER,
+            WorkerHeartbeat.last_seen_at > now - timedelta(days=7),
+        )
+    )
     if overdue:
         reasons.append("tasks_overdue")
     if expired_leases:
@@ -452,6 +495,13 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     )
     if failing_sources:
         reasons.append("sources_failing")
+    disabled_sources = list(
+        db.scalars(
+            select(Source.source_key)
+            .where(Source.is_enabled.is_(False))
+            .order_by(Source.source_key)
+        )
+    )
     queue = queue_health(db, now)
     if queue["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
         reasons.append("notification_backlog")
@@ -463,6 +513,12 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     readiness = database_checks(request)
     if readiness["migrations"] != "ok":
         failing.append(f"migrations_{readiness['migrations']}")
+    revisions: dict[str, Any] = {}
+    storage: dict[str, Any] | None = None
+    if readiness["database"] == "ok":
+        _, current, expected = database_migration_state(db)
+        revisions = {"current_revision": current, "expected_revision": expected}
+        storage = storage_snapshot(db)
     status_value = "failing" if failing else "degraded" if reasons else "ok"
     return {
         "status": status_value,
@@ -472,15 +528,23 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             "last_seen_seconds_ago": int(worker_age) if worker_age is not None else None,
             "overdue_tasks": overdue,
             "expired_task_leases": expired_leases,
+            "oldest_task_lease_seconds": (
+                int((now - oldest_lease).total_seconds()) if oldest_lease else None
+            ),
+            "unclean_stops_7d": unclean,
             "failing_tasks": failing_tasks,
         },
-        "ingestion": {"failing_enabled_sources": failing_sources},
+        "ingestion": {
+            "failing_enabled_sources": failing_sources,
+            "disabled_sources": disabled_sources,
+        },
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
         },
         "email_delivery": email,
-        "database": readiness,
+        "database": {**readiness, **revisions},
+        "storage": storage,
         "configuration_problems": len(settings.production_problems()),
     }
 

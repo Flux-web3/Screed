@@ -209,6 +209,36 @@ Accepted in Batch 7.
 - CI validates the Blueprint: no committed secrets, free plans only, known variables, values that pass the guard.
 - Nothing has been applied.
 
+### D-053 — Migrations take a PostgreSQL advisory lock
+Accepted in Batch 8. `migrations/env.py` takes `pg_advisory_xact_lock` inside the migration transaction. Two concurrent `alembic upgrade` runs (two deploys, or a deploy plus an operator) previously raced and one failed with "already exists". Now the second waits, then finds nothing to do. The lock is transaction-scoped, so a crashed run cannot leave it behind. Historical migrations are unchanged.
+
+### D-054 — The worker refuses a schema that is behind its code
+Accepted in Batch 8. `screed-worker run` and `once` check the migration state before doing anything and exit with code 3 (`schema_not_ready`) when the database is `pending` or `not_migrated`.
+- A database that is `ahead` (a rolled-back release) only logs a warning, because migrations are additive.
+- Readiness and the worker share `db/migration_state.py`. It also finds `migrations/` from the working directory, so a non-editable install (Render) no longer reports `unknown`.
+
+### D-055 — The worker waits out database outages
+Accepted in Batch 8. `run_forever` used to exit on the first connection error. It now treats `DBAPIError`/`DisconnectionError` as an outage:
+- logs the error class only;
+- drops pooled connections;
+- retries with capped exponential backoff and jitter (5 s doubling to 300 s).
+
+Correctness still rests on leases: a result that could not be recorded leaves the lease, and the task reruns after expiry (at-least-once). `once` always records its stop.
+
+### D-056 — Logical backups with a verifiable manifest; restores only into empty databases
+Accepted in Batch 8. `python -m screed_api.recovery` wraps `pg_dump -Fc` and `pg_restore --single-transaction --exit-on-error`:
+- A manifest of per-table counts and md5 checksums, constraints, indexes and revision makes "restored correctly" checkable.
+- `verify` checks foreign-key orphans, key duplicates, unvalidated constraints and migration state.
+- Credentials reach the tools only through libpq environment variables.
+- The tool refuses to restore into a database that has tables. Replacing live data (Neon instant restore, or switching the database URL) is an owner-approved step in `docs/RECOVERY.md`, not something code does.
+
+Neon instant restore remains the first choice for recent mistakes; dumps cover data older than the history window (6 h on Free) and provider moves.
+
+### D-057 — Retention classified; heartbeat pruning added; no user-data policy changed
+Accepted in Batch 8. Every pruning rule is classified in `docs/RECOVERY.md` as either a safe engineering default (operational data) or a period that needs owner or legal approval (personal data).
+- One gap was fixed: `worker_heartbeats` grew by a row per worker start. Rows of workers silent for `WORKER_HISTORY_RETENTION_DAYS` are now pruned with the other worker history.
+- `source_runs` (provenance) and all user data keep their current behaviour, pending owner decisions.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
@@ -228,5 +258,6 @@ Accepted in Batch 7.
 - Salary currency conversion (none implemented; salaries compare within one currency only).
 - First public release scope for application tracking.
 - Domain, bot username and visual identity.
-- Public launch capacity, backup/restore and support operations.
+- Public launch capacity and support operations.
+- Backups (Batch 8): Neon plan and history window, a backup schedule with encrypted storage and its retention (backups keep erased users until they age out), `source_runs` retention, and inactive-account retention (`docs/RECOVERY.md`).
 - Monetization and pricing.

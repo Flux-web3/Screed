@@ -22,7 +22,7 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
-from screed_api.worker.runner import Worker
+from screed_api.worker.runner import SchemaNotReady, Worker
 
 
 def _status() -> dict[str, object]:
@@ -77,11 +77,14 @@ def main(argv: list[str] | None = None) -> int:
             settings,
             build_default_registry(),
             release_connections=dispose_engine,
+            require_current_schema=True,
         )
         if args.command == "once":
             worker.start()
-            tick = worker.run_due()
-            worker.shutdown()
+            try:
+                tick = worker.run_due()
+            finally:
+                worker.shutdown()
             print(json.dumps({"worker_id": worker.worker_id, "ran": tick.ran}, indent=2))
             return 0 if all(r["status"] != "failed" for r in tick.ran) else 1
 
@@ -92,6 +95,9 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, handle_signal)
         worker.run_forever()
         return 0
+    except SchemaNotReady as error:
+        print(json.dumps({"error": "schema_not_ready", "message": str(error)}), file=sys.stderr)
+        return 3
     finally:
         dispose_engine()
 

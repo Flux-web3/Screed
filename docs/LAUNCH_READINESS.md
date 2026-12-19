@@ -1,4 +1,4 @@
-# Launch readiness checklist (Batch 7)
+# Launch readiness checklist (Batch 7, updated in Batch 8)
 
 Every item has exactly one category:
 
@@ -21,10 +21,13 @@ Every item has exactly one category:
 ## Neon (PostgreSQL)
 | Item | Category | Evidence and next step |
 |---|---|---|
-| Schema and migrations 0001–0008 | 1 | CI: `alembic upgrade`/`check`, full downgrade round trip, data-preservation probes 0004–0008. |
+| Schema and migrations 0001–0008 | 1 | CI: `alembic upgrade`/`check`, full downgrade round trip, data-preservation probes 0004–0008. Batch 8: upgrade from base and from every revision converges to the fresh-install schema with data kept; a killed or failing upgrade rolls back completely; concurrent upgrades are serialised by an advisory lock. |
+| Worker refuses a schema behind the code | 1 | Batch 8: `screed-worker` exits 3 (`schema_not_ready`) on a pending or unmigrated database (PostgreSQL test and CI recovery job). |
 | Neon project, branch, pooled and direct URLs | 2 | Needs the owner's Neon account. URLs go only into Render's environment settings. |
 | Migration procedure | 2 | Documented: `docs/DEPLOYMENT.md`. Never run against Neon. |
-| Backups and restore | 2 | Plan: a Neon branch or snapshot before each migration, plus Neon's history. **A restore drill has not been done**; the free plan's history window is short. |
+| Backup and restore tooling | 1 | Batch 8: `python -m screed_api.recovery` backup, restore, verify. Real `pg_dump`/`pg_restore` round trips on disposable PostgreSQL with synthetic data in CI (pytest and the `recovery` job): exact checksum match, 69 keys checked, sign-in and leases work after restore. Procedures: `docs/RECOVERY.md`. |
+| Backups and restore on Neon | 2 | **Not rehearsed on Neon.** Neon Free keeps 6 hours of history (audited in `docs/RECOVERY.md`). A drill against a Neon branch needs the owner's project. |
+| Backup schedule, storage location, backup retention, history window | 3 | Owner decisions (cost and personal data in backups). Nothing is scheduled. |
 
 ## Deploys
 | Item | Category | Evidence and next step |
@@ -69,7 +72,9 @@ Every item has exactly one category:
 | Liveness, readiness, operational health | 1 | Tests: readiness 200/503 and a pending-migration state; admin health is ok/degraded/failing depending on worker heartbeat. CI smoke tests check `/health/ready` and `/v1/admin/health`. |
 | Request IDs and structured JSON logs | 1 | Unit tests; the integration run shows request IDs flowing from the web to the API. |
 | External uptime monitor and alerting channel | 3 | Not chosen. Poll `/health/ready` no more often than Neon's suspend interval allows (cost). |
-| Worker crash recovery | 1 | Lease reclaim test (Batch 2). Each run of `screed-worker once` starts clean. |
+| Worker crash recovery | 1 | Batch 8: graceful stop, a real SIGKILL followed by lease reclaim, overlapping `once` runs, a poison task, a database outage during `run`, and a restart after an interrupted delivery (each alert sent exactly once) are all tested on PostgreSQL. A hard kill delays the claimed task by up to `WORKER_LEASE_SECONDS` (2 h). |
+| Operational diagnostics | 1 | Batch 8: `/v1/admin/health` adds the oldest lease age, unclean worker stops, disabled sources, revisions, and database and table sizes (test). |
+| Recovery runbook | 2 | `docs/RECOVERY.md` covers 8 procedures. The parts that touch Neon or Render have not been exercised. |
 
 ## Sources and data
 | Item | Category | Evidence and next step |
@@ -87,4 +92,4 @@ Every item has exactly one category:
 | Privacy notice and terms pages | 2 | Factual drafts at `/privacy` and `/terms`, marked "Draft" and `noindex`, with "Pending owner/legal decision" markers. |
 | Final legal wording, controller identity, governing law, retention commitments | 3 | Owner and legal review (`docs/SECURITY.md` "Privacy review"). |
 | Data export completeness | 1 | It now includes alert settings, channels and alert history (PostgreSQL test). |
-| Retention jobs (sessions, audit, notifications, rate-limit counters) | 1 | The prune task is tested. The periods themselves are configuration, and their final values need owner approval (3). |
+| Retention jobs (sessions, audit, notifications, rate-limit counters, worker heartbeats) | 1 | The prune task is tested. Batch 8 audit: `docs/RECOVERY.md` "Retention" separates safe defaults from periods needing owner or legal approval (3). `source_runs` is never pruned: an owner decision. |
