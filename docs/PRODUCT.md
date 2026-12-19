@@ -37,6 +37,8 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 - Saved jobs.
 - Basic user-managed application tracker is planned; final release placement remains open.
 
+Implemented so far (Batch 3, API only, no UI): email + password accounts with sessions, password reset and email verification (delivery provider not yet chosen), profile, up to five named preference profiles (titles, functions, industries, excluded keywords, countries/cities, work arrangement, relocation, employment types, seniority, required/preferred/excluded skills, salary in one currency), stored notification settings (not yet delivered), saved jobs, and explainable recommendations with match categories (strong, partial, weak, insufficient information, ineligible), self-service data export and account deletion. Saved searches as alert rules arrive with notifications.
+
 ### Telegram
 - Bot onboarding and account linking.
 - Mini App launch and deep links.
@@ -62,7 +64,8 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 ## Open product decisions
 - Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
 - Initial approved source list and rights.
-- Authentication model: email, Telegram-first or combined.
+- Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
+- Notification frequency and caps defaults (stored per profile; no defaults chosen).
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.
 - Monetization and feature entitlements; no pricing is approved.

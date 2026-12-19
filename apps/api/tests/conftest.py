@@ -2,7 +2,7 @@
 
 PostgreSQL integration tests use ``DATABASE_URL`` (CI provides a disposable
 PostgreSQL 16 service). They migrate the database to head via Alembic and
-truncate catalogue tables between tests. When no PostgreSQL URL is configured
+truncate catalogue and account tables between tests. When no PostgreSQL URL is configured
 they are skipped locally — unless ``SCREED_REQUIRE_POSTGRES_TESTS=1`` (set in
 CI), in which case a missing database is a test failure, not a skip.
 """
@@ -22,6 +22,17 @@ from screed_api.db.session import build_engine, normalize_postgres_url
 
 API_ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_TABLES = (
+    # Personal data (Batch 3) first: saved_jobs references jobs with RESTRICT.
+    "job_matches",
+    "saved_jobs",
+    "preference_profiles",
+    "user_profiles",
+    "security_audit_events",
+    "auth_tokens",
+    "auth_sessions",
+    "user_credentials",
+    "user_identities",
+    "users",
     "source_run_rejections",
     "job_sources",
     "jobs",

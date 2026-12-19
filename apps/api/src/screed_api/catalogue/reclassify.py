@@ -7,6 +7,7 @@ rule set is re-inferred rather than treated as explicit.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import or_, select, update
@@ -45,6 +46,7 @@ def reclassify_batch(session: Session, *, limit: int = 500) -> int:
         .with_for_update(skip_locked=True)
     ).all()
     updates = []
+    changed_at = datetime.now(UTC)
     for job in jobs:
         data = EnrichmentInput(
             title=job.title,
@@ -62,7 +64,9 @@ def reclassify_batch(session: Session, *, limit: int = 500) -> int:
             has_location=bool(job.country_code or job.city or job.location_text),
             published_at=job.published_at,
         )
-        updates.append({"id": job.id, **enrich(data).as_columns()})
+        updates.append(
+            {"id": job.id, **enrich(data).as_columns(), "content_changed_at": changed_at}
+        )
     if updates:
         session.execute(update(Job), updates)
     return len(updates)

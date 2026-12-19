@@ -67,6 +67,7 @@ def refresh_lifecycle(
             closed_reason="expired",
             closed_at=now,
             status_changed_at=now,
+            content_changed_at=now,
             updated_at=now,
         ),
     )
@@ -79,6 +80,7 @@ def refresh_lifecycle(
             closed_reason="delisted",
             closed_at=now,
             status_changed_at=now,
+            content_changed_at=now,
             updated_at=now,
         ),
     )
@@ -91,6 +93,7 @@ def refresh_lifecycle(
             closed_reason="unverified",
             closed_at=now,
             status_changed_at=now,
+            content_changed_at=now,
             updated_at=now,
         ),
     )
@@ -103,7 +106,9 @@ def refresh_lifecycle(
             Job.status.in_(("open", "unverified")),
             or_(not_(active_listing), verified_since < now - stale_after),
         )
-        .values(status="possibly_stale", status_changed_at=now, updated_at=now),
+        .values(
+            status="possibly_stale", status_changed_at=now, content_changed_at=now, updated_at=now
+        ),
     )
     result.reopened = _execute(
         session,
@@ -114,7 +119,7 @@ def refresh_lifecycle(
             verified_since >= now - stale_after,
             or_(Job.closes_at.is_(None), Job.closes_at >= now),
         )
-        .values(status="open", status_changed_at=now, updated_at=now),
+        .values(status="open", status_changed_at=now, content_changed_at=now, updated_at=now),
     )
     return result
 

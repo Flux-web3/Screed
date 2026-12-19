@@ -51,6 +51,7 @@ class Job(Base):
             "employment_type",
         ),
         Index("ix_jobs_company_id", "company_id"),
+        Index("ix_jobs_content_changed_at", "content_changed_at"),
         Index("ix_jobs_canonical_url", "canonical_url"),
         # Build 3 (Batch 2): search, lifecycle and intelligence.
         CheckConstraint(
@@ -158,9 +159,13 @@ class Job(Base):
         JSONDocument, default=dict, server_default=text("'{}'"), nullable=False
     )
     classifier_version: Mapped[str | None] = mapped_column(String(40))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    #: Last material change to content, enrichment or status (Batch 3). Unlike
+    #: ``updated_at`` it is not bumped when a run merely re-sees an unchanged
+    #: job, so it can version derived data such as job matches.
+    content_changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

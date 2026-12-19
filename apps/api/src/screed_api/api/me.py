@@ -1,0 +1,296 @@
+"""/v1/me — the authenticated user's account, sessions, profile, export and deletion.
+
+Every route derives the user from the session token; no route accepts a user
+id, so one user cannot address another user's records.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import Response
+from sqlalchemy import select
+
+from screed_api.api.account_schemas import (
+    AccountOut,
+    IdentityOut,
+    PasswordChange,
+    PasswordConfirmation,
+    ProfileOut,
+    ProfileUpdate,
+    SessionOut,
+)
+from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.auth import service
+from screed_api.auth.mailer import dispatch
+from screed_api.models import (
+    AuthSession,
+    JobMatch,
+    PreferenceProfile,
+    SavedJob,
+    SecurityAuditEvent,
+    User,
+    UserIdentity,
+    UserProfile,
+)
+
+router = APIRouter(prefix="/v1/me", tags=["account"])
+
+
+def _account(db: DbDep, user_id: UUID) -> AccountOut:
+    user = db.get(User, user_id)
+    if user is None:  # deleted between token check and now
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    identities = db.scalars(
+        select(UserIdentity)
+        .where(UserIdentity.user_id == user_id)
+        .order_by(UserIdentity.created_at)
+    ).all()
+    email = next((i for i in identities if i.provider == "email"), None)
+    return AccountOut(
+        id=user.id,
+        status=user.status,
+        email=email.provider_subject if email else None,
+        email_verified=bool(email and email.verified_at),
+        created_at=user.created_at,
+        last_login_at=user.last_login_at,
+        identities=[
+            IdentityOut(
+                provider=i.provider,
+                email=i.provider_subject if i.provider == "email" else None,
+                verified=i.verified_at is not None,
+                linked_at=i.created_at,
+            )
+            for i in identities
+        ],
+    )
+
+
+@router.get("", response_model=AccountOut, summary="The signed-in account")
+def get_account(principal: PrincipalDep, db: DbDep) -> AccountOut:
+    return _account(db, principal.user_id)
+
+
+@router.delete(
+    "",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Permanently delete the account and all personal data",
+)
+def delete_account(
+    body: PasswordConfirmation,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> Response:
+    try:
+        service.delete_account(db, principal, password=body.password, now=now)
+    except service.WrongPassword:
+        commit(db, settings)  # keep the failed-attempt audit event
+        raise
+    commit(db, settings)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/sessions", response_model=list[SessionOut], summary="Active sessions")
+def list_sessions(principal: PrincipalDep, db: DbDep, now: NowDep) -> list[SessionOut]:
+    rows = db.scalars(
+        select(AuthSession)
+        .where(
+            AuthSession.user_id == principal.user_id,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.expires_at > now,
+        )
+        .order_by(AuthSession.created_at.desc())
+    ).all()
+    return [
+        SessionOut(
+            id=s.id,
+            created_at=s.created_at,
+            last_used_at=s.last_used_at,
+            expires_at=s.expires_at,
+            client_label=s.client_label,
+            current=s.id == principal.session_id,
+        )
+        for s in rows
+    ]
+
+
+@router.delete(
+    "/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Revoke one session"
+)
+def revoke_session(
+    session_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Response:
+    if not service.revoke_session(
+        db, user_id=principal.user_id, session_id=session_id, now=now, reason="user_revoked"
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    commit(db, settings)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Change password; signs out every other session",
+)
+def change_password(
+    body: PasswordChange,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    mailer: MailerDep,
+    now: NowDep,
+) -> Response:
+    try:
+        outcome = service.change_password(
+            db,
+            settings,
+            principal,
+            current_password=body.current_password,
+            new_password=body.new_password,
+            now=now,
+        )
+    except service.WrongPassword:
+        commit(db, settings)
+        raise
+    commit(db, settings)
+    dispatch(mailer, outcome.emails)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- profile ----------------------------------------------------------------------
+
+
+def _profile_out(profile: UserProfile) -> ProfileOut:
+    return ProfileOut(
+        display_name=profile.display_name,
+        headline=profile.headline,
+        summary=profile.summary,
+        years_experience=profile.years_experience,
+        country_code=profile.country_code,
+        preferred_locations=list(profile.preferred_locations or []),
+        skills=list(profile.skills or []),
+        industries=list(profile.industries or []),
+        education_level=profile.education_level,
+        profile_urls=list(profile.profile_urls or []),
+        updated_at=profile.updated_at,
+    )
+
+
+def _get_or_create_profile(db: DbDep, user_id: UUID) -> UserProfile:
+    profile = db.get(UserProfile, user_id)
+    if profile is None:
+        profile = UserProfile(user_id=user_id)
+        db.add(profile)
+        db.flush()
+        db.refresh(profile)
+    return profile
+
+
+@router.get("/profile", response_model=ProfileOut, summary="Professional profile")
+def get_profile(principal: PrincipalDep, db: DbDep) -> ProfileOut:
+    return _profile_out(_get_or_create_profile(db, principal.user_id))
+
+
+@router.patch("/profile", response_model=ProfileOut, summary="Update the professional profile")
+def update_profile(
+    body: ProfileUpdate, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> ProfileOut:
+    profile = _get_or_create_profile(db, principal.user_id)
+    changes = body.model_dump(exclude_unset=True)
+    list_fields = {"preferred_locations", "skills", "industries", "profile_urls"}
+    for name, value in changes.items():
+        setattr(profile, name, [] if value is None and name in list_fields else value)
+    profile.updated_at = now
+    commit(db, settings)
+    db.refresh(profile)
+    return _profile_out(profile)
+
+
+# --- export ---------------------------------------------------------------------------
+
+
+def _iso(value: Any) -> Any:
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+@router.get("/export", summary="Export all personal data held for this account (JSON)")
+def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
+    """Everything SCREED stores about the user, except secrets: password
+    hashes and token digests are never exported."""
+    user_id = principal.user_id
+    profile = _get_or_create_profile(db, user_id)
+    preferences = db.scalars(
+        select(PreferenceProfile)
+        .where(PreferenceProfile.user_id == user_id)
+        .order_by(PreferenceProfile.created_at)
+    ).all()
+    saved = db.scalars(
+        select(SavedJob).where(SavedJob.user_id == user_id).order_by(SavedJob.saved_at)
+    ).all()
+    matches = db.scalars(
+        select(JobMatch).where(JobMatch.user_id == user_id).order_by(JobMatch.computed_at)
+    ).all()
+    sessions = db.scalars(
+        select(AuthSession).where(AuthSession.user_id == user_id).order_by(AuthSession.created_at)
+    ).all()
+    events = db.scalars(
+        select(SecurityAuditEvent)
+        .where(SecurityAuditEvent.user_id == user_id)
+        .order_by(SecurityAuditEvent.created_at)
+    ).all()
+    return {
+        "account": _account(db, user_id).model_dump(mode="json"),
+        "profile": _profile_out(profile).model_dump(mode="json"),
+        "preference_profiles": [
+            {
+                "id": str(p.id),
+                "name": p.name,
+                "is_default": p.is_default,
+                "is_active": p.is_active,
+                "version": p.version,
+                "criteria": p.criteria,
+                "notifications": p.notifications,
+                "created_at": _iso(p.created_at),
+                "updated_at": _iso(p.updated_at),
+            }
+            for p in preferences
+        ],
+        "saved_jobs": [
+            {
+                "job_id": str(s.job_id),
+                "saved_at": _iso(s.saved_at),
+                "unsaved_at": _iso(s.unsaved_at),
+            }
+            for s in saved
+        ],
+        "matches": [
+            {
+                "preference_id": str(m.preference_id),
+                "job_id": str(m.job_id),
+                "score": m.score,
+                "category": m.category,
+                "computed_at": _iso(m.computed_at),
+            }
+            for m in matches
+        ],
+        "sessions": [
+            {
+                "id": str(s.id),
+                "created_at": _iso(s.created_at),
+                "last_used_at": _iso(s.last_used_at),
+                "expires_at": _iso(s.expires_at),
+                "revoked_at": _iso(s.revoked_at),
+                "client_label": s.client_label,
+            }
+            for s in sessions
+        ],
+        "security_events": [
+            {"event_type": e.event_type, "created_at": _iso(e.created_at), "details": e.details}
+            for e in events
+        ],
+    }

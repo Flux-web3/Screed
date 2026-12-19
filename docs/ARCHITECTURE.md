@@ -9,7 +9,7 @@ Start with a modular monolith and a separately deployed background worker. Do no
 Proposed: Next.js + React (see DECISIONS — not yet accepted; no frontend code exists yet). Serves the public job-search website and Telegram Mini App. The browser calls the backend API; it must not connect directly to PostgreSQL.
 
 ### Backend API
-Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests. Implemented so far: health endpoints (Build 1) and the read-only search, catalogue and operator endpoints (Batch 2); accounts, preferences and saved items are later batches.
+Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests. Implemented so far: health endpoints (Build 1), the read-only search, catalogue and operator endpoints (Batch 2) and the authenticated account, profile, preference, saved-job and recommendation endpoints (Batch 3). Applications and saved searches are later batches.
 
 ### Ingestion framework (implemented, Build 2)
 `screed_api.ingestion` — connector contract, registry and authorization gate, rate limiter, retry with exponential backoff and full jitter, HTTP helper, normalization, batched persistence with conservative deduplication, and run lifecycle. Entry points: the `IngestionPipeline` class and the `screed-ingest` CLI. Only synthetic fixture connectors exist. See `docs/SOURCES.md`.
@@ -39,7 +39,7 @@ sequenceDiagram
 `screed_api.api` — public read endpoints `/v1/jobs`, `/v1/jobs/{id}`, `/v1/companies`, `/v1/companies/{id}`, `/v1/sources`; token-protected operator endpoints under `/v1/admin`. PostgreSQL full-text search over a generated, weighted `tsvector` (title A, description B) with a GIN index, JSONB skills containment (GIN), trigram location matching, keyset pagination for the default `recent` ordering and bounded offsets for `relevance`/`salary`. Each request runs in one read transaction with a `statement_timeout`. Synthetic (fixture) jobs are labelled `is_synthetic` and are excluded everywhere when fixtures are not allowed (production).
 
 ### Background worker (implemented, Batch 2)
-`screed-worker` (`screed_api.worker`) — an independent process, separate from the API, that runs scheduled tasks stored in PostgreSQL (`scheduled_tasks`): fixture/approved-source ingestion, lifecycle refresh, enrichment backfill, stale-run recovery and history pruning. Tasks are claimed with an expiring lease via `FOR UPDATE SKIP LOCKED`, so several workers can run safely and a crashed worker's task is reclaimed after its lease. Failures retry with capped exponential backoff and jitter; every attempt is recorded in `task_runs`; liveness is recorded in `worker_heartbeats`. Between tasks the worker sleeps until the next due task (bounded by `WORKER_MAX_SLEEP_SECONDS`) and closes its pooled connections first, so Neon can scale to zero. Telegram delivery and preference matching are later batches.
+`screed-worker` (`screed_api.worker`) — an independent process, separate from the API, that runs scheduled tasks stored in PostgreSQL (`scheduled_tasks`): fixture/approved-source ingestion, lifecycle refresh, enrichment backfill, stale-run recovery, history and auth-record pruning, and match recalculation. Tasks are claimed with an expiring lease via `FOR UPDATE SKIP LOCKED`, so several workers can run safely and a crashed worker's task is reclaimed after its lease. Failures retry with capped exponential backoff and jitter; every attempt is recorded in `task_runs`; liveness is recorded in `worker_heartbeats`. Between tasks the worker sleeps until the next due task (bounded by `WORKER_MAX_SLEEP_SECONDS`) and closes its pooled connections first, so Neon can scale to zero. Telegram delivery is a later batch.
 
 ```mermaid
 flowchart LR
@@ -48,6 +48,22 @@ flowchart LR
   W --> L[lifecycle] & R[reclassify] & RR[recover_runs] & PR[prune]
   W -- outcome --> TR[(task_runs)]
   W -- heartbeat --> WH[(worker_heartbeats)]
+```
+
+### Accounts and authentication (implemented, Batch 3)
+`screed_api.auth` — built-in email + password accounts (Argon2id), opaque bearer session tokens stored as SHA-256 digests, single-use one-time tokens for email verification and password reset, lockout and per-client rate limiting, enumeration-safe responses, a security audit trail, and a `Mailer` interface (default `NullMailer`: no email is sent until a provider is chosen). Identities (`email`, `telegram`, `oauth`) are separate from credentials; `link_identity` is the contract the Telegram batch will call after verifying Telegram data. FastAPI dependency `PrincipalDep` resolves the session for every `/v1/me/*` route; routes never accept a user id.
+
+### Preferences and matching (implemented, Batch 3)
+`screed_api.preferences` validates preference criteria (taxonomy values from Batch 2, canonical skills) and fingerprints them. `screed_api.matching.engine` is a pure, deterministic scorer producing a 0–100 score, a category and a structured explanation; `screed_api.matching.service` persists results in `job_matches`, versioned by model version, preference fingerprint and job content version, so outdated results are never listed as current. Recalculation runs in the worker (`maintenance:matching`, incremental by `jobs.content_changed_at`) or on a rate-limited user request — never on read.
+
+```mermaid
+flowchart LR
+  PP[(preference_profiles)] -- criteria + fingerprint --> E[matching.engine evaluate]
+  J[(jobs: open, recent)] -- facts --> E
+  E -- score, category, explanation --> JM[(job_matches)]
+  JM -- current rows only --> R[/v1/me/recommendations/]
+  W[screed-worker maintenance:matching] --> E
+  U[POST .../recalculate] --> E
 ```
 
 ### Database

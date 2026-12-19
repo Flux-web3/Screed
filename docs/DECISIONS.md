@@ -64,6 +64,30 @@ Implemented in Batch 2. Jobs from fixture sources carry `is_synthetic = true`, e
 ### D-020 — Interim operator authentication and abuse controls
 Implemented in Batch 2. Admin endpoints use a single bearer token (`ADMIN_API_TOKEN`, off when unset) until accounts and roles exist; public endpoints use an in-process per-IP token bucket. Both are documented as interim; per-user roles and a shared/edge rate limiter are expected with Batch 3 / Batch 7.
 
+### D-021 — Built-in email + password authentication (provider decision still open)
+Implemented in Batch 3 (`screed_api.auth`). Accounts use email + password with **Argon2id** hashes (`argon2-cffi`, library defaults: 64 MiB, t=3, p=4; rehashed on login when parameters change). Hosted providers (Neon Auth, Supabase Auth, Clerk, Auth0) were considered and not adopted: they add a paid or external dependency, would split identity from the SCREED-owned database, and the Telegram identity must be first-class anyway. The model keeps credentials separate from identities, so an external or OAuth provider can be added later without migrating users. **Owner decision still open:** whether to keep built-in auth for launch or adopt a provider (no paid service was introduced).
+
+### D-022 — Opaque bearer session tokens, stored only as digests
+Implemented in Batch 3. Login returns an opaque random token (`scr_s_` + 256 bits); only its SHA-256 digest is stored, so a database leak does not yield usable sessions. Sessions have an absolute lifetime (`AUTH_SESSION_TTL_HOURS`, 720) and an idle timeout (`AUTH_SESSION_IDLE_TIMEOUT_HOURS`, 168), are individually revocable, capped per user (oldest revoked beyond `AUTH_MAX_SESSIONS_PER_USER`), and all revoked on password change/reset or account disable. Bearer headers (not cookies) were chosen because the same API serves the website, the bot backend and the Mini App; CSRF protection is therefore not needed, and CORS never enables credentials. JWTs were rejected: they cannot be revoked without the same server-side lookup. Revisit cookie sessions if the website needs SSR with HttpOnly cookies.
+
+### D-023 — Enumeration-safe account flows; email delivery deferred
+Implemented in Batch 3. Registration and password-reset requests always answer 202 with the same body; a duplicate registration creates nothing and instead emails the existing owner. Login failures, lockouts and unknown accounts all return the same 401 and verify against a dummy hash for comparable timing. One-time tokens (`scr_t_`, verification 48 h, reset 30 min) are single-use, digest-only and superseded by newer ones. Emails go through a `Mailer` interface after the transaction commits; **no email provider is chosen**, so the default `NullMailer` logs only the message kind (never the link). Consequently `AUTH_REQUIRE_VERIFIED_EMAIL` defaults to false; enabling it requires an owner-approved provider.
+
+### D-024 — Identity model separate from credentials; Telegram linking is a contract only
+Implemented in Batch 3. `users` (account + status) ← `user_identities` (provider ∈ email/telegram/oauth, unique `(provider, provider_subject)`, at most one email and one Telegram identity per user) and `user_credentials` (password hash, lockout state). `auth.service.link_identity` is the only way to attach a non-email identity and must only be called after a provider-specific verifier has proven ownership (Telegram login widget / Mini App init-data validation, Batch 4–5). No Telegram endpoint exists yet and none is claimed to work.
+
+### D-025 — Named preference profiles with a versioned criteria document
+Implemented in Batch 3. A user may keep up to `MATCH_MAX_PREFERENCE_PROFILES` (5) named profiles, exactly one default (partial unique index). Criteria are a validated JSONB document with `schema_version` (=1) using the Batch 2 taxonomy values (seniority, employment type, work mode, job function, canonical skills); a SHA-256 fingerprint of the normalised document versions it. Updates increment `version`; clients may send `expected_version` for optimistic concurrency (409). Notification settings are stored and validated but **not delivered**; no frequency or cap defaults are invented (owner decision).
+
+### D-026 — Deterministic, explainable matching engine
+Implemented in Batch 3 (`screed_api.matching.engine`). A pure function scores ten dimensions with configurable integer weights (title 20, function 10, skills 20, seniority 10, employment type 5, work arrangement 10, location 10, salary 7, freshness 5, quality 3) over the dimensions the user expressed a preference for; unknown job data scores 0 and is reported as missing information. Hard constraints (closed job, excluded skill/keyword, employment type, remote-only conflict, country without relocation, strict salary floor) are evaluated separately and make a job ineligible. A title-only match is capped at 74 (cannot be strong); no title/function/skill overlap caps at 49 (weak). Categories: strong ≥ 75, partial ≥ 50, weak, insufficient information (no relevance criteria, or ≥ 40 % of preference weight unknown), ineligible. Salaries are compared only in the same currency (annualised); there is **no currency conversion**. Every result carries `model_version` = base version + digest of the configuration, so any weight change invalidates stored matches.
+
+### D-027 — Stored matches with fingerprints; stale matches are never served as current
+Implemented in Batch 3. `job_matches` stores score, category, explanation, model version, preference fingerprint and job version (`jobs.content_changed_at`, a new marker bumped only by material content, enrichment or status changes — `updated_at` is touched by every ingestion run). Recommendations return only rows whose model version, fingerprint and job version still equal the live values, for jobs still listed. The worker task `maintenance:matching` refreshes due profiles incrementally (only jobs changed since the watermark, with 1 h overlap) and fully when inputs/model change or daily; users may trigger a rate-limited synchronous recalculation. Ineligible results and scores below `MATCH_MIN_STORED_SCORE` are not stored.
+
+### D-028 — Export, deletion and retention for account data
+Implemented in Batch 3. `GET /v1/me/export` returns all personal data (no hashes or token digests). `DELETE /v1/me` (password re-confirmation) hard-deletes the user and cascades to identities, credentials, sessions, tokens, profile, preferences, saved jobs and matches; security audit events are kept with `user_id` set to NULL and hold no personal data or secrets. Expired/revoked sessions and used tokens are pruned after 7 days; audit events after `SECURITY_AUDIT_RETENTION_DAYS` (365). Saved jobs are soft-unsaved (history kept); catalogue jobs referenced by saves cannot be deleted (`RESTRICT`).
+
 ## Proposed, not yet accepted
 - Next.js + React frontend.
 - Python + FastAPI backend.
@@ -75,8 +99,11 @@ Implemented in Batch 2. Admin endpoints use a single bearer token (`ADMIN_API_TO
 ## Open decisions
 - Launch geography and first job categories.
 - Approved initial source list and legal/contractual use rights.
-- Authentication and account-linking model.
-- Salary normalization and currencies.
+- Authentication provider for launch: built-in auth is implemented (D-021); keep it or adopt a provider? No paid service introduced.
+- Transactional email provider (needed before email verification can be required or reset links delivered).
+- Notification frequency, caps and quiet-hour defaults (settings are stored; no defaults invented).
+- Subscription/plan restrictions on preference profiles or recommendations (none implemented).
+- Salary currency conversion (none implemented; salaries compare within one currency only).
 - First public release scope for application tracking.
 - Domain, bot username and visual identity.
 - Public launch capacity, backup/restore and support operations.

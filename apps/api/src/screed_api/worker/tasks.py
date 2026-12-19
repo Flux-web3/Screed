@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.auth.service import prune_auth_records
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -21,6 +22,7 @@ from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
 from screed_api.ingestion.runs import SourceBusy
+from screed_api.matching.service import profiles_due, recalculate
 from screed_api.models import SourceRun, SourceRunRejection
 from screed_api.worker.scheduler import TaskSpec, prune_history
 
@@ -128,7 +130,52 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
             ).rowcount
             or 0
         )
-    return {"task_runs_deleted": task_runs, "rejections_deleted": rejections}
+    with ctx.session_factory() as session, session.begin():
+        auth = prune_auth_records(
+            session,
+            now=now,
+            audit_retention=timedelta(days=ctx.settings.security_audit_retention_days),
+        )
+    return {"task_runs_deleted": task_runs, "rejections_deleted": rejections, **auth}
+
+
+def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Refresh stored matches for due preference profiles, one short
+    transaction per profile (incremental unless inputs or the model changed)."""
+    limit = int(params.get("max_profiles", ctx.settings.match_max_profiles_per_run))
+    attempted: list[Any] = []
+    modes: dict[str, int] = {}
+    failures = 0
+    stored = removed = 0
+    while len(attempted) < limit:
+        claimed = False
+        with ctx.session_factory() as session:
+            try:
+                with session.begin():
+                    due = profiles_due(session, ctx.settings, ctx.now(), 1, exclude=attempted)
+                    if not due:
+                        break
+                    attempted.append(due[0].id)
+                    claimed = True
+                    result = recalculate(session, ctx.settings, due[0], ctx.now())
+            except Exception:
+                if not claimed:
+                    raise  # selecting work failed: a real outage, not one bad profile
+                failures += 1  # one profile must not stop the run; retried next run
+                continue
+        modes[result.mode] = modes.get(result.mode, 0) + 1
+        stored += result.stored
+        removed += result.removed
+    details = {
+        "profiles": len(attempted),
+        "modes": modes,
+        "matches_stored": stored,
+        "matches_removed": removed,
+        "failures": failures,
+    }
+    if failures and failures == len(attempted):
+        raise TaskFailed("every due profile failed to recalculate", details)
+    return details
 
 
 HANDLERS: dict[str, Handler] = {
@@ -137,6 +184,7 @@ HANDLERS: dict[str, Handler] = {
     "reclassify": reclassify,
     "recover_runs": recover_runs,
     "prune": prune,
+    "matching": matching,
 }
 
 
@@ -174,5 +222,11 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
             {},
         ),
         TaskSpec("maintenance:prune", "prune", 24 * 3600, {}),
+        TaskSpec(
+            "maintenance:matching",
+            "matching",
+            settings.match_refresh_interval_minutes * 60,
+            {},
+        ),
     ]
     return specs

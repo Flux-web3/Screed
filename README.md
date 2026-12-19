@@ -4,7 +4,7 @@ Automated job discovery with a searchable website, Telegram bot and Telegram Min
 
 SCREED collects vacancies from supported public and authorized sources, normalizes and deduplicates listings, lets candidates search and save opportunities, and delivers preference-based alerts through Telegram.
 
-> Repository status: API/database foundation (Build 1, PR #2, unmerged), ingestion framework with synthetic fixture sources (Build 2, PR #4) and job intelligence, public search API and background worker (Batch 2, stacked PR). No live job sources, user features or deployments yet; all listed jobs are synthetic fixtures and are labelled as such. This repository is public by owner choice.
+> Repository status: API/database foundation (Build 1, PR #2, unmerged), ingestion framework with synthetic fixture sources (Build 2, PR #4) and job intelligence, public search API and background worker (Batch 2, PR #5) and the accounts/preferences/matching backend (Batch 3, stacked draft PR). No live job sources, user interface or deployments yet; accounts exist only as an API (no email delivery is configured); all listed jobs are synthetic fixtures and are labelled as such. This repository is public by owner choice.
 
 ## Product surfaces
 - Website: Full responsive job-search platform.
@@ -53,7 +53,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
 | Build 1 — API and database foundation | CI verified in PR #2; not merged |
 | Build 2 — Source connector framework (fixtures only) | Implemented and tested; stacked on Build 1 |
 | Batch 2 — Job intelligence, search API, worker | CI verified; draft PR #5, stacked on Build 2 |
-| Accounts, preferences, matching | Not started |
+| Batch 3 — Accounts, auth, preferences, saved jobs, matching engine (API only) | CI verified; draft PR #6, stacked on PR #5; not merged |
 | Telegram bot, notifications, Mini App, website | Not started |
 | Live sources | Blocked on source authorization review |
 

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hmac
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from screed_api.api.ratelimit import TokenBucketLimiter, client_ip, retry_after
+from screed_api.auth.mailer import Mailer, NullMailer
+from screed_api.auth.service import Principal, resolve_session
 from screed_api.config import Settings
 from screed_api.db.session import get_session_factory
 
@@ -31,10 +35,7 @@ def get_read_session(request: Request, settings: SettingsDep) -> Generator[Sessi
     factory = getattr(request.app.state, "session_factory", None) or get_session_factory()
     session = factory()
     try:
-        session.execute(
-            text("SELECT set_config('statement_timeout', :ms, true)"),
-            {"ms": str(settings.api_statement_timeout_ms)},
-        )
+        apply_statement_timeout(session, settings)
         yield session
     finally:
         session.rollback()
@@ -42,6 +43,93 @@ def get_read_session(request: Request, settings: SettingsDep) -> Generator[Sessi
 
 
 DbDep = Annotated[Session, Depends(get_read_session)]
+
+
+def apply_statement_timeout(session: Session, settings: Settings) -> None:
+    """Transaction-local; call again after a commit starts a new transaction."""
+    session.execute(
+        text("SELECT set_config('statement_timeout', :ms, true)"),
+        {"ms": str(settings.api_statement_timeout_ms)},
+    )
+
+
+def commit(session: Session, settings: Settings) -> None:
+    session.commit()
+    apply_statement_timeout(session, settings)
+
+
+def get_now(request: Request) -> datetime:
+    """Current UTC time; tests may inject ``app.state.clock``."""
+    clock: Callable[[], datetime] | None = getattr(request.app.state, "clock", None)
+    return clock() if clock is not None else datetime.now(UTC)
+
+
+NowDep = Annotated[datetime, Depends(get_now)]
+
+
+def get_mailer(request: Request) -> Mailer:
+    return getattr(request.app.state, "mailer", None) or NullMailer()
+
+
+MailerDep = Annotated[Mailer, Depends(get_mailer)]
+
+
+def get_principal(
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Principal:
+    """Authenticated user from an ``Authorization: Bearer <session token>`` header."""
+    scheme, _, token = (authorization or "").partition(" ")
+    principal = resolve_session(
+        db, settings, token.strip() if scheme.lower() == "bearer" else None, now
+    )
+    if principal is None:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if principal.touched:
+        commit(db, settings)
+    return principal
+
+
+PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+def throttle(request: Request, name: str, key: str, limit: int, period_seconds: float) -> None:
+    """Token-bucket limit for a sensitive operation; 429 with Retry-After."""
+    if limit <= 0:
+        return
+    limiters: dict[str, TokenBucketLimiter] = request.app.state.limiters
+    limiter = limiters.get(name)
+    if limiter is None:
+        limiter = limiters.setdefault(
+            name, TokenBucketLimiter(limit, period_seconds=period_seconds)
+        )
+    wait = limiter.check(key)
+    if wait > 0:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many requests; try again later",
+            headers={"Retry-After": retry_after(wait)},
+        )
+
+
+def auth_throttle(request: Request, settings: SettingsDep) -> None:
+    """Per-client limit shared by register/login/reset/verification endpoints."""
+    throttle(
+        request,
+        "auth",
+        client_ip(request, settings.api_trust_proxy_headers),
+        settings.auth_rate_limit_per_minute,
+        60.0,
+    )
+
+
+AuthThrottle = Depends(auth_throttle)
 
 
 def require_admin(

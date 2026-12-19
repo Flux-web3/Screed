@@ -34,6 +34,35 @@ The API process can start and serve `/health/live` without a database URL. Datab
 
 Every response flags synthetic fixture jobs with `is_synthetic`; in production they are not served at all.
 
+### Accounts, preferences and matching (Batch 3)
+
+Authenticated routes take `Authorization: Bearer <access_token>`; none accepts a user id. Errors are `{"detail": ..., "code": ...}` for auth failures (401 `invalid_credentials`, 403 `account_disabled` / `email_not_verified` / `wrong_password`, 400 `invalid_token`), 422 for validation, 404 for missing *or foreign* resources, 409 for conflicts, 429 with `Retry-After` when rate limited.
+
+- `POST /v1/auth/register` (202, same response whether or not the email exists), `POST /v1/auth/login` → `{access_token, token_type, session_id, expires_at}`, `POST /v1/auth/logout`, `POST /v1/auth/logout-all`.
+- `POST /v1/auth/password-reset/request` (202 always), `POST /v1/auth/password-reset/confirm`, `POST /v1/auth/email-verification/request`, `POST /v1/auth/email-verification/confirm`.
+- `GET /v1/me`, `DELETE /v1/me` (body `{"password"}`), `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}`, `POST /v1/me/password`, `GET|PATCH /v1/me/profile`, `GET /v1/me/export`.
+- `GET|POST /v1/me/preferences`, `GET|PUT|DELETE /v1/me/preferences/{id}`, `POST .../{id}/reset|activate|deactivate|default`, `POST .../{id}/recalculate` (rate limited per user).
+- `GET /v1/me/recommendations?preference_id=&sort=score|recent&category=&min_score=&limit=&cursor=` — current stored matches only, with `matching.status` (`current`, `stale`, `never_calculated`, `inactive`).
+- `GET /v1/me/matches/{job_id}?preference_id=` — live evaluation with the full explanation, plus the stored record and whether it is current.
+- `GET /v1/me/saved-jobs`, `GET|PUT|DELETE /v1/me/saved-jobs/{job_id}` (save and unsave are idempotent).
+- `POST /v1/admin/users/{id}/status` — operator disable/enable (admin token).
+
+Example with the synthetic fixture catalogue (`screed-ingest run fixture_board_a`); the email domain is a reserved example domain:
+
+```bash
+curl -X POST localhost:8000/v1/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","password":"a long example passphrase"}'
+TOKEN=$(curl -s -X POST localhost:8000/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","password":"a long example passphrase"}' | jq -r .access_token)
+PREF=$(curl -s -X POST localhost:8000/v1/me/preferences -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Backend","criteria":{"titles":["Backend Engineer"],"required_skills":["python"],"work_modes":["remote"]}}' | jq -r .id)
+curl -s -X POST localhost:8000/v1/me/preferences/$PREF/recalculate -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8000/v1/me/recommendations -H "Authorization: Bearer $TOKEN" | jq '.items[] | {title: .job.title, score, category, matched}'
+```
+
+Verification and reset emails are not sent: no email provider is configured, and the default mailer logs only the message kind.
+
 There is intentionally no automatic database ping on startup or liveness checks. A future protected dependency diagnostic may explicitly check the database, but it must be invoked intentionally because it wakes Neon.
 
 ## Neon connection configuration
@@ -71,7 +100,7 @@ See `docs/SOURCES.md` for the connector contract and authorization rules and `do
 ## Background worker
 
 ```bash
-screed-worker once     # run due tasks (ingestion, lifecycle, reclassify, recovery, prune) and exit
+screed-worker once     # run due tasks (ingestion, lifecycle, reclassify, recovery, prune, matching) and exit
 screed-worker run      # long-running worker; SIGTERM-safe
 screed-worker status
 ```
@@ -86,9 +115,9 @@ DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/screed_test pytes
 ```
 
 - Unit tests (SQLite / no database) always run.
-- PostgreSQL integration tests (`tests/test_*_postgres.py`: ingestion, search API, lifecycle and worker) migrate `DATABASE_URL` to head and **truncate catalogue and worker tables** — point them only at a disposable database, never Neon production. Without a PostgreSQL URL they are skipped locally; CI sets `SCREED_REQUIRE_POSTGRES_TESTS=1` so they fail instead of skipping.
+- PostgreSQL integration tests (`tests/test_*_postgres.py`: ingestion, search API, lifecycle and worker, accounts, matching) migrate `DATABASE_URL` to head and **truncate catalogue, worker and account tables** — point them only at a disposable database, never Neon production. Without a PostgreSQL URL they are skipped locally; CI sets `SCREED_REQUIRE_POSTGRES_TESTS=1` so they fail instead of skipping.
 - CI enforces `ruff format --check` on Build 2 / Batch 2 modules. Build 1 files that were not otherwise changed predate format enforcement.
-- CI also smoke-tests `screed-ingest`, `screed-worker` (second pass finds nothing due) and the HTTP search API on a reset database.
+- CI also smoke-tests `screed-ingest`, `screed-worker` (second pass finds nothing due), the HTTP search API, and an HTTP account → preference → recalculation → recommendations → save → export → logout flow on a reset database, and checks that migration 0004 preserves existing data (`scripts/migration_probe_0004.py`).
 
 ## Design constraints
 
