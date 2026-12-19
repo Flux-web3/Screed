@@ -27,7 +27,10 @@ from screed_api.auth.errors import (
     EmailNotVerified,
     IdentityAlreadyLinked,
     InvalidCredentials,
+    InvalidInitData,
     InvalidToken,
+    TelegramNotConfigured,
+    TelegramNotLinked,
     WrongPassword,
 )
 from screed_api.auth.mailer import OutboundEmail
@@ -41,6 +44,7 @@ from screed_api.models import (
     UserIdentity,
     UserProfile,
 )
+from screed_api.telegram import initdata
 
 EMAIL_PATTERN = re.compile(
     r"^[^@\s]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$"
@@ -303,6 +307,55 @@ def authenticate(
     identity.last_used_at = now
     issued = _create_session(session, settings, user.id, now, client_label)
     audit(session, "login_succeeded", user.id, now, session_id=str(issued.session.id))
+    return issued
+
+
+def miniapp_login(
+    session: Session, settings: Settings, *, raw_init_data: str, now: datetime
+) -> IssuedSession:
+    """Sign in from the Telegram Mini App with signed ``initData``.
+
+    Only a Telegram identity already linked to an active SCREED account is
+    accepted; nothing is created or linked from init data. The signature and
+    freshness are checked first (``telegram.initdata``); the Telegram user id
+    is taken only from the signed payload.
+    """
+    token = settings.telegram_bot_token
+    if token is None:
+        raise TelegramNotConfigured()
+    try:
+        init = initdata.validate(
+            raw_init_data,
+            bot_token=token.get_secret_value(),
+            now=now,
+            max_age_seconds=settings.telegram_init_data_max_age_seconds,
+        )
+    except initdata.InitDataError as error:
+        audit(session, "miniapp_login_failed", None, now, reason=error.reason)
+        raise InvalidInitData() from None
+    identity = session.scalar(
+        select(UserIdentity).where(
+            UserIdentity.provider == "telegram",
+            UserIdentity.provider_subject == str(init.user.id),
+        )
+    )
+    if identity is None:
+        audit(session, "miniapp_login_failed", None, now, reason="not_linked")
+        raise TelegramNotLinked()
+    user = session.get(User, identity.user_id)
+    if user is None or user.status != "active":
+        audit(session, "miniapp_login_blocked", identity.user_id, now, reason="disabled")
+        raise AccountDisabled()
+    user.last_login_at = now
+    identity.last_used_at = now
+    issued = _create_session(session, settings, user.id, now, "telegram-miniapp")
+    audit(
+        session,
+        "miniapp_login_succeeded",
+        user.id,
+        now,
+        session_id=str(issued.session.id),
+    )
     return issued
 
 

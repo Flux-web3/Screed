@@ -109,6 +109,8 @@ class Settings(BaseSettings):
     telegram_link_ttl_minutes: int = Field(default=10, ge=1, le=60)
     telegram_link_max_failed_attempts: int = Field(default=3, ge=1, le=20)
     telegram_webhook_max_body_bytes: int = Field(default=65_536, ge=1024)
+    #: Mini App sign-in: signed init data older than this is rejected.
+    telegram_init_data_max_age_seconds: int = Field(default=3600, ge=60, le=86_400)
     #: Public website origin for "View on SCREED" buttons; unset hides them
     #: (no public website exists yet).
     public_web_url: str | None = Field(default=None, pattern=r"^https://[^\s]+$")

@@ -55,6 +55,11 @@ class SessionToken(BaseModel):
     expires_at: datetime
 
 
+class MiniAppLoginRequest(_Strict):
+    #: The raw, signed ``Telegram.WebApp.initData`` string — never initDataUnsafe.
+    init_data: str = Field(min_length=1, max_length=4096)
+
+
 class EmailRequest(_Strict):
     email: str = Field(max_length=320)
 

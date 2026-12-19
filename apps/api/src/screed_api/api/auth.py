@@ -15,6 +15,7 @@ from screed_api.api.account_schemas import (
     Accepted,
     EmailRequest,
     LoginRequest,
+    MiniAppLoginRequest,
     PasswordResetConfirm,
     RegisterRequest,
     SessionToken,
@@ -83,6 +84,33 @@ def login(body: LoginRequest, db: DbDep, settings: SettingsDep, now: NowDep) -> 
     except service.AuthError:
         # Failed attempts, lockout counters and their audit events must persist.
         commit(db, settings)
+        raise
+    commit(db, settings)
+    return SessionToken(
+        access_token=issued.token,
+        session_id=issued.session.id,
+        expires_at=issued.session.expires_at,
+    )
+
+
+@router.post(
+    "/telegram/miniapp",
+    response_model=SessionToken,
+    dependencies=[AuthThrottle],
+    summary="Exchange signed Telegram Mini App init data for a session (linked accounts only)",
+    responses={
+        401: {"description": "Init data invalid, tampered or expired"},
+        403: {"description": "Telegram not linked to an account, or the account is disabled"},
+        503: {"description": "Telegram is not configured on this server"},
+    },
+)
+def telegram_miniapp_login(
+    body: MiniAppLoginRequest, db: DbDep, settings: SettingsDep, now: NowDep
+) -> SessionToken:
+    try:
+        issued = service.miniapp_login(db, settings, raw_init_data=body.init_data, now=now)
+    except service.AuthError:
+        commit(db, settings)  # failed attempts are audited
         raise
     commit(db, settings)
     return SessionToken(
