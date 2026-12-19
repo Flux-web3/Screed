@@ -7,12 +7,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit
+from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
+from screed_api.api.health import database_checks
 from screed_api.auth import service as auth_service
+from screed_api.auth.mailer import delivery_mode
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.registry import not_runnable_reason
@@ -144,7 +146,7 @@ def _source_listing_counts(db: Any) -> dict[Any, dict[str, int]]:
             JobSource.source_id,
             func.count().filter(JobSource.missing_since.is_(None)).label("present"),
             func.count().filter(JobSource.missing_since.is_not(None)).label("missing"),
-            func.count().filter(Job.status == "stale").label("stale"),
+            func.count().filter(Job.status == "possibly_stale").label("stale"),
             func.count().filter(Job.status == "closed").label("closed"),
         )
         .join(Job, Job.id == JobSource.job_id)
@@ -392,6 +394,95 @@ def admin_set_account_status(
 
 
 # --- notifications (Batch 4) --------------------------------------------------------------
+
+
+#: Operational thresholds for ``/v1/admin/health`` (engineering defaults).
+WORKER_SILENT_AFTER = timedelta(minutes=10)
+TASK_OVERDUE_AFTER = timedelta(minutes=15)
+DELIVERY_BACKLOG_AFTER = timedelta(minutes=30)
+FAILING_STREAK = 3
+
+
+@router.get("/health", summary="Operational health: worker, tasks, sources, delivery, email")
+def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep) -> dict[str, Any]:
+    """``ok`` / ``degraded`` / ``failing`` with machine-readable reasons.
+
+    Counts and ages only: no user data, tokens, URLs or error messages.
+    """
+    reasons: list[str] = []
+    failing: list[str] = []
+    last_seen = db.scalar(
+        select(func.max(WorkerHeartbeat.last_seen_at)).where(WorkerHeartbeat.stopped_at.is_(None))
+    )
+    worker_age = (now - last_seen).total_seconds() if last_seen else None
+    if last_seen is None or now - last_seen > WORKER_SILENT_AFTER:
+        failing.append("worker_not_running")
+    overdue = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.enabled.is_(True),
+            ScheduledTask.next_run_at < now - TASK_OVERDUE_AFTER,
+            ScheduledTask.lease_owner.is_(None),
+        )
+    )
+    expired_leases = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.lease_owner.is_not(None), ScheduledTask.lease_expires_at < now
+        )
+    )
+    failing_tasks = list(
+        db.scalars(
+            select(ScheduledTask.task_key).where(
+                ScheduledTask.enabled.is_(True),
+                ScheduledTask.consecutive_failures >= FAILING_STREAK,
+            )
+        )
+    )
+    if overdue:
+        reasons.append("tasks_overdue")
+    if expired_leases:
+        reasons.append("task_leases_expired")
+    if failing_tasks:
+        reasons.append("tasks_failing")
+    failing_sources = list(
+        db.scalars(
+            select(Source.source_key).where(
+                Source.is_enabled.is_(True), Source.health_status == "failing"
+            )
+        )
+    )
+    if failing_sources:
+        reasons.append("sources_failing")
+    queue = queue_health(db, now)
+    if queue["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+        reasons.append("notification_backlog")
+    if queue["stale_leases"]:
+        reasons.append("notification_leases_expired")
+    if sum(queue["failed_last_24h_by_error"].values()):
+        reasons.append("notifications_failed_24h")
+    email = delivery_mode(get_mailer(request))
+    readiness = database_checks(request)
+    if readiness["migrations"] != "ok":
+        failing.append(f"migrations_{readiness['migrations']}")
+    status_value = "failing" if failing else "degraded" if reasons else "ok"
+    return {
+        "status": status_value,
+        "reasons": failing + reasons,
+        "generated_at": now,
+        "worker": {
+            "last_seen_seconds_ago": int(worker_age) if worker_age is not None else None,
+            "overdue_tasks": overdue,
+            "expired_task_leases": expired_leases,
+            "failing_tasks": failing_tasks,
+        },
+        "ingestion": {"failing_enabled_sources": failing_sources},
+        "notifications": {
+            "telegram_configured": settings.telegram_enabled,
+            **queue,
+        },
+        "email_delivery": email,
+        "database": readiness,
+        "configuration_problems": len(settings.production_problems()),
+    }
 
 
 @router.get("/notifications/health", summary="Notification queue and delivery health")

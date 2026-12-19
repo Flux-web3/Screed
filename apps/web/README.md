@@ -23,15 +23,18 @@ The browser talks only to this Next.js server. That server is the backend-for-fr
 
 ## Configuration
 
-| Variable                     | Default                 | Purpose                                                                                                                       |
-| ---------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SCREED_API_URL`             | `http://localhost:8000` | API base URL as reached from the Next.js server (server-side only; use the private-network address in production).            |
-| `NEXT_PUBLIC_SITE_URL`       | `http://localhost:3000` | Public origin for canonical URLs, sitemap and JSON-LD. Must equal the API's `APP_BASE_URL`, because email links point here.   |
-| `SCREED_COOKIE_SECURE`       | `true` in production    | Set `false` only for local http. Mini App cookies are always `Secure`.                                                        |
-| `SCREED_TRUST_PROXY_HEADERS` | `false`                 | `true` only behind exactly one trusted proxy. The visitor address is then forwarded to the API for per-visitor rate limiting. |
-| `SCREED_PASSWORD_MIN_LENGTH` | `12`                    | Shown in forms; keep equal to the API's `AUTH_PASSWORD_MIN_LENGTH` (the API enforces it).                                     |
+| Variable                        | Default                 | Purpose                                                                                                                                                                                |
+| ------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SCREED_API_URL`                | `http://localhost:8000` | API base URL as reached from the Next.js server (server-side only; use the private-network address in production).                                                                     |
+| `NEXT_PUBLIC_SITE_URL`          | `http://localhost:3000` | Public origin for canonical URLs, sitemap and JSON-LD. Must equal the API's `APP_BASE_URL`, because email links point here.                                                            |
+| `SCREED_COOKIE_SECURE`          | `true` in production    | Set `false` only for local http. Mini App cookies are always `Secure`.                                                                                                                 |
+| `SCREED_TRUST_PROXY_HEADERS`    | `false`                 | `true` only behind exactly one trusted proxy. The visitor address is then forwarded to the API for per-visitor rate limiting.                                                          |
+| `SCREED_PASSWORD_MIN_LENGTH`    | `12`                    | Shown in forms; keep equal to the API's `AUTH_PASSWORD_MIN_LENGTH` (the API enforces it).                                                                                              |
+| `SCREED_CLIENT_IP_RELAY_SECRET` | unset                   | Server-only secret, equal to the API's `API_CLIENT_IP_RELAY_SECRET`. Lets the API trust the forwarded visitor address when another proxy sits between this server and the API (D-051). |
 
-There are no secrets in the web app. The Telegram bot token stays in the API (`TELEGRAM_BOT_TOKEN`) and never reaches this server or the browser.
+In production (`NODE_ENV=production`) the server refuses to start when `NEXT_PUBLIC_SITE_URL` is not https, when `SCREED_API_URL` is missing, when `SCREED_COOKIE_SECURE=false`, or when the relay secret is shorter than 32 characters (`src/instrumentation.ts`). Test harnesses set `SCREED_LOCAL_TEST_MODE=true` to run a production build on plain http. Never set it in a deployment.
+
+The only secret in the web app is the optional relay secret. The Telegram bot token stays in the API (`TELEGRAM_BOT_TOKEN`) and never reaches this server or the browser.
 
 ## Local development
 
@@ -58,3 +61,20 @@ npm run e2e           # Playwright, desktop + mobile, against the mock API (buil
 ```
 
 The end-to-end tests start `tests/mock-api/server.mjs` and `next start`. Nothing contacts a real API, database or Telegram. Axe checks run WCAG 2.2 A/AA rules on the core pages.
+
+### Real integration tests (Batch 7)
+
+```bash
+# needs Python with apps/api installed (pip install -e ../api) and a disposable PostgreSQL database
+npm run build
+INTEGRATION_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/screed_integration \
+  npm run test:integration
+```
+
+`playwright.integration.config.ts` starts three processes:
+
+- the **real FastAPI app** (`scripts/integration_seed.py` migrates the database and ingests the synthetic fixture boards through the real pipeline, then `uvicorn` starts);
+- the production web build;
+- a local stand-in for the Telegram Bot API, so nothing reaches Telegram.
+
+The tests cover registration, sign-in and sign-out, search, filters, pagination and job details, preferences and recommendations, saved jobs, alert settings, Telegram linking through the real webhook, export and deletion, session expiry, cross-user denial, and API validation errors. Without `INTEGRATION_DATABASE_URL` the suite fails rather than skipping. `SCREED_PYTHON` selects the Python interpreter (default `python`).

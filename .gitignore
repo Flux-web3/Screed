@@ -36,6 +36,9 @@ out/
 # Test and coverage output
 .coverage
 htmlcov/
+
+# Local development email output (EMAIL_BACKEND=file)
+.screed-mail/
 coverage/
 
 # Local data and logs

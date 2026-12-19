@@ -28,11 +28,14 @@ from screed_api.auth.mailer import dispatch
 from screed_api.models import (
     AuthSession,
     JobMatch,
+    Notification,
+    NotificationChannel,
     PreferenceProfile,
     SavedJob,
     SecurityAuditEvent,
     User,
     UserIdentity,
+    UserNotificationSettings,
     UserProfile,
 )
 
@@ -293,4 +296,63 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
             {"event_type": e.event_type, "created_at": _iso(e.created_at), "details": e.details}
             for e in events
         ],
+        # Batch 7: alert settings, delivery channels (Telegram chat id) and alert
+        # history are personal data too. Internal delivery bookkeeping (leases,
+        # provider message ids, error text) is not.
+        "notification_settings": _columns(
+            db.get(UserNotificationSettings, user_id),
+            (
+                "enabled",
+                "paused_until",
+                "frequency",
+                "min_score",
+                "max_per_day",
+                "quiet_hours_start",
+                "quiet_hours_end",
+                "timezone",
+                "updated_at",
+            ),
+        ),
+        "notification_channels": [
+            _columns(
+                c,
+                ("channel", "address", "display_name", "status", "created_at", "last_delivered_at"),
+            )
+            for c in db.scalars(
+                select(NotificationChannel)
+                .where(NotificationChannel.user_id == user_id)
+                .order_by(NotificationChannel.created_at)
+            )
+        ],
+        "notifications": [
+            _columns(
+                n,
+                (
+                    "job_id",
+                    "kind",
+                    "channel",
+                    "score",
+                    "status",
+                    "job_facts",
+                    "created_at",
+                    "sent_at",
+                    "read_at",
+                ),
+            )
+            for n in db.scalars(
+                select(Notification)
+                .where(Notification.user_id == user_id)
+                .order_by(Notification.created_at)
+            )
+        ],
     }
+
+
+def _columns(row: Any, names: tuple[str, ...]) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    values = {}
+    for name in names:
+        value = getattr(row, name)
+        values[name] = str(value) if isinstance(value, UUID) else _iso(value)
+    return values

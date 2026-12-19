@@ -8,7 +8,7 @@ already has an account; login failures are always the same 401.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import Response
 
 from screed_api.api.account_schemas import (
@@ -28,10 +28,12 @@ from screed_api.api.deps import (
     NowDep,
     PrincipalDep,
     SettingsDep,
+    client_ip,
     commit,
+    throttle,
 )
 from screed_api.auth import service
-from screed_api.auth.mailer import dispatch
+from screed_api.auth.mailer import Mailer, delivery_mode, dispatch
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -40,6 +42,35 @@ REGISTER_MESSAGE = (
     "to verify your address."
 )
 RESET_MESSAGE = "If an account exists for this email, a reset link has been sent."
+#: Batch 7: never claim an email was sent when delivery is not configured.
+REGISTER_MESSAGE_NO_EMAIL = (
+    "If this email can be used, the account is ready: sign in. Email verification is "
+    "not available yet, so no email was sent."
+)
+RESET_MESSAGE_NO_EMAIL = (
+    "Password reset by email is not available yet on this server, so no email was sent."
+)
+VERIFY_MESSAGE = "If your email is not yet verified, a new link has been sent."
+VERIFY_MESSAGE_NO_EMAIL = "Email verification is not available yet, so no email was sent."
+
+
+def accepted(mailer: Mailer, message: str, unavailable_message: str) -> Accepted:
+    mode = delivery_mode(mailer)
+    return Accepted(
+        message=unavailable_message if mode == "unavailable" else message,
+        email_delivery=mode,
+    )
+
+
+def miniapp_throttle(request: Request, settings: SettingsDep) -> None:
+    """Hourly per-client budget for Mini App sign-in, on top of the auth limit."""
+    throttle(
+        request,
+        "telegram_login",
+        client_ip(request, settings.api_trust_proxy_headers, settings.relay_secret()),
+        settings.telegram_rate_limit_per_hour,
+        3600.0,
+    )
 
 
 @router.post(
@@ -62,7 +93,7 @@ def register(
     )
     commit(db, settings)
     dispatch(mailer, outcome.emails)
-    return Accepted(message=REGISTER_MESSAGE)
+    return accepted(mailer, REGISTER_MESSAGE, REGISTER_MESSAGE_NO_EMAIL)
 
 
 @router.post(
@@ -96,7 +127,7 @@ def login(body: LoginRequest, db: DbDep, settings: SettingsDep, now: NowDep) -> 
 @router.post(
     "/telegram/miniapp",
     response_model=SessionToken,
-    dependencies=[AuthThrottle],
+    dependencies=[AuthThrottle, Depends(miniapp_throttle)],
     summary="Exchange signed Telegram Mini App init data for a session (linked accounts only)",
     responses={
         401: {"description": "Init data invalid, tampered or expired"},
@@ -144,12 +175,24 @@ def logout_all(principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: N
     summary="Send a password-reset link (enumeration-safe)",
 )
 def request_password_reset(
-    body: EmailRequest, db: DbDep, settings: SettingsDep, mailer: MailerDep, now: NowDep
+    request: Request,
+    body: EmailRequest,
+    db: DbDep,
+    settings: SettingsDep,
+    mailer: MailerDep,
+    now: NowDep,
 ) -> Accepted:
+    # Per-address budget (keyed by an HMAC of the address): one inbox cannot be
+    # flooded with reset emails from many client addresses.
+    try:
+        address = service.normalize_email(body.email)
+    except service.InvalidEmail:
+        address = body.email.strip().lower()  # still 202 below: enumeration-safe
+    throttle(request, "reset_email", address, 5, 3600.0)
     outcome = service.request_password_reset(db, settings, email=body.email, now=now)
     commit(db, settings)
     dispatch(mailer, outcome.emails)
-    return Accepted(message=RESET_MESSAGE)
+    return accepted(mailer, RESET_MESSAGE, RESET_MESSAGE_NO_EMAIL)
 
 
 @router.post(
@@ -182,7 +225,7 @@ def request_email_verification(
     outcome = service.request_email_verification(db, settings, principal, now)
     commit(db, settings)
     dispatch(mailer, outcome.emails)
-    return Accepted(message="If your email is not yet verified, a new link has been sent.")
+    return accepted(mailer, VERIFY_MESSAGE, VERIFY_MESSAGE_NO_EMAIL)
 
 
 @router.post(

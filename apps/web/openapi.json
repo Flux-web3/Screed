@@ -3,6 +3,16 @@
     "schemas": {
       "Accepted": {
         "properties": {
+          "email_delivery": {
+            "default": "available",
+            "enum": [
+              "available",
+              "unavailable",
+              "development"
+            ],
+            "title": "Email Delivery",
+            "type": "string"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -3113,6 +3123,77 @@
         ]
       }
     },
+    "/health/ready": {
+      "get": {
+        "operationId": "readiness_health_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/v1/admin/health": {
+      "get": {
+        "description": "``ok`` / ``degraded`` / ``failing`` with machine-readable reasons.\n\nCounts and ages only: no user data, tokens, URLs or error messages.",
+        "operationId": "admin_health_v1_admin_health_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Health V1 Admin Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Operational health: worker, tasks, sources, delivery, email",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/jobs/quality": {
       "get": {
         "operationId": "admin_quality_v1_admin_jobs_quality_get",
@@ -4182,6 +4263,30 @@
         "summary": "Exchange signed Telegram Mini App init data for a session (linked accounts only)",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "capabilities_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Capabilities V1 Capabilities Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What this deployment can do",
+        "tags": [
+          "health",
+          "service"
         ]
       }
     },

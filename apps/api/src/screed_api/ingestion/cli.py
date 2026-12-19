@@ -11,15 +11,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import sys
 
-from screed_api.config import get_settings
+from screed_api.config import get_settings, require_safe_production
 from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import SourceNotRunnable
 from screed_api.ingestion.runs import SourceBusy
+from screed_api.logging_config import configure_logging
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,9 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = get_settings()
-    logging.basicConfig(
-        level=settings.log_level.upper(), format="%(levelname)s %(name)s %(message)s"
-    )
+    configure_logging(settings)
+    require_safe_production(settings)
     registry = build_default_registry()
 
     if args.command == "list":

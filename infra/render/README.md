@@ -1,9 +1,18 @@
 # Render Deployment
 
-Render is the proposed initial hosting platform.
+Render is the proposed initial hosting platform. The Blueprint is
+[`render.yaml`](../../render.yaml) at the repository root, and the full procedure
+(environment contract, migrations, worker options, health checks, free-tier
+limits, rollback) is in [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md).
 
-Expected services:
-- Web/API service (deployment shape to be finalized).
-- Separate background worker service.
+Status: **prepared, not applied.** Nothing has been deployed, and applying the
+Blueprint needs the owner's explicit authorization.
 
-Keep environment variables and secrets in Render's environment configuration. Do not commit credentials. Avoid health checks that query Neon just to prove a process is alive. Final service configuration and deployment manifests are established during deployment work.
+- `screed-api` and `screed-web` are free web services.
+- The background worker is not in the Blueprint, because Render background
+  workers are paid. Choosing between that and a free alternative is an owner
+  decision.
+- Keep environment variables and secrets in Render's environment configuration.
+  Never commit credentials.
+- Render's health check uses `/health/live`, which does not query Neon.
+  `/health/ready` is checked after each deploy.

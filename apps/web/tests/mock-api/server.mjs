@@ -118,12 +118,23 @@ const server = createServer(async (req, res) => {
     return found ? send(res, 200, found) : error(res, 404, "Company not found");
   }
 
+  if (method === "GET" && path === "/v1/capabilities") {
+    return send(res, 200, {
+      email_delivery: state.emailDelivery ?? "available",
+      telegram_bot: true,
+      telegram_bot_username: "screed_test_bot",
+    });
+  }
+  if (path === "/__mock/email-delivery")
+    return ((state.emailDelivery = body.email_delivery), send(res, 204));
+
   // --- auth --------------------------------------------------------------------
   if (method === "POST" && path === "/v1/auth/register") {
     return send(res, 202, {
       message:
         "If this email can be used, the account is ready: sign in, and check your inbox to verify your address.",
       status: "accepted",
+      email_delivery: "available",
     });
   }
   if (method === "POST" && path === "/v1/auth/login") {
@@ -160,6 +171,7 @@ const server = createServer(async (req, res) => {
     return send(res, 202, {
       message: "If an account exists for this email, a reset link has been sent.",
       status: "accepted",
+      email_delivery: "available",
     });
   }
   if (method === "POST" && path === "/v1/auth/password-reset/confirm") {

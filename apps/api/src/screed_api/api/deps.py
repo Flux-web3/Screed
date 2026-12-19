@@ -11,7 +11,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from screed_api.api.ratelimit import TokenBucketLimiter, client_ip, retry_after
+from screed_api.api.ratelimit import client_ip, retry_after
 from screed_api.auth.mailer import Mailer, NullMailer
 from screed_api.auth.service import Principal, resolve_session
 from screed_api.config import Settings
@@ -100,16 +100,13 @@ PrincipalDep = Annotated[Principal, Depends(get_principal)]
 
 
 def throttle(request: Request, name: str, key: str, limit: int, period_seconds: float) -> None:
-    """Token-bucket limit for a sensitive operation; 429 with Retry-After."""
+    """Shared (all API instances) limit for a sensitive operation; 429 with Retry-After.
+
+    ``key`` is hashed before storage (see ``screed_api.ratelimit``).
+    """
     if limit <= 0:
         return
-    limiters: dict[str, TokenBucketLimiter] = request.app.state.limiters
-    limiter = limiters.get(name)
-    if limiter is None:
-        limiter = limiters.setdefault(
-            name, TokenBucketLimiter(limit, period_seconds=period_seconds)
-        )
-    wait = limiter.check(key)
+    wait = request.app.state.rate_limiter.hit(name, key, limit, int(period_seconds))
     if wait > 0:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -123,7 +120,7 @@ def auth_throttle(request: Request, settings: SettingsDep) -> None:
     throttle(
         request,
         "auth",
-        client_ip(request, settings.api_trust_proxy_headers),
+        client_ip(request, settings.api_trust_proxy_headers, settings.relay_secret()),
         settings.auth_rate_limit_per_minute,
         60.0,
     )

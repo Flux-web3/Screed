@@ -21,6 +21,7 @@ from screed_api.models.notification import (
     UserNotificationSettings,
 )
 from screed_api.models.personal import JobMatch, PreferenceProfile, SavedJob
+from screed_api.models.ratelimit import RateLimitCounter
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
 
@@ -36,6 +37,7 @@ __all__ = [
     "NotificationChannel",
     "NotificationTransition",
     "PreferenceProfile",
+    "RateLimitCounter",
     "SavedJob",
     "ScheduledTask",
     "SecurityAuditEvent",

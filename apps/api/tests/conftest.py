@@ -49,6 +49,7 @@ CATALOGUE_TABLES = (
     "task_runs",
     "scheduled_tasks",
     "worker_heartbeats",
+    "rate_limit_counters",
 )
 
 

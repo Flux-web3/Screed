@@ -28,6 +28,7 @@ from screed_api.models import SourceRun, SourceRunRejection
 from screed_api.notifications.delivery import deliver
 from screed_api.notifications.generation import generate
 from screed_api.notifications.maintenance import run_maintenance
+from screed_api.ratelimit import prune_rate_limits
 from screed_api.telegram.client import SendThrottle, TelegramClient
 from screed_api.worker.scheduler import TaskSpec, prune_history
 
@@ -146,7 +147,14 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
             now=now,
             audit_retention=timedelta(days=ctx.settings.security_audit_retention_days),
         )
-    return {"task_runs_deleted": task_runs, "rejections_deleted": rejections, **auth}
+    with ctx.session_factory() as session, session.begin():
+        counters = prune_rate_limits(session, now=now)
+    return {
+        "task_runs_deleted": task_runs,
+        "rejections_deleted": rejections,
+        "rate_limit_counters_deleted": counters,
+        **auth,
+    }
 
 
 def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:

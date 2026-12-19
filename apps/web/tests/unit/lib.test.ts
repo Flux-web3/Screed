@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { errorFromBody } from "@/lib/api/errors";
-import { csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
+import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
+import { productionConfigProblems } from "@/lib/config";
 import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
 import { safeNext } from "@/lib/navigation";
 import { formFromProfile, payloadFromForm, splitList } from "@/lib/preferences";
@@ -142,12 +143,65 @@ describe("BFF proxy rules", () => {
     expect(
       requestOrigin("http://internal:3000/api/x", new Headers({ host: "internal:3000" })),
     ).toBe("http://internal:3000");
+    const forwarded = new Headers({
+      host: "internal:3000",
+      "x-forwarded-host": "screed.example",
+      "x-forwarded-proto": "https",
+    });
+    expect(requestOrigin("http://internal:3000/api/x", forwarded, true)).toBe(
+      "https://screed.example",
+    );
+    // Without a trusted proxy a client cannot choose the origin it is checked against.
+    expect(requestOrigin("http://internal:3000/api/x", forwarded)).toBe("http://internal:3000");
+  });
+
+  it("accepts any configured allowed origin", () => {
+    const h = new Headers({ origin: "https://screed.example", "x-screed-csrf": "1" });
+    expect(csrfOk("POST", h, ["http://internal:3000", "https://screed.example"])).toBe(true);
+    expect(csrfOk("POST", h, ["http://internal:3000"])).toBe(false);
+  });
+
+  it("refuses unsafe production configuration and names variables only", () => {
+    const safe = {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_SITE_URL: "https://screed.example",
+      SCREED_API_URL: "http://screed-api:10000",
+    };
+    expect(productionConfigProblems(safe)).toEqual([]);
+    expect(productionConfigProblems({ NODE_ENV: "development" })).toEqual([]);
+    const unsafe = productionConfigProblems({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_SITE_URL: "http://screed.example",
+      SCREED_COOKIE_SECURE: "false",
+    });
+    expect(unsafe).toHaveLength(3);
+    expect(unsafe.join(" ")).not.toContain("screed.example");
     expect(
-      requestOrigin(
-        "http://internal:3000/api/x",
-        new Headers({ "x-forwarded-host": "screed.example", "x-forwarded-proto": "https" }),
-      ),
-    ).toBe("https://screed.example");
+      productionConfigProblems({
+        NEXT_PUBLIC_SITE_URL: "http://screed.example",
+        NODE_ENV: "production",
+        SCREED_LOCAL_TEST_MODE: "true",
+      }),
+    ).toEqual([]);
+    const shortRelay = productionConfigProblems({
+      ...safe,
+      SCREED_CLIENT_IP_RELAY_SECRET: "short",
+    });
+    expect(shortRelay).toEqual([
+      "SCREED_CLIENT_IP_RELAY_SECRET must be at least 32 characters when set",
+    ]);
+  });
+
+  it("names the visitor to the API, with the relay secret only when configured", () => {
+    expect(clientAddressHeaders(null, "s".repeat(40))).toEqual({});
+    expect(clientAddressHeaders("198.51.100.7", null)).toEqual({
+      "X-Forwarded-For": "198.51.100.7",
+    });
+    expect(clientAddressHeaders("198.51.100.7", "s".repeat(40))).toEqual({
+      "X-Forwarded-For": "198.51.100.7",
+      "X-Screed-Client-IP": "198.51.100.7",
+      "X-Screed-Relay-Secret": "s".repeat(40),
+    });
   });
 });
 

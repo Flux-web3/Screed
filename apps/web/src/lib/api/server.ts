@@ -7,7 +7,8 @@ import "server-only";
 
 import { cookies, headers as requestHeaders } from "next/headers";
 
-import { apiBaseUrl, trustProxyHeaders } from "../config";
+import { clientAddressHeaders } from "../bff";
+import { apiBaseUrl, clientIpRelaySecret, trustProxyHeaders } from "../config";
 import { SESSION_COOKIE } from "../session";
 import { ApiError, errorFromBody } from "./errors";
 import type {
@@ -53,7 +54,12 @@ async function forwardedFor(): Promise<string | null> {
 }
 
 export async function apiRequest(path: string, options: Options = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    // Correlates this call with the API's logs (echoed back as X-Request-ID).
+    "X-Request-ID": `web-${crypto.randomUUID().replace(/-/g, "")}`,
+    ...options.headers,
+  };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   const init: RequestInit & { next?: { revalidate: number } } = {
@@ -64,8 +70,7 @@ export async function apiRequest(path: string, options: Options = {}): Promise<R
   if (options.token || options.revalidate === undefined || init.method !== "GET") {
     init.cache = "no-store";
     // Shared cached reads carry no per-visitor header (it would split the cache).
-    const client = await forwardedFor();
-    if (client) headers["X-Forwarded-For"] = client;
+    Object.assign(headers, clientAddressHeaders(await forwardedFor(), clientIpRelaySecret()));
   } else {
     init.next = { revalidate: options.revalidate };
   }
@@ -114,6 +119,21 @@ export function getJob(id: string): Promise<JobDetail> {
 
 export function getCompany(id: string): Promise<CompanySummary> {
   return apiJson<CompanySummary>(`/v1/companies/${encodeURIComponent(id)}`, { revalidate: 300 });
+}
+
+export type Capabilities = {
+  email_delivery: "available" | "unavailable" | "development";
+  telegram_bot: boolean;
+  telegram_bot_username: string | null;
+};
+
+/** What the deployment can do; `null` when the API cannot be reached. */
+export async function capabilities(): Promise<Capabilities | null> {
+  try {
+    return await apiJson<Capabilities>("/v1/capabilities", { revalidate: 60 });
+  } catch {
+    return null;
+  }
 }
 
 // --- signed-in user (never cached) -------------------------------------------------------

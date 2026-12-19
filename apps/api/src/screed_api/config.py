@@ -96,10 +96,34 @@ class Settings(BaseSettings):
     # Public API (Batch 2).
     api_rate_limit_per_minute: int = Field(default=120, ge=0)  # 0 disables
     api_trust_proxy_headers: bool = False
+    #: Shared with the web server (SCREED_CLIENT_IP_RELAY_SECRET) so it can name the
+    #: visitor's address when it calls the API through another proxy (Batch 7).
+    api_client_ip_relay_secret: SecretStr | None = None
     api_statement_timeout_ms: int = Field(default=5000, ge=100)
     #: Bearer token for /v1/admin endpoints. Admin endpoints are disabled when unset.
     admin_api_token: SecretStr | None = None
     cors_allowed_origins: list[str] = []
+    #: Batch 7: "postgres" shares limits across API instances (rate_limit_counters);
+    #: "memory" is per-process and only for local single-instance development.
+    rate_limit_backend: Literal["postgres", "memory"] = "postgres"
+    #: HMAC key for rate-limit row keys (no raw IPs stored). Required in production.
+    rate_limit_hash_secret: SecretStr | None = None
+    #: Per-client budget for Telegram Mini App sign-in and link-code creation.
+    telegram_rate_limit_per_hour: int = Field(default=30, ge=0)
+
+    # Account email (Batch 7). "none": delivery unavailable (reported as such);
+    # "memory": tests; "file": local development only (writes .eml files);
+    # "smtp": any SMTP provider (production contract, no provider chosen).
+    email_backend: Literal["none", "memory", "file", "smtp"] = "none"
+    email_from: str | None = None
+    email_file_dir: str = ".screed-mail"
+    email_smtp_host: str | None = None
+    email_smtp_port: int = Field(default=587, ge=1, le=65535)
+    email_smtp_username: str | None = None
+    email_smtp_password: SecretStr | None = None
+    #: "starttls" (port 587) or "tls" (implicit TLS, port 465). Plain text is not supported.
+    email_smtp_security: Literal["starttls", "tls"] = "starttls"
+    email_smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
     # Accounts and authentication (Batch 3). Sessions are opaque bearer tokens;
     # only their SHA-256 digests are stored.
@@ -184,6 +208,9 @@ class Settings(BaseSettings):
         "telegram_webhook_secret",
         "adzuna_app_id",
         "adzuna_app_key",
+        "rate_limit_hash_secret",
+        "api_client_ip_relay_secret",
+        "email_smtp_password",
         mode="before",
     )
     @classmethod
@@ -225,12 +252,96 @@ class Settings(BaseSettings):
             raise ValueError("NOTIFY_DEFAULT_TIMEZONE must be an IANA time zone") from None
         return value
 
-    @field_validator("telegram_bot_username", "public_web_url", mode="before")
+    @field_validator(
+        "telegram_bot_username",
+        "public_web_url",
+        "email_from",
+        "email_smtp_host",
+        "email_smtp_username",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def email_delivery_available(self) -> bool:
+        """Whether account email can actually reach a user's inbox."""
+        return self.email_backend == "smtp" and not self.email_problems()
+
+    def email_problems(self) -> list[str]:
+        problems = []
+        if self.email_backend == "smtp":
+            if not self.email_smtp_host:
+                problems.append("EMAIL_SMTP_HOST is required for EMAIL_BACKEND=smtp")
+            if not self.email_from:
+                problems.append("EMAIL_FROM is required for EMAIL_BACKEND=smtp")
+            if (self.email_smtp_username is None) != (self.email_smtp_password is None):
+                problems.append("EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD go together")
+        return problems
+
+    def production_problems(self) -> list[str]:
+        """Configuration that is unsafe for production. Names settings, never values.
+
+        Empty outside production. The deployed entry points (``screed_api.main:app``,
+        ``screed-worker``, ``screed-ingest``, ``screed-telegram``) refuse to start
+        in production while this list is non-empty, so no unsafe default can be
+        used silently.
+        """
+        if not self.is_production:
+            return []
+        problems = []
+        if self.database_url is None:
+            problems.append("DATABASE_URL is required")
+        if not self.app_base_url.startswith("https://"):
+            problems.append("APP_BASE_URL must be an https:// URL")
+        if any(o == "*" or not o.startswith("https://") for o in self.cors_allowed_origins):
+            problems.append("CORS_ALLOWED_ORIGINS must list https:// origins only (no '*')")
+        if self.admin_api_token is not None and len(self.admin_api_token.get_secret_value()) < 32:
+            problems.append("ADMIN_API_TOKEN must be at least 32 characters")
+        if self.telegram_bot_token is not None:
+            secret = self.telegram_webhook_secret
+            if secret is None or len(secret.get_secret_value()) < 32:
+                problems.append(
+                    "TELEGRAM_WEBHOOK_SECRET (at least 32 characters) is required with a bot token"
+                )
+        if self.ingestion_allow_fixture_sources:
+            problems.append("INGESTION_ALLOW_FIXTURE_SOURCES must not be true")
+        if self.rate_limit_backend != "postgres":
+            problems.append("RATE_LIMIT_BACKEND must be postgres (shared across instances)")
+        secret = self.rate_limit_hash_secret
+        if secret is None or len(secret.get_secret_value()) < 32:
+            problems.append("RATE_LIMIT_HASH_SECRET (at least 32 characters) is required")
+        relay = self.api_client_ip_relay_secret
+        if relay is not None and len(relay.get_secret_value()) < 32:
+            problems.append("API_CLIENT_IP_RELAY_SECRET must be at least 32 characters when set")
+        if self.api_rate_limit_per_minute == 0 or self.auth_rate_limit_per_minute == 0:
+            problems.append("API_RATE_LIMIT_PER_MINUTE and AUTH_RATE_LIMIT_PER_MINUTE must be > 0")
+        if self.email_backend in ("memory", "file"):
+            problems.append("EMAIL_BACKEND must be smtp or none in production")
+        problems.extend(self.email_problems())
+        if self.auth_require_verified_email and not self.email_delivery_available:
+            problems.append("AUTH_REQUIRE_VERIFIED_EMAIL needs a working EMAIL_BACKEND=smtp")
+        if self.log_format != "json":
+            problems.append("LOG_FORMAT must be json")
+        return problems
+
+    def relay_secret(self) -> str | None:
+        secret = self.api_client_ip_relay_secret
+        return secret.get_secret_value() if secret is not None else None
+
+    def rate_limit_secret(self) -> bytes:
+        if self.rate_limit_hash_secret is not None:
+            return self.rate_limit_hash_secret.get_secret_value().encode()
+        from screed_api.ratelimit import DEVELOPMENT_SECRET
+
+        return DEVELOPMENT_SECRET
 
     @property
     def telegram_enabled(self) -> bool:
@@ -262,6 +373,18 @@ class Settings(BaseSettings):
         raise RuntimeError(
             "Database URL is not configured. Set DATABASE_DIRECT_URL for migrations "
             "or DATABASE_URL for local PostgreSQL development."
+        )
+
+
+class UnsafeProductionConfig(RuntimeError):
+    """Raised at start-up when production configuration is unsafe."""
+
+
+def require_safe_production(settings: Settings) -> None:
+    problems = settings.production_problems()
+    if problems:
+        raise UnsafeProductionConfig(
+            "refusing to start: unsafe production configuration: " + "; ".join(problems)
         )
 
 

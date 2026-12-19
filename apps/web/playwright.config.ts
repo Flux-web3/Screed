@@ -38,6 +38,8 @@ export default defineConfig({
         NEXT_PUBLIC_SITE_URL: `http://localhost:${WEB_PORT}`,
         SCREED_COOKIE_SECURE: "false",
         SCREED_TRUST_PROXY_HEADERS: "true",
+        // Plain-http test server: explicit opt-out of the production config check.
+        SCREED_LOCAL_TEST_MODE: "true",
       },
       reuseExistingServer: false,
       timeout: 60_000,

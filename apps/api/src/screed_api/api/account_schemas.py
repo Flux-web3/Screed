@@ -40,6 +40,10 @@ class RegisterRequest(_Strict):
 class Accepted(BaseModel):
     status: Literal["accepted"] = "accepted"
     message: str
+    #: "available": a real email provider is configured; "unavailable": no
+    #: email was sent because delivery is not configured; "development": sent to
+    #: a local test/development sink, not to an inbox.
+    email_delivery: Literal["available", "unavailable", "development"] = "available"
 
 
 class LoginRequest(_Strict):

@@ -18,7 +18,7 @@ import json
 import sys
 from typing import Any
 
-from screed_api.config import get_settings
+from screed_api.config import get_settings, require_safe_production
 from screed_api.telegram.client import TelegramClient, TelegramError
 
 SAFE_WEBHOOK_FIELDS = (
@@ -50,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = get_settings()
+    require_safe_production(settings)
     client = TelegramClient.from_settings(settings)
     if client is None:
         print("TELEGRAM_BOT_TOKEN is not set", file=sys.stderr)

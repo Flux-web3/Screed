@@ -46,22 +46,49 @@ export function proxyDecision(segments: string[], method: string): ProxyDecision
 }
 
 /**
- * Same-origin check for mutations. `Origin` must match the request's own
- * origin (or `Sec-Fetch-Site: same-origin` when a browser omits Origin), and
- * the custom CSRF header must be present.
+ * Same-origin check for mutations. `Origin` must be one of the allowed origins
+ * (or `Sec-Fetch-Site: same-origin` when a browser omits Origin), and the
+ * custom CSRF header must be present.
  */
-export function csrfOk(method: string, headers: Headers, requestOrigin: string): boolean {
+export function csrfOk(method: string, headers: Headers, allowed: string | string[]): boolean {
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
   if (headers.get(CSRF_HEADER) !== "1") return false;
   const origin = headers.get("origin");
-  if (origin) return origin === requestOrigin;
+  const origins = Array.isArray(allowed) ? allowed : [allowed];
+  if (origin) return origins.includes(origin);
   return headers.get("sec-fetch-site") === "same-origin";
 }
 
-/** The request's public origin, honouring a reverse proxy's forwarded headers. */
-export function requestOrigin(url: string, headers: Headers): string {
+/**
+ * The request's public origin. Forwarded headers (`X-Forwarded-Host`,
+ * `X-Forwarded-Proto`) are honoured only behind a trusted proxy
+ * (SCREED_TRUST_PROXY_HEADERS); otherwise any client could choose the origin
+ * this server believes it has.
+ */
+export function requestOrigin(url: string, headers: Headers, trustProxy = false): string {
   const parsed = new URL(url);
-  const host = headers.get("x-forwarded-host") || headers.get("host") || parsed.host;
-  const proto = headers.get("x-forwarded-proto") || parsed.protocol.replace(":", "");
+  const forwardedHost = trustProxy ? headers.get("x-forwarded-host") : null;
+  const forwardedProto = trustProxy ? headers.get("x-forwarded-proto") : null;
+  const host = forwardedHost || headers.get("host") || parsed.host;
+  const proto = forwardedProto || parsed.protocol.replace(":", "");
   return `${proto.split(",")[0]!.trim()}://${host.split(",")[0]!.trim()}`;
+}
+
+/**
+ * Headers naming the visitor for the API's per-client limits. X-Forwarded-For
+ * works when the API sees this server directly; behind another proxy (for
+ * example a public API URL) the API only trusts the address when the shared
+ * relay secret accompanies it.
+ */
+export function clientAddressHeaders(
+  client: string | null,
+  relaySecret: string | null,
+): Record<string, string> {
+  if (!client) return {};
+  const headers: Record<string, string> = { "X-Forwarded-For": client };
+  if (relaySecret) {
+    headers["X-Screed-Client-IP"] = client;
+    headers["X-Screed-Relay-Secret"] = relaySecret;
+  }
+  return headers;
 }

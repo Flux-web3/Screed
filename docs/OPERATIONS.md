@@ -12,13 +12,18 @@ Launch dependencies (owner actions; none done):
 1. Host the web service on HTTPS at the public origin. Set:
    - `NEXT_PUBLIC_SITE_URL` to that origin, and the API's `APP_BASE_URL` to the same value (email links);
    - the API's `PUBLIC_WEB_URL` to the same value ("View on SCREED" buttons).
-2. Point `SCREED_API_URL` at the API's **private-network** address. Set `SCREED_TRUST_PROXY_HEADERS=true` on the web service and `API_TRUST_PROXY_HEADERS=true` on the API, so rate limits apply per visitor.
+2. Point `SCREED_API_URL` at the API's private-network address on paid plans, or at its public https URL on Render's free plan. Set:
+   - `SCREED_TRUST_PROXY_HEADERS=true` on the web service;
+   - `API_TRUST_PROXY_HEADERS=true` on the API;
+   - the same random `SCREED_CLIENT_IP_RELAY_SECRET` / `API_CLIENT_IP_RELAY_SECRET` on both (Batch 7, D-051).
+
+   Together these make rate limits apply per visitor. See `docs/DEPLOYMENT.md`.
 3. In BotFather, set the bot's Mini App / menu button URL to `<origin>/miniapp`. Deep links use `startapp=<param>`, where param is `job_<uuid>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences` or `telegram`.
 4. Smoke test in a real Telegram client:
    - a linked account opens signed in;
    - an unlinked one sees the linking steps;
    - reopening after `TELEGRAM_INIT_DATA_MAX_AGE_SECONDS` still works, because Telegram re-signs on each launch.
-5. Add privacy notice and terms pages before public launch (not built; no legal text has been approved).
+5. Privacy notice and terms: drafts exist at `/privacy` and `/terms` (Batch 7). They are marked "Draft" and `noindex`, and their wording needs owner/legal approval before launch.
 
 Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed` with a reason code (`bad_signature`, `expired`, `malformed`, …). The client only ever sees a generic message.
 
@@ -181,6 +186,29 @@ Logs: set `LOG_FORMAT=json` in deployed environments for one JSON object per lin
 ## Initial ingestion cadence
 Start with configurable 30–60 minute batches during development and beta. Tune per-source cadence to source rules, freshness needs and measured Neon consumption. Do not hard-code a universal 15-minute fetch cadence before measuring.
 
+## Health and observability (Batch 7)
+- `GET /health/live`: the process is up; no database access. Use it for platform health checks.
+- `GET /health/ready`: the database answers `SELECT 1`, and `alembic_version` equals the code's migration head.
+  - It returns 200 `ok`, or 503 with `checks.database` set to `unavailable` or `checks.migrations` set to `pending`, `ahead`, `not_migrated` or `unknown`.
+  - Statement timeout 2 s; errors are logged by class name only.
+  - Poll it sparingly on Neon: every query resumes a suspended compute.
+- `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
+  - `worker_not_running` (no heartbeat for 10 min); `tasks_overdue` (15 min past due); `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
+  - `sources_failing`; `notification_backlog` (queued for 30+ min); `notification_leases_expired`; `notifications_failed_24h`;
+  - `migrations_*`.
+
+  It also reports the email delivery mode and the *number* of production configuration problems, never their values.
+- **Request IDs.** Every response carries `X-Request-ID`. The API accepts an incoming value matching `[A-Za-z0-9._-]{8,64}` and otherwise generates one. The website sends `web-<uuid>` on each API call, so web and API logs correlate.
+- **Logs.** With `LOG_FORMAT=json`, one JSON object per line includes `request_id`.
+  - Access lines (`screed.access`) record method, path without query string, status and duration.
+  - Redaction runs on the whole formatted line (`docs/SECURITY.md`).
+- **Email delivery (Batch 7, D-048).** `EMAIL_BACKEND=none` is the default and the current state.
+  - Every account email is logged as `account email not delivered: no email provider configured` with only the message kind and outcome.
+  - `GET /v1/capabilities` and the auth responses report `email_delivery: unavailable`, and the website shows that reset by email is unavailable.
+  - With `smtp`, failures log `account email delivery failed` with the error class and the recipient's domain, never the address, link or token.
+- **Rate-limit counters (D-047).** Table `rate_limit_counters`. Expired rows are deleted by the worker's prune task (`rate_limit_counters_deleted` in its result).
+  - Size check: `SELECT scope, count(*) FROM rate_limit_counters GROUP BY scope;`
+
 ## Metrics
 - Source fetch success, duration and freshness.
 - Jobs fetched, accepted, rejected, updated and deduplicated.
@@ -204,4 +232,5 @@ These are internal guardrails, not Neon limits or guarantees.
 - Stuck task: inspect `scheduled_tasks.lease_owner/lease_expires_at`; it is reclaimed automatically after the lease. To pause a task, `UPDATE scheduled_tasks SET enabled = false WHERE task_key = '...'` (the next worker start re-enables tasks that are still planned — remove the source's approval or disable the source instead for a durable stop).
 - Telegram failure: transient errors and 429s retry with backoff; a blocked bot or missing chat marks the channel `blocked` and cancels its queued alerts until the user writes to the bot again; invalid formatting fails the notification permanently; a rejected token stops delivery runs. Failed alerts can be requeued through the admin API.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
-- Data recovery: maintain a tested backup/export and restore procedure before public launch.
+- Data recovery: maintain a tested backup/export and restore procedure before public launch. The plan (a Neon branch or snapshot before each migration) is in `docs/DEPLOYMENT.md`; no restore drill has been done.
+- Deployment, rollback and the launch checklist: `docs/DEPLOYMENT.md` and `docs/LAUNCH_READINESS.md`.

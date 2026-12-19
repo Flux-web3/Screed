@@ -15,6 +15,12 @@ export function SiteFooter() {
             <li>
               <Link href="/miniapp">Telegram Mini App</Link>
             </li>
+            <li>
+              <Link href="/privacy">Privacy (draft)</Link>
+            </li>
+            <li>
+              <Link href="/terms">Terms (draft)</Link>
+            </li>
           </ul>
         </nav>
         <p className="small">

@@ -17,7 +17,8 @@
     "test": "vitest run",
     "api:types": "openapi-typescript openapi.json -o src/lib/api/schema.ts",
     "api:types:check": "openapi-typescript openapi.json -o .api-schema-check.ts && node scripts/compare-files.mjs src/lib/api/schema.ts .api-schema-check.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:integration": "playwright test -c playwright.integration.config.ts"
   },
   "dependencies": {
     "next": "16.5.3",

@@ -1401,3 +1401,24 @@ def test_alerts_are_opt_in_and_linking_does_not_enable_them(env: NotifyEnv) -> N
         3,
     )
     assert changed["timezone"] == "Africa/Lagos" and changed["quiet_hours_start"] == "22:00"
+
+
+def test_export_includes_alert_settings_channels_and_history(env: NotifyEnv) -> None:
+    """Regression (Batch 7): the account export predates Batch 4 and left out
+    notification data."""
+    headers = env.subscriber(min_score=60)
+    env.generate()
+    env.deliver()
+    export = env.client.get("/v1/me/export", headers=headers).json()
+    assert export["notification_settings"]["enabled"] is True
+    assert export["notification_settings"]["min_score"] == 60
+    [channel] = export["notification_channels"]
+    assert (channel["channel"], channel["address"], channel["status"]) == (
+        "telegram",
+        "1001",
+        "active",
+    )
+    assert export["notifications"] and {n["status"] for n in export["notifications"]} == {"sent"}
+    text = str(export)
+    for internal in ("lease_owner", "provider_message_id", "last_error", "episode_key"):
+        assert internal not in text

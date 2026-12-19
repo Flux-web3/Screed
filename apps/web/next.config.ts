@@ -17,6 +17,11 @@ const PRIVATE_PATHS = [
 // Telegram's web client embeds Mini Apps in an iframe; every other framing is refused.
 const FRAME_ANCESTORS = "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org";
 
+// HTTPS-only deployments (an https:// public origin) tell browsers to stay on HTTPS.
+const HSTS = (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://")
+  ? "max-age=31536000; includeSubDomains"
+  : null;
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
@@ -29,6 +34,7 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          ...(HSTS ? [{ key: "Strict-Transport-Security", value: HSTS }] : []),
         ],
       },
       // Personal pages and the BFF must never be stored by shared caches or CDNs.

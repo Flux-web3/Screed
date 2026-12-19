@@ -1,0 +1,128 @@
+import Link from "next/link";
+
+import { LegalDraftNotice, Pending } from "@/components/LegalDraft";
+
+export const metadata = {
+  title: "Privacy notice (draft)",
+  description: "How SCREED handles personal data — draft pending legal review.",
+  robots: { index: false },
+};
+
+export default function PrivacyPage() {
+  return (
+    <article className="card stack" style={{ maxWidth: 760, margin: "0 auto" }}>
+      <h1>Privacy notice</h1>
+      <LegalDraftNotice />
+
+      <section>
+        <h2>Who is responsible</h2>
+        <Pending>
+          the legal entity operating SCREED, its contact address and any data-protection
+          representative.
+        </Pending>
+      </section>
+
+      <section>
+        <h2>What SCREED stores about you</h2>
+        <ul>
+          <li>
+            <strong>Account:</strong> your email address, a salted Argon2id hash of your password
+            (never the password itself), account status and sign-in times.
+          </li>
+          <li>
+            <strong>Sessions:</strong> a hash of each session token, its expiry and a short client
+            label (for example “web” or “telegram-miniapp”). IP addresses are not stored with
+            sessions.
+          </li>
+          <li>
+            <strong>Profile and preferences:</strong> what you enter — display name, headline,
+            preferred locations, job criteria and alert settings.
+          </li>
+          <li>
+            <strong>Saved jobs and match results:</strong> the jobs you save and the scores SCREED
+            calculates against your preferences.
+          </li>
+          <li>
+            <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and
+            the history of alerts sent to you.
+          </li>
+          <li>
+            <strong>Security records:</strong> sign-in, password and deletion events without
+            passwords or tokens, kept for up to 365 days by default.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Operational records</h2>
+        <p>
+          Server logs record the request path, status, duration and a request id. Passwords, session
+          tokens, reset links and email addresses are excluded or redacted. Rate limiting stores a
+          keyed hash of your network address or account id, never the address itself, and deletes it
+          within a day of expiry.
+        </p>
+        <Pending>log retention period at the hosting provider.</Pending>
+      </section>
+
+      <section>
+        <h2>Job listings and sources</h2>
+        <p>
+          Job listings come from third-party sources that SCREED is authorised to use and link to
+          the original posting. SCREED does not send your personal data to job sources. When you
+          click “Apply” you leave SCREED for the employer’s or source’s site, whose own policies
+          apply.
+        </p>
+      </section>
+
+      <section>
+        <h2>Email</h2>
+        <p>
+          Account email (verification, password reset, security notices) is sent only through an
+          email provider configured by the operator. No provider has been chosen yet.
+        </p>
+        <Pending>the email provider and its location, once selected.</Pending>
+      </section>
+
+      <section>
+        <h2>Retention</h2>
+        <ul>
+          <li>Account data: until you delete the account.</li>
+          <li>Alert history: 180 days by default.</li>
+          <li>Expired sessions and one-time links: removed about 7 days after expiry.</li>
+          <li>Security records: 365 days by default, without a link to a deleted account.</li>
+        </ul>
+        <Pending>
+          confirm these periods and the backup retention period of the database provider.
+        </Pending>
+      </section>
+
+      <section>
+        <h2>Your controls</h2>
+        <ul>
+          <li>
+            Download everything SCREED holds about your account from{" "}
+            <Link href="/account">Account → Export my data</Link> (JSON).
+          </li>
+          <li>Sign out every device at once from the account page.</li>
+          <li>
+            Delete your account permanently from the account page: your account, profile,
+            preferences, saved jobs, matches, Telegram link and alert history are deleted
+            immediately. Copies may persist in database backups until those expire.
+          </li>
+        </ul>
+        <Pending>
+          legal basis for processing, applicable law (for example Nigeria’s NDPA), how to lodge a
+          complaint, and the response time for requests.
+        </Pending>
+      </section>
+
+      <section>
+        <h2>Hosting and transfers</h2>
+        <Pending>
+          hosting providers and regions (planned: Render and Neon) and any cross-border transfer
+          safeguards.
+        </Pending>
+      </section>
+    </article>
+  );
+}

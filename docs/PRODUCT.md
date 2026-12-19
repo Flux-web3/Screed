@@ -77,3 +77,9 @@ Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), ope
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.
 - Monetization and feature entitlements; no pricing is approved.
+- Transactional email provider (Batch 7). Until one is chosen, SCREED states plainly that email verification and reset by email are unavailable, and never claims that an email was sent.
+- Privacy notice and terms (Batch 7). Factual drafts are published at `/privacy` and `/terms`. The controller identity, legal bases, governing law and retention commitments await owner/legal decisions.
+- Worker hosting for launch: paid Render worker vs a free scheduled alternative (`docs/DEPLOYMENT.md`).
+
+## Launch readiness
+See `docs/LAUNCH_READINESS.md`. Every launch item is classified as implemented and verified, prepared, awaiting an owner decision, or blocked externally. Nothing is deployed or production verified.

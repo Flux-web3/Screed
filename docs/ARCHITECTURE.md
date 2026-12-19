@@ -58,7 +58,7 @@ flowchart LR
 ```
 
 ### Accounts and authentication (implemented, Batch 3)
-`screed_api.auth` — built-in email + password accounts (Argon2id), opaque bearer session tokens stored as SHA-256 digests, single-use one-time tokens for email verification and password reset, lockout and per-client rate limiting, enumeration-safe responses, a security audit trail, and a `Mailer` interface (default `NullMailer`: no email is sent until a provider is chosen). Identities (`email`, `telegram`, `oauth`) are separate from credentials; `link_identity` is the contract the Telegram batch will call after verifying Telegram data. FastAPI dependency `PrincipalDep` resolves the session for every `/v1/me/*` route; routes never accept a user id.
+`screed_api.auth` — built-in email + password accounts (Argon2id), opaque bearer session tokens stored as SHA-256 digests, single-use one-time tokens for email verification and password reset, lockout and per-client rate limiting, enumeration-safe responses, a security audit trail, and a `Mailer` interface (default `NullMailer`: no email is sent until a provider is chosen; Batch 7 adds SMTP/file/memory backends and honest "unavailable" reporting). Identities (`email`, `telegram`, `oauth`) are separate from credentials; `link_identity` is the contract the Telegram batch will call after verifying Telegram data. FastAPI dependency `PrincipalDep` resolves the session for every `/v1/me/*` route; routes never accept a user id.
 
 ### Preferences and matching (implemented, Batch 3)
 `screed_api.preferences` validates preference criteria (taxonomy values from Batch 2, canonical skills) and fingerprints them. `screed_api.matching.engine` is a pure, deterministic scorer producing a 0–100 score, a category and a structured explanation; `screed_api.matching.service` persists results in `job_matches`, versioned by model version, preference fingerprint and job content version, so outdated results are never listed as current. Recalculation runs in the worker (`maintenance:matching`, incremental by `jobs.content_changed_at`) or on a rate-limited user request — never on read.
@@ -87,11 +87,29 @@ Telegram Bot API for commands, alerts and digests. The Mini App is the same web 
 
 Pipeline stages are separate: match detection (Batch 3 matching) → eligibility and event creation (generation, SQL) → scheduling (`scheduled_at`, `expires_at`) → claim and re-check (lease) → rendering → Telegram call (no transaction open) → outcome recording → retry, expiry and lease recovery. Delivery is at-least-once (D-034).
 
+### Production hardening (implemented, Batch 7)
+- `screed_api.ratelimit`: a shared sliding-window rate limiter backed by PostgreSQL (`rate_limit_counters`, D-047).
+  - One atomic upsert per limited request; HMAC-keyed rows, so no raw IPs.
+  - It fails open on database errors.
+  - `MemoryRateLimiter` is the local-only alternative.
+  - Used by the `/v1/*` middleware and the auth, password-reset (per address) and Mini App sign-in throttles.
+- `screed_api.observability`: a pure ASGI middleware that assigns or propagates `X-Request-ID`, writes the access log line and turns unhandled exceptions into a generic 500 that carries the request id.
+- `screed_api.auth.mailer`: a provider-independent `Mailer` with four backends (D-048):
+  - `NullMailer`: delivery unavailable; this is reported, never hidden;
+  - `MemoryMailer`: tests;
+  - `FileMailer`: local `.eml` files;
+  - `SmtpMailer`: STARTTLS or implicit TLS only.
+
+  `GET /v1/capabilities` tells clients whether email works.
+- `config.require_safe_production`: the API, worker and CLIs refuse unsafe production settings at startup. `apps/web/src/instrumentation.ts` does the same for the web server (D-049).
+- Health is split three ways (D-050): `/health/live` (process), `/health/ready` (database plus migration head) and `/v1/admin/health` (worker, tasks, sources, delivery, email).
+- The website names the visitor to the API through an authenticated relay header when a second proxy sits between them (D-051).
+
 ### Hosting
-Render is the proposed initial hosting platform:
-- Web/API service.
-- Separate background worker service.
-- Shared external PostgreSQL database.
+Render is the proposed initial hosting platform. The prepared Blueprint is `render.yaml`; nothing is deployed (`docs/DEPLOYMENT.md`):
+- API and website as two free web services. The website calls the API's public https URL on the free plan, because free services cannot receive private-network traffic.
+- A separate background worker. Not in the Blueprint, because Render workers are paid; the hosting option is an owner decision.
+- Shared external PostgreSQL database (Neon).
 
 ## Data flow
 \`\`\`mermaid

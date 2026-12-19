@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { csrfOk, requestOrigin } from "./bff";
+import { configuredSiteOrigin, trustProxyHeaders } from "./config";
 
 /** Responses from the BFF are private and never cached. */
 export const NO_STORE = { "Cache-Control": "private, no-store", Vary: "Cookie" };
@@ -12,7 +13,12 @@ export function json(body: unknown, status = 200): NextResponse {
 }
 
 export function forbiddenUnlessSameOrigin(request: Request): NextResponse | null {
-  if (csrfOk(request.method, request.headers, requestOrigin(request.url, request.headers))) {
+  // The configured public origin always counts; the derived one covers local
+  // development without NEXT_PUBLIC_SITE_URL.
+  const allowed = [requestOrigin(request.url, request.headers, trustProxyHeaders())];
+  const site = configuredSiteOrigin();
+  if (site) allowed.push(site);
+  if (csrfOk(request.method, request.headers, allowed)) {
     return null;
   }
   return json({ detail: "Cross-site request refused.", code: "csrf_failed" }, 403);

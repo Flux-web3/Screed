@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from screed_api.config import get_settings
+from screed_api.config import get_settings, require_safe_production
 from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = get_settings()
     configure_logging(settings)
+    if args.command != "status":
+        require_safe_production(settings)
 
     try:
         if args.command == "status":

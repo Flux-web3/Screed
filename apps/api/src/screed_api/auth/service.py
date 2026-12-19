@@ -161,7 +161,7 @@ def register(
                 OutboundEmail(
                     "account_exists",
                     email,
-                    {"reset_url": f"{settings.app_base_url.rstrip('/')}/auth/reset"},
+                    {"reset_url": f"{settings.app_base_url.rstrip('/')}/auth/reset-password"},
                 )
             ],
         )

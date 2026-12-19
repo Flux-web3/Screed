@@ -1,0 +1,90 @@
+# SCREED Render Blueprint (Batch 7) - PREPARED, NOT APPLIED.
+#
+# Nothing in this file has been deployed. Applying it creates services on the
+# owner's Render account, which needs the owner's explicit authorization
+# (docs/DEPLOYMENT.md). Every service uses the free instance type; the
+# background worker is deliberately absent because Render background workers
+# are a paid instance type - see docs/DEPLOYMENT.md "Worker options" for the
+# owner decision and the free alternative.
+#
+# Secrets are never written here: "sync: false" makes Render ask for the value
+# when the Blueprint is applied, and "generateValue" creates a random one.
+# PostgreSQL is Neon (external), so no database is declared here.
+# tests/test_deploy_config_unit.py validates this file in CI.
+
+services:
+  - type: web
+    name: screed-api
+    runtime: python
+    plan: free
+    rootDir: apps/api
+    buildCommand: pip install .
+    # Migrations are NOT run here: they are applied as a separate, reviewed step
+    # with DATABASE_DIRECT_URL before the deploy (docs/DEPLOYMENT.md
+    # "Migration procedure").
+    startCommand: uvicorn screed_api.main:app --host 0.0.0.0 --port $PORT --no-server-header
+    # Liveness only: Render polls this continuously, and a database query here
+    # would keep Neon's compute awake (free-tier compute hours). /health/ready
+    # (database + migration head) is checked once after each deploy instead.
+    healthCheckPath: /health/live
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_FORMAT
+        value: json
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: "[]"
+      - key: API_TRUST_PROXY_HEADERS
+        value: "true"
+      - key: API_CLIENT_IP_RELAY_SECRET
+        sync: false
+      - key: RATE_LIMIT_BACKEND
+        value: postgres
+      - key: RATE_LIMIT_HASH_SECRET
+        generateValue: true
+      - key: ADMIN_API_TOKEN
+        sync: false
+      - key: EMAIL_BACKEND
+        value: none
+      - key: INGESTION_ALLOW_FIXTURE_SOURCES
+        value: "false"
+      - key: WORKER_SCHEDULE_FIXTURE_SOURCES
+        value: "false"
+      - key: AUTH_REQUIRE_VERIFIED_EMAIL
+        value: "false"
+
+  - type: web
+    name: screed-web
+    runtime: node
+    plan: free
+    rootDir: apps/web
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -p $PORT
+    healthCheckPath: /
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      # Free web services cannot receive private-network traffic, so this is the
+      # API's public https URL; the relay secret keeps per-visitor rate limits.
+      - key: SCREED_API_URL
+        sync: false
+      - key: SCREED_CLIENT_IP_RELAY_SECRET
+        sync: false
+      - key: SCREED_COOKIE_SECURE
+        value: "true"
+      - key: SCREED_TRUST_PROXY_HEADERS
+        value: "true"
+      - key: SCREED_PASSWORD_MIN_LENGTH
+        value: "12"

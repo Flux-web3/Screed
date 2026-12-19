@@ -161,6 +161,54 @@ Accepted in Batch 6. Greenhouse and Lever return an employer's complete current 
 ### D-046 — Minimum run interval per source; no new infrastructure
 Accepted in Batch 6. Connectors declare `min_run_interval_seconds` (Jobicy 2 h, Adzuna 1 h), and the scheduler uses the larger of that and `WORKER_INGESTION_INTERVAL_MINUTES`. Existing leases, one-running-run-per-source, rate limiter and retry policy are reused; no Redis, queue service or workflow platform was added. Three consecutive failures mark a source `failing` and log an `alert=source_failing` error once.
 
+### D-047 — Shared rate limits in PostgreSQL, not Redis
+Accepted in Batch 7. Per-process token buckets let N API instances allow N× the limit. Limits now live in `rate_limit_counters`:
+- a sliding-window counter (previous + current window), updated by one atomic `INSERT … ON CONFLICT DO UPDATE … RETURNING`;
+- keys are HMAC-SHA-256 under `RATE_LIMIT_HASH_SECRET`, so no raw IP or email is stored;
+- expired rows are pruned by the worker.
+
+Redis was rejected. It would be a new paid or always-on service, and at SCREED's traffic one indexed upsert per limited request is cheap.
+
+On a database error the limiter fails open and logs a warning. A database outage already fails the request's own work, and failing closed would add a second outage mode.
+
+`RATE_LIMIT_BACKEND=memory` remains for local development only.
+
+### D-048 — Provider-independent email; "unavailable" is reported, never hidden
+Accepted in Batch 7. The `Mailer` interface has four backends: `none` (default), `memory` (tests), `file` (local `.eml`) and `smtp` (any provider; TLS required). No provider is chosen; that is an owner decision.
+
+With `none`, the following state that no email was sent:
+- the register, reset and verification responses;
+- their `email_delivery` field;
+- `GET /v1/capabilities`;
+- the website.
+
+Delivery outcomes are logged with the message kind, outcome and recipient domain only.
+
+### D-049 — Production startup guard
+Accepted in Batch 7. With `ENVIRONMENT=production`, the API, worker, ingestion and Telegram CLIs, and the web server refuse to start on unsafe or missing security settings. They report variable names only. Unsafe configuration can therefore never fall back silently to development defaults. Tests and local servers are unaffected. `SCREED_LOCAL_TEST_MODE` lets the web test harness run a production build on plain http and must never be set in a deployment.
+
+### D-050 — Liveness, readiness and operational health are separate
+Accepted in Batch 7.
+- `/health/live` never touches the database. It is what Render polls, so Neon can scale to zero.
+- `/health/ready` checks connectivity and the migration head, and returns 503 if either fails. It is used after deploys and by sparse monitoring.
+- `/v1/admin/health` (admin token) reports operational state with reason codes. It shows no secrets or personal data, and counts configuration problems rather than listing them.
+
+### D-051 — Authenticated client-address relay from the website to the API
+Accepted in Batch 7. On Render's free plan the website must call the API's public URL, so the API's "rightmost `X-Forwarded-For`" is the web server's own address. The website therefore sends `X-Screed-Client-IP` with a shared secret (`X-Screed-Relay-Secret`).
+
+The API accepts the address only when:
+- the secret matches (constant-time comparison);
+- the value parses as an IP address.
+
+Otherwise it falls back to the existing rules. The exact proxy chain on Render must be verified on a staging deploy.
+
+### D-052 — Free-plan Blueprint; no paid service without the owner
+Accepted in Batch 7.
+- `render.yaml` declares only free web services, with `autoDeploy: false`. The background worker is excluded because it would be paid; its options are documented.
+- Migrations are a separate reviewed step, because pre-deploy commands are paid.
+- CI validates the Blueprint: no committed secrets, free plans only, known variables, values that pass the guard.
+- Nothing has been applied.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
@@ -172,7 +220,10 @@ Accepted in Batch 6. Connectors declare `min_run_interval_seconds` (Jobicy 2 h, 
 - Launch geography and first job categories.
 - Approved initial source list and legal/contractual use rights.
 - Authentication provider for launch: built-in auth is implemented (D-021); keep it or adopt a provider? No paid service introduced.
-- Transactional email provider (needed before email verification can be required or reset links delivered).
+- Transactional email provider (needed before email verification can be required or reset links delivered). The interface and SMTP contract are ready (D-048). Check Render free-plan SMTP restrictions before choosing.
+- Worker hosting: paid Render background worker, a paid cron job, or a free scheduled `screed-worker once` (`docs/DEPLOYMENT.md`).
+- Production deploy authorization, domain and uptime monitoring (`docs/LAUNCH_READINESS.md`).
+- Final privacy notice and terms wording (drafts at `/privacy`, `/terms`).
 - Bot username, bot ownership and webhook domain (no bot is configured; no webhook registered).
 - Salary currency conversion (none implemented; salaries compare within one currency only).
 - First public release scope for application tracking.
