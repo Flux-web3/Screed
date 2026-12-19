@@ -189,7 +189,7 @@ Start with configurable 30–60 minute batches during development and beta. Tune
 ## Health and observability (Batch 7)
 - `GET /health/live`: the process is up; no database access. Use it for platform health checks.
 - `GET /health/ready`: the database answers `SELECT 1`, and `alembic_version` equals the code's migration head.
-  - It returns 200 `ok`, or 503 with `checks.database` set to `unavailable` or `checks.migrations` set to `pending`, `ahead`, `not_migrated` or `unknown`.
+  - It returns 200 with `"status": "ready"`, or 503 with `"status": "not_ready"` and `checks.database` set to `unavailable` or `checks.migrations` set to `pending`, `ahead`, `not_migrated` or `unknown`.
   - Statement timeout 2 s; errors are logged by class name only.
   - Poll it sparingly on Neon: every query resumes a suspended compute.
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:

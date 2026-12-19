@@ -167,7 +167,7 @@ All three return no secrets and no personal data. Requests carry an `X-Request-I
 ## Smoke tests after a deploy (production verification)
 These have **never been run**, because nothing is deployed. Each is a real check against production, and none can be replaced by a CI result.
 
-1. `curl -fsS https://<api>/health/live` and `curl -fsS https://<api>/health/ready`: `status` is `ok`, `migrations` is `ok`.
+1. `curl -fsS https://<api>/health/live` and `curl -fsS https://<api>/health/ready`: `status` is `ready`, `checks.migrations` is `ok`.
 2. `curl -fsS https://<api>/v1/capabilities`: `email_delivery` is `unavailable` until a provider is set.
 3. `curl -s -o /dev/null -w '%{http_code}' https://<api>/v1/admin/overview` returns `401` without a token.
 4. Website: open the home page and `/jobs`, register a throwaway account, sign in, save a job, export the data, delete the account.

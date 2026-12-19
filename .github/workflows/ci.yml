@@ -277,7 +277,7 @@ jobs:
           ready = json.load(open("ready.json"))
           ops = json.load(open("ops.json"))
           print(ready["checks"], ops["status"], ops.get("reasons"))
-          assert ready["status"] == "ok" and ready["checks"]["migrations"] == "ok"
+          assert ready["status"] == "ready" and ready["checks"]["migrations"] == "ok"
           assert ops["email_delivery"] == "unavailable"
           PY
           # No secret reaches the log or the operational health output.
