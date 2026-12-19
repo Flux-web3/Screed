@@ -15,6 +15,7 @@ from __future__ import annotations
 import itertools
 import threading
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -33,6 +34,7 @@ from screed_api.models import (
     Notification,
     NotificationChannel,
     NotificationTransition,
+    PreferenceProfile,
     SavedJob,
     SecurityAuditEvent,
     TelegramLinkChallenge,
@@ -40,7 +42,7 @@ from screed_api.models import (
     UserIdentity,
 )
 from screed_api.notifications import delivery
-from screed_api.notifications.generation import generate
+from screed_api.notifications.generation import _eligible_users, generate, generate_batch
 from screed_api.notifications.maintenance import run_maintenance
 from screed_api.telegram.client import (
     BLOCKED,
@@ -529,7 +531,7 @@ def test_generation_applies_eligibility_and_is_idempotent(env: NotifyEnv) -> Non
     rows = env.notifications()
     assert {n.status for n in rows} == {"pending"} and {n.kind for n in rows} == {"new_match"}
     top = rows[0]
-    assert top.eligibility["category"] == "strong" and top.eligibility["threshold"] == 75
+    assert top.eligibility["category"] == "strong" and top.eligibility["threshold"] == 50
     assert top.eligibility["threshold_source"] == "account" and top.eligibility["reasons"]
     assert top.template_version == "tg-alert-1" and top.episode_key == "first"
     assert top.expires_at == env.clock() + timedelta(hours=72)
@@ -1024,7 +1026,7 @@ def test_settings_api_defaults_validation_pause_and_disable(env: NotifyEnv) -> N
     settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
     assert (
         settings["enabled"] is False
-        and settings["min_score"] == 75
+        and settings["min_score"] == 50
         and settings["timezone"] == "UTC"
     )
     assert set(settings["defaults"]) == {"frequency", "min_score", "max_per_day", "timezone"}
@@ -1043,7 +1045,7 @@ def test_settings_api_defaults_validation_pause_and_disable(env: NotifyEnv) -> N
     env.link(headers)
     assert env.alerts(headers, enabled=True, min_score=60).json()["min_score"] == 60
     assert "min_score" not in env.alerts(headers, max_per_day=3).json()["defaults"]
-    assert env.alerts(headers, min_score=None).json()["min_score"] == 75  # back to the default
+    assert env.alerts(headers, min_score=None).json()["min_score"] == 50  # back to the default
     past = env.client.post(
         "/v1/me/notifications/pause", headers=headers, json={"until": env.clock().isoformat()}
     )
@@ -1115,3 +1117,287 @@ def test_maintenance_prunes_bounded_logs(env: NotifyEnv) -> None:
         assert (
             session.scalar(select(func.count()).select_from(SecurityAuditEvent)) > 0
         )  # audit kept
+
+
+# --- update alerts (D-033) -------------------------------------------------------------------------
+
+
+def devops_subscriber(env: NotifyEnv, **settings: Any) -> tuple[dict[str, str], Notification]:
+    """Ada, alerted (and delivered) for the DevOps job only."""
+    headers = env.subscriber(min_score=85, **settings)
+    env.generate()
+    env.deliver()
+    (first,) = env.notifications()
+    assert first.status == "sent" and first.job_facts is not None
+    env.telegram.sent.clear()
+    return headers, first
+
+
+def change_job(env: NotifyEnv, job_id: UUID, **values: Any) -> None:
+    """An edit at the source, as ingestion records it: new content version."""
+    with env.factory() as session, session.begin():
+        session.execute(
+            update(Job).where(Job.id == job_id).values(content_changed_at=env.clock(), **values)
+        )
+
+
+def rescore(env: NotifyEnv, headers: dict[str, str]) -> None:
+    for profile in env.client.get("/v1/me/preferences", headers=headers).json():
+        recalc(env, headers, profile["id"])
+
+
+def updates(env: NotifyEnv) -> list[Notification]:
+    return env.notifications(kind="job_updated")
+
+
+def test_material_change_alerts_once_after_the_match_is_recalculated(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=30))
+    # The stored match is for the previous content: never alert on a stale match.
+    assert env.generate().created == 0 and updates(env) == []
+    rescore(env, headers)
+    result = env.generate()
+    assert result.by_kind == {"job_updated": 1}
+    (alert,) = updates(env)
+    assert alert.eligibility["changes"] == ["closing date"]
+    assert alert.episode_key.startswith("update:") and alert.score >= 85
+    assert env.generate().created == 0  # idempotent: one in flight at most
+    assert env.deliver().sent == 1
+    (text,) = env.telegram.texts()
+    assert "✏️ Updated job" in text and "<b>Changed:</b> closing date" in text
+    with env.factory() as session:
+        sent = session.get(Notification, alert.id)
+        assert sent.status == "sent" and sent.job_facts["closes_at"] is not None
+    history = env.client.get("/v1/me/notifications", headers=headers).json()["items"]
+    assert [(i["kind"], i["changes"]) for i in history] == [
+        ("job_updated", ["closing date"]),
+        ("new_match", []),
+    ]
+    env.clock.advance(days=3)
+    assert env.generate().created == 0  # nothing changed since the update was delivered
+
+
+def test_cosmetic_edits_never_alert(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    with env.factory() as session:
+        job = session.get(Job, first.job_id)
+        assert job is not None
+        description = job.description or ""
+        url = job.canonical_url
+        skills = list(job.skills)
+        location = job.location_text
+    env.clock.advance(hours=1)
+    change_job(
+        env,
+        first.job_id,
+        description="  " + description.replace(" ", "  ") + "\n\n",
+        canonical_url=url + ("&" if "?" in url else "?") + "utm_source=newsletter",
+        skills=[s.upper() for s in reversed(skills)],
+        location_text=f"  {location}  " if location else None,
+    )
+    rescore(env, headers)
+    result = env.generate()
+    assert result.created == 0 and result.unchanged_facts == 1
+    assert updates(env) == []
+
+
+def test_only_users_who_received_an_alert_get_updates(env: NotifyEnv) -> None:
+    ada, first = devops_subscriber(env)
+    # Bob is subscribed, but his alert for the job is still queued (not received).
+    bob = env.subscriber("bob@example.com", tg=2002, min_score=85, frequency="daily")
+    env.generate()
+    with env.factory() as session:
+        sre = session.scalar(select(Job.id).where(Job.title.ilike("%reliability%")))
+    assert sre is not None
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, salary_max=Decimal("999999"), salary_currency="USD")
+    change_job(env, sre, closes_at=env.clock() + timedelta(days=20))  # never alerted to Ada
+    rescore(env, ada)
+    rescore(env, bob)
+    env.generate()
+    rows = updates(env)
+    assert [(n.user_id, n.job_id) for n in rows] == [(env.user_id("ada@example.com"), first.job_id)]
+    assert rows[0].eligibility["changes"] == ["salary"]
+
+
+def test_rows_without_a_facts_snapshot_are_not_a_baseline(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    with env.factory() as session, session.begin():  # as delivered before migration 0006
+        session.execute(update(Notification).values(job_facts=None))
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, work_mode="hybrid")
+    rescore(env, headers)
+    assert env.generate().created == 0
+
+
+def test_cooldown_coalesces_changes_into_one_update(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, employment_type="contract")
+    rescore(env, headers)
+    env.generate()
+    assert env.deliver().sent == 1
+    sent_at = env.clock()
+    # Two more edits within the 24-hour cooldown: nothing yet.
+    env.clock.advance(hours=2)
+    change_job(env, first.job_id, salary_min=Decimal("1000"), salary_currency="EUR")
+    rescore(env, headers)
+    assert env.generate().created == 0
+    env.clock.advance(hours=3)
+    change_job(env, first.job_id, city="Nairobi", country_code="KE", location_text="Nairobi")
+    rescore(env, headers)
+    assert env.generate().created == 0
+    env.clock.value = sent_at + timedelta(hours=24, minutes=1)
+    env.generate()
+    pending = [n for n in updates(env) if n.status != "sent"]
+    assert len(pending) == 1
+    assert pending[0].eligibility["changes"] == ["salary", "location"]
+    env.telegram.sent.clear()
+    assert env.deliver().sent == 1
+    assert "<b>Changed:</b> salary, location" in env.telegram.texts()[0]
+
+
+def test_queued_update_shows_latest_changes_or_is_cancelled_when_reverted(
+    env: NotifyEnv,
+) -> None:
+    headers, first = devops_subscriber(env)
+    env.alerts(headers, quiet_hours_start="00:00", quiet_hours_end="23:59")
+    with env.factory() as session:
+        original = session.get(Job, first.job_id)
+        assert original is not None
+        original_mode = original.work_mode
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, work_mode="on_site" if original_mode != "on_site" else "remote")
+    rescore(env, headers)
+    env.generate()
+    (queued,) = updates(env)
+    assert queued.status == "scheduled"  # quiet hours
+    # A later edit while queued: no second alert, the queued one is refreshed.
+    env.clock.advance(minutes=10)
+    change_job(env, first.job_id, employment_type="part_time")
+    rescore(env, headers)
+    assert env.generate().created == 0
+    env.alerts(headers, quiet_hours_start=None, quiet_hours_end=None)
+    env.clock.advance(minutes=5)
+    assert env.deliver().sent == 1
+    assert "<b>Changed:</b> work arrangement, employment type" in env.telegram.texts()[0]
+    # Reverting everything before the next update is delivered cancels it.
+    env.clock.advance(hours=25)
+    change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=9))
+    rescore(env, headers)
+    env.generate()
+    assert len([n for n in updates(env) if n.status == "pending"]) == 1
+    change_job(env, first.job_id, closes_at=None)  # back to what was delivered
+    rescore(env, headers)
+    env.telegram.sent.clear()
+    result = env.deliver()
+    assert result.sent == 0 and result.cancelled == 1
+    reverted = [n for n in updates(env) if n.status == "cancelled"]
+    assert len(reverted) == 1 and reverted[0].status_reason == "change_reverted"
+
+
+def test_update_waits_for_a_current_match_and_respects_thresholds(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=40))
+    rescore(env, headers)
+    env.generate()
+    # Another edit after generation, not yet re-scored: the alert waits.
+    env.clock.advance(minutes=1)
+    change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=41))
+    result = env.deliver()
+    assert result.sent == 0 and result.rescheduled == 1
+    (waiting,) = updates(env)
+    assert waiting.status_reason == "awaiting_rescore"
+    assert waiting.scheduled_at == env.clock() + timedelta(minutes=15)
+    rescore(env, headers)
+    env.clock.advance(minutes=15)
+    assert env.deliver().sent == 1
+    # A later update below the user's (raised) threshold is cancelled at claim.
+    env.clock.advance(hours=25)
+    change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=50))
+    rescore(env, headers)
+    env.generate()
+    profile = env.client.get("/v1/me/preferences", headers=headers).json()[0]
+    with env.factory() as session, session.begin():
+        session.execute(
+            update(PreferenceProfile)
+            .where(PreferenceProfile.id == UUID(profile["id"]))
+            .values(notifications={"include_in_alerts": True, "min_score": 99})
+        )
+    result = env.deliver()
+    assert result.sent == 0 and result.cancelled == 1
+    cancelled = [n for n in updates(env) if n.status == "cancelled"]
+    assert len(cancelled) == 1 and cancelled[0].status_reason == "no_longer_matching"
+
+
+def test_update_alerts_count_towards_the_daily_cap(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env, max_per_day=1)
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, employment_type="contract")
+    rescore(env, headers)
+    env.generate()
+    result = env.deliver()
+    assert result.sent == 0 and result.rescheduled == 1
+    (capped,) = updates(env)
+    assert capped.status_reason == "daily_cap"
+
+
+def test_concurrent_generation_creates_one_update(env: NotifyEnv) -> None:
+    headers, first = devops_subscriber(env)
+    env.clock.advance(hours=1)
+    change_job(env, first.job_id, employment_type="contract")
+    rescore(env, headers)
+    now = env.clock()
+    holder = env.factory()
+    users = _eligible_users(holder, now, None, 100)
+    held = generate_batch(holder, env.settings, users, now, 100)
+    assert held.created == 1  # not committed yet
+    outcome: dict[str, Any] = {}
+
+    def other() -> None:
+        outcome["result"] = generate(env.factory, env.settings, now + timedelta(seconds=1))
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join(timeout=1.0)
+    assert thread.is_alive()  # blocked on the in-flight-update index
+    holder.commit()
+    holder.close()
+    thread.join(timeout=30)
+    assert outcome["result"].created == 0
+    assert len(updates(env)) == 1
+
+
+def test_alerts_are_opt_in_and_linking_does_not_enable_them(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    env.link(headers)
+    settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
+    assert settings["enabled"] is False
+    assert (settings["frequency"], settings["min_score"], settings["max_per_day"]) == (
+        "immediate",
+        50,
+        10,
+    )
+    assert settings["timezone"] == "UTC" and settings["quiet_hours_start"] is None
+    profile = create_profile(env, headers, BROAD)
+    recalc(env, headers, profile["id"])
+    assert env.generate().created == 0
+    # Users can change every default.
+    changed = env.alerts(
+        headers,
+        enabled=True,
+        frequency="weekly",
+        min_score=70,
+        max_per_day=3,
+        timezone="Africa/Lagos",
+        quiet_hours_start="22:00",
+        quiet_hours_end="07:00",
+    ).json()
+    assert (changed["frequency"], changed["min_score"], changed["max_per_day"]) == (
+        "weekly",
+        70,
+        3,
+    )
+    assert changed["timezone"] == "Africa/Lagos" and changed["quiet_hours_start"] == "22:00"

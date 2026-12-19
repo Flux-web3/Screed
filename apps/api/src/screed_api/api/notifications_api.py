@@ -73,7 +73,9 @@ class NotificationOut(BaseModel):
     job_id: UUID
     job_title: str | None
     company: str | None
-    kind: str
+    kind: Literal["new_match", "job_reopened", "job_updated"]
+    #: For ``job_updated``: the material facts that changed (D-033).
+    changes: list[str] = Field(default_factory=list)
     score: int
     status: str
     status_reason: str | None
@@ -229,6 +231,7 @@ def _out(n: Notification, cards: dict[UUID, Any]) -> dict[str, Any]:
         "job_title": card.title if card else None,
         "company": card.company if card else None,
         "kind": n.kind,
+        "changes": list(n.eligibility.get("changes") or []) if n.kind == "job_updated" else [],
         "score": n.score,
         "status": n.status,
         "status_reason": n.status_reason,

@@ -46,7 +46,7 @@ Implemented so far (Batch 3, API only, no UI): email + password accounts with se
 - User-controlled notification frequency, minimum score, daily cap, quiet hours, time zone, pause/resume — from the API and from the bot. *(Batch 4.)*
 - Delivery logging and retries; notification history with read state. *(Batch 4.)*
 
-Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), open, not past its closing date, recently listed, has an apply link, and its current match is strong or partial with a score at or above the user's minimum. Each job is alerted once per listing period; a job that closes and reopens can be alerted once more. Edits to a job do not trigger a new alert.
+Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), open, not past its closing date, recently listed, has an apply link, and its current match is strong or partial with a score at or above the user's minimum. Each job is alerted once per listing period; a job that closes and reopens can be alerted once more. A **material** change to a job the user was already alerted about (salary, location, work arrangement, employment type, closing date, skills or qualifications) sends one update alert listing what changed, after the match is recalculated, at most once per 24 hours per job, with changes in between combined; wording or formatting edits never do. Defaults: alerts off until the user enables them; immediate delivery; minimum match score 50; at most 10 alerts per 24 hours; the user's time zone (UTC if unset); daily digest at 09:00 local, weekly on Monday; no quiet hours. All users have the same capabilities; there are no plans or tiers.
 
 ## Core journey
 1. Discover SCREED through the web or Telegram.
@@ -67,7 +67,6 @@ Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), ope
 - Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
 - Initial approved source list and rights.
 - Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
-- Notification defaults: provisional configurable values are in place (immediate, score ≥ 75, 10 per day, UTC, digests 09:00); confirm or change them before launch (D-029).
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.
 - Monetization and feature entitlements; no pricing is approved.

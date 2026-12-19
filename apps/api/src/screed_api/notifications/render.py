@@ -52,6 +52,15 @@ class AlertItem:
     category: str
     matched: tuple[str, ...] = ()
     kind: str = "new_match"
+    #: For update alerts: labels of the material facts that changed.
+    changes: tuple[str, ...] = ()
+
+
+HEADINGS = {
+    "new_match": "🆕 New job match",
+    "job_reopened": "🔁 Reopened job",
+    "job_updated": "✏️ Updated job",
+}
 
 
 @dataclass
@@ -148,9 +157,11 @@ def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> d
 
 
 def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
-    heading = "🔁 Reopened job" if item.kind == "job_reopened" else "🆕 New job match"
+    heading = HEADINGS.get(item.kind, HEADINGS["new_match"])
     lines = [f"<b>{heading} · {item.score}/100</b>", "", f"<b>{_title(item.job)}</b>"]
     lines += _facts(item.job)
+    if item.changes:
+        lines += ["", "<b>Changed:</b> " + esc(", ".join(item.changes))]
     reasons = [esc(r) for r in item.matched[:MAX_EXPLANATION_ITEMS]]
     if reasons:
         lines += ["", "<i>Why: " + "; ".join(reasons) + "</i>"]
@@ -162,13 +173,22 @@ def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
 
 def render_digest(items: list[AlertItem], *, frequency: str) -> OutboundMessage:
     label = "Weekly" if frequency == "weekly" else "Daily"
-    lines = [
-        f"<b>📬 {label} job digest · {len(items)} new match{'es' if len(items) != 1 else ''}</b>"
-    ]
+    count = len(items)
+    if all(item.kind == "new_match" for item in items):
+        noun = f"new match{'es' if count != 1 else ''}"
+    else:
+        noun = f"job alert{'s' if count != 1 else ''}"
+    lines = [f"<b>📬 {label} job digest · {count} {noun}</b>"]
     for index, item in enumerate(items[:MAX_DIGEST_ITEMS], start=1):
         job = item.job
         details = [p for p in (job.company, location_text(job), salary_text(job)) if p]
         entry = f"\n{index}. <b>{_title(job)}</b> · {item.score}/100"
+        if item.kind == "job_updated":
+            entry += " · ✏️ updated"
+            if item.changes:
+                entry += ": " + esc(", ".join(item.changes))
+        elif item.kind == "job_reopened":
+            entry += " · 🔁 reopened"
         if details:
             entry += "\n" + esc(" · ".join(details))
         apply = safe_url(job.apply_url)

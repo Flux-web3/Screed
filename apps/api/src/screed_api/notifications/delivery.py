@@ -17,6 +17,15 @@ Guarantees and limits
   not paused, an active channel, the job still open, quiet hours, the rolling
   24-hour cap) and the channel is re-checked again just before each send, so
   unlinking stops deliveries that are queued or already claimed.
+* Update alerts (``job_updated``) are re-checked further: the material
+  changes are recomputed against the last delivered snapshot (cancelled as
+  ``change_reverted`` when nothing differs any more, otherwise the latest
+  changes are shown), and the match must be *current* — recalculated for the
+  job's present content — and still above the threshold. A stale match waits
+  for the matching worker (``awaiting_rescore``); a match that no longer
+  qualifies cancels the alert (``no_longer_matching``).
+* Every claimed notification stores the job's material facts as rendered
+  (``job_facts``), the baseline for later update alerts.
 """
 
 from __future__ import annotations
@@ -29,13 +38,16 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import bindparam, func, select, text, update
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.orm import Session
+from sqlalchemy.types import Uuid
 
 from screed_api.config import Settings
+from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
 from screed_api.models.notification import QUEUED_STATUSES
-from screed_api.notifications import schedule
+from screed_api.notifications import facts, schedule
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
     MAX_DIGEST_ITEMS,
@@ -58,6 +70,76 @@ from screed_api.telegram.client import (
 logger = logging.getLogger(__name__)
 
 CAP_RECHECK = timedelta(hours=1)
+
+#: Every stored match of the users' active profiles for the given jobs, with
+#: whether it is current (recalculated for the job's present content and the
+#: profile's present criteria) and whether it qualifies for an alert.
+MATCH_STATE = text(
+    """
+    SELECT m.user_id, m.job_id, m.id AS match_id, m.preference_id, m.score, m.category,
+        m.explanation -> 'matched' AS matched, m.computed_at,
+        (m.model_version = :model_version
+         AND m.preference_fingerprint = p.fingerprint
+         AND m.job_version = j.content_changed_at) AS is_current,
+        (m.category IN ('strong', 'partial')
+         AND m.score >= coalesce((p.notifications ->> 'min_score')::int, s.min_score,
+                                 :default_min)
+         AND coalesce((p.notifications ->> 'include_in_alerts')::boolean, true)
+         AND (coalesce(jsonb_array_length(p.notifications -> 'job_functions'), 0) = 0
+              OR j.job_function IN (
+                  SELECT jsonb_array_elements_text(p.notifications -> 'job_functions'))))
+            AS qualifies
+    FROM job_matches m
+    JOIN preference_profiles p ON p.id = m.preference_id AND p.user_id = m.user_id
+    JOIN jobs j ON j.id = m.job_id
+    LEFT JOIN user_notification_settings s ON s.user_id = m.user_id
+    WHERE m.user_id = ANY(:user_ids) AND m.job_id = ANY(:job_ids) AND p.is_active
+    """
+).bindparams(
+    bindparam("user_ids", type_=ARRAY(Uuid(as_uuid=True))),
+    bindparam("job_ids", type_=ARRAY(Uuid(as_uuid=True))),
+)
+
+
+def _baselines(
+    session: Session, pairs: set[tuple[UUID, UUID]]
+) -> dict[tuple[UUID, UUID], dict[str, Any]]:
+    """The facts snapshot of the latest delivered alert per (user, job)."""
+    if not pairs:
+        return {}
+    rows = session.execute(
+        select(Notification.user_id, Notification.job_id, Notification.job_facts)
+        .where(
+            Notification.user_id.in_({u for u, _ in pairs}),
+            Notification.job_id.in_({j for _, j in pairs}),
+            Notification.status == "sent",
+            Notification.job_facts.is_not(None),
+        )
+        .order_by(Notification.user_id, Notification.job_id, Notification.sent_at.desc())
+        .ext(distinct_on(Notification.user_id, Notification.job_id))
+    ).all()
+    return {(r.user_id, r.job_id): r.job_facts for r in rows if (r.user_id, r.job_id) in pairs}
+
+
+def _match_states(
+    session: Session, settings: Settings, pairs: set[tuple[UUID, UUID]]
+) -> dict[tuple[UUID, UUID], list[Any]]:
+    if not pairs:
+        return {}
+    rows = session.execute(
+        MATCH_STATE,
+        {
+            "user_ids": list({u for u, _ in pairs}),
+            "job_ids": list({j for _, j in pairs}),
+            "model_version": DEFAULT_CONFIG.version,
+            "default_min": settings.notify_default_min_score,
+        },
+    ).all()
+    states: dict[tuple[UUID, UUID], list[Any]] = defaultdict(list)
+    for row in rows:
+        if (row.user_id, row.job_id) in pairs:
+            states[(row.user_id, row.job_id)].append(row)
+    return states
 
 
 @dataclass
@@ -193,12 +275,10 @@ def claim(
             )
         )
     }
-    jobs = {
-        row.id: row
-        for row in session.execute(
-            select(Job.id, Job.status, Job.closes_at).where(Job.id.in_(job_ids))
-        ).all()
-    }
+    jobs = {job.id: job for job in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
+    update_pairs = {(n.user_id, n.job_id) for n in due if n.kind == "job_updated"}
+    baselines = _baselines(session, update_pairs)
+    match_states = _match_states(session, settings, update_pairs)
     window_start = now - timedelta(hours=24)
     used = defaultdict(
         int,
@@ -251,6 +331,10 @@ def claim(
         elif eff.is_paused(now):
             assert eff.paused_until is not None
             reschedule(n, eff.paused_until, "paused")
+        elif n.kind == "job_updated" and not _refresh_update(
+            n, jobs[n.job_id], baselines, match_states, settings, now, cancel, reschedule
+        ):
+            pass
         elif schedule.in_quiet_hours(now, eff):
             reschedule(n, schedule.quiet_hours_end(now, eff), "quiet_hours")
         elif used[n.user_id] >= eff.max_per_day:
@@ -268,6 +352,7 @@ def claim(
             n.lease_owner = worker_id
             n.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
             n.channel_id = channel.id
+            n.job_facts = facts.material_facts(jobs[n.job_id])
             leased.append((n, eff, channel))
             result.claimed += 1
     log_transitions(session, transitions)
@@ -283,6 +368,7 @@ def claim(
             category=str(n.eligibility.get("category", "")),
             matched=tuple(n.eligibility.get("reasons") or ()),
             kind=n.kind,
+            changes=tuple(n.eligibility.get("changes") or ()) if n.kind == "job_updated" else (),
         )
         if eff.frequency == "immediate":
             message = render_alert(item, web_url=settings.public_web_url)
@@ -309,6 +395,47 @@ def claim(
                 )
             )
     return outbound
+
+
+def _refresh_update(
+    n: Notification,
+    job: Job,
+    baselines: dict[tuple[UUID, UUID], dict[str, Any]],
+    match_states: dict[tuple[UUID, UUID], list[Any]],
+    settings: Settings,
+    now: datetime,
+    cancel: Callable[[Notification, str], None],
+    reschedule: Callable[[Notification, datetime, str], None],
+) -> bool:
+    """Re-check a queued update alert; False when it was cancelled or rescheduled."""
+    key = (n.user_id, n.job_id)
+    changed = facts.changes(baselines.get(key), facts.material_facts(job))
+    if not changed:
+        cancel(n, "change_reverted")
+        return False
+    states = match_states.get(key, [])
+    qualifying = [row for row in states if row.is_current and row.qualifies]
+    if not qualifying:
+        if any(not row.is_current for row in states):
+            wait = timedelta(minutes=settings.notify_update_rescore_wait_minutes)
+            reschedule(n, now + wait, "awaiting_rescore")
+        else:
+            cancel(n, "no_longer_matching")
+        return False
+    best = max(qualifying, key=lambda row: (row.score, row.computed_at))
+    n.score = best.score
+    n.match_id = best.match_id
+    n.preference_id = best.preference_id
+    n.eligibility = {
+        **n.eligibility,
+        "changes": changed,
+        "score": best.score,
+        "category": best.category,
+        "preference_id": str(best.preference_id),
+        "match_computed_at": best.computed_at.isoformat(),
+        "reasons": list(best.matched or [])[:3],
+    }
+    return True
 
 
 # --- outcome recording ---------------------------------------------------------------------

@@ -40,7 +40,8 @@ NOTIFICATION_STATUSES = (
 )
 QUEUED_STATUSES = ("pending", "scheduled", "retrying")
 TERMINAL_STATUSES = ("sent", "failed", "cancelled", "expired")
-NOTIFICATION_KINDS = ("new_match", "job_reopened")
+NOTIFICATION_KINDS = ("new_match", "job_reopened", "job_updated")
+IN_FLIGHT_STATUSES = (*QUEUED_STATUSES, "processing")
 CHANNELS = ("telegram",)
 CHANNEL_STATUSES = ("active", "blocked", "revoked")
 FREQUENCIES = ("immediate", "daily", "weekly")
@@ -184,8 +185,11 @@ class Notification(Base):
 
     ``(user_id, job_id, episode_key)`` is unique, so generation retries and
     overlapping preference profiles can never create a second logical
-    notification. ``episode_key`` is ``first`` or ``reopen:<timestamp>`` (a job
-    that was closed and listed again may be alerted once more).
+    notification. ``episode_key`` is ``first``, ``reopen:<timestamp>`` (a job
+    that was closed and listed again may be alerted once more) or
+    ``update:<timestamp>`` (a material change, D-033). At most one update alert
+    per user and job is queued or processing at a time
+    (``uq_notifications_one_inflight_update``).
     """
 
     __tablename__ = "notifications"
@@ -220,6 +224,16 @@ class Notification(Base):
             postgresql_where=text("status = 'sent'"),
         ),
         Index("ix_notifications_job_id", "job_id"),
+        Index(
+            "uq_notifications_one_inflight_update",
+            "user_id",
+            "job_id",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'job_updated' AND status IN ('pending', 'scheduled', 'retrying', "
+                "'processing')"
+            ),
+        ),
     )
 
     id: Mapped[UUID] = _uuid_pk()
@@ -247,6 +261,10 @@ class Notification(Base):
     #: Why it was created: profile, score, category, thresholds, model version.
     eligibility: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False)
     score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    #: The job's material facts (``notifications.facts.material_facts``) as
+    #: rendered for the user, captured when the message is claimed for sending;
+    #: the baseline for update alerts. NULL for rows from before migration 0006.
+    job_facts: Mapped[dict[str, Any] | None] = mapped_column(JSONDocument)
     template_version: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     status_reason: Mapped[str | None] = mapped_column(String(64))

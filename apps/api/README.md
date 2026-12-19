@@ -72,7 +72,7 @@ Tested against a mocked Telegram Bot API only; no real bot or webhook has been c
 - `DELETE /v1/me/telegram` (204) — unlink; the account, preferences, saved jobs and history are kept; queued alerts are cancelled.
 - `GET|PATCH /v1/me/notifications/settings` — `enabled`, `frequency` (`immediate|daily|weekly`), `min_score`, `max_per_day`, `quiet_hours_start`/`quiet_hours_end` (`HH:MM`, both or neither), `timezone` (IANA). `null` restores the server default; `defaults` lists fields using it. Enabling requires an active Telegram link (409 `no_active_channel`).
 - `POST /v1/me/notifications/pause` `{"until": "<ISO time with zone>"}` (≤ 90 days), `POST /v1/me/notifications/resume`.
-- `GET /v1/me/notifications?status=&unread=&limit=&cursor=` (newest first), `GET /v1/me/notifications/{id}` (eligibility decision and status transitions), `POST /v1/me/notifications/{id}/read` (idempotent).
+- `GET /v1/me/notifications?status=&unread=&limit=&cursor=` (newest first; `kind` is `new_match`, `job_reopened` or `job_updated`, with `changes` listing the changed facts for updates), `GET /v1/me/notifications/{id}` (eligibility decision and status transitions), `POST /v1/me/notifications/{id}/read` (idempotent).
 - `POST /v1/telegram/webhook` — Telegram only (secret header); hidden from OpenAPI.
 - Admin: `GET /v1/admin/notifications/health`, `GET /v1/admin/notifications/failed`, `POST /v1/admin/notifications/{id}/retry`.
 
@@ -134,7 +134,7 @@ DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/screed_test pytes
 - Unit tests (SQLite / no database) always run.
 - PostgreSQL integration tests (`tests/test_*_postgres.py`: ingestion, search API, lifecycle and worker, accounts, matching, notifications and Telegram) migrate `DATABASE_URL` to head and **truncate catalogue, worker, account and notification tables** — point them only at a disposable database, never Neon production. Without a PostgreSQL URL they are skipped locally; CI sets `SCREED_REQUIRE_POSTGRES_TESTS=1` so they fail instead of skipping.
 - CI enforces `ruff format --check` on Build 2 / Batch 2 modules. Build 1 files that were not otherwise changed predate format enforcement.
-- CI also smoke-tests `screed-ingest`, `screed-worker` (second pass finds nothing due), the HTTP search API, and an HTTP account → preference → recalculation → recommendations → save → export → logout flow on a reset database, and checks that migrations 0004 and 0005 preserve existing data (`scripts/migration_probe_0004.py`, `scripts/migration_probe_0005.py`).
+- CI also smoke-tests `screed-ingest`, `screed-worker` (second pass finds nothing due), the HTTP search API, and an HTTP account → preference → recalculation → recommendations → save → export → logout flow on a reset database, and checks that migrations 0004, 0005 and 0006 preserve existing data (`scripts/migration_probe_0004.py`, `scripts/migration_probe_0005.py`, `scripts/migration_probe_0006.py`).
 - Telegram is never contacted by tests: a recording fake and `httpx.MockTransport` stand in for the Bot API; no token is needed.
 
 ## Design constraints

@@ -119,9 +119,9 @@ Nothing below has been run against a real bot: no token has been provided, no we
 
 Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 minutes, single use). Unlinking: `DELETE /v1/me/telegram` or `/unlink` in the bot.
 
-Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, daily cap, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
+Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, daily cap, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
 
-Defaults (provisional, D-029): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=75`, `NOTIFY_DEFAULT_MAX_PER_DAY=10`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
+Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_MAX_PER_DAY=10`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
 Operator endpoints:
 | Endpoint | Returns / does |

@@ -7,7 +7,7 @@ No network and no real token: the client is exercised through
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -17,7 +17,7 @@ import pytest
 from support import FakeClock
 
 from screed_api.config import Settings
-from screed_api.notifications import schedule
+from screed_api.notifications import facts, schedule
 from screed_api.notifications.render import (
     MAX_DIGEST_ITEMS,
     AlertItem,
@@ -471,3 +471,109 @@ def test_bot_tokens_never_reach_log_output(capsys: pytest.CaptureFixture[str]) -
     finally:
         root.handlers[:], _ = saved
         root.setLevel(saved[1])
+
+
+# --- material facts and update alerts (D-033) ---------------------------------------------------
+
+
+def fact_job(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "salary_min": Decimal("50000.00"),
+        "salary_max": Decimal("70000"),
+        "salary_currency": "usd",
+        "salary_period": "year",
+        "country_code": "ng",
+        "city": "Lagos",
+        "location_text": "Lagos,  Nigeria",
+        "work_mode": "hybrid",
+        "employment_type": "full_time",
+        "closes_at": datetime(2027, 1, 31, 12, 0, 0, 123456, tzinfo=UTC),
+        "skills": ["Python", "PostgreSQL"],
+        "required_qualifications": ["3+ years of Python.", "BSc in CS"],
+        "preferred_qualifications": [],
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_material_facts_are_normalized_and_serializable() -> None:
+    snapshot = facts.material_facts(fact_job())  # type: ignore[arg-type]
+    assert json.loads(json.dumps(snapshot)) == snapshot
+    assert snapshot["salary"] == {
+        "min": "50000",
+        "max": "70000",
+        "currency": "USD",
+        "period": "year",
+    }
+    assert snapshot["location"] == {"country": "NG", "city": "lagos", "text": "lagos, nigeria"}
+    assert snapshot["closes_at"] == "2027-01-31T12:00:00+00:00"
+    assert snapshot["skills"] == ["postgresql", "python"]
+    assert snapshot["required_qualifications"] == ["3+ years of python", "bsc in cs"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"location_text": "  lagos, NIGERIA "},
+        {"skills": ["postgresql", " PYTHON ", "Python"]},
+        {"required_qualifications": ["BSc in CS;", "• 3+ years of  Python"]},
+        {"salary_min": Decimal("50000"), "salary_currency": "USD"},
+        {"closes_at": datetime(2027, 1, 31, 13, 0, tzinfo=timezone(timedelta(hours=1)))},
+        {"city": "LAGOS"},
+    ],
+)
+def test_cosmetic_differences_are_not_changes(overrides: dict[str, object]) -> None:
+    old = facts.material_facts(fact_job())  # type: ignore[arg-type]
+    new = facts.material_facts(fact_job(**overrides))  # type: ignore[arg-type]
+    assert facts.changes(old, new) == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"salary_max": Decimal("80000")}, ["salary"]),
+        ({"salary_currency": "EUR"}, ["salary"]),
+        ({"salary_period": "month"}, ["salary"]),
+        ({"country_code": "KE"}, ["location"]),
+        ({"city": "Abuja", "location_text": "Abuja"}, ["location"]),
+        ({"work_mode": "remote"}, ["work arrangement"]),
+        ({"employment_type": "contract"}, ["employment type"]),
+        ({"closes_at": None}, ["closing date"]),
+        ({"skills": ["Python", "Go"]}, ["skills"]),
+        ({"required_qualifications": ["BSc in CS"]}, ["required qualifications"]),
+        ({"preferred_qualifications": ["AWS certification"]}, ["preferred qualifications"]),
+        (
+            {"salary_min": None, "work_mode": "on_site", "skills": []},
+            ["salary", "work arrangement", "skills"],
+        ),
+    ],
+)
+def test_material_changes_are_detected(overrides: dict[str, object], expected: list[str]) -> None:
+    old = facts.material_facts(fact_job())  # type: ignore[arg-type]
+    new = facts.material_facts(fact_job(**overrides))  # type: ignore[arg-type]
+    assert facts.changes(old, new) == expected
+
+
+def test_no_baseline_or_another_facts_version_is_never_a_change() -> None:
+    new = facts.material_facts(fact_job())  # type: ignore[arg-type]
+    assert facts.changes(None, new) == []
+    assert facts.changes({}, new) == []
+    assert facts.changes({**new, "v": 0, "work_mode": "remote"}, new) == []
+
+
+def test_update_alert_and_digest_show_what_changed() -> None:
+    job = card(title="Backend <Engineer>")
+    alert = render_alert(
+        AlertItem(job, 82, "strong", kind="job_updated", changes=("salary", "closing date")),
+        web_url=None,
+    )
+    assert alert.text.startswith("<b>✏️ Updated job · 82/100</b>")
+    assert "<b>Changed:</b> salary, closing date" in alert.text
+    digest = render_digest(
+        [
+            AlertItem(job, 82, "strong", kind="job_updated", changes=("location",)),
+            AlertItem(job, 80, "strong"),
+        ],
+        frequency="daily",
+    )
+    assert "2 job alerts" in digest.text and "✏️ updated: location" in digest.text

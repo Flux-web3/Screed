@@ -10,7 +10,7 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 | Batch 1 / Build 2 | Ingestion engine + fixture pipeline (Issue #3) | stacked on Build 1, draft PR #4 | CI verified ([run 50409879667](https://github.com/Flux-web3/Screed/actions/runs/50409879667)); not merged |
 | Batch 2 | Job intelligence, lifecycle, search API, worker + scheduling | `build/3-job-intelligence-search-worker`, draft PR #5 (stacked on PR #4) | CI verified ([run 50413662893](https://github.com/Flux-web3/Screed/actions/runs/50413662893)); not merged |
 | Batch 3 | Identity, auth, profiles, preferences, saved jobs, matching engine | `build/4-auth-preferences-matching`, draft PR #6 (stacked on PR #5) | CI verified ([run 50441582022](https://github.com/Flux-web3/Screed/actions/runs/50441582022)); not merged |
-| Batch 4 | Notifications + Telegram bot | `build/5-notifications-telegram`, draft PR #7 (stacked on PR #6) | CI verified with a mocked Telegram API ([run 50470493150](https://github.com/Flux-web3/Screed/actions/runs/50470493150)); draft PR #7; **no live Telegram verification** (no bot configured); not merged |
+| Batch 4 | Notifications + Telegram bot | `build/5-notifications-telegram`, draft PR #7 (stacked on PR #6) | CI verified with a mocked Telegram API ([run 50470493150](https://github.com/Flux-web3/Screed/actions/runs/50470493150)); follow-up (owner-confirmed alert defaults, minimum score 50, update alerts for material job changes, migration 0006): CI_PENDING; draft PR #7; **no live Telegram verification** (no bot configured); not merged |
 | Batch 5 | Public website + Telegram Mini App | — | Not started |
 | Batch 6 | Approved live sources (after source review) | — | Blocked on owner source approval |
 | Batch 7 | Production hardening, deployment, launch readiness | — | Not started |
@@ -66,6 +66,7 @@ Acceptance: A user cannot access another user's private records; searches persis
 - [ ] Secure Mini App init-data validation (Batch 5).
 - [x] Deep links and alert templates (Batch 4).
 - [x] Notification outbox, retries and delivery logs (Batch 4).
+- [x] Update alerts for material job changes with a 24 h cooldown and coalescing (Batch 4 follow-up, D-033).
 - [ ] Live smoke test with an owner-authorized bot and registered webhook (needs credentials and approval).
 
 Acceptance: Telegram identity is verified server-side; duplicate alerts are prevented; paused users receive no alerts; delivery failures are recoverable. (Met in Batch 4 against a mocked Bot API with PostgreSQL tests; real delivery is unverified until a live smoke test.)
