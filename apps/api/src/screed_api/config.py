@@ -5,9 +5,26 @@ endpoint can start without waking or requiring Neon.
 """
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class EmployerBoard(BaseModel):
+    """One employer's public job board on an applicant-tracking system.
+
+    Registering a board does not make it runnable: its source must also be
+    approved in ``ingestion/approvals.py`` and enabled by an operator.
+    ``company`` is the employer's name as the board owner publishes it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    token: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,59}$")
+    company: str = Field(min_length=1, max_length=200)
+    #: Lever only: "global" (api.lever.co) or "eu" (api.eu.lever.co).
+    region: Literal["global", "eu"] = "global"
 
 
 class Settings(BaseSettings):
@@ -41,6 +58,23 @@ class Settings(BaseSettings):
     ingestion_retry_max_attempts: int = 4
     ingestion_retry_base_delay_seconds: float = 1.0
     ingestion_retry_max_delay_seconds: float = 30.0
+
+    # Live sources (Batch 6). Every live source is registered pending review
+    # and disabled; see docs/SOURCES.md for each source's activation procedure.
+    #: JSON list, e.g. [{"token": "examplecorp", "company": "Example Corp"}].
+    ingestion_greenhouse_boards: list[EmployerBoard] = Field(default_factory=list)
+    #: JSON list, e.g. [{"token": "examplecorp", "company": "Example Corp", "region": "eu"}].
+    ingestion_lever_sites: list[EmployerBoard] = Field(default_factory=list)
+    #: Adzuna requires a licence agreement for commercial use (docs/SOURCES.md).
+    adzuna_app_id: SecretStr | None = None
+    adzuna_app_key: SecretStr | None = None
+    #: Lower-case Adzuna country codes to register, e.g. ["za", "gb"].
+    adzuna_countries: list[str] = Field(default_factory=list)
+    adzuna_results_per_page: int = Field(default=50, ge=1, le=50)
+    adzuna_max_pages: int = Field(default=20, ge=1, le=200)
+    adzuna_initial_max_days_old: int = Field(default=7, ge=1, le=90)
+    #: Jobicy remote-jobs API (public, no key). Region filter, e.g. "emea" or "anywhere".
+    jobicy_geo: list[str] = Field(default_factory=list)
 
     log_format: str = "text"  # "text" or "json"
 
@@ -145,13 +179,30 @@ class Settings(BaseSettings):
     notify_history_retention_days: int = Field(default=180, ge=7)
 
     @field_validator(
-        "admin_api_token", "telegram_bot_token", "telegram_webhook_secret", mode="before"
+        "admin_api_token",
+        "telegram_bot_token",
+        "telegram_webhook_secret",
+        "adzuna_app_id",
+        "adzuna_app_key",
+        mode="before",
     )
     @classmethod
     def _blank_token_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("adzuna_countries", "jobicy_geo")
+    @classmethod
+    def _lowercase_codes(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        for item in value:
+            code = item.strip().lower()
+            if not code.replace("-", "").isalpha() or not code.isascii() or len(code) > 40:
+                raise ValueError(f"invalid code {item!r}")
+            if code not in cleaned:
+                cleaned.append(code)
+        return cleaned
 
     @field_validator("database_url", "database_direct_url", mode="before")
     @classmethod

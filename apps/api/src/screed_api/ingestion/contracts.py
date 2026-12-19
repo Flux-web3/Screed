@@ -87,6 +87,13 @@ class SourcePolicy:
     rate_limit_notes: str = "not reviewed"
     store_raw_payload: bool = False
     review_reference: str | None = None
+    #: Link the attribution text must point to, when the provider requires one.
+    attribution_url: str | None = None
+    #: Whether the provider's terms allow republishing listings as schema.org
+    #: structured data for search engines (JobPosting JSON-LD). Default: no.
+    structured_data_allowed: bool = False
+    #: Date the provider's terms were last reviewed (YYYY-MM-DD).
+    terms_reviewed_on: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -101,6 +108,9 @@ class SourcePolicy:
             "rate_limit_notes": self.rate_limit_notes,
             "store_raw_payload": self.store_raw_payload,
             "review_reference": self.review_reference,
+            "attribution_url": self.attribution_url,
+            "structured_data_allowed": self.structured_data_allowed,
+            "terms_reviewed_on": self.terms_reviewed_on,
         }
 
 
@@ -123,6 +133,10 @@ class ConnectorDescriptor:
     #: of listings. Only then may listings absent from a successful run be marked
     #: missing (the first step of the stale/closed lifecycle).
     full_snapshot: bool = False
+    #: Shortest interval between scheduled runs the provider's guidance allows.
+    min_run_interval_seconds: int = 0
+    #: Whether the connector has the credentials it needs (never the values).
+    credentials_configured: bool = True
 
     def __post_init__(self) -> None:
         if not self.source_key or len(self.source_key) > 80:

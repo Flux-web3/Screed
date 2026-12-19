@@ -199,6 +199,10 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
                 attribution=policy.get("attribution_text")
                 if policy.get("attribution_required")
                 else None,
+                attribution_url=policy.get("attribution_url")
+                if policy.get("attribution_required")
+                else None,
+                structured_data_allowed=policy.get("structured_data_allowed") is True,
             )
         )
         is_primary = listing.source_id == job.primary_source_id

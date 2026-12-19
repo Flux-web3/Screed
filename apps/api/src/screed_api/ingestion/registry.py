@@ -111,5 +111,31 @@ def ensure_runnable(source: Source, descriptor: ConnectorDescriptor, settings: S
             f"source {source.source_key!r} is {descriptor.authorization_status.value}; "
             "live ingestion requires an approved source review",
         )
+    if not descriptor.credentials_configured:
+        raise SourceNotRunnable(
+            "credentials_missing",
+            f"source {source.source_key!r} needs credentials that are not configured",
+        )
     if not source.is_enabled:
         raise SourceNotRunnable("source_disabled", f"source {source.source_key!r} is disabled")
+
+
+def not_runnable_reason(
+    source: Source, descriptor: ConnectorDescriptor | None, settings: Settings
+) -> str | None:
+    """Why a registered source would not run now (``None`` when it would)."""
+    if descriptor is None:
+        return "not_registered"
+    try:
+        ensure_runnable(source, descriptor, settings)
+    except SourceNotRunnable as error:
+        return error.code
+    return None
+
+
+def sync_registered_sources(session: Session, registry: ConnectorRegistry) -> int:
+    """Register every connector's ``sources`` row so operators see sources
+    (and their authorization state) before they ever run."""
+    for key in registry.keys():
+        sync_source(session, registry.descriptor(key))
+    return len(registry.keys())

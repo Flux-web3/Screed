@@ -64,8 +64,14 @@ SELECT status, error_code, fetched_count, accepted_count, rejected_count, insert
 SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-### Disable a source
-`UPDATE sources SET is_enabled = false WHERE source_key = '...';` — preserved across re-registration.
+### Disable a source (kill switch)
+Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
+
+### Live sources (Batch 6)
+No live source is approved or enabled. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+- `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
+- Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
+- Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) applied with `Retry-After` support; `sources.rate_limit_per_minute` can only tighten it.
 
 ## Running the worker (Batch 2)
 From `apps/api` with `DATABASE_URL` set:
@@ -106,7 +112,8 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 | Endpoint | Returns |
 |---|---|
 | `GET /v1/admin/overview` | Catalogue (jobs by status, synthetic jobs, listings, missing listings, companies, freshness), ingestion (sources, running runs) and worker (overdue/failing tasks, last activity) summaries. |
-| `GET /v1/admin/sources` | Every source with kind, authorization, enabled flag, health, failure streak, last success/failure and error summary. |
+| `GET /v1/admin/sources` | Every source with kind, authorization, enabled flag and disable reason, health, failure streak, last success/failure and error summary, source policy, why it would not run now, credentials presence, listing freshness counts and the latest run with rejection reasons. |
+| `POST /v1/admin/sources/{source_key}/status` | Kill switch: `{"enabled": false, "reason": "…"}` / `{"enabled": true}` (409 for unapproved live sources). |
 | `GET /v1/admin/runs?source_key=&status=&limit=` | Recent ingestion runs with all counters. |
 | `GET /v1/admin/runs/{id}/rejections` | Recorded rejection samples with reason codes. |
 | `GET /v1/admin/worker` | Schedules, recent task runs and worker heartbeats. |

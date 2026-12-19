@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit
 from screed_api.auth import service as auth_service
 from screed_api.catalogue.lifecycle import freshness_snapshot
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
     Company,
     Job,
@@ -27,6 +30,8 @@ from screed_api.models import (
 )
 from screed_api.notifications.maintenance import queue_health
 from screed_api.notifications.service import log_transitions
+
+logger = logging.getLogger("screed.admin")
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[AdminDep])
 
@@ -48,6 +53,8 @@ SOURCE_FIELDS = (
     "last_success_at",
     "last_failure_at",
     "last_error_summary",
+    "disabled_reason",
+    "enabled_changed_at",
 )
 RUN_FIELDS = (
     "id",
@@ -131,12 +138,137 @@ def overview(db: DbDep) -> dict[str, Any]:
     }
 
 
-@router.get("/sources", summary="Registered sources with health and authorization")
-def admin_sources(db: DbDep) -> list[dict[str, Any]]:
-    return [
-        _row(s, SOURCE_FIELDS) | {"policy": s.policy}
-        for s in db.scalars(select(Source).order_by(Source.source_key))
-    ]
+def _source_listing_counts(db: Any) -> dict[Any, dict[str, int]]:
+    rows = db.execute(
+        select(
+            JobSource.source_id,
+            func.count().filter(JobSource.missing_since.is_(None)).label("present"),
+            func.count().filter(JobSource.missing_since.is_not(None)).label("missing"),
+            func.count().filter(Job.status == "stale").label("stale"),
+            func.count().filter(Job.status == "closed").label("closed"),
+        )
+        .join(Job, Job.id == JobSource.job_id)
+        .group_by(JobSource.source_id)
+    ).all()
+    return {
+        r.source_id: {
+            "present": r.present,
+            "missing": r.missing,
+            "stale_jobs": r.stale,
+            "closed_jobs": r.closed,
+        }
+        for r in rows
+    }
+
+
+def _latest_runs(db: Any) -> dict[Any, SourceRun]:
+    latest = (
+        select(SourceRun.source_id, func.max(SourceRun.started_at).label("started_at"))
+        .group_by(SourceRun.source_id)
+        .subquery()
+    )
+    runs = db.scalars(
+        select(SourceRun).join(
+            latest,
+            (SourceRun.source_id == latest.c.source_id)
+            & (SourceRun.started_at == latest.c.started_at),
+        )
+    ).all()
+    return {run.source_id: run for run in runs}
+
+
+def _rejection_reasons(db: Any, run_ids: list[Any]) -> dict[Any, dict[str, int]]:
+    if not run_ids:
+        return {}
+    reasons: dict[Any, dict[str, int]] = {}
+    for run_id, code, count in db.execute(
+        select(SourceRunRejection.source_run_id, SourceRunRejection.reason_code, func.count())
+        .where(SourceRunRejection.source_run_id.in_(run_ids))
+        .group_by(SourceRunRejection.source_run_id, SourceRunRejection.reason_code)
+    ):
+        reasons.setdefault(run_id, {})[code] = count
+    return reasons
+
+
+@router.get("/sources", summary="Registered sources with authorization, health and freshness")
+def admin_sources(db: DbDep, settings: SettingsDep) -> list[dict[str, Any]]:
+    """Every source with why it would not run now, credentials presence (never
+    values), listing freshness and its latest run's counters and rejection
+    reasons."""
+    registry = build_default_registry(settings)
+    known = set(registry.keys())
+    counts = _source_listing_counts(db)
+    latest = _latest_runs(db)
+    reasons = _rejection_reasons(db, [run.id for run in latest.values()])
+    result = []
+    for source in db.scalars(select(Source).order_by(Source.source_key)):
+        descriptor = registry.descriptor(source.source_key) if source.source_key in known else None
+        run = latest.get(source.id)
+        result.append(
+            _row(source, SOURCE_FIELDS)
+            | {
+                "policy": source.policy,
+                "registered": descriptor is not None,
+                "runnable": not_runnable_reason(source, descriptor, settings) is None,
+                "not_runnable_reason": not_runnable_reason(source, descriptor, settings),
+                "credentials_configured": descriptor.credentials_configured if descriptor else None,
+                "full_snapshot": descriptor.full_snapshot if descriptor else None,
+                "min_run_interval_seconds": descriptor.min_run_interval_seconds
+                if descriptor
+                else None,
+                "listings": counts.get(
+                    source.id, {"present": 0, "missing": 0, "stale_jobs": 0, "closed_jobs": 0}
+                ),
+                "latest_run": (
+                    _row(run, RUN_FIELDS) | {"rejection_reasons": reasons.get(run.id, {})}
+                    if run
+                    else None
+                ),
+            }
+        )
+    return result
+
+
+class SourceStatusChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    #: Required when disabling: why (shown to other operators).
+    reason: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+@router.post(
+    "/sources/{source_key}/status",
+    summary="Kill switch: enable or disable a source (enabling needs an approved source)",
+)
+def admin_set_source_status(
+    source_key: str, body: SourceStatusChange, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    source = db.scalar(select(Source).where(Source.source_key == source_key).with_for_update())
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
+    if body.enabled:
+        if source.source_kind == "live" and source.authorization_status != "approved":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Only approved live sources can be enabled; approval is a reviewed code change "
+                "(docs/SOURCES.md)",
+            )
+        source.is_enabled = True
+        source.disabled_reason = None
+    else:
+        if not body.reason or not body.reason.strip():
+            raise HTTPException(422, "A reason is required to disable a source")
+        source.is_enabled = False
+        source.disabled_reason = " ".join(body.reason.split())
+    source.enabled_changed_at = now
+    source.updated_at = now
+    commit(db, settings)
+    logger.warning(
+        "source status changed",
+        extra={"source_key": source_key, "enabled": body.enabled},
+    )
+    return _row(source, SOURCE_FIELDS)
 
 
 @router.get("/runs", summary="Recent source runs")

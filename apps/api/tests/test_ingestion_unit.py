@@ -203,11 +203,18 @@ def test_blank_database_urls_are_treated_as_unset() -> None:
     assert "runtime:secret@pooler.example" in settings.migration_database_url
 
 
-def test_default_registry_contains_only_fixture_sources() -> None:
-    registry = build_default_registry()
-    assert registry.keys() == ["fixture_board_a", "fixture_board_b"]
+def test_default_registry_has_fixtures_and_only_unapproved_live_sources() -> None:
+    # With no employer boards or Adzuna countries configured, the only live
+    # connector registered is the keyless Jobicy feed, and it is pending review.
+    registry = build_default_registry(Settings(_env_file=None, environment="test"))
+    assert registry.keys() == ["fixture_board_a", "fixture_board_b", "jobicy"]
     for key in registry.keys():
-        assert registry.descriptor(key).kind is SourceKind.FIXTURE
+        descriptor = registry.descriptor(key)
+        if key.startswith("fixture_"):
+            assert descriptor.kind is SourceKind.FIXTURE
+        else:
+            assert descriptor.kind is SourceKind.LIVE
+            assert descriptor.authorization_status is AuthorizationStatus.PENDING_REVIEW
         assert registry.create(key).descriptor.source_key == key
 
 

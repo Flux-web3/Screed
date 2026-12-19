@@ -105,6 +105,8 @@ export function detail(summary) {
         last_seen_at: NOW,
         missing_since: null,
         attribution: "Listing via Example Board (test data)",
+        attribution_url: "https://jobs.example.com",
+        structured_data_allowed: true,
       },
     ],
     field_provenance: {},

@@ -273,7 +273,8 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
                 continue
         elif descriptor.authorization_status is not AuthorizationStatus.APPROVED:
             continue
-        specs.append(TaskSpec(f"ingest:{key}", "ingest", ingest_interval, {"source_key": key}))
+        interval = max(ingest_interval, descriptor.min_run_interval_seconds)
+        specs.append(TaskSpec(f"ingest:{key}", "ingest", interval, {"source_key": key}))
     specs += [
         TaskSpec(
             "maintenance:lifecycle",

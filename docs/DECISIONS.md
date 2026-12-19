@@ -146,11 +146,26 @@ Accepted in Batch 5. The end-to-end tests run the production build against an in
 
 The real API is covered by its own PostgreSQL test suite. No live-environment verification is claimed.
 
+### D-042 — Live-source approval is a reviewed code change, per source key
+Accepted in Batch 6. `APPROVED_SOURCES` in `ingestion/approvals.py` lists approved source keys; it is empty. Approval is per source key (per employer board for Greenhouse and Lever, per country for Adzuna, per region for Jobicy), so permission from one employer never covers another. Configuring a board only registers it as `pending_review` and disabled. The admin kill switch can disable any source but can enable a live source only when its code-level status is `approved` (409 otherwise).
+
+### D-043 — Provider terms gate attribution and structured data
+Accepted in Batch 6. Each source policy carries `attribution_text`, `attribution_url`, `structured_data_allowed` and `terms_reviewed_on`. The API exposes them on every listing; the website links the attribution and emits JobPosting JSON-LD only when every present listing's source allows structured data (all live sources: not allowed until confirmed). Some providers (Himalayas, Remotive) explicitly forbid passing listings to search engines.
+
+### D-044 — No inferred salaries or dates from aggregators
+Accepted in Batch 6. Adzuna salaries lack a stated currency and period and may be predictions, so they are kept in listing metadata (`salary_reported`) and never become job salary fields. Adzuna `created` and Lever `createdAt` are kept in metadata, not used as publication dates. Work mode comes only from an explicit provider field or the whole words "remote"/"hybrid" in the provider's own location label.
+
+### D-045 — Full-snapshot lifecycle only for complete employer boards
+Accepted in Batch 6. Greenhouse and Lever return an employer's complete current board, so they are `full_snapshot` sources: listings absent after a fully successful run are marked missing. Adzuna (incremental by days) and Jobicy (7-day publication window; its docs say absence does not mean closure) are not, so absence never closes a job. A failed or partial run never marks anything missing (D-015, unchanged).
+
+### D-046 — Minimum run interval per source; no new infrastructure
+Accepted in Batch 6. Connectors declare `min_run_interval_seconds` (Jobicy 2 h, Adzuna 1 h), and the scheduler uses the larger of that and `WORKER_INGESTION_INTERVAL_MINUTES`. Existing leases, one-running-run-per-source, rate limiter and retry policy are reused; no Redis, queue service or workflow platform was added. Three consecutive failures mark a source `failing` and log an `alert=source_failing` error once.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
 - Render hosting.
-- Greenhouse, Lever and Adzuna as candidate source integrations.
+- Which live sources to activate (Greenhouse/Lever employers, Adzuna licence, Jobicy) — connectors implemented and disabled; see `docs/SOURCES.md`.
 - 30–60 minute initial ingestion cadence for development/beta.
 
 ## Open decisions

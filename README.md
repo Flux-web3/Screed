@@ -56,7 +56,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
 | Batch 3 — Accounts, auth, preferences, saved jobs, matching engine (API only) | CI verified; draft PR #6, stacked on PR #5; not merged |
 | Batch 4 — Notifications and Telegram bot | Implemented and tested against a mocked Telegram API; draft PR stacked on PR #6; **not verified with a real bot**; not merged |
 | Batch 5 — Website and Telegram Mini App (Next.js) | Implemented and tested against a mock API; draft PR stacked on PR #7; not deployed; **not verified inside Telegram** |
-| Live sources | Blocked on source authorization review |
+| Batch 6 — Live source connectors (Greenhouse, Lever, Adzuna, Jobicy), source kill switch | Implemented and tested against recorded fixtures; draft PR stacked on PR #8; **no source approved, enabled or run live** ([docs/SOURCES.md](docs/SOURCES.md)) |
 
 ## Security and source policy
 Never commit secrets, database URLs, bot tokens, private user data or production exports. Integrate only sources whose APIs, feeds or page access permit the intended use. Preserve source attribution and original application URLs. Do not bypass access controls or anti-bot protections.

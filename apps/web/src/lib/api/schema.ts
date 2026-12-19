@@ -167,10 +167,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Registered sources with health and authorization */
+        /**
+         * Registered sources with authorization, health and freshness
+         * @description Every source with why it would not run now, credentials presence (never
+         *     values), listing freshness and its latest run's counters and rejection
+         *     reasons.
+         */
         get: operations["admin_sources_v1_admin_sources_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sources/{source_key}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kill switch: enable or disable a source (enabling needs an approved source) */
+        post: operations["admin_set_source_status_v1_admin_sources__source_key__status_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1217,6 +1239,8 @@ export interface components {
         Listing: {
             /** Attribution */
             attribution: string | null;
+            /** Attribution Url */
+            attribution_url?: string | null;
             /** External Job Id */
             external_job_id: string | null;
             /**
@@ -1239,6 +1263,11 @@ export interface components {
             source_name: string;
             /** Source Published At */
             source_published_at: string | null;
+            /**
+             * Structured Data Allowed
+             * @default false
+             */
+            structured_data_allowed: boolean;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1756,6 +1785,13 @@ export interface components {
              */
             token_type: "bearer";
         };
+        /** SourceStatusChange */
+        SourceStatusChange: {
+            /** Enabled */
+            enabled: boolean;
+            /** Reason */
+            reason?: string | null;
+        };
         /** StoredMatch */
         StoredMatch: {
             /** Category */
@@ -2161,6 +2197,45 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_set_source_status_v1_admin_sources__source_key__status_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                source_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

@@ -25,7 +25,7 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 ### Job detail
 - Title, company, description and requirements.
 - Location, work mode, employment type, seniority and salary where available.
-- Source attribution and direct employer application link.
+- Source attribution and direct employer application link. Where a source's terms require it, attribution links to the source (Adzuna, Jobicy) and the link goes to the page the source designates (Jobicy job page, Adzuna redirect).
 - Save and share actions.
 - Distinguish source publication date from SCREED discovery/verification timestamps.
 
@@ -67,7 +67,12 @@ Alerts are opt-in. A job is alerted only if it is genuine (never synthetic), ope
 
 ## Open product decisions
 - Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
-- Initial approved source list and rights.
+- Initial approved source list and rights. Batch 6 evidence (`docs/SOURCES.md`): no implemented source is shown to cover Nigeria at useful volume. Owner questions:
+  - Which employers (Greenhouse/Lever boards) should SCREED ask for permission, and in which markets?
+  - Approve Jobicy (remote roles, free, attribution + Jobicy apply links) as the first live source?
+  - Pursue an Adzuna licence (paid; country coverage for Africa unverified)?
+  - Contact Nigerian job boards (e.g. MyJobMag, Jobberman) for a partner feed?
+  - Is SCREED willing to launch remote-first while local Nigerian coverage depends on partnerships?
 - Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.

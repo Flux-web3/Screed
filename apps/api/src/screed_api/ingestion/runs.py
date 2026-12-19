@@ -9,6 +9,7 @@ forever.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -19,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from screed_api.ingestion.persistence import BatchResult, Rejection
 from screed_api.models import JobSource, Source, SourceRun, SourceRunRejection
+
+logger = logging.getLogger("screed.ingestion")
 
 MAX_SUMMARY_LENGTH = 1000
 FAILING_AFTER_CONSECUTIVE_FAILURES = 3
@@ -213,12 +216,24 @@ def finish_run(
             "health_status": _failure_health(failures),
         }
     source_values["updated_at"] = now
-    session.execute(
+    updated = session.execute(
         update(Source)
         .where(Source.id == source_id)
         .values(**source_values)
+        .returning(Source.source_key, Source.consecutive_failures)
         .execution_options(synchronize_session=False)
-    )
+    ).one_or_none()
+    if updated is not None and updated.consecutive_failures == FAILING_AFTER_CONSECUTIVE_FAILURES:
+        # Logged once, on the transition to "failing", for log-based alerting.
+        logger.error(
+            "source is failing",
+            extra={
+                "source_key": updated.source_key,
+                "consecutive_failures": updated.consecutive_failures,
+                "error_code": error_code,
+                "alert": "source_failing",
+            },
+        )
     return missing
 
 

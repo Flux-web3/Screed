@@ -182,7 +182,19 @@ export default async function JobPage({ params }: Props) {
                       {listing.source_name}
                     </a>
                     {listing.attribution ? (
-                      <div className="small muted">{listing.attribution}</div>
+                      <div className="small muted">
+                        {listing.attribution_url ? (
+                          <a
+                            href={listing.attribution_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {listing.attribution}
+                          </a>
+                        ) : (
+                          listing.attribution
+                        )}
+                      </div>
                     ) : null}
                   </li>
                 ))}

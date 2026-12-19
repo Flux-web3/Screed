@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from screed_api import __version__
 from screed_api.config import Settings
 from screed_api.ingestion.pipeline import IngestionPipeline
-from screed_api.ingestion.registry import ConnectorRegistry
+from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
 from screed_api.telegram.client import TelegramClient
 from screed_api.worker.scheduler import (
     ClaimedTask,
@@ -99,6 +99,7 @@ class Worker:
                 starting=True,
             )
             result = sync_schedules(session, plan_schedules(self.registry, self.settings), now)
+            result["registered_sources"] = sync_registered_sources(session, self.registry)
         logger.info("worker started", extra={"worker_id": self.worker_id, **result})
         return result
 

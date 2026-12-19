@@ -1162,6 +1162,17 @@
             ],
             "title": "Attribution"
           },
+          "attribution_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Url"
+          },
           "external_job_id": {
             "anyOf": [
               {
@@ -1218,6 +1229,11 @@
               }
             ],
             "title": "Source Published At"
+          },
+          "structured_data_allowed": {
+            "default": false,
+            "title": "Structured Data Allowed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2734,6 +2750,33 @@
         "title": "SessionToken",
         "type": "object"
       },
+      "SourceStatusChange": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SourceStatusChange",
+        "type": "object"
+      },
       "StoredMatch": {
         "properties": {
           "category": {
@@ -3511,6 +3554,7 @@
     },
     "/v1/admin/sources": {
       "get": {
+        "description": "Every source with why it would not run now, credentials presence (never\nvalues), listing freshness and its latest run's counters and rejection\nreasons.",
         "operationId": "admin_sources_v1_admin_sources_get",
         "parameters": [
           {
@@ -3557,7 +3601,77 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Registered sources with health and authorization",
+        "summary": "Registered sources with authorization, health and freshness",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/sources/{source_key}/status": {
+      "post": {
+        "operationId": "admin_set_source_status_v1_admin_sources__source_key__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_key",
+            "required": true,
+            "schema": {
+              "title": "Source Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Set Source Status V1 Admin Sources  Source Key  Status Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kill switch: enable or disable a source (enabling needs an approved source)",
         "tags": [
           "admin"
         ]

@@ -32,6 +32,17 @@ describe("JobPosting JSON-LD", () => {
     expect(jobPostingJsonLd({ ...genuine, published_at: null }, URL)).toBeNull();
     expect(jobPostingJsonLd({ ...genuine, company: null }, URL)).toBeNull();
     expect(jobPostingJsonLd({ ...genuine, description: null }, URL)).toBeNull();
+  });
+
+  it("respects source terms that forbid structured data", () => {
+    const listing = genuine.listings[0]!;
+    const restricted = { ...listing, source_key: "jobicy", structured_data_allowed: false };
+    expect(jobPostingJsonLd({ ...genuine, listings: [restricted] }, URL)).toBeNull();
+    expect(jobPostingJsonLd({ ...genuine, listings: [listing, restricted] }, URL)).toBeNull();
+    // A restricted listing that has left its source no longer blocks the job.
+    const gone = { ...restricted, missing_since: "2026-12-18T00:00:00Z" };
+    expect(jobPostingJsonLd({ ...genuine, listings: [listing, gone] }, URL)).not.toBeNull();
+    expect(jobPostingJsonLd({ ...genuine, listings: [] }, URL)).toBeNull();
     expect(
       jobPostingJsonLd(
         { ...genuine, work_mode: "on_site", country_code: null, city: null, location_text: null },

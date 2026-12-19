@@ -67,6 +67,10 @@ class Listing(BaseModel):
     last_seen_at: datetime
     missing_since: datetime | None
     attribution: str | None
+    #: Where the attribution must link, when the provider requires a link.
+    attribution_url: str | None = None
+    #: Whether the provider's terms allow schema.org JobPosting structured data.
+    structured_data_allowed: bool = False
 
 
 class JobDetail(JobSummary):

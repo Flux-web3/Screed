@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py apps/api/migrations/versions/0007_source_kill_switch.py workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -101,6 +101,8 @@ jobs:
           src/screed_api/models/notification.py
           migrations/versions/0005_notifications_telegram.py
           migrations/versions/0006_job_update_alerts.py
+          migrations/versions/0007_source_kill_switch.py
+          tests/live_fixtures.py tests/test_live_connectors_unit.py tests/test_live_sources_postgres.py
           tests/test_notifications_unit.py tests/test_notifications_postgres.py
           tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py
           tests/conftest.py tests/support.py
@@ -123,6 +125,8 @@ jobs:
 
       - name: Verify migration downgrade and re-upgrade
         run: |
+          alembic downgrade 0006_job_update_alerts
+          alembic upgrade head
           alembic downgrade 0005_notifications_telegram
           alembic upgrade head
           alembic downgrade 0004_accounts_prefs_matching
@@ -164,6 +168,17 @@ jobs:
           python scripts/migration_probe_0006.py check
           alembic downgrade 0005_notifications_telegram
           python scripts/migration_probe_0006.py after_downgrade
+          alembic upgrade head
+          alembic check
+
+      - name: Verify migration 0007 keeps sources and bounds the disable reason
+        run: |
+          alembic downgrade 0006_job_update_alerts
+          python scripts/migration_probe_0007.py seed
+          alembic upgrade head
+          python scripts/migration_probe_0007.py check
+          alembic downgrade 0006_job_update_alerts
+          python scripts/migration_probe_0007.py after_downgrade
           alembic upgrade head
           alembic check
 

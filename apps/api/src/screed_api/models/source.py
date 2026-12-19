@@ -47,6 +47,10 @@ class Source(Base):
             name="valid_health_status",
         ),
         CheckConstraint("consecutive_failures >= 0", name="nonnegative_consecutive_failures"),
+        CheckConstraint(
+            "disabled_reason IS NULL OR length(disabled_reason) <= 500",
+            name="disabled_reason_length",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -87,6 +91,9 @@ class Source(Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error_summary: Mapped[str | None] = mapped_column(Text)
+    # Batch 6: operator kill switch audit (why and when enabled/disabled).
+    disabled_reason: Mapped[str | None] = mapped_column(Text)
+    enabled_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
