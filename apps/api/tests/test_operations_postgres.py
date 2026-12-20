@@ -1,0 +1,347 @@
+"""Production operations layer on real PostgreSQL (local; no provider is contacted).
+
+Scheduled worker batches (restricted role, deadlines, signals, interruption,
+outages), admin-health detections for scheduled workers and ingestion
+freshness, and a real encrypted backup restored through the isolated drill.
+The Neon API is mocked; restores go into a scratch local database that stands
+in for the drill branch. Real Neon/GitHub runs remain owner-side verification.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import threading
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import create_engine, select, text, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
+from test_db_roles_postgres import app_engine  # noqa: F401 - fixture
+from test_lifecycle_worker_postgres import T0, MutableClock, make_worker, schedules
+from test_release_postgres import health
+
+from screed_api import backup_drill
+from screed_api.config import Settings
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.registry import sync_registered_sources
+from screed_api.models import ScheduledTask, Source, WorkerHeartbeat
+from screed_api.worker import batch
+
+pytestmark = pytest.mark.postgres
+
+
+class Ticker:
+    """A monotonic clock that advances ``step`` seconds per call."""
+
+    def __init__(self, step: float = 0.0) -> None:
+        self.value, self.step = 0.0, step
+
+    def __call__(self) -> float:
+        self.value += self.step
+        return self.value
+
+
+# -- worker batches -------------------------------------------------------------------------
+
+
+def test_owner_credentials_are_refused_before_any_task_runs(pg_session_factory) -> None:
+    with pg_session_factory() as session:
+        problems = batch.role_problems(session)
+    assert "owns_database" in problems or "superuser" in problems
+    worker = make_worker(pg_session_factory, MutableClock(T0))
+    result = batch.run_batch(worker, max_seconds=60)
+    assert result.exit_code == batch.UNSAFE_ROLE and result.ran == []
+    assert schedules(pg_session_factory) == {}  # not even started
+
+
+def test_restricted_role_runs_the_batch_to_completion(app_engine) -> None:  # noqa: F811
+    engine, _owner = app_engine
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    with factory() as session:
+        assert batch.role_problems(session) == []
+    worker = make_worker(factory, MutableClock(T0), worker_id="w-batch")
+    result = batch.run_batch(worker, max_seconds=600)
+    assert result.exit_code == batch.OK, result.summary()
+    assert result.outcome == "completed" and result.ran
+    # A clean stop is recorded, and a second batch finds nothing due (idempotent).
+    with factory() as session:
+        beat = session.get(WorkerHeartbeat, "w-batch")
+        assert beat is not None and beat.stopped_at is not None
+    again = batch.run_batch(make_worker(factory, MutableClock(T0), "w-batch-2"), max_seconds=600)
+    assert again.ran == []
+
+
+def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) -> None:
+    clock = MutableClock(T0)
+    first = make_worker(pg_session_factory, clock, "w-deadline")
+    # Each monotonic read advances 40 s: one task fits before the 60 s deadline.
+    result = batch.run_batch(first, max_seconds=60, require_restricted=False, monotonic=Ticker(40))
+    assert result.outcome == "deadline_reached" and len(result.ran) == 1
+    due = [t for t in schedules(pg_session_factory).values() if t.next_run_at <= T0]
+    assert due, "unclaimed tasks stay due for the next run"
+    rest = batch.run_batch(
+        make_worker(pg_session_factory, clock, "w-resume"),
+        max_seconds=600,
+        require_restricted=False,
+    )
+    assert rest.outcome == "completed"
+    assert {r["task_key"] for r in rest.ran}.isdisjoint({r["task_key"] for r in result.ran})
+
+
+def test_a_stop_signal_finishes_cleanly(pg_session_factory) -> None:
+    worker = make_worker(pg_session_factory, MutableClock(T0), "w-signal")
+    original = worker.run_due
+
+    def run_one_then_signal(max_tasks: int = 100):  # noqa: ANN202
+        tick = original(max_tasks=max_tasks)
+        worker.stop()  # as the SIGTERM handler does
+        return tick
+
+    worker.run_due = run_one_then_signal  # type: ignore[method-assign]
+    result = batch.run_batch(worker, max_seconds=600, require_restricted=False)
+    assert result.outcome == "stopped" and result.stopped_by == "signal"
+    assert len(result.ran) == 1 and result.exit_code == batch.OK
+    with pg_session_factory() as session:
+        assert session.get(WorkerHeartbeat, "w-signal").stopped_at is not None
+
+
+def test_an_interrupted_run_is_recovered_by_lease_expiry(pg_session_factory) -> None:
+    clock = MutableClock(T0)
+    crashed = make_worker(pg_session_factory, clock, "w-crashed")
+    crashed.start()
+    with pg_session_factory() as session, session.begin():
+        task = session.scalars(select(ScheduledTask).order_by(ScheduledTask.task_key)).first()
+        task.lease_owner, task.lease_expires_at = "w-crashed", T0 + timedelta(seconds=120)
+        key = task.task_key
+    # The job was killed mid-task (no completion, no clean stop). After the lease
+    # expires, the next scheduled batch claims and completes the task.
+    clock.advance(minutes=5)
+    result = batch.run_batch(
+        make_worker(pg_session_factory, clock, "w-next"), max_seconds=600, require_restricted=False
+    )
+    assert key in {r["task_key"] for r in result.ran}
+    assert schedules(pg_session_factory)[key].lease_owner is None
+
+
+@pytest.mark.parametrize(("outages", "expected"), [(2, batch.OK), (9, batch.DATABASE_UNAVAILABLE)])
+def test_database_outages_are_retried_with_a_bound(pg_session_factory, outages, expected) -> None:
+    worker = make_worker(pg_session_factory, MutableClock(T0), "w-outage")
+    waits: list[int] = []
+    worker._wait_out_outage = lambda n, _e: waits.append(n)  # type: ignore[method-assign]
+    original, failures = worker.run_due, {"left": outages}
+
+    def flaky(max_tasks: int = 100):  # noqa: ANN202
+        if failures["left"]:
+            failures["left"] -= 1
+            raise OperationalError("SELECT 1", {}, Exception("server closed the connection"))
+        return original(max_tasks=max_tasks)
+
+    worker.run_due = flaky  # type: ignore[method-assign]
+    result = batch.run_batch(worker, max_seconds=600, require_restricted=False)
+    assert result.exit_code == expected
+    assert waits == list(range(1, min(outages, 4) + 1))  # exponential backoff steps, bounded
+
+
+def test_overlapping_batches_never_run_a_task_twice(pg_session_factory) -> None:
+    clock = MutableClock(T0)
+    results: list[batch.BatchResult] = []
+
+    def run(name: str) -> None:
+        worker = make_worker(pg_session_factory, clock, name)
+        results.append(batch.run_batch(worker, max_seconds=600, require_restricted=False))
+
+    threads = [threading.Thread(target=run, args=(f"w-par-{i}",)) for i in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    keys = [r["task_key"] for res in results for r in res.ran]
+    assert keys and len(keys) == len(set(keys))
+
+
+def test_step_summary_holds_no_urls_or_secrets(tmp_path, pg_session_factory) -> None:
+    worker = make_worker(pg_session_factory, MutableClock(T0), "w-summary")
+    result = batch.run_batch(worker, max_seconds=600, require_restricted=False)
+    target = tmp_path / "summary.md"
+    batch.write_step_summary({"worker_id": "w", **result.summary()}, str(target))
+    written = target.read_text()
+    assert "Worker batch: completed" in written and "| `" in written
+    assert "postgresql" not in written and "://" not in written
+
+
+# -- admin health: scheduled worker mode and ingestion freshness -------------------------------
+
+
+def heartbeat(factory, seen: datetime, *, stopped: bool) -> None:  # noqa: ANN001
+    with factory() as session, session.begin():
+        session.add(
+            WorkerHeartbeat(
+                worker_id="w-sched",
+                hostname="runner",
+                started_at=seen,
+                last_seen_at=seen,
+                stopped_at=seen if stopped else None,
+            )
+        )
+
+
+def test_scheduled_mode_expects_recent_runs_not_a_live_process(pg_session_factory) -> None:
+    body = health(pg_session_factory, ops_worker_mode="scheduled")
+    assert "worker_runs_missing" in body["reasons"]
+    heartbeat(pg_session_factory, datetime.now(UTC) - timedelta(minutes=10), stopped=True)
+    body = health(pg_session_factory, ops_worker_mode="scheduled")
+    assert "worker_runs_missing" not in body["reasons"]
+    assert "worker_not_running" not in body["reasons"]
+    # The same cleanly stopped run is a failure for a continuous worker.
+    assert "worker_not_running" in health(pg_session_factory)["reasons"]
+
+
+def test_scheduled_runs_that_stop_arriving_are_reported(pg_session_factory) -> None:
+    heartbeat(pg_session_factory, datetime.now(UTC) - timedelta(hours=2), stopped=True)
+    body = health(pg_session_factory, ops_worker_mode="scheduled", ops_worker_max_gap_minutes=45)
+    assert body["status"] == "failing" and "worker_runs_missing" in body["reasons"]
+
+
+def test_stale_ingestion_is_reported(pg_session_factory) -> None:
+    with pg_session_factory() as session, session.begin():
+        sync_registered_sources(session, build_default_registry(Settings(_env_file=None)))
+        session.execute(
+            update(Source)
+            .where(Source.source_key == "jobicy")
+            .values(is_enabled=True, last_success_at=datetime.now(UTC) - timedelta(days=3))
+        )
+    body = health(pg_session_factory, ops_ingestion_stale_hours=36)
+    assert "ingestion_stale" in body["reasons"]
+    assert body["ingestion"]["stale_enabled_sources"] == ["jobicy"]
+
+
+# -- encrypted backup and isolated restore drill ----------------------------------------------
+
+
+@pytest.fixture()
+def age_key(tmp_path: Path) -> tuple[Path, str]:
+    if shutil.which("age-keygen") is None:
+        pytest.skip("age is not installed")
+    key = tmp_path / "owner.key"
+    subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
+    public = next(
+        line.split(": ")[1] for line in key.read_text().splitlines() if "public key" in line
+    )
+    return key, public
+
+
+@contextmanager
+def drill_database(engine):  # noqa: ANN001, ANN201
+    """An empty local ``restore_check`` database reached by a different host name
+    than "production" (this local test uses one server; the guard compares hosts)."""
+    admin = create_engine(engine.url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text('DROP DATABASE IF EXISTS "restore_check" WITH (FORCE)'))
+        connection.execute(text('CREATE DATABASE "restore_check"'))
+    url = engine.url.set(database="restore_check", host="127.0.0.1")
+    try:
+        yield url.render_as_string(hide_password=False)
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text('DROP DATABASE IF EXISTS "restore_check" WITH (FORCE)'))
+        admin.dispose()
+
+
+class FakeNeon(backup_drill.NeonClient):
+    """Mocked Neon API: the 'branch' database is a scratch local database."""
+
+    def __init__(self, target_url: str) -> None:
+        self.calls: list[str] = []
+        self.target = target_url
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.calls.append(f"{request.method} {request.url.path}")
+            if request.method == "POST" and request.url.path.endswith("/branches"):
+                name = json.loads(request.content)["branch"]["name"]
+                return httpx.Response(
+                    201,
+                    json={"branch": {"id": "br-drill", "name": name}, "roles": [{"name": "owner"}]},
+                )
+            if request.url.path.endswith("/connection_uri"):
+                return httpx.Response(200, json={"uri": self.target})
+            return httpx.Response(200, json={})
+
+        super().__init__("test-key", "proj-1", transport=httpx.MockTransport(handler))
+
+
+def test_backup_is_checked_drilled_in_isolation_and_encrypted(pg_engine, tmp_path, age_key):
+    from test_search_api_postgres import ingest
+
+    production = pg_engine.url.render_as_string(hide_password=False)
+    ingest(sessionmaker(bind=pg_engine), "fixture_board_a")
+    key, public = age_key
+    with drill_database(pg_engine) as target:
+        neon = FakeNeon(target)
+        result = backup_drill.make_backup(
+            production,
+            tmp_path / "out",
+            [public],
+            drill=lambda dump, manifest: backup_drill.run_drill(neon, dump, manifest, production),
+        )
+    assert result["drill"]["ok"] is True and result["drill"]["branch_deleted"] is True
+    assert result["drill"]["matches_backup"] is True
+    assert neon.calls[-1] == "DELETE /api/v2/projects/proj-1/branches/br-drill"
+    files = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert not any(name.endswith(".dump") for name in files), "plaintext must be deleted"
+    encrypted = tmp_path / "out" / result["encrypted"]
+    manifest = json.loads((tmp_path / "out" / result["manifest"]).read_text())
+    assert manifest["encrypted_sha256"] == backup_drill.sha256(encrypted)
+    assert manifest["drill"]["ok"] is True
+    # Only the owner's key decrypts it, and the plaintext matches the checked checksum.
+    plain = tmp_path / "decrypted.dump"
+    subprocess.run(
+        ["age", "--decrypt", "-i", str(key), "-o", str(plain), str(encrypted)], check=True
+    )
+    assert backup_drill.sha256(plain) == manifest["sha256"]
+    assert "jobs" in backup_drill.dump_tables(plain)
+
+
+def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
+    import sys
+
+    from recovery_support import API_ROOT, child_env
+
+    url = pg_engine.url.render_as_string(hide_password=False)
+    summary = tmp_path / "summary.md"
+    env = child_env(url, GITHUB_STEP_SUMMARY=str(summary), ENVIRONMENT="test")
+
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "screed_api.worker.cli", "batch", *args],
+            cwd=API_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+
+    refused = cli("--max-seconds", "60")
+    assert refused.returncode == batch.UNSAFE_ROLE
+    assert json.loads(refused.stdout)["outcome"] == "unsafe_database_role"
+    assert url.split("@")[0] not in refused.stdout + refused.stderr  # no credentials
+    done = cli("--max-seconds", "300", "--allow-owner-role")
+    assert done.returncode == 0, done.stderr[-2000:]
+    report = json.loads(done.stdout)
+    assert report["outcome"] == "completed" and report["tasks"]
+    assert "Worker batch: completed" in summary.read_text()
+    # Production never accepts the owner-role override.
+    prod = subprocess.run(
+        [sys.executable, "-m", "screed_api.worker.cli", "batch", "--allow-owner-role"],
+        cwd=API_ROOT,
+        env={**env, "ENVIRONMENT": "production"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert prod.returncode != 0

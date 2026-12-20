@@ -96,6 +96,14 @@ class Settings(BaseSettings):
     #: allows 0.5 GB per project) and at this many API 5xx responses in 15 min.
     ops_database_size_warn_mb: int = Field(default=400, ge=1)
     ops_api_error_threshold: int = Field(default=10, ge=1)
+    #: How the worker runs: "continuous" (a long-running process) or "scheduled"
+    #: (short ``screed-worker batch`` runs from GitHub Actions). In scheduled mode
+    #: admin health expects a completed run within ``ops_worker_max_gap_minutes``
+    #: instead of a live heartbeat.
+    ops_worker_mode: Literal["continuous", "scheduled"] = "continuous"
+    ops_worker_max_gap_minutes: int = Field(default=45, ge=5)
+    #: An enabled source with no successful ingestion for this long is stale.
+    ops_ingestion_stale_hours: int = Field(default=36, ge=1)
 
     # Public API (Batch 2).
     api_rate_limit_per_minute: int = Field(default=120, ge=0)  # 0 disables

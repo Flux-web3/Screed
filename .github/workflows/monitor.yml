@@ -1,7 +1,13 @@
 # Production monitor (Batch 10) - free, no paid service.
 #
 # Every hour (and on demand), run `release monitor` against the production API's
-# /health/live and /v1/admin/health. A degraded or failing status, or an
+# /health/live and /v1/admin/health, and the website's /healthz. Admin health
+# covers database and migrations, worker runs, ingestion freshness, task
+# failures, and Telegram delivery backlog, retries and failures.
+# When TELEGRAM_OPS_CHAT_ID (variable) and TELEGRAM_OPS_BOT_TOKEN (secret) are
+# set, a deduplicated Telegram alert goes to the owner: once when problems
+# start or change, a reminder every 6 hours while they persist, and once on
+# recovery. Its state is carried between runs in the Actions cache. A degraded or failing status, or an
 # unreachable API, fails the run, and GitHub emails the repository's watchers
 # about it. The output holds only status and reason codes (see
 # docs/OPERATIONS.md for the runbook for each), never tokens or personal data.
@@ -29,7 +35,7 @@ concurrency:
 jobs:
   monitor:
     name: Production health
-    if: vars.SCREED_MONITOR_ENABLED == 'true'
+    if: vars.SCREED_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production-monitor
@@ -47,9 +53,32 @@ jobs:
           python -m pip install -r requirements.lock
           python -m pip install --no-deps .
 
+      - name: Restore alert state
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ops-alert
+          key: ops-alert-${{ github.run_id }}
+          restore-keys: ops-alert-
+
       - name: Check production health
         working-directory: apps/api
         env:
           API_URL: ${{ vars.SCREED_API_URL }}
+          WEB_URL: ${{ vars.SCREED_WEB_URL }}
           SCREED_ADMIN_TOKEN: ${{ secrets.SCREED_ADMIN_TOKEN }}
-        run: python -m screed_api.release monitor --api "$API_URL" --wait 120 --fail-on-degraded
+          TELEGRAM_OPS_BOT_TOKEN: ${{ secrets.TELEGRAM_OPS_BOT_TOKEN }}
+          TELEGRAM_OPS_CHAT_ID: ${{ vars.TELEGRAM_OPS_CHAT_ID }}
+          STATE: ${{ runner.temp }}/ops-alert/state.json
+        run: |
+          set -euo pipefail
+          web=()
+          if [[ "$WEB_URL" == https://* ]]; then web=(--web "$WEB_URL"); fi
+          python -m screed_api.release monitor --api "$API_URL" "${web[@]}" --wait 120 \
+            --fail-on-degraded --alert-state "$STATE"
+
+      - name: Save alert state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ops-alert
+          key: ops-alert-${{ github.run_id }}

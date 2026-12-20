@@ -1,0 +1,86 @@
+# Scheduled worker (free): `screed-worker batch` from GitHub Actions instead of a
+# paid Render background worker (DEPLOYMENT.md "Worker options", option C).
+#
+# Off until the owner sets the repository variable SCREED_WORKER_ENABLED=true and
+# creates the GitHub environment "production-worker" (deployment branch: main
+# only, no required reviewers, or every run would wait for approval) with:
+#   secrets   WORKER_DATABASE_URL     Neon *pooled* URL for the restricted role
+#                                     screed_app (never neondb_owner; the batch
+#                                     refuses owner-level credentials)
+#             RATE_LIMIT_HASH_SECRET  same value as on the Render API service
+#             TELEGRAM_BOT_TOKEN      only once Telegram is activated
+#   variables SCREED_WEB_URL          https URL of the website (alert links)
+#
+# Safety:
+# - Runs only for main (schedule, or a manual dispatch from main). Pull requests
+#   and other branches cannot reach the environment or its secrets.
+# - One run at a time (concurrency group, never cancelled mid-task); task leases
+#   in the database make even an overlapping run safe.
+# - Bounded: the batch stops claiming tasks after 13 minutes and the job is
+#   killed at 20; an interrupted task's lease expires and it is claimed again.
+# - The worker refuses a database whose schema is behind its code (exit 3), so
+#   a run during a deploy waits for the migration instead of failing tasks.
+name: Scheduled worker
+
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-worker
+  cancel-in-progress: false
+
+jobs:
+  batch:
+    name: Worker batch
+    if: vars.SCREED_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production-worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the API's locked dependencies
+        working-directory: apps/api
+        run: |
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+
+      - name: Run due tasks (bounded)
+        working-directory: apps/api
+        env:
+          ENVIRONMENT: production
+          LOG_FORMAT: json
+          RATE_LIMIT_BACKEND: postgres
+          EMAIL_BACKEND: none
+          INGESTION_ALLOW_FIXTURE_SOURCES: "false"
+          WORKER_SCHEDULE_FIXTURE_SOURCES: "false"
+          OPS_WORKER_MODE: scheduled
+          DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          RATE_LIMIT_HASH_SECRET: ${{ secrets.RATE_LIMIT_HASH_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          APP_BASE_URL: ${{ vars.SCREED_WEB_URL }}
+          PUBLIC_WEB_URL: ${{ vars.SCREED_WEB_URL }}
+        run: |
+          set -uo pipefail
+          [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
+          [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
+          screed-worker batch --max-seconds 780
+          code=$?
+          case "$code" in
+            0) ;;
+            1) echo "::error::one or more tasks failed (they retry with backoff on the next run)";;
+            3) echo "::warning::database schema is behind this code; run the deploy workflow"; code=0;;
+            4) echo "::error::WORKER_DATABASE_URL has owner-level privileges; use the screed_app role";;
+            5) echo "::error::database unavailable after bounded retries";;
+          esac
+          exit "$code"

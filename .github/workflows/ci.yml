@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py apps/api/migrations/versions/0007_source_kill_switch.py apps/api/migrations/versions/0008_shared_rate_limits.py apps/api/migrations/versions/0009_saved_searches_job_reports.py render.yaml docs/DEPLOYMENT.md docs/LAUNCH_READINESS.md docs/RECOVERY.md docs/SOURCE_COVERAGE.md docs/PRODUCTION_LAUNCH.md .github/workflows/deploy.yml .github/workflows/monitor.yml apps/api/requirements.lock workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py apps/api/migrations/versions/0007_source_kill_switch.py apps/api/migrations/versions/0008_shared_rate_limits.py apps/api/migrations/versions/0009_saved_searches_job_reports.py render.yaml docs/DEPLOYMENT.md docs/LAUNCH_READINESS.md docs/RECOVERY.md docs/SOURCE_COVERAGE.md docs/PRODUCTION_LAUNCH.md .github/workflows/deploy.yml .github/workflows/monitor.yml .github/workflows/worker.yml .github/workflows/backup.yml apps/api/requirements.lock workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -118,6 +118,9 @@ jobs:
           echo "SCREED_PG_BIN_DIR=$bin" >> "$GITHUB_ENV"
           "$bin/pg_dump" --version
 
+      - name: age (encrypted backup tests)
+        run: sudo apt-get install -y --no-install-recommends age
+
       - name: Check formatting of Build 2 modules
         run: >-
           ruff format --check
@@ -141,6 +144,7 @@ jobs:
           migrations/versions/0008_shared_rate_limits.py
           migrations/versions/0009_saved_searches_job_reports.py src/screed_api/db/roles.py
           tests/test_saved_searches_postgres.py tests/test_db_roles_postgres.py tests/test_onboarding_postgres.py
+          tests/test_operations_postgres.py tests/test_operations_unit.py src/screed_api/backup_drill.py src/screed_api/ops_alert.py src/screed_api/worker/batch.py
           tests/test_registration_abuse_postgres.py tests/test_password_denylist_unit.py
           src/screed_api/ratelimit src/screed_api/observability.py src/screed_api/models/ratelimit.py
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py

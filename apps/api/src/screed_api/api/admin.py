@@ -618,7 +618,16 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         select(func.max(WorkerHeartbeat.last_seen_at)).where(WorkerHeartbeat.stopped_at.is_(None))
     )
     worker_age = (now - last_seen).total_seconds() if last_seen else None
-    if last_seen is None or now - last_seen > WORKER_SILENT_AFTER:
+    if settings.ops_worker_mode == "scheduled":
+        # Scheduled batches stop cleanly between runs, so a live heartbeat is not
+        # expected; the latest run (running or stopped) must be recent instead.
+        last_run = db.scalar(select(func.max(WorkerHeartbeat.last_seen_at)))
+        worker_age = (now - last_run).total_seconds() if last_run else None
+        if last_run is None or now - last_run > timedelta(
+            minutes=settings.ops_worker_max_gap_minutes
+        ):
+            failing.append("worker_runs_missing")
+    elif last_seen is None or now - last_seen > WORKER_SILENT_AFTER:
         failing.append("worker_not_running")
     overdue = db.scalar(
         select(func.count()).where(
@@ -670,6 +679,23 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     )
     if failing_sources:
         reasons.append("sources_failing")
+    # Freshness: an enabled live source that has not ingested successfully for
+    # too long (or never) is stale even if no run reported a failure.
+    stale_sources = list(
+        db.scalars(
+            select(Source.source_key).where(
+                Source.is_enabled.is_(True),
+                Source.source_kind == "live",
+                (Source.last_success_at.is_(None))
+                | (
+                    Source.last_success_at
+                    < now - timedelta(hours=settings.ops_ingestion_stale_hours)
+                ),
+            )
+        )
+    )
+    if stale_sources:
+        reasons.append("ingestion_stale")
     disabled_sources = list(
         db.scalars(
             select(Source.source_key)
@@ -745,6 +771,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         },
         "ingestion": {
             "failing_enabled_sources": failing_sources,
+            "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,
             "unapproved_runs_24h": unapproved_ran,

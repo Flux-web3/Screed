@@ -237,7 +237,38 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `sources_failing` | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal. |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog). |
 | `database_size_high` | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision. |
+| `web_unreachable` (monitor) | failing | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here. |
+| `worker_runs_missing` | failing | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 45). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover. |
+| `ingestion_stale` | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task. |
 | `api_server_errors` | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9). |
+
+## Operations automation (GitHub Actions, free)
+
+All three workflows run only for `main`, only after the owner opts in with a repository variable, and each uses its own GitHub environment (deployment branch `main` only, no required reviewers, so scheduled runs are not held). None runs from a pull request.
+
+| Workflow | Opt-in variable | Environment | Schedule | What it does |
+|---|---|---|---|---|
+| Scheduled worker (`worker.yml`) | `SCREED_WORKER_ENABLED` | `production-worker` | every 15 min | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`) |
+| Backup and restore drill (`backup.yml`) | `SCREED_BACKUP_ENABLED` | `production-backup` | daily 03:41 UTC | Dump (direct URL), integrity check, restore into a new Neon branch, verify, delete the branch, `age`-encrypt, upload, enforce retention |
+| Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID` |
+
+When the worker runs from Actions, set `OPS_WORKER_MODE=scheduled` on the **API** service too (Render), so admin health expects recent runs instead of a live heartbeat.
+
+**`screed-worker batch` exit codes**
+
+| Code | Meaning | Response |
+|---|---|---|
+| 0 | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None |
+| 1 | At least one task failed | It retries with backoff on later runs; `tasks_failing` appears after 3 failures |
+| 3 | Schema behind the code | Reported as a warning, not a failure. Run the deploy workflow (migrations) |
+| 4 | Owner-level database credentials | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`) |
+| 5 | Database unavailable after 4 backoff retries | Neon status and compute limits; the next run retries |
+
+A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires after `WORKER_LEASE_SECONDS`, and a later run claims the task again. The worker's tasks are idempotent.
+
+**Operations alerts on Telegram.** The monitor sends one message when problems start or change, a reminder every 6 hours while they persist, and one when everything recovers. The alerts use a bot token (`TELEGRAM_OPS_BOT_TOKEN`, normally the same bot) and the owner's chat id. Without them, the failed workflow run is the only signal, and GitHub may email the repository's watchers about it.
+
+**Backups.** Generate an age key pair on a trusted machine (`age-keygen -o screed-backup.key`) and keep the private key offline. Put only the public key (`age1…`) in `BACKUP_AGE_RECIPIENTS`. Each backup artifact holds only the encrypted dump and a manifest of counts and checksums. Retention keeps the newest `SCREED_BACKUP_KEEP` (default 14) and deletes anything older than 35 days. Artifacts of a public repository can be downloaded by others, which is why only `age`-encrypted dumps are uploaded. If that is not acceptable, leave backups off and use the manual procedure in `RECOVERY.md`. A drill never restores over production: it creates a `restore-drill-*` branch, refuses any target on the production endpoint or any database other than `restore_check`, and deletes the branch afterwards. A branch left by a cancelled run is deleted at the start of the next run.
 
 ## Metrics
 - Source fetch success, duration and freshness.
