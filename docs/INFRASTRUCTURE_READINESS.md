@@ -77,7 +77,7 @@ Sources: [pricing](https://render.com/pricing), [free](https://render.com/docs/f
 | Auto-deploy | `autoDeployTrigger: "off"` on both services; the deprecated `autoDeploy` is removed. Validated against Render's published schema (`render.com/schema/render.yaml.json`, enum `off`/`commit`/`checksPass`); `test_deploy_config_unit.py` asserts it. **G-1 fixed** in the G-1 PR (must be merged before the Blueprint is applied). |
 | Secrets | `sync: false` for every secret; `generateValue` only for `RATE_LIMIT_HASH_SECRET`. No secret in the file. **Matches.** |
 | Safety defaults | `INGESTION_ALLOW_FIXTURE_SOURCES=false`, `WORKER_SCHEDULE_FIXTURE_SOURCES=false`, `EMAIL_BACKEND=none`, `RATE_LIMIT_BACKEND=postgres`, `LOG_FORMAT=json`. **Matches.** |
-| Region | Not set, so Render's default (`oregon`) applies and **cannot be changed later**. Neon's region should be chosen to match (gap G-7, owner decision). |
+| Region | `region: frankfurt` on both services (owner decision 2026-12-20, G-7), asserted by `test_deploy_config_unit.py` and valid against Render's schema. Render cannot change a region after creation; omitted, it would have been `oregon`. |
 | Staging | The Blueprint describes one environment. A staging copy needs a second Blueprint instance with different service names, or manual services (runbook step 3). |
 
 ## 3. Deployment architecture
@@ -134,7 +134,38 @@ $0 is required and delay is acceptable. Not implemented; owner decision.
 | Secrets | Render `sync: false`; GitHub environment secrets; nothing in git (scan clean in R1) | Correct. The deploy workflow passes secrets only through `env`. |
 | HTTPS | Render-managed TLS; HTTP→HTTPS redirect | `APP_BASE_URL`, `NEXT_PUBLIC_SITE_URL`, `SCREED_API_URL` must all be `https://`. |
 | Staging/production isolation | Not yet designed in config | Separate Neon **projects**, separate Render services, separate secrets (never shared), separate GitHub environments. Runbook section 4. |
-| "Private" deployment | Render free services are reachable by anyone with the URL; `/register` is open; `robots.ts` controls indexing | **Gap G-3:** privacy is obscurity only. There is no invite-only or registration-off switch. Acceptable for an empty-catalogue infrastructure test if the owner accepts it; otherwise a small code change is needed (owner decision). |
+| Public registration | `/register` is open by **owner decision** (G-3, accepted). "Private staging" means unannounced, empty catalogue, no activations; it is not access-restricted. User data and admin functions stay behind authentication and per-user authorization (audited below, §4a). |
+
+## 4a. Registration abuse audit (G-3, accepted product decision)
+
+**Decision (owner, 2026-12-20):** registration stays publicly open. No invite codes, allowlists, closed mode or mandatory email verification (verification waits for an approved email solution, G-2). Public registration never grants access to other users' data or to admin functions.
+
+**Existing controls, verified.** 78 tests passed on local PostgreSQL 16 on 2026-12-20 (`test_accounts_postgres.py`, `test_shared_rate_limit_postgres.py`, `test_miniapp_auth_*`, `test_matching_postgres.py`, admin-token test). The same suites run in CI on every commit.
+
+| Threat | Control in code | Evidence |
+|---|---|---|
+| Account enumeration | Duplicate email returns the same 202 and creates nothing. The password is hashed before the lookup. Login verifies against a dummy hash for unknown emails. | `test_duplicate_registration_is_indistinguishable_and_creates_nothing`; `passwords.verify_password` |
+| Duplicate accounts | Email is trimmed and case-folded. A unique identity constraint, with the race handled by `IntegrityError` → same 202. | `normalize_email`; `service.register` |
+| Automated sign-up and brute force | Per-client auth budget (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10) is shared by register, login, reset and verification. It is PostgreSQL-backed, so all instances share it, and visitors relayed by the website get their own budget. | `test_auth_endpoints_are_rate_limited`; `test_auth_limit_is_shared_by_every_api_instance`; `test_visitors_relayed_by_the_web_server_get_their_own_auth_budget` |
+| Password guessing per account | Lockout after `AUTH_MAX_FAILED_LOGINS` (10) for `AUTH_LOCKOUT_MINUTES` (15), audited. | `test_lockout_after_repeated_failures_then_recovers` |
+| Weak passwords | Minimum 12, maximum length, non-blank, must not contain the email; argon2id hashing. | `test_registration_validation`; `auth/passwords.py` |
+| General API abuse | Global `/v1` limit (`API_RATE_LIMIT_PER_MINUTE`, 120) and a per-statement database timeout (`API_STATEMENT_TIMEOUT_MS`, 5 s). | `test_public_api_limit_is_shared` |
+| Session abuse | Max 20 sessions per user; absolute and idle expiry; revoke all. | `test_users_cannot_revoke_each_others_sessions` |
+| Cross-user data access | Every user resource is scoped to the session's user. | `test_preferences_are_isolated_between_users`, `test_saved_jobs_are_isolated_between_users`, `test_matches_are_isolated_between_users` |
+| Admin access | Bearer `ADMIN_API_TOKEN` (≥32 chars). Endpoints return 404 when it is unset. User sessions cannot reach `/v1/admin`. | `test_admin_requires_token_and_hides_when_unconfigured` |
+| Mini App sign-in | Signed init data, linked accounts only, never creates accounts; hourly budget. | `test_telegram_sign_in_has_an_hourly_budget`; `test_miniapp_auth_*` |
+| Cross-site form posting | The website's BFF refuses non-same-origin POSTs. | `forbiddenUnlessSameOrigin` in `app/api/auth/register/route.ts` |
+
+**Residual risks and recommended controls.** None of these adds friction for legitimate users. **None is implemented**; each needs owner approval.
+
+| # | Residual risk | Recommendation | Friction |
+|---|---|---|---|
+| A-1 | The per-minute auth budget allows up to ~14,400 registrations per IP per day. | Add a separate hourly **registration** budget per client (e.g. 5/hour), like the existing Telegram hourly budget. | None for real users |
+| A-2 | Distributed sign-up from many IPs is not detected. | Add a registrations-per-hour count to `/v1/admin/health` with a threshold reason code, so the hourly monitor alerts. | None |
+| A-3 | Bots that stay under the limits. | Keep a CAPTCHA (e.g. Cloudflare Turnstile, free) as an **escalation** behind a flag, enabled only if A-1/A-2 show abuse. | Low; off by default |
+| A-4 | Without verified email, someone can register an address they don't own; the real owner then sees "account exists" and has no reset path. | Accept until G-2 is solved. Then add verification and reset, and let a verified owner reclaim an unverified account. Operators can disable an account on request. | None now |
+| A-5 | Account lockout can be triggered by someone else (targeted denial of service for 15 min). | Accept. It is bounded by the per-IP budget. Revisit with progressive delays if it is observed. | None |
+| A-6 | Common passwords that meet the length rule are accepted. | Reject a bundled offline list of the top ~10k breached passwords (no external call). | Minimal |
 
 ## 5. Domain, DNS and TLS
 
@@ -180,19 +211,24 @@ procedures are already in `PRODUCTION_LAUNCH.md` (deploy failure) and `RECOVERY.
 | 10 | HTTPS / cookies / proxy verified live | No | Static review only | 9 | Runbook §10 | — |
 | 11 | Backup taken and restore verified on Neon | No | CI drill only | 8 | Runbook §11 | **Yes** (storage location) |
 | 12 | Monitoring live | No | Workflow inert | 7, 9 | Set `SCREED_MONITOR_ENABLED=true` | **Yes** |
-| 13 | Email delivery possible | **Blocked on free Render** (SMTP ports blocked) | Render free docs | G-2 | HTTPS email backend (code) or paid instance | **Yes** |
-| 14 | Worker execution | Not available free on Render | Render pricing | Owner decision | Choose option A/B/C (R5) | **Yes** |
-| 15 | Private access control | Obscurity only | Open `/register` | G-3 | Accept, or add registration switch | **Yes** |
-| 16 | Least-privilege DB role | Not done | Single owner role | G-4 | Separate runtime role before public launch | Yes |
-| 17 | Domain | None | — | Owner choice | Optional; §5 | **Yes** |
+| 13 | Email delivery (G-2) | **Blocked on free Render** (SMTP ports blocked) | Render free docs | Owner decision | **Recommended:** add an HTTPS-API email backend (provider free tier, e.g. Resend or Brevo) behind the existing `Mailer` interface. Alternative: paid Render instance ($7/month) with SMTP. | **Yes** |
+| 14 | Worker hosting | Not available free on Render | Render pricing | Owner decision | **Recommended:** Render cron job running `screed-worker once` (≥$1/month); GitHub Actions schedule if strictly $0 (§3). Needed only for R5. | **Yes** |
+| 15 | Registration policy | **Accepted:** public registration (owner decision) | §4a; 78 protection tests passed | — | Optional anti-abuse A-1/A-2/A-6 (§4a) | Yes, per control |
+| 16 | Least-privilege DB roles (G-4) | Not done | Single owner role | Owner decision | **Recommended:** `screed_owner` for migrations (direct URL, GitHub only); `screed_app` with `SELECT/INSERT/UPDATE/DELETE` on the schema and default privileges for future tables (pooled URL, Render). Created in Neon at provisioning time; no code change. Rehearse on a branch. | Yes |
+| 19 | Named operator identity (G-5) | Shared `ADMIN_API_TOKEN` | `deps.require_admin` | Owner decision | **Recommended now:** one operator, so keep the token, store it only in a password manager, rotate on any doubt. Before adding a second operator: per-operator tokens (hashed in the database, named, revocable, recorded in the audit log). | Yes |
+| 20 | Pooled connection health (G-6) | `pool_pre_ping=False`, `pool_recycle=300` | `db/session.py` | Measurement | **Recommended:** in R4, idle the API for more than 5 minutes so Neon suspends, then request; if any `SSL connection has been closed` error appears, set `pool_pre_ping=True` (Neon's documented setting, about one extra round trip per checkout). | No (engineering) |
+| 21 | Backup destination and retention | Not chosen | §6 | Owner decision | **Recommended:** encrypted (`age`) `pg_dump -Fc` files in the owner's private cloud storage, outside GitHub. Keep 4 weekly during staging, and 7 daily + 4 weekly once real users exist. | **Yes** |
+| 22 | Monitoring alert recipients | Not chosen | `monitor.yml` emails watchers | Owner decision | **Recommended:** the owner's GitHub account watching the repository ("All activity" or Actions failures); a second person when there is one. | **Yes** |
+| 17 | Custom domain | None | — | Owner choice | **Recommended:** `onrender.com` URLs for private staging ($0). Before public launch, buy a domain and use `app.` and `api.` CNAMEs (§5). Domain registration is the only cost (~$10–15/year, varies by TLD). | **Yes** |
+| 23 | Region (G-7) | **Decided:** Render `frankfurt` + Neon `aws-eu-central-1` | `render.yaml` `region: frankfurt` (test-asserted); Neon and Render region docs list both (2026-12-20) | Free-plan availability in these regions not explicitly stated by either provider (no restriction found) | Confirm during creation; select `aws-eu-central-1` when creating the Neon project | Done (decision) |
 | 18 | Live job sources | None approved | `APPROVED_SOURCES = frozenset()` | Owner + legal | R5 | **Yes** |
 
 ## 8. Gaps found in R2
 
 - **G-1** *(fixed in the G-1 PR, pending merge)* `render.yaml` used the deprecated `autoDeploy`; now `autoDeployTrigger: "off"`. Must be merged before the Blueprint is applied (R3).
 - **G-2** Free Render blocks outbound SMTP; SCREED's only real email backend is SMTP. Email (password reset, verification) is unavailable on free hosting until an HTTPS email backend exists or the API runs on a paid instance. Blocks R5 email; does not block staging (`EMAIL_BACKEND=none`, verification not required).
-- **G-3** No access restriction for a "private" deployment beyond an unpublished URL.
+- **G-3** *(accepted product decision, not a blocker)* Registration is public by owner decision. Abuse controls in place and recommended additions: §4a.
 - **G-4** Runtime and migrations share one database owner role.
 - **G-5** Admin access is one shared token without per-operator audit identity.
 - **G-6** `pool_pre_ping=False` on the runtime engine (Neon recommends `True`); low risk given `pool_recycle=300`. Verify behaviour after Neon suspension in R4 before changing.
-- **G-7** Render region defaults to Oregon and is permanent; choose Neon in the nearest AWS region (e.g. `us-west-2`) or pick both deliberately (e.g. Frankfurt + `eu-central-1` for Nigeria/Africa latency).
+- **G-7** *(decided)* Render `frankfurt` (now in `render.yaml`) and Neon `aws-eu-central-1`. Both regions are permanent once created.

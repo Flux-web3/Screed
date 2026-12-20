@@ -59,6 +59,8 @@ def test_blueprint_declares_only_free_web_services() -> None:
         # must be the string "off": an unquoted YAML `off` parses as a boolean.
         assert service.get("autoDeployTrigger") == "off", "deploys must be triggered deliberately"
         assert "autoDeploy" not in service, "use autoDeployTrigger, not the deprecated autoDeploy"
+        # Region is permanent once a service exists; omitted, Render uses oregon.
+        assert service.get("region") == "frankfurt", "owner-chosen region (G-7)"
     assert "databases" not in BLUEPRINT, "PostgreSQL is Neon, not a Render database"
 
 

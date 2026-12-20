@@ -29,12 +29,12 @@ public repository). Paid items appear only as alternatives and are labelled.
 
 ### 1. Provider account prerequisites 🔒
 - **Owner action:** create or confirm a Neon account and a Render account (Hobby workspace); connect Render to GitHub with access to `Flux-web3/Screed` only. Do not add a payment method unless a paid item is approved (without one, exhausting free limits suspends services instead of billing).
-- **Technical:** decide the region pair once (G-7), e.g. Render `frankfurt` + Neon `aws-eu-central-1`, or Render `oregon` (default) + Neon `aws-us-west-2`.
+- **Technical:** the region pair is decided (G-7): Render `frankfurt` (already set in `render.yaml`) and Neon `aws-eu-central-1`. Both are permanent; confirm the free plan is offered in each during creation.
 - **Depends on:** nothing. **Expected:** both dashboards accessible. **Verify:** owner confirms; Render shows the repository.
 - **Failure/rollback:** none needed; accounts can be closed. **Cost:** $0.
 
 ### 2. Neon database 🔒
-- **Owner action:** create project `screed-production` (Postgres 16, chosen region). Keep the default database or create `screed`.
+- **Owner action:** create project `screed-production` (Postgres 16, region **AWS Europe (Frankfurt) `aws-eu-central-1`**). Keep the default database or create `screed`.
 - **Technical:** from *Connect*, copy two strings: **pooled** (host contains `-pooler`) → `DATABASE_URL`; **direct** → `DATABASE_DIRECT_URL`. Keep `sslmode=require&channel_binding=require`. Store them only in a password manager.
 - **Depends on:** 1. **Expected:** project with branch `main`, compute that scales to zero after 5 min (fixed on Free).
 - **Verify (trusted machine):** `DATABASE_DIRECT_URL=… python -m screed_api.release preflight` → exit 2, state `not_migrated`. This is read-only.
