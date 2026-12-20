@@ -281,3 +281,56 @@ test("account export and deletion with password confirmation", async ({ page }) 
   await expect(page).toHaveURL(/\/$|\/\?deleted/);
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });
+
+test("expired link: clear message, replacement link, then linking returns to the intended page", async ({
+  page,
+}) => {
+  await mock("link-ttl", { ms: 3_000 });
+  await signIn(page, "ada@example.com", "/searches", { linked: false });
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  // The challenge expires before the bot confirms it.
+  await expect(page.getByText(/linking link expired/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/telegram\?next=%2Fsearches/);
+  // Request a replacement and complete linking with it.
+  await mock("link-ttl", { ms: 10 * 60_000 });
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByText(/linking link expired/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  await mock("link-telegram", { email: "ada@example.com" });
+  await page.waitForURL("**/searches", { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("without bot configuration, unlinked users are held at an explained gate", async ({
+  page,
+}) => {
+  await mock("telegram-configured", { configured: false });
+  await signIn(page, "ada@example.com", "/dashboard", { linked: false });
+  await expect(
+    page.getByRole("heading", { name: "Telegram is temporarily unavailable" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("telegram-unavailable")).toContainText("not configured");
+  for (const path of ["/saved", "/searches", "/preferences", "/notifications"]) {
+    await page.goto(path);
+    await page.waitForURL(`**/telegram?next=${encodeURIComponent(path)}`);
+  }
+  // Account management stays available: export and sign out.
+  await page.getByRole("link", { name: "manage your account" }).click();
+  await page.waitForURL("**/account");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export my data" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.json$/);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
+test("without bot configuration, already-linked users keep full access", async ({ page }) => {
+  await mock("telegram-configured", { configured: false });
+  await signIn(page, "ada@example.com", "/dashboard");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/searches");
+  await expect(page).toHaveURL(/\/searches$/);
+});

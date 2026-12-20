@@ -20,16 +20,14 @@ export async function requireAccount(path: string): Promise<AccountOut> {
 
 /**
  * Product pages: a signed-in account must also have Telegram linked, because
- * Telegram is SCREED's only alert channel. Unlinked accounts are sent to the
- * Telegram onboarding screen, which returns them here once linked. When the
- * deployment has no bot configured at all, linking is impossible, so the page
- * stays reachable rather than locking every account out.
+ * Telegram is SCREED's only alert channel. This holds whatever the server's bot
+ * configuration: an unlinked account always goes to the Telegram screen, which
+ * either runs onboarding or explains that Telegram is unavailable. Accounts that
+ * are already linked are never affected.
  */
 export async function requireLinkedAccount(path: string): Promise<AccountOut> {
   const account = await requireAccount(path);
   const status = await me.telegram();
-  if (status.configured && !status.linked) {
-    redirect(`/telegram?next=${encodeURIComponent(path)}`);
-  }
+  if (!status.linked) redirect(`/telegram?next=${encodeURIComponent(path)}`);
   return account;
 }

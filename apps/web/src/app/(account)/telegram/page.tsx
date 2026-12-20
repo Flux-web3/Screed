@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { TelegramLinkPanel } from "@/components/TelegramLinkPanel";
 import { me } from "@/lib/api/server";
 import { requireAccount } from "@/lib/guard";
@@ -15,6 +17,25 @@ export default async function TelegramPage({
   const next = safeNext(raw.next);
   const status = await me.telegram();
   const onboarding = status.configured && !status.linked;
+  if (!status.configured && !status.linked) {
+    return (
+      <>
+        <h1>Telegram is temporarily unavailable</h1>
+        <div className="stack" data-testid="telegram-unavailable">
+          <p className="notice notice--warning" role="status">
+            SCREED needs a linked Telegram account before you can use your dashboard, preferences
+            and saved searches, but Telegram linking is not configured on this server right now.
+            This is a service problem, not something wrong with your account.
+          </p>
+          <p>
+            Please try again later. Your account and data are safe. You can still{" "}
+            <Link href="/account">manage your account</Link> (export your data, delete your account
+            or sign out), and browse <Link href="/jobs">public job listings</Link>.
+          </p>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <h1>{onboarding ? "Connect Telegram to continue" : "Telegram"}</h1>

@@ -16,6 +16,8 @@ function reset() {
     lastInitData: null,
     lastForwardedFor: null,
     coverageMeasurable: false,
+    telegramConfigured: true,
+    linkTtlMs: 10 * 60_000,
     seq: 0,
   };
 }
@@ -83,6 +85,9 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/last-init-data") return send(res, 200, { init_data: state.lastInitData });
   if (path === "/__mock/last-forwarded-for")
     return send(res, 200, { value: state.lastForwardedFor });
+  if (path === "/__mock/telegram-configured")
+    return ((state.telegramConfigured = body.configured), send(res, 204));
+  if (path === "/__mock/link-ttl") return ((state.linkTtlMs = body.ms), send(res, 204));
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = true), send(res, 204));
 
@@ -388,13 +393,19 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/v1/me/telegram") {
     if (method === "DELETE") return ((u.telegramLinked = false), send(res, 204));
-    return send(res, 200, F.telegramStatus(u.telegramLinked));
+    return send(res, 200, {
+      ...F.telegramStatus(u.telegramLinked),
+      configured: state.telegramConfigured,
+    });
   }
   if (method === "POST" && path === "/v1/me/telegram/link") {
+    if (!state.telegramConfigured)
+      return error(res, 503, "Telegram is not configured on this server");
+    const code = `test-code-${++state.seq}`;
     return send(res, 201, {
-      code: "test-code",
-      deep_link: "https://t.me/screed_test_bot?start=test-code",
-      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      code,
+      deep_link: `https://t.me/screed_test_bot?start=${code}`,
+      expires_at: new Date(Date.now() + state.linkTtlMs).toISOString(),
     });
   }
   return error(res, 404, "Not Found");
