@@ -1,0 +1,36 @@
+/** Friendly names for the generated OpenAPI types (see schema.ts, generated). */
+import type { components } from "./schema";
+
+type S = components["schemas"];
+
+export type JobSummary = S["JobSummary"];
+export type JobDetail = S["JobDetail"];
+export type JobPage = S["JobPage"];
+export type Salary = S["Salary"];
+export type CompanySummary = S["CompanySummary"];
+export type CompanyRef = S["CompanyRef"];
+export type Listing = S["Listing"];
+export type AccountOut = S["AccountOut"];
+export type ProfileOut = S["ProfileOut"];
+export type ProfileUpdate = S["ProfileUpdate"];
+export type PreferenceOut = S["PreferenceOut"];
+export type PreferenceCreate = S["PreferenceCreate"];
+export type PreferenceReplace = S["PreferenceReplace"];
+export type Criteria = S["Criteria"];
+export type MatchingState = S["MatchingState"];
+export type MatchSummary = S["MatchSummary"];
+export type MatchDetail = S["MatchDetail"];
+export type RecommendationPage = S["RecommendationPage"];
+export type RecalculationOut = S["RecalculationOut"];
+export type SavedJobOut = S["SavedJobOut"];
+export type SavedJobPage = S["SavedJobPage"];
+export type AlertSettingsOut = S["AlertSettingsOut"];
+export type AlertSettingsUpdate = S["AlertSettingsUpdate"];
+export type NotificationOut = S["NotificationOut"];
+export type NotificationPage = S["NotificationPage"];
+export type TelegramStatus = S["TelegramStatus"];
+export type TelegramLink = S["TelegramLink"];
+export type SessionToken = S["SessionToken"];
+export type Accepted = S["Accepted"];
+
+export type WorkMode = "remote" | "hybrid" | "on_site";

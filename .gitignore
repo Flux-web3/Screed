@@ -36,7 +36,12 @@ out/
 # Test and coverage output
 .coverage
 htmlcov/
+
+# Local development email output (EMAIL_BACKEND=file)
+.screed-mail/
 coverage/
+# The operator console route is source, not test-coverage output.
+!apps/web/src/app/admin/coverage/
 
 # Local data and logs
 *.log

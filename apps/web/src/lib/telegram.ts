@@ -1,0 +1,132 @@
+/**
+ * Telegram Mini App helpers (browser side). The Mini App is a mode of the
+ * same site: the Telegram script is loaded only on /miniapp entry, and the
+ * site works normally without it. Only the raw signed `initData` string is
+ * ever sent to the server — never `initDataUnsafe`.
+ */
+
+export type ThemeParams = Partial<
+  Record<
+    | "bg_color"
+    | "text_color"
+    | "hint_color"
+    | "link_color"
+    | "button_color"
+    | "button_text_color"
+    | "secondary_bg_color",
+    string
+  >
+>;
+
+export type TelegramWebApp = {
+  initData: string;
+  initDataUnsafe?: { start_param?: string };
+  colorScheme?: "light" | "dark";
+  themeParams?: ThemeParams;
+  isExpanded?: boolean;
+  viewportStableHeight?: number;
+  ready: () => void;
+  expand?: () => void;
+  close?: () => void;
+  openLink?: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
+  onEvent?: (event: string, handler: () => void) => void;
+  offEvent?: (event: string, handler: () => void) => void;
+  BackButton?: {
+    show: () => void;
+    hide: () => void;
+    onClick: (handler: () => void) => void;
+    offClick: (handler: () => void) => void;
+  };
+};
+
+declare global {
+  interface Window {
+    Telegram?: { WebApp?: TelegramWebApp };
+  }
+}
+
+export const TELEGRAM_SCRIPT = "https://telegram.org/js/telegram-web-app.js";
+export const MINIAPP_FLAG = "screed:miniapp";
+
+/** The WebApp object when running inside Telegram with signed init data. */
+export function telegramWebApp(): TelegramWebApp | null {
+  if (typeof window === "undefined") return null;
+  const app = window.Telegram?.WebApp;
+  return app && typeof app.initData === "string" && app.initData.length > 0 ? app : null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Map a Mini App deep-link `start_param` (t.me/<bot>/<app>?startapp=...) to a
+ * site route. Telegram allows [A-Za-z0-9_-] only, so a job id is sent as
+ * `job_<uuid>` with dashes intact. Unknown values open the dashboard.
+ */
+export function routeForStartParam(param: string | null | undefined): string {
+  if (!param) return "/dashboard";
+  if (param.startsWith("job_")) {
+    const id = param.slice(4);
+    return UUID.test(id) ? `/jobs/${id.toLowerCase()}` : "/dashboard";
+  }
+  const routes: Record<string, string> = {
+    dashboard: "/dashboard",
+    jobs: "/jobs",
+    saved: "/saved",
+    alerts: "/notifications",
+    preferences: "/preferences",
+    telegram: "/telegram",
+  };
+  return routes[param] ?? "/dashboard";
+}
+
+const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+function luminance(hex: string): number {
+  let digits = hex.slice(1);
+  if (digits.length === 3) digits = [...digits].map((d) => d + d).join("");
+  const channel = (i: number) => {
+    const c = parseInt(digits.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+/** WCAG contrast ratio between two #rgb / #rrggbb colours. */
+export function contrastRatio(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+const AA = 4.5;
+
+/**
+ * Apply Telegram theme colours as CSS variables on <html>. Colours are used
+ * only when well-formed, and a foreground colour is used only when it keeps
+ * WCAG AA contrast (4.5:1) with the background it is drawn on; otherwise
+ * SCREED's own accessible colour for that scheme is kept.
+ */
+export function applyTheme(app: TelegramWebApp, root: HTMLElement): void {
+  const theme = app.themeParams ?? {};
+  const ok = (value: string | undefined): value is string => Boolean(value && HEX.test(value));
+  const set = (name: string, value: string | undefined) => {
+    if (ok(value)) root.style.setProperty(name, value);
+    else root.style.removeProperty(name);
+  };
+  const bg = ok(theme.bg_color) ? theme.bg_color : undefined;
+  const readable = (fg: string | undefined) =>
+    ok(fg) && (!bg || contrastRatio(fg, bg) >= AA) ? fg : undefined;
+
+  set("--tg-bg", bg);
+  set("--tg-surface", theme.secondary_bg_color);
+  set("--tg-text", readable(theme.text_color));
+  set("--tg-hint", readable(theme.hint_color));
+  set("--tg-link", readable(theme.link_color));
+  const buttonOk =
+    ok(theme.button_color) &&
+    ok(theme.button_text_color) &&
+    contrastRatio(theme.button_color, theme.button_text_color) >= AA;
+  set("--tg-button", buttonOk ? theme.button_color : undefined);
+  set("--tg-button-text", buttonOk ? theme.button_text_color : undefined);
+  root.dataset.colorScheme = app.colorScheme === "dark" ? "dark" : "light";
+}

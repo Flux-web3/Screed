@@ -1,0 +1,739 @@
+"""/v1/admin — operational visibility (bearer-token protected, never public)."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select, text
+
+from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
+from screed_api.api.health import database_checks
+from screed_api.auth import service as auth_service
+from screed_api.auth.mailer import delivery_mode
+from screed_api.catalogue.coverage import coverage_report, quality_report
+from screed_api.catalogue.lifecycle import freshness_snapshot
+from screed_api.db.migration_state import database_migration_state
+from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.contracts import AuthorizationStatus
+from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
+from screed_api.ingestion.registry import not_runnable_reason
+from screed_api.models import (
+    Company,
+    Job,
+    JobSource,
+    Notification,
+    ScheduledTask,
+    Source,
+    SourceRun,
+    SourceRunRejection,
+    TaskRun,
+    WorkerHeartbeat,
+)
+from screed_api.notifications.maintenance import queue_health
+from screed_api.notifications.service import log_transitions
+from screed_api.observability import response_stats
+
+logger = logging.getLogger("screed.admin")
+
+router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[AdminDep])
+
+
+def _row(obj: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {name: getattr(obj, name) for name in fields}
+
+
+SOURCE_FIELDS = (
+    "source_key",
+    "display_name",
+    "source_kind",
+    "authorization_status",
+    "is_enabled",
+    "rate_limit_per_minute",
+    "health_status",
+    "consecutive_failures",
+    "last_run_started_at",
+    "last_success_at",
+    "last_failure_at",
+    "last_error_summary",
+    "disabled_reason",
+    "enabled_changed_at",
+)
+RUN_FIELDS = (
+    "id",
+    "status",
+    "trigger",
+    "started_at",
+    "finished_at",
+    "heartbeat_at",
+    "error_code",
+    "error_summary",
+    "fetched_count",
+    "accepted_count",
+    "rejected_count",
+    "inserted_count",
+    "updated_count",
+    "unchanged_count",
+    "merged_count",
+    "duplicate_count",
+    "missing_count",
+    "pages_fetched",
+    "retry_count",
+    "rate_limit_wait_ms",
+)
+TASK_FIELDS = (
+    "task_key",
+    "task_type",
+    "enabled",
+    "interval_seconds",
+    "next_run_at",
+    "lease_owner",
+    "lease_expires_at",
+    "last_started_at",
+    "last_finished_at",
+    "last_status",
+    "last_error",
+    "consecutive_failures",
+)
+
+
+@router.get("/overview", summary="Catalogue, ingestion and worker health at a glance")
+def overview(db: DbDep) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    sources = db.scalars(select(Source).order_by(Source.source_key)).all()
+    running = db.scalar(select(func.count()).where(SourceRun.status == "running"))
+    failed_24h = db.scalar(
+        select(func.count()).where(
+            SourceRun.status.in_(("failed", "partial")),
+            SourceRun.started_at > func.now() - func.make_interval(0, 0, 0, 1),
+        )
+    )
+    overdue = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.enabled.is_(True),
+            ScheduledTask.next_run_at < now,
+            ScheduledTask.lease_owner.is_(None),
+        )
+    )
+    failing_tasks = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.enabled.is_(True), ScheduledTask.consecutive_failures > 0
+        )
+    )
+    last_worker = db.scalar(select(func.max(WorkerHeartbeat.last_seen_at)))
+    return {
+        "generated_at": now,
+        "catalogue": {
+            **freshness_snapshot(db, now),
+            "companies": db.scalar(select(func.count()).select_from(Company)),
+            "listings": db.scalar(select(func.count()).select_from(JobSource)),
+        },
+        "ingestion": {
+            "sources": [_row(s, ("source_key", "health_status", "is_enabled")) for s in sources],
+            "running_runs": running,
+            "failed_or_partial_runs_24h": failed_24h,
+        },
+        "worker": {
+            "overdue_tasks": overdue,
+            "failing_tasks": failing_tasks,
+            "last_worker_activity_at": last_worker,
+        },
+    }
+
+
+def _source_listing_counts(db: Any) -> dict[Any, dict[str, int]]:
+    rows = db.execute(
+        select(
+            JobSource.source_id,
+            func.count().filter(JobSource.missing_since.is_(None)).label("present"),
+            func.count().filter(JobSource.missing_since.is_not(None)).label("missing"),
+            func.count().filter(Job.status == "possibly_stale").label("stale"),
+            func.count().filter(Job.status == "closed").label("closed"),
+        )
+        .join(Job, Job.id == JobSource.job_id)
+        .group_by(JobSource.source_id)
+    ).all()
+    return {
+        r.source_id: {
+            "present": r.present,
+            "missing": r.missing,
+            "stale_jobs": r.stale,
+            "closed_jobs": r.closed,
+        }
+        for r in rows
+    }
+
+
+def _latest_runs(db: Any) -> dict[Any, SourceRun]:
+    latest = (
+        select(SourceRun.source_id, func.max(SourceRun.started_at).label("started_at"))
+        .group_by(SourceRun.source_id)
+        .subquery()
+    )
+    runs = db.scalars(
+        select(SourceRun).join(
+            latest,
+            (SourceRun.source_id == latest.c.source_id)
+            & (SourceRun.started_at == latest.c.started_at),
+        )
+    ).all()
+    return {run.source_id: run for run in runs}
+
+
+def _rejection_reasons(db: Any, run_ids: list[Any]) -> dict[Any, dict[str, int]]:
+    if not run_ids:
+        return {}
+    reasons: dict[Any, dict[str, int]] = {}
+    for run_id, code, count in db.execute(
+        select(SourceRunRejection.source_run_id, SourceRunRejection.reason_code, func.count())
+        .where(SourceRunRejection.source_run_id.in_(run_ids))
+        .group_by(SourceRunRejection.source_run_id, SourceRunRejection.reason_code)
+    ):
+        reasons.setdefault(run_id, {})[code] = count
+    return reasons
+
+
+@router.get("/sources", summary="Registered sources with authorization, health and freshness")
+def admin_sources(db: DbDep, settings: SettingsDep) -> list[dict[str, Any]]:
+    """Every source with why it would not run now, credentials presence (never
+    values), listing freshness and its latest run's counters and rejection
+    reasons."""
+    registry = build_default_registry(settings)
+    known = set(registry.keys())
+    counts = _source_listing_counts(db)
+    latest = _latest_runs(db)
+    reasons = _rejection_reasons(db, [run.id for run in latest.values()])
+    result = []
+    for source in db.scalars(select(Source).order_by(Source.source_key)):
+        descriptor = registry.descriptor(source.source_key) if source.source_key in known else None
+        run = latest.get(source.id)
+        result.append(
+            _row(source, SOURCE_FIELDS)
+            | {
+                "policy": source.policy,
+                "registered": descriptor is not None,
+                "runnable": not_runnable_reason(source, descriptor, settings) is None,
+                "not_runnable_reason": not_runnable_reason(source, descriptor, settings),
+                "credentials_configured": descriptor.credentials_configured if descriptor else None,
+                "full_snapshot": descriptor.full_snapshot if descriptor else None,
+                "min_run_interval_seconds": descriptor.min_run_interval_seconds
+                if descriptor
+                else None,
+                "listings": counts.get(
+                    source.id, {"present": 0, "missing": 0, "stale_jobs": 0, "closed_jobs": 0}
+                ),
+                "latest_run": (
+                    _row(run, RUN_FIELDS) | {"rejection_reasons": reasons.get(run.id, {})}
+                    if run
+                    else None
+                ),
+            }
+        )
+    return result
+
+
+@router.get(
+    "/sources/readiness",
+    summary="Source readiness matrix: authorization, requirements, blockers, evidence",
+)
+def admin_source_readiness(
+    db: DbDep,
+    settings: SettingsDep,
+    state: ReadinessState | None = None,
+    family: str | None = None,
+    kind: Literal["fixture", "live"] | None = None,
+    enabled: bool | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """What each source needs before it could be approved or run. A view only:
+    it approves and enables nothing. Unknown or undocumented facts are reported
+    as ``unknown``, never as permission."""
+    registry = build_default_registry(settings)
+    stored = {source.source_key: source for source in db.scalars(select(Source))}
+    keys = sorted(set(stored) | set(registry.keys()))
+    rows = []
+    for key in keys:
+        descriptor = registry.descriptor(key) if key in registry.keys() else None
+        source = stored.get(key) or unsynced_source(descriptor)
+        row = source_readiness(source, descriptor, settings) | {"synced": key in stored}
+        if state is not None and row["readiness_state"] != state.value:
+            continue
+        if family is not None and row["provider_family"] != family:
+            continue
+        if kind is not None and row["source_kind"] != kind:
+            continue
+        if enabled is not None and row["is_enabled"] != enabled:
+            continue
+        rows.append(row)
+    summary: dict[str, int] = {}
+    for row in rows:
+        summary[row["readiness_state"]] = summary.get(row["readiness_state"], 0) + 1
+    return {
+        "total": len(rows),
+        "limit": limit,
+        "offset": offset,
+        "by_state": summary,
+        "items": rows[offset : offset + limit],
+    }
+
+
+@router.get("/coverage", summary="Coverage of real (live, non-synthetic) persisted listings")
+def admin_coverage(
+    db: DbDep,
+    now: NowDep,
+    source_key: Annotated[str | None, Query(max_length=80)] = None,
+    include_closed: bool = False,
+) -> dict[str, Any]:
+    return coverage_report(db, now=now, source_key=source_key, include_closed=include_closed)
+
+
+@router.get("/coverage/quality", summary="Run outcomes, rejections and duplicates per source")
+def admin_coverage_quality(
+    db: DbDep,
+    now: NowDep,
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
+    source_key: Annotated[str | None, Query(max_length=80)] = None,
+    include_synthetic: bool = False,
+) -> dict[str, Any]:
+    return quality_report(
+        db, now=now, days=days, source_key=source_key, include_synthetic=include_synthetic
+    )
+
+
+class SourceStatusChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    #: Required when disabling: why (shown to other operators).
+    reason: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+@router.post(
+    "/sources/{source_key}/status",
+    summary="Kill switch: enable or disable a source (enabling needs an approved source)",
+)
+def admin_set_source_status(
+    source_key: str, body: SourceStatusChange, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    source = db.scalar(select(Source).where(Source.source_key == source_key).with_for_update())
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
+    if body.enabled:
+        if source.source_kind == "live" and source.authorization_status != "approved":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Only approved live sources can be enabled; approval is a reviewed code change "
+                "(docs/SOURCES.md)",
+            )
+        source.is_enabled = True
+        source.disabled_reason = None
+    else:
+        if not body.reason or not body.reason.strip():
+            raise HTTPException(422, "A reason is required to disable a source")
+        source.is_enabled = False
+        source.disabled_reason = " ".join(body.reason.split())
+    source.enabled_changed_at = now
+    source.updated_at = now
+    commit(db, settings)
+    logger.warning(
+        "source status changed",
+        extra={"source_key": source_key, "enabled": body.enabled},
+    )
+    return _row(source, SOURCE_FIELDS)
+
+
+@router.get("/runs", summary="Recent source runs")
+def admin_runs(
+    db: DbDep,
+    source_key: str | None = None,
+    run_status: Annotated[str | None, Query(alias="status")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> list[dict[str, Any]]:
+    statement = (
+        select(SourceRun, Source.source_key)
+        .join(Source, Source.id == SourceRun.source_id)
+        .order_by(SourceRun.started_at.desc(), SourceRun.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    if source_key:
+        statement = statement.where(Source.source_key == source_key)
+    if run_status:
+        statement = statement.where(SourceRun.status == run_status)
+    return [_row(run, RUN_FIELDS) | {"source_key": key} for run, key in db.execute(statement)]
+
+
+@router.get("/runs/{run_id}/rejections", summary="Rejected records for a run")
+def admin_run_rejections(run_id: UUID, db: DbDep) -> dict[str, Any]:
+    run = db.get(SourceRun, run_id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Run not found")
+    rows = db.scalars(
+        select(SourceRunRejection)
+        .where(SourceRunRejection.source_run_id == run_id)
+        .order_by(SourceRunRejection.created_at)
+    ).all()
+    return {
+        "rejected_count": run.rejected_count,
+        "recorded": [_row(r, ("external_job_id", "reason_code", "detail")) for r in rows],
+    }
+
+
+@router.get("/worker", summary="Schedules, recent task runs and worker heartbeats")
+def admin_worker(db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict[str, Any]:
+    tasks = db.scalars(select(ScheduledTask).order_by(ScheduledTask.task_key)).all()
+    runs = db.scalars(select(TaskRun).order_by(TaskRun.started_at.desc()).limit(limit)).all()
+    workers = db.scalars(
+        select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen_at.desc()).limit(20)
+    ).all()
+    return {
+        "schedules": [_row(t, TASK_FIELDS) for t in tasks],
+        "recent_task_runs": [
+            _row(
+                r,
+                (
+                    "task_key",
+                    "worker_id",
+                    "attempt",
+                    "status",
+                    "started_at",
+                    "finished_at",
+                    "duration_ms",
+                    "error",
+                    "details",
+                ),
+            )
+            for r in runs
+        ],
+        "workers": [
+            _row(
+                w,
+                (
+                    "worker_id",
+                    "hostname",
+                    "version",
+                    "started_at",
+                    "last_seen_at",
+                    "stopped_at",
+                    "current_task",
+                    "tasks_succeeded",
+                    "tasks_failed",
+                ),
+            )
+            for w in workers
+        ],
+    }
+
+
+@router.get("/jobs/quality", summary="Metadata quality distribution")
+def admin_quality(db: DbDep) -> dict[str, Any]:
+    buckets = func.width_bucket(Job.quality_score, 0, 101, 5)
+    distribution = db.execute(
+        select(buckets.label("bucket"), func.count())
+        .where(Job.quality_score.is_not(None))
+        .group_by("bucket")
+        .order_by("bucket")
+    ).all()
+    flags = db.execute(
+        select(func.jsonb_array_elements_text(Job.quality_flags).label("flag"), func.count())
+        .group_by("flag")
+        .order_by(func.count().desc())
+    ).all()
+    return {
+        "score_buckets": [{"bucket": b, "jobs": n} for b, n in distribution],
+        "flags": {flag: n for flag, n in flags},
+        "unclassified": db.scalar(select(func.count()).where(Job.classifier_version.is_(None))),
+    }
+
+
+class AccountStatusChange(BaseModel):
+    status: Literal["active", "disabled"]
+
+
+@router.post(
+    "/users/{user_id}/status",
+    summary="Disable or re-enable an account (revokes sessions on disable)",
+)
+def admin_set_account_status(
+    user_id: UUID, body: AccountStatusChange, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    if not auth_service.set_account_status(db, user_id=user_id, status=body.status, now=now):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    commit(db, settings)
+    return {"user_id": str(user_id), "status": body.status}
+
+
+# --- notifications (Batch 4) --------------------------------------------------------------
+
+
+#: Operational thresholds for ``/v1/admin/health`` (engineering defaults).
+WORKER_SILENT_AFTER = timedelta(minutes=10)
+TASK_OVERDUE_AFTER = timedelta(minutes=15)
+DELIVERY_BACKLOG_AFTER = timedelta(minutes=30)
+FAILING_STREAK = 3
+#: Tables reported in the storage section (largest first).
+STORAGE_TOP_TABLES = 8
+STORAGE = text(
+    """
+    SELECT c.relname, pg_total_relation_size(c.oid) AS bytes, greatest(c.reltuples, 0)::bigint
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r'
+    ORDER BY bytes DESC, c.relname LIMIT :limit
+    """
+)
+
+
+def storage_snapshot(db: Any) -> dict[str, Any]:
+    """Database and largest-table sizes (catalogue statistics; no row data).
+
+    Row counts are the planner's estimates (``reltuples``), so this stays cheap
+    enough for a health endpoint. ``source_runs`` is never pruned (see
+    docs/RECOVERY.md, retention), so its exact count is reported separately.
+    """
+    return {
+        "database_bytes": db.scalar(text("SELECT pg_database_size(current_database())")),
+        "largest_tables": [
+            {"table": name, "bytes": size, "rows_estimate": rows}
+            for name, size, rows in db.execute(STORAGE, {"limit": STORAGE_TOP_TABLES})
+        ],
+        "source_runs": db.scalar(select(func.count()).select_from(SourceRun)),
+    }
+
+
+@router.get("/health", summary="Operational health: worker, tasks, sources, delivery, email")
+def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep) -> dict[str, Any]:
+    """``ok`` / ``degraded`` / ``failing`` with machine-readable reasons.
+
+    Counts and ages only: no user data, tokens, URLs or error messages.
+    """
+    reasons: list[str] = []
+    failing: list[str] = []
+    last_seen = db.scalar(
+        select(func.max(WorkerHeartbeat.last_seen_at)).where(WorkerHeartbeat.stopped_at.is_(None))
+    )
+    worker_age = (now - last_seen).total_seconds() if last_seen else None
+    if last_seen is None or now - last_seen > WORKER_SILENT_AFTER:
+        failing.append("worker_not_running")
+    overdue = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.enabled.is_(True),
+            ScheduledTask.next_run_at < now - TASK_OVERDUE_AFTER,
+            ScheduledTask.lease_owner.is_(None),
+        )
+    )
+    expired_leases = db.scalar(
+        select(func.count()).where(
+            ScheduledTask.lease_owner.is_not(None), ScheduledTask.lease_expires_at < now
+        )
+    )
+    failing_tasks = list(
+        db.scalars(
+            select(ScheduledTask.task_key).where(
+                ScheduledTask.enabled.is_(True),
+                ScheduledTask.consecutive_failures >= FAILING_STREAK,
+            )
+        )
+    )
+    oldest_lease = db.scalar(
+        select(func.min(ScheduledTask.last_started_at)).where(
+            ScheduledTask.lease_owner.is_not(None)
+        )
+    )
+    # Workers that went silent in the last week without recording a stop
+    # (killed, crashed, host lost). Informational: a restart is the remedy, and
+    # their leases are reported above once expired.
+    unclean = db.scalar(
+        select(func.count()).where(
+            WorkerHeartbeat.stopped_at.is_(None),
+            WorkerHeartbeat.last_seen_at < now - WORKER_SILENT_AFTER,
+            WorkerHeartbeat.last_seen_at > now - timedelta(days=7),
+        )
+    )
+    if overdue:
+        reasons.append("tasks_overdue")
+    if expired_leases:
+        reasons.append("task_leases_expired")
+    if failing_tasks:
+        reasons.append("tasks_failing")
+    failing_sources = list(
+        db.scalars(
+            select(Source.source_key).where(
+                Source.is_enabled.is_(True), Source.health_status == "failing"
+            )
+        )
+    )
+    if failing_sources:
+        reasons.append("sources_failing")
+    disabled_sources = list(
+        db.scalars(
+            select(Source.source_key)
+            .where(Source.is_enabled.is_(False))
+            .order_by(Source.source_key)
+        )
+    )
+
+    # Defence in depth for the authorization gate (Batch 10): the pipeline refuses
+    # these, so any hit means the gate or the data was bypassed (e.g. by SQL).
+    def unapproved(key: str) -> bool:
+        return authorization_for(key) is not AuthorizationStatus.APPROVED
+
+    enabled_unapproved = sorted(
+        key
+        for key in db.scalars(
+            select(Source.source_key).where(
+                Source.source_kind == "live", Source.is_enabled.is_(True)
+            )
+        )
+        if unapproved(key)
+    )
+    recent_runs = db.execute(
+        select(Source.source_key, Source.source_kind)
+        .join(SourceRun, SourceRun.source_id == Source.id)
+        .where(SourceRun.started_at >= now - timedelta(hours=24))
+        .distinct()
+    ).all()
+    unapproved_ran = sorted(k for k, kind in recent_runs if kind == "live" and unapproved(k))
+    fixture_ran = sorted(k for k, kind in recent_runs if kind != "live")
+    if enabled_unapproved:
+        failing.append("source_enabled_without_approval")
+    if unapproved_ran:
+        failing.append("unapproved_source_ran")
+    if settings.is_production and fixture_ran:
+        failing.append("fixture_source_ran_in_production")
+    api_stats = response_stats.snapshot()
+    if api_stats["server_errors"] >= settings.ops_api_error_threshold:
+        reasons.append("api_server_errors")
+    queue = queue_health(db, now)
+    if queue["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+        reasons.append("notification_backlog")
+    if queue["stale_leases"]:
+        reasons.append("notification_leases_expired")
+    if sum(queue["failed_last_24h_by_error"].values()):
+        reasons.append("notifications_failed_24h")
+    email = delivery_mode(get_mailer(request))
+    readiness = database_checks(request)
+    if readiness["migrations"] != "ok":
+        failing.append(f"migrations_{readiness['migrations']}")
+    revisions: dict[str, Any] = {}
+    storage: dict[str, Any] | None = None
+    if readiness["database"] == "ok":
+        _, current, expected = database_migration_state(db)
+        revisions = {"current_revision": current, "expected_revision": expected}
+        storage = storage_snapshot(db)
+        if storage["database_bytes"] > settings.ops_database_size_warn_mb * 1024 * 1024:
+            reasons.append("database_size_high")
+    status_value = "failing" if failing else "degraded" if reasons else "ok"
+    return {
+        "status": status_value,
+        "reasons": failing + reasons,
+        "generated_at": now,
+        "worker": {
+            "last_seen_seconds_ago": int(worker_age) if worker_age is not None else None,
+            "overdue_tasks": overdue,
+            "expired_task_leases": expired_leases,
+            "oldest_task_lease_seconds": (
+                int((now - oldest_lease).total_seconds()) if oldest_lease else None
+            ),
+            "unclean_stops_7d": unclean,
+            "failing_tasks": failing_tasks,
+        },
+        "ingestion": {
+            "failing_enabled_sources": failing_sources,
+            "disabled_sources": disabled_sources,
+            "enabled_without_approval": enabled_unapproved,
+            "unapproved_runs_24h": unapproved_ran,
+            "fixture_runs_24h": fixture_ran,
+        },
+        "api": api_stats,
+        "notifications": {
+            "telegram_configured": settings.telegram_enabled,
+            **queue,
+        },
+        "email_delivery": email,
+        "database": {**readiness, **revisions},
+        "storage": storage,
+        "storage_warn_bytes": settings.ops_database_size_warn_mb * 1024 * 1024,
+        "configuration_problems": len(settings.production_problems()),
+    }
+
+
+@router.get("/notifications/health", summary="Notification queue and delivery health")
+def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> dict[str, Any]:
+    return {
+        "telegram_configured": settings.telegram_enabled,
+        "webhook_secret_configured": settings.telegram_webhook_secret is not None,
+        **queue_health(db, now),
+    }
+
+
+@router.get("/notifications/failed", summary="Recent permanently failed notifications")
+def admin_failed_notifications(
+    db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(Notification)
+        .where(Notification.status == "failed")
+        .order_by(Notification.updated_at.desc(), Notification.id.desc())
+        .limit(limit)
+    ).all()
+    # No message text, chat ids or personal data: identifiers and sanitized errors only.
+    return [
+        _row(
+            n,
+            (
+                "id",
+                "user_id",
+                "job_id",
+                "kind",
+                "status_reason",
+                "attempt_count",
+                "last_attempt_at",
+                "last_error_code",
+                "last_error",
+                "created_at",
+                "updated_at",
+            ),
+        )
+        for n in rows
+    ]
+
+
+@router.post("/notifications/{notification_id}/retry", summary="Requeue a failed notification")
+def admin_retry_notification(
+    notification_id: UUID, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    n = db.scalar(select(Notification).where(Notification.id == notification_id).with_for_update())
+    if n is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+    if n.status != "failed":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Only failed notifications can be retried (status: {n.status})",
+        )
+    log_transitions(
+        db,
+        [
+            {
+                "notification_id": n.id,
+                "from_status": n.status,
+                "to_status": "pending",
+                "reason": "admin_retry",
+                "attempt": n.attempt_count,
+                "at": now,
+                "details": {"previous_error": n.last_error_code},
+            }
+        ],
+    )
+    n.status, n.status_reason, n.scheduled_at, n.updated_at = "pending", "admin_retry", now, now
+    n.attempt_count = 0
+    # A fresh delivery window; the worker still re-checks channel and job state.
+    n.expires_at = max(n.expires_at, now + timedelta(hours=settings.notify_expiry_hours))
+    commit(db, settings)
+    return {"id": str(n.id), "status": n.status}

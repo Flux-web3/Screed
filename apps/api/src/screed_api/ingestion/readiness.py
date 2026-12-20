@@ -1,0 +1,344 @@
+"""Source readiness: what each source requires before activation, and what blocks it (Batch 9).
+
+The requirement records below are the structured form of the source assessments
+in ``docs/SOURCES.md``. Each value records what is documented, never what is
+assumed:
+
+* ``yes`` / ``no``: the provider's documentation (as reviewed) states it.
+* ``unknown``: the documentation is silent or could not be verified.
+* ``not_applicable``: the question does not arise, e.g. for synthetic fixtures.
+
+Readiness is a *view*. It never approves or enables anything. The authorization
+model is unchanged: code-level approval (``APPROVED_SOURCES``) plus the
+operator's kill switch (``sources.is_enabled``). Approval never enables
+ingestion on its own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from types import SimpleNamespace
+from typing import Any
+
+from screed_api.config import Settings
+from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
+from screed_api.ingestion.registry import not_runnable_reason
+
+
+class Known(StrEnum):
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class ReadinessState(StrEnum):
+    """Where a source stands on the path to ingestion (see docs/SOURCE_COVERAGE.md)."""
+
+    SYNTHETIC_FIXTURE = "synthetic_fixture"  # development data; never real coverage
+    NOT_REGISTERED = "not_registered"  # a sources row whose connector is not configured
+    REJECTED = "rejected"
+    SUSPENDED = "suspended"
+    AWAITING_APPROVAL = "awaiting_approval"  # pending_review: no owner approval in code
+    APPROVED_BLOCKED = "approved_blocked"  # approved, but something else prevents a run
+    APPROVED_DISABLED = "approved_disabled"  # approved and ready; the kill switch is off
+    ENABLED = "enabled"  # approved, enabled and runnable
+
+
+@dataclass(frozen=True)
+class Requirement:
+    """One activation condition. ``required`` uses :class:`Known`."""
+
+    required: Known
+    detail: str
+
+
+@dataclass(frozen=True)
+class ProviderReadiness:
+    family: str
+    classification: str
+    review_reference: str
+    #: Setting names (never values) the connector needs.
+    credential_settings: tuple[str, ...]
+    commercial_use: Requirement
+    employer_permission: Requirement
+    attribution: Requirement
+    application_link: Requirement
+    #: Whether listings may be republished as JobPosting structured data.
+    structured_data_allowed: Known
+    #: Documented geography; ``None`` when not documented.
+    geography: str | None
+    #: How ``jobs.country_code`` is set from this source; ``None``: never set.
+    country_basis: str | None
+    #: Documented rate limits and polling constraints; ``None`` when not documented.
+    rate_limits: str | None
+    #: Evidence the owner must hold before approving (docs/SOURCES.md, activation step 1).
+    evidence_required: tuple[str, ...]
+    #: Product or code work that must exist before the source may be enabled.
+    activation_blockers: tuple[str, ...] = field(default_factory=tuple)
+
+
+_NA = Requirement(Known.NOT_APPLICABLE, "Synthetic development data.")
+
+PROVIDERS: dict[str, ProviderReadiness] = {
+    "fixture": ProviderReadiness(
+        family="fixture",
+        classification="Synthetic fixture (development and CI only)",
+        review_reference="docs/SOURCES.md, Fixture sources",
+        credential_settings=(),
+        commercial_use=_NA,
+        employer_permission=_NA,
+        attribution=_NA,
+        application_link=_NA,
+        structured_data_allowed=Known.NOT_APPLICABLE,
+        geography=None,
+        country_basis="Synthetic records; never counted as coverage",
+        rate_limits=None,
+        evidence_required=(),
+    ),
+    "greenhouse": ProviderReadiness(
+        family="greenhouse",
+        classification="Conditionally suitable (per-employer permission)",
+        review_reference="docs/SOURCES.md, Greenhouse Job Board API",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.UNKNOWN,
+            "Not addressed for third parties; Greenhouse's agreement binds employers only.",
+        ),
+        employer_permission=Requirement(
+            Known.YES, "Each employer's permission is required per board (owner decision)."
+        ),
+        attribution=Requirement(
+            Known.UNKNOWN, "Not specified; SCREED shows the employer and links to the posting."
+        ),
+        application_link=Requirement(
+            Known.YES, "Applicants go to `absolute_url`, the employer's hosted posting."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography=None,
+        country_basis=None,
+        rate_limits=(
+            "'Requests may be rate limited' (no numbers published); one request per board per "
+            "run; SCREED caps at 30/min."
+        ),
+        evidence_required=("Written permission from the employer for this board",),
+    ),
+    "lever": ProviderReadiness(
+        family="lever",
+        classification="Conditionally suitable / Unclear (per-employer permission)",
+        review_reference="docs/SOURCES.md, Lever Postings API",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.UNKNOWN,
+            "README: 'designed to help you create a job site'; not a licence to third parties.",
+        ),
+        employer_permission=Requirement(
+            Known.YES, "Each employer's permission is required per site (owner decision)."
+        ),
+        attribution=Requirement(Known.UNKNOWN, "Not specified."),
+        application_link=Requirement(
+            Known.YES, "Applicants go to `hostedUrl`, the employer's posting page."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography=None,
+        country_basis="Explicit ISO code in the posting's `country` field, when present",
+        rate_limits="No read limits documented; SCREED caps at 30 requests/min per site.",
+        evidence_required=("Written permission from the employer for this site",),
+    ),
+    "adzuna": ProviderReadiness(
+        family="adzuna",
+        classification="Conditionally suitable (licence, credentials and owner approval)",
+        review_reference="docs/SOURCES.md, Adzuna API",
+        credential_settings=("ADZUNA_APP_ID", "ADZUNA_APP_KEY"),
+        commercial_use=Requirement(
+            Known.YES,
+            "A licence agreement is required for use in a product that generates revenue or "
+            "leads (evaluation limited to 14 days).",
+        ),
+        employer_permission=Requirement(Known.NO, "Aggregator licence, not per employer."),
+        attribution=Requirement(
+            Known.YES,
+            "Each displayed advert needs an 'Adzuna' label (min. 116x23 px) linked to Adzuna.",
+        ),
+        application_link=Requirement(
+            Known.YES, "The Adzuna `redirect_url` must be used as the link."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography=(
+            "Country-specific endpoints; the supported-country list could not be verified. "
+            "Nigeria and other African markets are not evidenced."
+        ),
+        country_basis="The configured search-country endpoint (market of the search)",
+        rate_limits="Per-account limits in the Adzuna dashboard (not published); SCREED: hourly.",
+        evidence_required=("An executed Adzuna licence agreement covering SCREED's use",),
+        activation_blockers=(
+            "Search and match cards do not yet carry the per-advert 'Adzuna' label",
+        ),
+    ),
+    "jobicy": ProviderReadiness(
+        family="jobicy",
+        classification="Terms permit use; kept pending owner approval",
+        review_reference="docs/SOURCES.md, Jobicy Remote Jobs API",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.NO, "'No separate commercial agreement or approval is required.'"
+        ),
+        employer_permission=Requirement(Known.NO, "Feed terms cover redistribution with credit."),
+        attribution=Requirement(Known.YES, "Credit Jobicy as the source (link to jobicy.com)."),
+        application_link=Requirement(
+            Known.YES, "Apply links must point to the original job pages on Jobicy."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Remote jobs only; `jobGeo` names the eligible region (not a country).",
+        country_basis=None,
+        rate_limits=(
+            "At most one automated pass per hour; 30 requests/s per IP; SCREED: every 2 h."
+        ),
+        evidence_required=("Owner acceptance of Jobicy's attribution and apply-link terms",),
+    ),
+}
+
+UNKNOWN_PROVIDER = ProviderReadiness(
+    family="unknown",
+    classification="Not assessed",
+    review_reference="docs/SOURCES.md",
+    credential_settings=(),
+    commercial_use=Requirement(Known.UNKNOWN, "No assessment recorded."),
+    employer_permission=Requirement(Known.UNKNOWN, "No assessment recorded."),
+    attribution=Requirement(Known.UNKNOWN, "No assessment recorded."),
+    application_link=Requirement(Known.UNKNOWN, "No assessment recorded."),
+    structured_data_allowed=Known.UNKNOWN,
+    geography=None,
+    country_basis=None,
+    rate_limits=None,
+    evidence_required=("A source assessment in docs/SOURCES.md",),
+)
+
+#: Human-readable reasons for ``not_runnable_reason`` codes.
+RUN_BLOCKERS = {
+    "not_registered": "No connector is configured for this source in this deployment",
+    "fixture_not_allowed": "Synthetic fixtures are not allowed in this environment",
+    "source_not_approved": "No owner approval in code (APPROVED_SOURCES)",
+    "credentials_missing": "Required credentials are not configured",
+    "source_disabled": "Disabled by the operator kill switch",
+}
+
+
+def provider_for(descriptor: ConnectorDescriptor | None) -> ProviderReadiness:
+    if descriptor is None:
+        return UNKNOWN_PROVIDER
+    return PROVIDERS.get(descriptor.provider_family, UNKNOWN_PROVIDER)
+
+
+def readiness_state(
+    source_kind: str,
+    authorization: str,
+    descriptor: ConnectorDescriptor | None,
+    run_blocker: str | None,
+    provider: ProviderReadiness,
+) -> ReadinessState:
+    if source_kind == SourceKind.FIXTURE.value:
+        return ReadinessState.SYNTHETIC_FIXTURE
+    if descriptor is None:
+        return ReadinessState.NOT_REGISTERED
+    if authorization == AuthorizationStatus.REJECTED.value:
+        return ReadinessState.REJECTED
+    if authorization == AuthorizationStatus.SUSPENDED.value:
+        return ReadinessState.SUSPENDED
+    if authorization != AuthorizationStatus.APPROVED.value:
+        return ReadinessState.AWAITING_APPROVAL
+    if run_blocker == "source_disabled" and not provider.activation_blockers:
+        return ReadinessState.APPROVED_DISABLED
+    if run_blocker is None and not provider.activation_blockers:
+        return ReadinessState.ENABLED
+    return ReadinessState.APPROVED_BLOCKED
+
+
+def _requirement(requirement: Requirement) -> dict[str, str]:
+    return {"required": requirement.required.value, "detail": requirement.detail}
+
+
+def source_readiness(
+    source: Any, descriptor: ConnectorDescriptor | None, settings: Settings
+) -> dict[str, Any]:
+    """The readiness record for one ``sources`` row (no secrets, no row data)."""
+    provider = provider_for(descriptor)
+    run_blocker = not_runnable_reason(source, descriptor, settings)
+    # Code-level approval (ingestion/approvals.py) is authoritative; the stored
+    # column mirrors it once the source is synced.
+    authorization = (
+        descriptor.authorization_status.value if descriptor else source.authorization_status
+    )
+    state = readiness_state(source.source_kind, authorization, descriptor, run_blocker, provider)
+    blockers: list[dict[str, str]] = []
+    if run_blocker is not None:
+        blockers.append({"code": run_blocker, "detail": RUN_BLOCKERS.get(run_blocker, run_blocker)})
+    if descriptor is not None and run_blocker != "credentials_missing":
+        if not descriptor.credentials_configured:
+            blockers.append(
+                {"code": "credentials_missing", "detail": RUN_BLOCKERS["credentials_missing"]}
+            )
+    if source.source_kind != SourceKind.FIXTURE.value:
+        blockers.extend(
+            {"code": "activation_requirement", "detail": text}
+            for text in provider.activation_blockers
+        )
+        if authorization != AuthorizationStatus.APPROVED.value:
+            blockers.extend(
+                {"code": "evidence_required", "detail": text} for text in provider.evidence_required
+            )
+    credentials_configured = descriptor.credentials_configured if descriptor else None
+    return {
+        "source_key": source.source_key,
+        "display_name": source.display_name,
+        "provider_family": provider.family,
+        "source_kind": source.source_kind,
+        "classification": provider.classification,
+        "review_reference": provider.review_reference,
+        "authorization_status": authorization,
+        "is_enabled": source.is_enabled,
+        "disabled_reason": source.disabled_reason,
+        "registered": descriptor is not None,
+        "runnable": run_blocker is None,
+        "readiness_state": state.value,
+        "blockers": blockers,
+        "credentials": {
+            "required": list(provider.credential_settings),
+            "configured": credentials_configured if provider.credential_settings else None,
+        },
+        "requirements": {
+            "commercial_use": _requirement(provider.commercial_use),
+            "employer_permission": _requirement(provider.employer_permission),
+            "attribution": _requirement(provider.attribution),
+            "application_link": _requirement(provider.application_link),
+        },
+        "structured_data_allowed": provider.structured_data_allowed.value,
+        "geography": provider.geography,
+        "country_basis": provider.country_basis,
+        "rate_limits": provider.rate_limits,
+        "min_run_interval_seconds": descriptor.min_run_interval_seconds if descriptor else None,
+        "evidence_required": list(provider.evidence_required),
+        "last_success_at": source.last_success_at,
+        "last_failure_at": source.last_failure_at,
+        "latest_failure": source.last_error_summary,
+        "health_status": source.health_status,
+    }
+
+
+def unsynced_source(descriptor: ConnectorDescriptor | None) -> Any:
+    """Stand-in for a registered connector whose ``sources`` row does not exist yet
+    (it is created on the next registry sync or run). Never enabled."""
+    assert descriptor is not None
+    return SimpleNamespace(
+        source_key=descriptor.source_key,
+        display_name=descriptor.display_name,
+        source_kind=descriptor.kind.value,
+        authorization_status=descriptor.authorization_status.value,
+        is_enabled=False,
+        disabled_reason=None,
+        last_success_at=None,
+        last_failure_at=None,
+        last_error_summary=None,
+        health_status=None,
+    )

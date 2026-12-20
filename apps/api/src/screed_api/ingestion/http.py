@@ -1,0 +1,147 @@
+"""Bounded JSON-over-HTTP helper for live connectors.
+
+Maps transport and HTTP failures onto :class:`ConnectorError` codes so the
+shared retry policy can decide what to retry. Error messages never include
+query strings, because provider credentials are often passed there.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from screed_api.ingestion.contracts import ConnectorError
+
+USER_AGENT = "SCREED-ingestion/0.2"
+
+
+def redact_url(url: str) -> str:
+    """Drop query string, fragment and credentials from a URL for logs/errors."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    delta = (moment - (now or datetime.now(UTC))).total_seconds()
+    return max(0.0, delta)
+
+
+class HttpJsonClient:
+    def __init__(
+        self,
+        *,
+        timeout_seconds: float = 20.0,
+        max_response_bytes: int = 10_000_000,
+        transport: httpx.BaseTransport | None = None,
+        headers: dict[str, str] | None = None,
+        allowed_hosts: frozenset[str] | None = None,
+    ) -> None:
+        """``allowed_hosts`` restricts every request, including redirects, to the
+        provider's documented API hosts (SSRF protection). Live connectors should
+        always set it."""
+        self.max_response_bytes = max_response_bytes
+        self.allowed_hosts = (
+            frozenset(host.lower() for host in allowed_hosts) if allowed_hosts else None
+        )
+        self._client = httpx.Client(
+            timeout=httpx.Timeout(timeout_seconds, connect=min(timeout_seconds, 10.0)),
+            transport=transport,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})},
+            follow_redirects=True,
+            max_redirects=5,
+            event_hooks={"request": [self._check_host]},
+        )
+
+    def _check_host(self, request: httpx.Request) -> None:
+        host = (request.url.host or "").lower()
+        if request.url.scheme != "https" and self.allowed_hosts is not None:
+            raise ConnectorError("host_not_allowed", "only https is allowed", retryable=False)
+        if self.allowed_hosts is not None and host not in self.allowed_hosts:
+            raise ConnectorError(
+                "host_not_allowed", f"request to {host!r} is not allowed", retryable=False
+            )
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> HttpJsonClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        safe_url = redact_url(url)
+        try:
+            with self._client.stream("GET", url, params=params) as response:
+                self._raise_for_status(response, safe_url)
+                declared = response.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > self.max_response_bytes:
+                    raise ConnectorError(
+                        "response_too_large", f"{safe_url} exceeds size limit", retryable=False
+                    )
+                body = bytearray()
+                for chunk in response.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > self.max_response_bytes:
+                        raise ConnectorError(
+                            "response_too_large", f"{safe_url} exceeds size limit", retryable=False
+                        )
+        except httpx.TimeoutException:
+            raise ConnectorError(
+                "timeout", f"timed out fetching {safe_url}", retryable=True
+            ) from None
+        except httpx.TransportError as error:
+            raise ConnectorError(
+                "network_error", f"{type(error).__name__} fetching {safe_url}", retryable=True
+            ) from None
+        try:
+            return json.loads(bytes(body))
+        except ValueError:
+            raise ConnectorError(
+                "invalid_response", f"{safe_url} returned invalid JSON", retryable=False
+            ) from None
+
+    @staticmethod
+    def _raise_for_status(response: httpx.Response, safe_url: str) -> None:
+        status = response.status_code
+        if status < 400:
+            return
+        if status == 429:
+            raise ConnectorError(
+                "rate_limited",
+                f"{safe_url} returned 429",
+                retryable=True,
+                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+            )
+        if status in (401, 403):
+            raise ConnectorError("unauthorized", f"{safe_url} returned {status}", retryable=False)
+        if status == 404:
+            raise ConnectorError("not_found", f"{safe_url} returned 404", retryable=False)
+        if status in (408, 425) or status >= 500:
+            raise ConnectorError(
+                "upstream_unavailable",
+                f"{safe_url} returned {status}",
+                retryable=True,
+                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+            )
+        raise ConnectorError("http_error", f"{safe_url} returned {status}", retryable=False)

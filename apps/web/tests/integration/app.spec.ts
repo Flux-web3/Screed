@@ -1,0 +1,355 @@
+/**
+ * Real web ⇄ API ⇄ PostgreSQL integration tests (see playwright.integration.config.ts).
+ *
+ * Every request goes through the production Next.js build, its BFF routes and
+ * the real FastAPI application backed by a disposable database. Jobs are the
+ * synthetic fixture datasets (labelled as such); accounts are throwaway
+ * addresses on the reserved example.com domain.
+ */
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { API_PORT, INTEGRATION_API_ENV, TELEGRAM_PORT } from "../../playwright.integration.config";
+
+const API = `http://127.0.0.1:${API_PORT}`;
+const PASSWORD = "integration horse battery staple";
+const PYTHON = process.env.SCREED_PYTHON ?? "python";
+const RUN = Date.now().toString(36);
+let counter = 0;
+const newEmail = (label: string) => `${label}-${RUN}-${++counter}@example.com`;
+
+/** Run a Python entry point against the same disposable database as the API. */
+function python(args: string[]): string {
+  return execFileSync(PYTHON, args, {
+    cwd: "../api",
+    env: { ...process.env, ...INTEGRATION_API_ENV },
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+}
+
+const statusText = (page: Page) =>
+  page.locator("#main").getByRole("status").filter({ hasText: /\S/ });
+const alertText = (page: Page) =>
+  page.locator("#main").getByRole("alert").filter({ hasText: /\S/ });
+
+async function register(page: Page, email: string) {
+  await page.goto("/register");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(statusText(page)).toContainText("account is ready");
+}
+
+async function signIn(page: Page, email: string, next = "/dashboard") {
+  await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(`**${next}`);
+}
+
+async function newAccount(page: Page, label: string, next = "/dashboard") {
+  const email = newEmail(label);
+  await register(page, email);
+  await signIn(page, email, next);
+  return email;
+}
+
+/** Same-origin call through the BFF proxy, as the browser code makes it. */
+function proxy(page: Page, path: string, init: { method?: string; body?: unknown } = {}) {
+  return page.evaluate(
+    async ({ path, init }) => {
+      const response = await fetch(`/api/proxy/${path}`, {
+        method: init.method ?? "GET",
+        headers: { "Content-Type": "application/json", "x-screed-csrf": "1" },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) : null };
+    },
+    { path, init },
+  );
+}
+
+test("the API is ready on a migrated database and reports email as unavailable", async ({
+  request,
+}) => {
+  const ready = await request.get(`${API}/health/ready`);
+  expect(ready.status()).toBe(200);
+  const body = await ready.json();
+  expect(body.checks.database).toBe("ok");
+  expect(body.checks.migrations).toBe("ok");
+  expect(ready.headers()["x-request-id"]).toMatch(/^[a-f0-9]{32}$/);
+  const capabilities = await (await request.get(`${API}/v1/capabilities`)).json();
+  expect(capabilities.email_delivery).toBe("unavailable");
+});
+
+test("registration, sign in, sign out and wrong-password handling", async ({ page, context }) => {
+  const email = newEmail("account");
+  await register(page, email);
+  // The honest message: no email provider is configured in this environment.
+  await expect(statusText(page)).toContainText("no email was sent");
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("not the right password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(alertText(page)).toContainText("Invalid email or password");
+
+  await signIn(page, email);
+  const cookie = (await context.cookies()).find((c) => c.name === "screed_session");
+  expect(cookie?.httpOnly).toBe(true);
+  expect((await proxy(page, "me")).body.email).toBe(email);
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
+  expect((await proxy(page, "me")).status).toBe(401);
+});
+
+test("search lists real API results, filters, paginates and opens details", async ({ page }) => {
+  await page.goto("/jobs");
+  await expect(page.getByText("Showing 20 jobs.")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Pagination" })
+    .getByRole("link", { name: /Next/ })
+    .click();
+  await expect(page).toHaveURL(/cursor=/);
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+
+  await page.goto("/jobs");
+  await page.getByLabel("Keywords").fill("platform engineer");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/q=platform/);
+  const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
+  expect(titles.length).toBeGreaterThan(0);
+  for (const title of titles) expect(title).toMatch(/Platform Engineer/);
+
+  await page.goto("/jobs?work_mode=on_site");
+  await expect(page.getByRole("checkbox", { name: "On-site" })).toBeChecked();
+  const cards = page.locator(".job-list > li");
+  expect(await cards.count()).toBeGreaterThan(0);
+  for (const text of await cards.allInnerTexts()) expect(text).toMatch(/On-site/i);
+
+  await page.goto("/jobs?q=product+designer");
+  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
+  // Fixture data is labelled synthetic and never published as JobPosting data.
+  await expect(page.getByText("Synthetic test data — not a real job").first()).toBeVisible();
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+
+  await page.goto("/jobs/00000000-0000-4000-8000-000000000000");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/not found/i);
+});
+
+test("preferences drive real recommendations; jobs can be saved and unsaved", async ({ page }) => {
+  await newAccount(page, "prefs", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Platform roles");
+  await page.getByLabel("Job titles").fill("Platform Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Recalculate matches" }).click();
+  await expect(statusText(page)).toContainText(/Updated: \d+ match/);
+  const items = page.locator(".job-list > li");
+  await expect(items.first()).toBeVisible();
+  await expect(items.first()).toContainText("Platform Engineer");
+  await expect(items.first()).toContainText(/\d+\/100/);
+
+  await items.first().getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Platform Engineer");
+  const title = await page.getByRole("heading", { level: 1 }).innerText();
+  await page.getByRole("button", { name: "Save job" }).click();
+  await expect(page.getByRole("button", { name: "Saved ✓" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.goto("/saved");
+  await expect(page.locator(".job-list > li")).toHaveCount(1);
+  await expect(page.locator(".job-list > li")).toContainText(title);
+
+  await page.locator(".job-list > li").getByRole("link", { name: title }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Saved ✓" }).click();
+  await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  await page.goto("/saved");
+  await expect(page.locator(".job-list > li")).toHaveCount(0);
+});
+
+test("alert settings, Telegram linking, and no alerts for synthetic listings", async ({
+  page,
+  request,
+}) => {
+  await newAccount(page, "alerts", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Data roles");
+  await page.getByLabel("Job titles").fill("Data Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+
+  await page.goto("/notifications");
+  await expect(page.getByText("No alerts yet.")).toBeVisible();
+  await page.getByLabel("Send me job alerts on Telegram").check();
+  await page.getByRole("button", { name: "Save alert settings" }).click();
+  await expect(alertText(page)).toContainText("Link an active Telegram account");
+
+  // Link exactly as production does: a one-time code, confirmed by a webhook update.
+  const link = await proxy(page, "me/telegram/link", { method: "POST" });
+  expect(link.status).toBe(201);
+  const chatId = 700_000 + Math.floor(Math.random() * 100_000);
+  const update = (text: string, updateId: number) => ({
+    update_id: updateId,
+    message: {
+      message_id: 1,
+      date: 0,
+      from: { id: chatId, is_bot: false, first_name: "Integration" },
+      chat: { id: chatId, type: "private" },
+      text,
+    },
+  });
+  const secret = INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET;
+  const refused = await request.post(`${API}/v1/telegram/webhook`, {
+    headers: { "X-Telegram-Bot-Api-Secret-Token": "wrong-secret" },
+    data: update(`/start ${link.body.code}`, chatId),
+  });
+  expect(refused.status()).toBe(401);
+  const accepted = await request.post(`${API}/v1/telegram/webhook`, {
+    headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+    data: update(`/start ${link.body.code}`, chatId),
+  });
+  expect(accepted.status()).toBe(200);
+  expect((await proxy(page, "me/telegram")).body.linked).toBe(true);
+
+  await page.reload();
+  await page.getByLabel("Send me job alerts on Telegram").check();
+  await page.getByLabel("Minimum match score").fill("40");
+  await page.getByRole("button", { name: "Save alert settings" }).click();
+  await expect(statusText(page).first()).toContainText(/saved/i);
+  await page.reload();
+  await expect(page.getByLabel("Minimum match score")).toHaveValue("40");
+  await expect(page.getByLabel("Send me job alerts on Telegram")).toBeChecked();
+
+  // The bot's link confirmation went out through the real Telegram client.
+  type Sent = { chat_id: number | string; text: string }[];
+  const sentTo = async () =>
+    ((await (await request.get(`http://127.0.0.1:${TELEGRAM_PORT}/__sent`)).json()) as Sent).filter(
+      (m) => Number(m.chat_id) === chatId,
+    );
+  const afterLink = await sentTo();
+  expect(afterLink.length).toBeGreaterThan(0);
+
+  // The real worker runs every due task (matching, alert generation, delivery).
+  // The catalogue is synthetic fixture data, and alerts are never generated for
+  // synthetic listings, so no alert may be queued or sent: an honest empty history.
+  python(["-m", "screed_api.worker.cli", "once"]);
+  // The worker did compute strong matches above the alert threshold...
+  const matches = await proxy(page, "me/recommendations?min_score=40");
+  expect(matches.status).toBe(200);
+  expect(matches.body.items.length).toBeGreaterThan(0);
+  expect(
+    matches.body.items.every((m: { job: { is_synthetic: boolean } }) => m.job.is_synthetic),
+  ).toBe(true);
+  // ...and still no alert exists, because every one of them is synthetic.
+  await page.reload();
+  await expect(page.getByText("No alerts yet.")).toBeVisible();
+  expect((await proxy(page, "me/notifications")).body.items).toEqual([]);
+  expect(await sentTo()).toHaveLength(afterLink.length);
+});
+
+test("account export contains the account's data; deletion needs the password", async ({
+  page,
+}) => {
+  const email = await newAccount(page, "export", "/jobs");
+  await page.goto("/jobs?q=product+designer");
+  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.getByRole("button", { name: "Save job" }).click();
+  await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
+
+  await page.goto("/account");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export my data" }).click();
+  const file = await download;
+  const exported = JSON.parse(await readFile((await file.path())!, "utf8"));
+  expect(JSON.stringify(exported)).toContain(email);
+  expect(exported.saved_jobs).toHaveLength(1);
+  expect(exported).toHaveProperty("notification_settings");
+  expect(JSON.stringify(exported)).not.toMatch(/password_hash|argon2|token_hash/i);
+
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.getByLabel("Password").fill("not my password at all");
+  await dialog.getByRole("button", { name: /Delete/ }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Password is incorrect");
+  await dialog.getByLabel("Password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: /Delete/ }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(alertText(page)).toContainText("Invalid email or password");
+});
+
+test("expired sessions and other users' data are refused", async ({ page, browser }) => {
+  const owner = await newAccount(page, "owner", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Private profile");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+  const profiles = await proxy(page, "me/preferences");
+  const profileId = (profiles.body.items ?? profiles.body)[0].id as string;
+
+  // Another account cannot read or change it (404: existence is not revealed).
+  const other = await browser.newPage();
+  await newAccount(other, "intruder");
+  expect((await proxy(other, `me/preferences/${profileId}`)).status).toBe(404);
+  expect((await proxy(other, `me/preferences/${profileId}`, { method: "DELETE" })).status).toBe(
+    404,
+  );
+  await other.close();
+
+  // A session that expires server-side is rejected and the visitor is sent to sign in.
+  python(["scripts/integration_db.py", "expire-sessions", owner]);
+  expect((await proxy(page, "me")).status).toBe(401);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("heading", { name: /Sign in/i })).toBeVisible();
+});
+
+test("API validation errors are shown and the user can recover", async ({ page }) => {
+  await page.goto("/register");
+  await page.getByLabel("Email").fill("not-an-email@");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  // Bypass the browser's own email check so the API's validation answers.
+  await page.locator("form").evaluate((form) => form.setAttribute("novalidate", ""));
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(alertText(page)).toBeVisible();
+  await expect(alertText(page)).not.toContainText(/Traceback|sqlalchemy|Internal/i);
+
+  const email = newEmail("recover");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(statusText(page)).toContainText("account is ready");
+
+  await signIn(page, email);
+  const invalid = await proxy(page, "me/notifications/settings", {
+    method: "PATCH",
+    body: { min_score: 1000 },
+  });
+  expect(invalid.status).toBe(422);
+  const valid = await proxy(page, "me/notifications/settings", {
+    method: "PATCH",
+    body: { min_score: 60 },
+  });
+  expect(valid.status).toBe(200);
+  expect(valid.body.min_score).toBe(60);
+});

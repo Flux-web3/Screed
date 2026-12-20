@@ -1,0 +1,104 @@
+/**
+ * Job-search filters. The allowed values mirror the API contract and are
+ * checked against openapi.json by a unit test, so they cannot drift.
+ * The browser URL is the single source of truth (works without JavaScript).
+ */
+export const WORK_MODES = ["remote", "hybrid", "on_site"] as const;
+export const SENIORITIES = [
+  "intern",
+  "junior",
+  "mid",
+  "senior",
+  "lead",
+  "principal",
+  "executive",
+] as const;
+export const EMPLOYMENT_TYPES = [
+  "full_time",
+  "part_time",
+  "contract",
+  "temporary",
+  "internship",
+  "freelance",
+] as const;
+export const JOB_FUNCTIONS = [
+  "engineering",
+  "data",
+  "design",
+  "product",
+  "marketing",
+  "sales",
+  "customer_success",
+  "operations",
+  "finance",
+  "people",
+  "legal",
+  "writing",
+] as const;
+export const SORTS = ["relevance", "recent", "salary"] as const;
+export const POSTED_WITHIN = [1, 3, 7, 14, 30] as const;
+
+const MULTI = {
+  work_mode: WORK_MODES as readonly string[],
+  seniority: SENIORITIES as readonly string[],
+  employment_type: EMPLOYMENT_TYPES as readonly string[],
+  job_function: JOB_FUNCTIONS as readonly string[],
+};
+
+export type RawParams = Record<string, string | string[] | undefined>;
+
+function values(raw: RawParams, key: string): string[] {
+  const value = raw[key];
+  if (value === undefined) return [];
+  return (Array.isArray(value) ? value : [value]).map((v) => v.trim()).filter(Boolean);
+}
+
+/**
+ * Turn page search params into the API query. Unknown keys and invalid values
+ * are dropped (the API would reject them with 422).
+ */
+export function jobQuery(raw: RawParams, pageSize = 20): URLSearchParams {
+  const query = new URLSearchParams();
+  const q = values(raw, "q")[0];
+  if (q) query.set("q", q.slice(0, 200));
+  const location = values(raw, "location")[0];
+  if (location) query.set("location", location.slice(0, 100));
+  for (const country of values(raw, "country").slice(0, 10)) {
+    if (/^[A-Za-z]{2}$/.test(country)) query.append("country", country.toUpperCase());
+  }
+  for (const [key, allowed] of Object.entries(MULTI)) {
+    for (const value of values(raw, key)) if (allowed.includes(value)) query.append(key, value);
+  }
+  for (const skill of values(raw, "skill").slice(0, 10)) query.append("skill", skill.slice(0, 80));
+  const salary = values(raw, "salary_min")[0];
+  const currency = values(raw, "currency")[0];
+  if (salary && /^\d{1,9}$/.test(salary) && currency && /^[A-Za-z]{3}$/.test(currency)) {
+    query.set("salary_min", salary);
+    query.set("currency", currency.toUpperCase());
+  }
+  const within = Number(values(raw, "posted_within_days")[0]);
+  if ((POSTED_WITHIN as readonly number[]).includes(within))
+    query.set("posted_within_days", String(within));
+  const sort = values(raw, "sort")[0];
+  if (sort && (SORTS as readonly string[]).includes(sort)) query.set("sort", sort);
+  const cursor = values(raw, "cursor")[0];
+  if (cursor && cursor.length <= 500) query.set("cursor", cursor);
+  const companyId = values(raw, "company_id")[0];
+  if (companyId && /^[0-9a-f-]{36}$/i.test(companyId)) query.set("company_id", companyId);
+  query.set("limit", String(pageSize));
+  return query;
+}
+
+/** The page URL for the next page: same filters, the API's opaque cursor. */
+export function pageHref(basePath: string, query: URLSearchParams, cursor: string | null): string {
+  const next = new URLSearchParams(query);
+  next.delete("limit");
+  if (cursor) next.set("cursor", cursor);
+  else next.delete("cursor");
+  const qs = next.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+export function hasFilters(query: URLSearchParams): boolean {
+  return [...query.keys()].some((k) => k !== "limit" && k !== "cursor" && k !== "sort");
+}

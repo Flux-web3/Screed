@@ -1,0 +1,90 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+
+import { JobCard } from "@/components/JobCard";
+import { Pagination } from "@/components/Pagination";
+import { EmptyState } from "@/components/States";
+import { getCompany, searchJobs } from "@/lib/api/server";
+import { ApiError } from "@/lib/api/errors";
+import { pageHref, type RawParams } from "@/lib/search";
+
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<RawParams> };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const loadCompany = cache(async (id: string) => {
+  if (!UUID.test(id)) return null;
+  try {
+    return await getCompany(id);
+  } catch (caught) {
+    if (caught instanceof ApiError && (caught.status === 404 || caught.status === 422)) return null;
+    throw caught;
+  }
+});
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const company = await loadCompany((await params).id);
+  if (!company) return { title: "Company not found", robots: { index: false } };
+  return {
+    title: `Jobs at ${company.name}`,
+    alternates: { canonical: `/companies/${company.id}` },
+  };
+}
+
+export default async function CompanyPage({ params, searchParams }: Props) {
+  const { id } = await params;
+  const company = await loadCompany(id);
+  if (!company) notFound();
+  const raw = await searchParams;
+  const query = new URLSearchParams({ company_id: company.id, sort: "recent", limit: "20" });
+  if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);
+  const page = await searchJobs(query);
+  const website =
+    company.website_url && /^https?:\/\//i.test(company.website_url) ? company.website_url : null;
+  const now = new Date();
+  return (
+    <>
+      <p>
+        <Link href="/jobs">← All jobs</Link>
+      </p>
+      <h1>{company.name}</h1>
+      <p className="muted">
+        {company.open_jobs} open job{company.open_jobs === 1 ? "" : "s"}
+        {website ? (
+          <>
+            {" · "}
+            <a href={website} target="_blank" rel="noopener noreferrer nofollow">
+              Company website
+            </a>
+          </>
+        ) : null}
+      </p>
+      {page.items.length === 0 ? (
+        <EmptyState title="No open jobs">
+          <p>This company has no open jobs on SCREED right now.</p>
+        </EmptyState>
+      ) : (
+        <>
+          <ul className="list-plain job-list">
+            {page.items.map((job) => (
+              <li key={job.id}>
+                <JobCard job={job} now={now} />
+              </li>
+            ))}
+          </ul>
+          <Pagination
+            isFirst={!query.has("cursor")}
+            firstHref={`/companies/${company.id}`}
+            nextHref={
+              page.next_cursor
+                ? pageHref(`/companies/${company.id}`, new URLSearchParams(), page.next_cursor)
+                : null
+            }
+          />
+        </>
+      )}
+    </>
+  );
+}

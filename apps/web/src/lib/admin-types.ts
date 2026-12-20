@@ -1,0 +1,149 @@
+/**
+ * Shapes of the read-only admin diagnostics the operator console renders
+ * (GET /v1/admin/sources/readiness, /v1/admin/coverage, /v1/admin/coverage/quality,
+ * /v1/admin/runs). The API returns them as untyped JSON objects, so they are
+ * described here rather than generated from openapi.json.
+ */
+
+export type Known = "yes" | "no" | "unknown" | "not_applicable";
+export type Requirement = { required: Known; detail: string };
+
+export type ReadinessRow = {
+  source_key: string;
+  display_name: string;
+  provider_family: string;
+  source_kind: "fixture" | "live";
+  classification: string;
+  review_reference: string;
+  authorization_status: string;
+  is_enabled: boolean;
+  disabled_reason: string | null;
+  registered: boolean;
+  synced: boolean;
+  runnable: boolean;
+  readiness_state: string;
+  blockers: { code: string; detail: string }[];
+  credentials: { required: string[]; configured: boolean | null };
+  requirements: Record<
+    "commercial_use" | "employer_permission" | "attribution" | "application_link",
+    Requirement
+  >;
+  structured_data_allowed: Known;
+  geography: string | null;
+  country_basis: string;
+  rate_limits: string | null;
+  min_run_interval_seconds: number | null;
+  evidence_required: string[];
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  latest_failure: string | null;
+  health_status: string | null;
+};
+
+export type ReadinessPage = {
+  total: number;
+  limit: number;
+  offset: number;
+  by_state: Record<string, number>;
+  items: ReadinessRow[];
+};
+
+type CountShare = { count: number; share: number | null };
+
+export type Distribution = {
+  values: {
+    value: string;
+    jobs: number;
+    source_declared: number;
+    rule_derived: number;
+    no_provenance: number;
+  }[];
+  unknown_jobs: number;
+};
+
+export type CoverageReport = {
+  generated_at: string;
+  scope: {
+    source_key: string | null;
+    include_closed: boolean;
+    excluded_listings: { fixture_source_listings: number; synthetic_job_listings: number };
+  };
+  measurable: boolean;
+  reason: string | null;
+  warnings?: string[];
+  totals: {
+    listings: number;
+    jobs: number;
+    sources: number;
+    jobs_with_multiple_listings: number;
+  } | null;
+  by_source:
+    | {
+        source_key: string;
+        listings: number;
+        jobs: number;
+        last_success_at: string | null;
+        has_successful_run: boolean;
+      }[]
+    | null;
+  countries: {
+    known: { country: string; jobs: number; listings: number }[];
+    unknown: { jobs: number; listings: number };
+    known_country_jobs_share: number | null;
+  } | null;
+  country_by_source: { source_key: string; country: string | null; listings: number }[] | null;
+  distributions: Record<"work_mode" | "job_function" | "employment_type", Distribution> | null;
+  freshness: {
+    published_at_jobs: Record<string, number>;
+    last_seen_listings: Record<string, number>;
+  } | null;
+  completeness:
+    | ({ source_key: string; listings: number } & Record<string, CountShare | number | string>)[]
+    | null;
+};
+
+export type QualityRow = {
+  source_key: string;
+  source_kind: string;
+  synthetic: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_problem_at: string | null;
+  runs: number;
+  succeeded: number;
+  partial: number;
+  failed: number;
+  running: number;
+  fetched: number;
+  accepted: number;
+  rejected: number;
+  duplicates_in_run: number;
+  merged_across_sources: number;
+  rejections_by_reason: Record<string, number>;
+  rejections_recorded: number;
+  rejection_reasons_complete: boolean;
+};
+
+export type QualityReport = {
+  generated_at: string;
+  window_days: number;
+  since: string;
+  include_synthetic: boolean;
+  sources: QualityRow[];
+};
+
+export type RunRow = {
+  id: string;
+  source_key: string;
+  status: string;
+  trigger: string;
+  started_at: string;
+  finished_at: string | null;
+  fetched_count: number;
+  accepted_count: number;
+  rejected_count: number;
+  inserted_count: number;
+  duplicate_count: number;
+  error_code: string | null;
+  error_summary: string | null;
+};

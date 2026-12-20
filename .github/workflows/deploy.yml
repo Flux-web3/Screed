@@ -1,0 +1,190 @@
+# Production deploy (Batch 10) - PREPARED, NEVER RUN.
+#
+# Manual only (workflow_dispatch); there is no push or schedule trigger. It does
+# nothing until the owner creates the GitHub environment "production" (with
+# required reviewers) and its secrets and variables - docs/PRODUCTION_LAUNCH.md.
+# Each step must pass before the next starts, in this order:
+#   1. the typed confirmation and the required configuration are present;
+#   2. the commit is on main and every required CI job passed on it;
+#   3. the database is reachable and its migration state is known;
+#   4. migrations are applied, naming the restore point taken beforehand;
+#   5. the API is deployed (Render deploy hook) and serves this commit;
+#   6. the website is deployed and serves this commit;
+#   7. post-deploy verification of both passes.
+# A failure stops the deploy; nothing is rolled back automatically. Rollback is
+# this workflow run with the previous commit: preflight then reports the schema
+# "ahead", migration is skipped and verification runs with --rollback.
+name: Deploy to production (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full 40-character commit SHA on main to deploy"
+        required: true
+      restore_point:
+        description: "Name of the Neon branch or snapshot taken for this deploy"
+        required: true
+      confirm:
+        description: 'Type exactly: deploy production'
+        required: true
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Gate, migrate, deploy and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    env:
+      COMMIT: ${{ inputs.commit }}
+      RESTORE_POINT: ${{ inputs.restore_point }}
+      CONFIRM: ${{ inputs.confirm }}
+      API_URL: ${{ vars.SCREED_API_URL }}
+      WEB_URL: ${{ vars.SCREED_WEB_URL }}
+      EXPECT_ADMIN_UI: ${{ vars.SCREED_ADMIN_UI_ENABLED }}
+    steps:
+      - name: Confirmation and configuration are present
+        env:
+          HAS_DB: ${{ secrets.DATABASE_DIRECT_URL != '' }}
+          HAS_API_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API != '' }}
+          HAS_WEB_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB != '' }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM" = "deploy production" ] || { echo "::error::confirmation text does not match"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full SHA"; exit 1; }
+          [ "${#RESTORE_POINT}" -ge 3 ] || { echo "::error::a restore point name is required"; exit 1; }
+          missing=()
+          [ "$HAS_DB" = "true" ] || missing+=(DATABASE_DIRECT_URL)
+          [ "$HAS_API_HOOK" = "true" ] || missing+=(RENDER_DEPLOY_HOOK_API)
+          [ "$HAS_WEB_HOOK" = "true" ] || missing+=(RENDER_DEPLOY_HOOK_WEB)
+          [[ "$API_URL" == https://* ]] || missing+=(vars.SCREED_API_URL)
+          [[ "$WEB_URL" == https://* ]] || missing+=(vars.SCREED_WEB_URL)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::production environment is not configured: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Commit is on main and every required CI job passed on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$REPO/compare/$COMMIT...main" --jq .status)
+          case "$status" in identical|ahead) ;; *) echo "::error::$COMMIT is not on main ($status)"; exit 1;; esac
+          runs=$(gh api "repos/$REPO/commits/$COMMIT/check-runs?per_page=100")
+          for job in "Foundation integrity" "API tests and PostgreSQL migration" \
+                     "Web app (website and Mini App)" \
+                     "Web + API + PostgreSQL integration (synthetic data)" \
+                     "Recovery drill (backup, restore, verify; synthetic data)"; do
+            conclusion=$(jq -r --arg n "$job" \
+              '[.check_runs[] | select(.name == $n)] | sort_by(.completed_at) | last | .conclusion // "missing"' <<<"$runs")
+            echo "$job: $conclusion"
+            [ "$conclusion" = "success" ] || { echo "::error::CI job '$job' is $conclusion on $COMMIT"; exit 1; }
+          done
+
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the API exactly as built for production
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+          python -m pip check
+
+      - name: Preflight (database reachable, migration state known)
+        id: preflight
+        working-directory: apps/api
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+        run: |
+          set +e
+          out=$(python -m screed_api.release preflight)
+          code=$?
+          set -e
+          echo "$out"
+          # 0 = at head, or ahead (a code rollback onto a newer additive schema);
+          # 2 = migrations pending; anything else stops the deploy.
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || exit 1
+          state=$(jq -r '.state' <<<"$out")
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
+      - name: Apply migrations (after the named restore point)
+        # Skipped only for a rollback: the schema is already newer than this
+        # commit and additive, so there is nothing to apply.
+        if: steps.preflight.outputs.state != 'ahead'
+        working-directory: apps/api
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+        run: python -m screed_api.release migrate --restore-point "$RESTORE_POINT"
+
+      - name: Deploy the API and wait until it serves this commit
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+        run: |
+          set -euo pipefail
+          # A Render deploy hook URL already carries ?key=...; ref pins the commit.
+          curl -fsS -X POST -o /dev/null "${HOOK}&ref=${COMMIT}"
+          for _ in $(seq 1 90); do
+            serving=$(curl -fsS --max-time 30 "$API_URL/health/live" | jq -r '.commit // ""' || true)
+            [ "$serving" = "$COMMIT" ] && { echo "API serves $COMMIT"; exit 0; }
+            sleep 20
+          done
+          echo "::error::the API did not start serving $COMMIT within 30 minutes"; exit 1
+
+      - name: Deploy the website and wait until it serves this commit
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+        run: |
+          set -euo pipefail
+          # A Render deploy hook URL already carries ?key=...; ref pins the commit.
+          curl -fsS -X POST -o /dev/null "${HOOK}&ref=${COMMIT}"
+          for _ in $(seq 1 90); do
+            serving=$(curl -fsS --max-time 30 "$WEB_URL/healthz" | jq -r '.commit // ""' || true)
+            [ "$serving" = "$COMMIT" ] && { echo "website serves $COMMIT"; exit 0; }
+            sleep 20
+          done
+          echo "::error::the website did not start serving $COMMIT within 30 minutes"; exit 1
+
+      - name: Post-deploy verification
+        working-directory: apps/api
+        env:
+          SCHEMA_STATE: ${{ steps.preflight.outputs.state }}
+        run: |
+          set -euo pipefail
+          extra=()
+          [ "$EXPECT_ADMIN_UI" = "true" ] && extra+=(--expect-admin-ui)
+          # A rollback onto a newer additive schema: readiness reports "ahead".
+          [ "$SCHEMA_STATE" = "ahead" ] && extra+=(--rollback)
+          python -m screed_api.release verify --api "$API_URL" --web "$WEB_URL" \
+            --expect-commit "$COMMIT" "${extra[@]}"
+
+      - name: What to do if this failed
+        if: failure()
+        run: |
+          {
+            echo "## Deploy failed - nothing was rolled back automatically"
+            echo "- Before migration: no production change was made."
+            echo "- After migration: the schema is additive; the previous release keeps working."
+            echo "- To roll back code, run this workflow with the previous commit."
+            echo "- Data restore from the named restore point is destructive and needs owner approval (docs/RECOVERY.md)."
+          } >> "$GITHUB_STEP_SUMMARY"

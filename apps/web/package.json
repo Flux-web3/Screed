@@ -1,0 +1,44 @@
+{
+  "name": "@screed/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SCREED website and Telegram Mini App (one Next.js app; talks only to the SCREED API).",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "api:types": "openapi-typescript openapi.json -o src/lib/api/schema.ts",
+    "api:types:check": "openapi-typescript openapi.json -o .api-schema-check.ts && node scripts/compare-files.mjs src/lib/api/schema.ts .api-schema-check.ts",
+    "e2e": "playwright test",
+    "test:integration": "playwright test -c playwright.integration.config.ts"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -5,11 +5,68 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
+## Implemented schema (Alembic head: `0008_shared_rate_limits`)
+
+| Revision | Tables / changes |
+|---|---|
+| `0001_initial_schema` (Build 1) | `companies`, `sources`, `source_runs`, `jobs`, `job_sources` with constraints and indexes. |
+| `0002_ingestion_framework` (Build 2, additive) | `sources`: `source_kind`, `authorization_status`, `policy` (JSONB), `sync_state` (JSONB), `health_status`, `consecutive_failures`, `last_run_started_at`, `last_success_at`, `last_failure_at`, `last_error_summary`. `source_runs`: `trigger`, `heartbeat_at`, `error_code`, `last_cursor`, counters (`inserted`, `updated`, `unchanged`, `merged`, `duplicate`, `pages_fetched`, `retry`, `rate_limit_wait_ms`), partial unique index `uq_source_runs_one_running_per_source`. New `source_run_rejections`. `jobs.primary_source_id` + `ix_jobs_canonical_url`. `job_sources`: `url_is_job_specific`, `last_source_run_id`, `source_metadata` (JSONB), `raw_payload` (JSONB, only when source policy permits), `updated_at`, `ix_job_sources_canonical_url`. |
+| `0003_intelligence_search_worker` (Batch 2, additive) | `jobs`: lifecycle (`listed_at` NOT NULL, `closes_at`, `closed_reason` ∈ expired/delisted/unverified, `status_changed_at`), `is_synthetic`, enrichment (`job_function`, JSON `skills`, `responsibilities`, `required_qualifications`, `preferred_qualifications`, `quality_flags`, `field_provenance`, `quality_score` 0–100, `classifier_version`), `salary_annual_min/max` NUMERIC(16,2), generated `search_vector` tsvector. Indexes: `ix_jobs_status_listed_at (status, listed_at, id)`, `job_function`, `seniority`, `(salary_currency, salary_annual_max)`, `closes_at`, `classifier_version`, GIN `skills`, GIN `search_vector`, trigram GIN `location_text` (`pg_trgm` extension). `job_sources.missing_since`; `source_runs.missing_count`. New tables `scheduled_tasks`, `task_runs`, `worker_heartbeats`. Backfill: `listed_at = coalesce(published_at, first_seen_at)`; `is_synthetic` from the primary source's kind. |
+| `0004_accounts_prefs_matching` (Batch 3, additive) | `jobs.content_changed_at` (NOT NULL, backfilled from `updated_at`, indexed): bumped only by material content, enrichment or status changes. New tables: `users` (status), `user_identities` (unique `(provider, provider_subject)`; partial unique one identity per provider per user except `oauth`), `user_credentials` (PK `user_id`; Argon2id hash, failure counter, lock), `auth_sessions` (unique `token_hash`, expiry, revocation), `auth_tokens` (one-time verification/reset digests), `security_audit_events` (`user_id` ON DELETE SET NULL), `user_profiles` (PK `user_id`), `preference_profiles` (JSONB `criteria`/`notifications`, `version`, `fingerprint`, matching watermarks; unique `(user_id, name)`, partial unique one default per user), `saved_jobs` (unique `(user_id, job_id)`, soft unsave, partial index on active saves; `job_id` ON DELETE RESTRICT), `job_matches` (unique `(preference_id, job_id)`, score 0–100 check, category check, `model_version`, `preference_fingerprint`, `job_version`, JSONB explanation, `previous_score`/`score_changed_at`; index `(preference_id, score, job_id)`). All user-owned tables cascade from `users`. |
+| `0005_notifications_telegram` (Batch 4, additive) | `jobs.reopened_at` (set by ingestion when a closed job is listed again). New tables: `user_notification_settings` (PK `user_id`; `enabled`, `paused_until`, nullable overrides `frequency`/`min_score`/`max_per_day`/`quiet_hours_start`/`quiet_hours_end`/`timezone`, generation watermark `generated_through`, `version`), `notification_channels` (channel, `identity_id` ON DELETE SET NULL, `address` = Telegram chat id, status active/blocked/revoked; partial unique: one active channel per user and channel, one active user per address), `telegram_link_challenges` (unique `code_hash` SHA-256, status, expiry, failed attempts), `notifications` (user, job, profile, match, channel, kind, `episode_key`, JSONB `eligibility`, score, template version, status, timestamps, attempts, lease, provider message id, sanitized error, `read_at`; unique `(user_id, job_id, episode_key)`; partial index on due rows; checks for status, kind, score, lease while processing and `sent_at` when sent), `notification_transitions` (append-only status log), `telegram_updates` (processed `update_id`s). Data: profile `notifications` documents converted to `{include_in_alerts, min_score, job_functions}`; the downgrade restores the Batch 3 shape with alerts off and drops the Batch 4 tables (verified in CI). |
+| `0006_job_update_alerts` (Batch 4 follow-up, additive) | `notifications.job_facts` (JSONB, nullable: the material facts shown to the user, captured at claim; NULL for older rows), kind check now allows `job_updated`, partial unique index `uq_notifications_one_inflight_update` on `(user_id, job_id)` for queued/processing `job_updated` rows. Existing notifications are untouched; the downgrade deletes only `job_updated` rows (verified in CI, `scripts/migration_probe_0006.py`). |
+| `0007_source_kill_switch` (Batch 6, additive) | `sources.disabled_reason` (TEXT, nullable, check `ck_sources_disabled_reason_length` ≤ 500 characters) and `sources.enabled_changed_at` (timestamptz, nullable): why and when an operator last switched a source. Existing rows keep their `is_enabled` value and get NULLs (no invented reason). The downgrade drops both columns and keeps every source row (verified in CI, `scripts/migration_probe_0007.py`). |
+| `0008_shared_rate_limits` (Batch 7, additive) | New table `rate_limit_counters`. Columns: `key_hash` (64-char HMAC-SHA-256, primary key), `scope`, `period_seconds`, `window_start`, `current_count`, `previous_count`, `expires_at`. Checks `ck_rate_limit_counters_nonnegative_counts` and `ck_rate_limit_counters_positive_period`; index `ix_rate_limit_counters_expires_at` for pruning. Holds shared rate-limit state across API instances (D-047). No raw IP addresses or emails, only keyed hashes. Rows expire after two windows and are pruned by the worker. Existing data is untouched; the downgrade drops only this table (verified in CI, `scripts/migration_probe_0008.py`). |
+
+Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
+
+Downgrading 0003 drops its columns, indexes and tables but deliberately leaves the `pg_trgm` extension installed (other objects may depend on it).
+
+### Migration-only objects
+`jobs.search_vector` (a `GENERATED ALWAYS … STORED` column) and the two expression/operator-class indexes `ix_jobs_search_vector` and `ix_jobs_location_text_trgm` exist only in the migration. They are listed in `screed_api.db.search` (`MIGRATION_ONLY_COLUMNS`, `MIGRATION_ONLY_INDEXES`) and excluded from autogenerate through `include_object`, so `alembic check` stays meaningful for everything else. Queries reference the vector through `JOBS_SEARCH_VECTOR`. The text-search configuration is fixed to `english`; changing it requires a new migration that recreates the column.
+
+### Search query pattern
+- Filters always start from `status = 'open'` (plus `possibly_stale` on request) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
+- Default ordering `listed_at DESC, id DESC` uses keyset pagination (cursor = last row's `(listed_at, id)`), which stays constant-cost at any depth.
+- `relevance` (`ts_rank_cd`) and `salary` orderings use bounded offsets (max 1000) because their keys are not stable keyset columns.
+- Salary filters and ordering compare `coalesce(salary_annual_max, salary_annual_min)` **within one currency**. Annualization multipliers: year 1, month 12, week 52, day 260, hour 2080. There is no currency conversion; jobs without a published salary never match a salary filter.
+- Only the list columns needed for a result card are selected.
+- Each API request sets `statement_timeout` transaction-locally.
+
+### Account and matching query patterns (Batch 3)
+- Session lookup is one indexed query on `auth_sessions.token_hash` joined to `users`; `last_used_at` is written at most every 5 minutes per session.
+- Saved jobs and recommendations use keyset pagination (`(saved_at, id)`, `(score, job_id)` / `(first_matched_at, job_id)`) joined to `jobs`/`companies` for card columns in a single query (no N+1).
+- Recalculation reads candidates in one query (open/possibly-stale jobs listed within `MATCH_CANDIDATE_WINDOW_DAYS`, at most `MATCH_MAX_CANDIDATES`), scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
+- Downgrading 0004 drops all account tables (account data is lost by design) and `jobs.content_changed_at`; catalogue data is preserved (verified in CI).
+
+### Notification query patterns (Batch 4)
+- Update alerts (D-033): per user batch, a second statement takes each user's latest `sent` notification per job within `NOTIFY_UPDATE_LOOKBACK_DAYS` (30, via `ix_notifications_user_sent`), keeps jobs whose `content_changed_at` is newer, applies the same eligibility with a current match, and excludes pairs with an in-flight notification or a sent update inside the cooldown; Python then compares the stored facts snapshot with the job's present facts. Concurrent inserts are made no-ops by `uq_notifications_one_inflight_update`.
+- Generation selects eligible users in keyset batches (`user_notification_settings.user_id`), then one SQL statement per batch joins `job_matches`, `preference_profiles`, `jobs` and `job_sources` with every eligibility rule, picks the best match per (user, job) with `DISTINCT ON`, and inserts with `INSERT … ON CONFLICT DO NOTHING`. Only matches computed (or jobs reopened) after the user's watermark, minus one hour, are read.
+- Delivery claims due rows through the partial index `ix_notifications_due` with `FOR UPDATE SKIP LOCKED` (50 per batch), loads their users, settings, channels and jobs in one query each, and commits before any network call. Outcomes are written one message at a time in short transactions.
+- The rolling daily cap counts `sent` rows in the last 24 h via `ix_notifications_user_sent`.
+- Retention (hourly maintenance): `telegram_updates` 7 days, link challenges 30 days after expiry, transitions 90 days, finished notifications `NOTIFY_HISTORY_RETENTION_DAYS` (180).
+- Neon: generation and delivery are only scheduled when a bot token is configured; maintenance runs hourly.
+
+### Worker state
+Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A failed or interrupted upgrade leaves the previous revision intact, and concurrent upgrades are serialised. Upgrades from every earlier revision are tested to converge on the fresh-install schema, and downgrades of 0007 and 0008 drop only what they added, with its data (Batch 8; `docs/RECOVERY.md`).
+
+`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. `worker_heartbeats` of workers silent for the same period are pruned too (Batch 8). Catalogue rows (jobs, listings, companies, source runs) are never pruned. The full retention classification and the backup and restore tooling are in `docs/RECOVERY.md`.
+
+### Ingestion write pattern
+- Per page: fetch with no connection checked out → validate in memory → one transaction with a constant number of statements (company upsert + lookup, listing lookup, cross-source lookup, one batched `INSERT` per table, batched `UPDATE`s, run counters).
+- Job IDs are generated client-side (UUIDv4) so job inserts are a single batched statement.
+- Run exclusivity uses the partial unique index rather than session advisory locks, which are unsafe behind Neon's transaction-mode PgBouncer.
+- `updated_at` is set explicitly by ingestion writes (core-level bulk statements bypass ORM `onupdate`).
+- Enrichment runs in memory before the write; its columns are part of the same batched statements. Changing `CLASSIFIER_VERSION` changes the content fingerprint, so the first run after an upgrade reports existing jobs as `updated` once.
+- Successful full-snapshot runs mark absent listings `missing_since` in one set-based `UPDATE`.
+
 ## Proposed entities
 | Entity | Purpose |
 |---|---|
-| users | Internal user identity and auth-provider mapping |
-| user_preferences | Candidate and notification preferences |
+| source_run_rejections | Bounded sample of rejected candidates with reason codes (implemented) |
+| users, user_identities, user_credentials, auth_sessions, auth_tokens, security_audit_events | Accounts, identities, sessions and audit trail (implemented, Batch 3) |
+| user_profiles, preference_profiles | Profile and preference profiles incl. stored notification settings (implemented, Batch 3) |
+| job_matches | Stored, versioned match results (implemented, Batch 3) |
 | companies | Normalized employer identity |
 | sources | Registered job providers/connectors |
 | source_runs | Connector execution history and counts |
@@ -17,7 +74,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | job_sources | Original source records and provenance |
 | job_history | Material changes to a job |
 | saved_searches | User-owned search and alert rules |
-| saved_jobs | User bookmarks |
+| saved_jobs | User bookmarks (implemented, Batch 3) |
 | applications | User-managed application pipeline |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |
@@ -32,7 +89,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 - Store raw source payloads only when source terms and retention policy permit.
 - Add a unique constraint for a stable source ID within a source.
 - Add a unique constraint on user_id + job_id for saved jobs.
-- Use migrations checked into database/migrations/.
+- Use Alembic migrations checked into `apps/api/migrations/versions/` (`database/migrations/` holds only notes).
 
 ## Multi-tenant authorization
 Every user-owned row must be scoped to the authenticated principal. A user must never read or mutate another user's preferences, searches, saved jobs or application records. Test both allowed and denied paths. Never expose privileged database credentials to the browser.

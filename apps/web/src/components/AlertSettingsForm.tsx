@@ -1,0 +1,215 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useState, type FormEvent } from "react";
+
+import type { AlertSettingsOut } from "@/lib/api/types";
+import { api, errorMessage } from "@/lib/client";
+import { formatDateTime } from "@/lib/format";
+
+import { Status } from "./States";
+
+export function AlertSettingsForm({
+  settings,
+  telegramLinked,
+}: {
+  settings: AlertSettingsOut;
+  telegramLinked: boolean;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const zones = useMemo(() => {
+    try {
+      return Intl.supportedValuesOf("timeZone");
+    } catch {
+      return [] as string[];
+    }
+  }, []);
+  const paused = settings.paused_until && new Date(settings.paused_until) > new Date();
+
+  const run = async (work: () => Promise<unknown>, success: string) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await work();
+      setMessage({ text: success, tone: "success" });
+      router.refresh();
+    } catch (caught) {
+      setMessage({ text: errorMessage(caught), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const quietStart = String(data.get("quiet_hours_start") || "");
+    const quietEnd = String(data.get("quiet_hours_end") || "");
+    if (Boolean(quietStart) !== Boolean(quietEnd)) {
+      setMessage({
+        text: "Set both a start and an end for quiet hours, or neither.",
+        tone: "error",
+      });
+      return;
+    }
+    const body = {
+      enabled: data.get("enabled") === "on",
+      frequency: String(data.get("frequency")),
+      min_score: Number(data.get("min_score")),
+      max_per_day: Number(data.get("max_per_day")),
+      timezone: String(data.get("timezone") || "") || null,
+      quiet_hours_start: quietStart || null,
+      quiet_hours_end: quietEnd || null,
+    };
+    void run(
+      () => api("me/notifications/settings", { method: "PATCH", body }),
+      "Alert settings saved.",
+    );
+  };
+
+  return (
+    <div className="stack">
+      <Status message={message?.text ?? null} tone={message?.tone} />
+      {!telegramLinked ? (
+        <p className="notice notice--warning">
+          Alerts are delivered on Telegram. <a href="/telegram">Link your Telegram account</a>{" "}
+          before turning them on.
+        </p>
+      ) : null}
+      <form className="card" onSubmit={onSubmit} aria-labelledby="alerts-title">
+        <h2 id="alerts-title">Alert settings</h2>
+        <label className="checks" style={{ marginBottom: 16 }}>
+          <input type="checkbox" name="enabled" defaultChecked={settings.enabled} />
+          Send me job alerts on Telegram
+        </label>
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="frequency">How often</label>
+            <select id="frequency" name="frequency" defaultValue={settings.frequency}>
+              <option value="immediate">As soon as a match appears</option>
+              <option value="daily">Daily digest at {settings.digest_time}</option>
+              <option value="weekly">Weekly digest (Mondays at {settings.digest_time})</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="min_score">Minimum match score</label>
+            <input
+              id="min_score"
+              name="min_score"
+              type="number"
+              min={0}
+              max={100}
+              required
+              defaultValue={settings.min_score}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="max_per_day">At most per 24 hours</label>
+            <input
+              id="max_per_day"
+              name="max_per_day"
+              type="number"
+              min={1}
+              max={100}
+              required
+              defaultValue={settings.max_per_day}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="timezone">Time zone</label>
+            <input
+              id="timezone"
+              name="timezone"
+              type="text"
+              list="timezones"
+              defaultValue={settings.timezone}
+              aria-describedby="tz-hint"
+            />
+            <datalist id="timezones">
+              {zones.map((zone) => (
+                <option key={zone} value={zone} />
+              ))}
+            </datalist>
+            <span id="tz-hint" className="hint">
+              For example Africa/Lagos. Leave empty for UTC.
+            </span>
+          </div>
+        </div>
+        <fieldset>
+          <legend>Quiet hours (optional)</legend>
+          <div className="row">
+            <label htmlFor="quiet_hours_start">From</label>
+            <input
+              id="quiet_hours_start"
+              name="quiet_hours_start"
+              type="time"
+              defaultValue={settings.quiet_hours_start ?? ""}
+              style={{ maxWidth: 160 }}
+            />
+            <label htmlFor="quiet_hours_end">to</label>
+            <input
+              id="quiet_hours_end"
+              name="quiet_hours_end"
+              type="time"
+              defaultValue={settings.quiet_hours_end ?? ""}
+              style={{ maxWidth: 160 }}
+            />
+          </div>
+        </fieldset>
+        <button type="submit" className="button" disabled={busy}>
+          {busy ? "Saving…" : "Save alert settings"}
+        </button>
+      </form>
+
+      <section className="card" aria-labelledby="pause-title">
+        <h2 id="pause-title">Pause</h2>
+        {paused ? (
+          <>
+            <p>Alerts are paused until {formatDateTime(settings.paused_until)}.</p>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                run(() => api("me/notifications/resume", { method: "POST" }), "Alerts resumed.")
+              }
+            >
+              Resume alerts now
+            </button>
+          </>
+        ) : (
+          <div className="row">
+            {[
+              ["1 day", 1],
+              ["1 week", 7],
+              ["30 days", 30],
+            ].map(([text, days]) => (
+              <button
+                key={text as string}
+                type="button"
+                className="button button--secondary"
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () =>
+                      api("me/notifications/pause", {
+                        method: "POST",
+                        body: {
+                          until: new Date(Date.now() + (days as number) * 86_400_000).toISOString(),
+                        },
+                      }),
+                    `Alerts paused for ${text}.`,
+                  )
+                }
+              >
+                Pause for {text}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

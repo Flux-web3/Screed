@@ -1,0 +1,205 @@
+"""Shared helpers for live connectors.
+
+Every helper maps an explicit source value or returns ``None``: nothing here
+guesses a fact the source did not state.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from html.parser import HTMLParser
+from typing import Any
+
+import httpx
+
+from screed_api.config import Settings
+from screed_api.ingestion.contracts import (
+    CandidateRejected,
+    ConnectorError,
+    RejectionReason,
+    WorkMode,
+)
+from screed_api.ingestion.http import HttpJsonClient
+
+ClientFactory = Callable[[], HttpJsonClient]
+
+_BLOCK_TAGS = frozenset(
+    {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
+)
+_SKIP_TAGS = frozenset({"script", "style", "noscript", "template"})
+_SPACES = re.compile(r"[ \t\r\f\v]+")
+_BLANK_LINES = re.compile(r"\n\s*\n+")
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+        elif tag == "li":
+            self.parts.append("\n• ")
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip = max(0, self._skip - 1)
+        elif tag in _BLOCK_TAGS and tag != "li":
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
+    """Plain text from source HTML (scripts/styles dropped, block structure kept).
+
+    ``unescape_first`` handles providers that HTML-escape their HTML (Greenhouse).
+    The result is stored and rendered as text, never as HTML.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    source = html.unescape(value) if unescape_first else value
+    parser = _TextExtractor()
+    parser.feed(source)
+    parser.close()
+    lines = [_SPACES.sub(" ", line).strip() for line in "".join(parser.parts).split("\n")]
+    text = _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
+    return text[:100_000] or None
+
+
+def single_line(value: Any, limit: int = 300) -> str | None:
+    text = html_to_text(value)
+    if text is None:
+        return None
+    return " ".join(text.split())[:limit] or None
+
+
+_REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+_HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
+
+
+def work_mode_from_label(label: str | None) -> WorkMode | None:
+    """Work mode only when a location label says so explicitly.
+
+    "Remote" or "Hybrid" as a whole word in the provider's own location label is
+    the employer's statement; anything else (a city name) stays unknown rather
+    than being assumed on-site.
+    """
+    if not label:
+        return None
+    if _HYBRID.search(label):
+        return WorkMode.HYBRID
+    if _REMOTE.search(label):
+        return WorkMode.REMOTE
+    return None
+
+
+_EMPLOYMENT = {
+    "full-time": "full_time",
+    "full time": "full_time",
+    "fulltime": "full_time",
+    "full_time": "full_time",
+    "permanent full-time": "full_time",
+    "part-time": "part_time",
+    "part time": "part_time",
+    "part_time": "part_time",
+    "contract": "contract",
+    "contractor": "contract",
+    "fixed-term contract": "contract",
+    "temporary": "temporary",
+    "temp": "temporary",
+    "internship": "internship",
+    "intern": "internship",
+    "freelance": "freelance",
+    "freelancer": "freelance",
+}
+
+
+def employment_type(label: Any) -> str | None:
+    """Map a provider's employment label; unknown labels stay unmapped."""
+    if not isinstance(label, str):
+        return None
+    return _EMPLOYMENT.get(" ".join(label.casefold().split()))
+
+
+def parse_timestamp(value: Any, *, field_name: str) -> datetime | None:
+    """ISO-8601 with an explicit offset (naive timestamps are rejected)."""
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        raise CandidateRejected(RejectionReason.INVALID_DATE, f"{field_name} is not a string")
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise CandidateRejected(
+            RejectionReason.INVALID_DATE, f"{field_name} is not ISO-8601"
+        ) from None
+    if moment.tzinfo is None:
+        raise CandidateRejected(RejectionReason.INVALID_DATE, f"{field_name} has no time zone")
+    return moment.astimezone(UTC)
+
+
+def amount(value: Any, *, field_name: str) -> Decimal | None:
+    """A non-negative salary amount, or None when absent."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise CandidateRejected(RejectionReason.INVALID_SALARY, f"{field_name} is not a number")
+    try:
+        number = Decimal(str(value).replace(",", "").strip())
+    except InvalidOperation:
+        raise CandidateRejected(
+            RejectionReason.INVALID_SALARY, f"{field_name} is not a number"
+        ) from None
+    if not number.is_finite() or number < 0:
+        raise CandidateRejected(RejectionReason.INVALID_SALARY, f"{field_name} is invalid")
+    if number == 0:
+        return None  # providers use 0 for "not disclosed"
+    return number.quantize(Decimal("0.01"))
+
+
+def require_dict(payload: Any, what: str) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ConnectorError("invalid_response", f"{what} is not a JSON object", retryable=False)
+    return payload
+
+
+def require_list(value: Any, what: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ConnectorError("invalid_response", f"{what} is not a JSON array", retryable=False)
+    return value
+
+
+def default_client_factory(
+    settings: Settings,
+    allowed_hosts: frozenset[str],
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> ClientFactory:
+    def factory() -> HttpJsonClient:
+        return HttpJsonClient(
+            timeout_seconds=settings.ingestion_http_timeout_seconds,
+            max_response_bytes=settings.ingestion_http_max_response_bytes,
+            transport=transport,
+            allowed_hosts=allowed_hosts,
+        )
+
+    return factory
+
+
+def provenance(**fields: str) -> dict[str, str]:
+    """Field-level provenance: SCREED field → provider field it came from."""
+    return dict(sorted(fields.items()))

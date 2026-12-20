@@ -1,0 +1,103 @@
+"""Shared fixtures.
+
+PostgreSQL integration tests use ``DATABASE_URL`` (CI provides a disposable
+PostgreSQL 16 service). They migrate the database to head via Alembic and
+truncate catalogue and account tables between tests. When no PostgreSQL URL is configured
+they are skipped locally — unless ``SCREED_REQUIRE_POSTGRES_TESTS=1`` (set in
+CI), in which case a missing database is a test failure, not a skip.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
+
+from screed_api.db.session import build_engine, normalize_postgres_url
+from screed_api.observability import response_stats
+
+API_ROOT = Path(__file__).resolve().parents[1]
+CATALOGUE_TABLES = (
+    # Notifications (Batch 4) and personal data (Batch 3) first: saved_jobs
+    # references jobs with RESTRICT.
+    "notification_transitions",
+    "notifications",
+    "notification_channels",
+    "telegram_link_challenges",
+    "user_notification_settings",
+    "telegram_updates",
+    "job_matches",
+    "saved_jobs",
+    "preference_profiles",
+    "user_profiles",
+    "security_audit_events",
+    "auth_tokens",
+    "auth_sessions",
+    "user_credentials",
+    "user_identities",
+    "users",
+    "source_run_rejections",
+    "job_sources",
+    "jobs",
+    "companies",
+    "source_runs",
+    "sources",
+    "task_runs",
+    "scheduled_tasks",
+    "worker_heartbeats",
+    "rate_limit_counters",
+)
+
+
+def _postgres_url() -> str | None:
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if not url:
+        return None
+    normalized = normalize_postgres_url(url)
+    if make_url(normalized).get_backend_name() != "postgresql":
+        return None
+    return normalized
+
+
+@pytest.fixture(scope="session")
+def pg_engine() -> Iterator[Engine]:
+    url = _postgres_url()
+    if url is None:
+        message = "PostgreSQL integration tests need DATABASE_URL pointing at PostgreSQL"
+        if os.environ.get("SCREED_REQUIRE_POSTGRES_TESTS") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config(str(API_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(API_ROOT / "migrations"))
+    command.upgrade(config, "head")
+
+    engine = build_engine(url, pool_size=2, max_overflow=0)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def pg_session_factory(pg_engine: Engine) -> Iterator[sessionmaker[Session]]:
+    with pg_engine.begin() as connection:
+        connection.execute(text(f"TRUNCATE {', '.join(CATALOGUE_TABLES)} CASCADE"))
+    yield sessionmaker(bind=pg_engine, autoflush=False, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_response_stats() -> Iterator[None]:
+    """The API's 5xx counter is process-wide (Batch 10). Start each test from
+    zero so one test's server errors never change another's health status."""
+    response_stats.reset()
+    yield
+    response_stats.reset()

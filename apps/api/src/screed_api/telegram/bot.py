@@ -1,0 +1,638 @@
+"""Telegram bot conversation logic.
+
+``handle_update`` runs inside the webhook's database transaction and returns
+the replies to send *after* commit; it never calls Telegram itself and never
+runs matching or ingestion. Identity comes only from the update's ``from.id``,
+which is trusted because the webhook verified Telegram's secret token.
+
+Discovery reuses stored matches (``current_match_condition``) and the matching
+engine's own explanation; settings changes go through
+``notifications.service`` with the same validation as the HTTP API.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from screed_api.config import Settings
+from screed_api.matching.engine import evaluate
+from screed_api.matching.service import current_match_condition, facts_for_job
+from screed_api.models import (
+    Job,
+    JobMatch,
+    Notification,
+    PreferenceProfile,
+    SavedJob,
+    User,
+)
+from screed_api.notifications import schedule, service
+from screed_api.notifications.cards import load_cards
+from screed_api.notifications.render import esc, explanation_text, job_detail, salary_text
+from screed_api.preferences import AlertSettingsUpdate, load_criteria
+
+LIST_LIMIT = 5
+HIGH_MATCH_SCORE = 80
+DEFAULT_PAUSE = timedelta(days=7)
+_DURATION = re.compile(r"^(\d{1,3})([hd])$")
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+HELP = (
+    "<b>SCREED bot</b>\n"
+    "/recommendations — latest matches\n"
+    "/top — your highest matches\n"
+    "/saved — saved jobs\n"
+    "/settings — account and alert settings\n"
+    "/alerts on|off — job alerts\n"
+    "/pause [12h|3d] · /resume\n"
+    "/minscore 0-100\n"
+    "/frequency immediate|daily|weekly\n"
+    "/quiet 22:00-07:00 | off\n"
+    "/timezone Europe/Berlin\n"
+    "/history — recent alerts\n"
+    "/unlink — disconnect this Telegram account"
+)
+
+
+@dataclass
+class Reply:
+    chat_id: int
+    text: str
+    reply_markup: dict[str, Any] | None = None
+
+
+@dataclass
+class CallbackAnswer:
+    callback_query_id: str
+    text: str | None = None
+
+
+@dataclass
+class BotResult:
+    kind: str
+    telegram_user_id: int | None = None
+    outcome: str = "ignored"
+    actions: list[Reply | CallbackAnswer] = field(default_factory=list)
+
+
+class _Ctx:
+    def __init__(
+        self, session: Session, settings: Settings, now: datetime, chat_id: int, user: User | None
+    ) -> None:
+        self.session, self.settings, self.now, self.chat_id, self.user = (
+            session,
+            settings,
+            now,
+            chat_id,
+            user,
+        )
+        self.actions: list[Reply | CallbackAnswer] = []
+
+    def say(self, text: str, markup: dict[str, Any] | None = None) -> None:
+        self.actions.append(Reply(self.chat_id, text, markup))
+
+
+def _link_hint(settings: Settings) -> str:
+    where = (
+        f' at <a href="{esc(settings.public_web_url)}">SCREED</a>'
+        if settings.public_web_url
+        else " in SCREED"
+    )
+    return (
+        f"Open your account settings{where}, choose <b>Connect Telegram</b>, and follow the link. "
+        "Links expire after a few minutes and work once."
+    )
+
+
+def handle_update(
+    session: Session, settings: Settings, update: dict[str, Any], now: datetime
+) -> BotResult:
+    if isinstance(update.get("message"), dict):
+        return _on_message(session, settings, update["message"], now)
+    if isinstance(update.get("callback_query"), dict):
+        return _on_callback(session, settings, update["callback_query"], now)
+    return BotResult(kind="other")
+
+
+def _sender(payload: dict[str, Any]) -> tuple[int | None, str | None, bool]:
+    sender = payload.get("from") or {}
+    user_id = sender.get("id")
+    if not isinstance(user_id, int):
+        return None, None, False
+    username = sender.get("username")
+    return user_id, username if isinstance(username, str) else None, bool(sender.get("is_bot"))
+
+
+def _active_user(session: Session, telegram_user_id: int) -> User | None:
+    user = service.user_for_telegram(session, telegram_user_id)
+    return user if user is not None and user.status == "active" else None
+
+
+# --- messages ---------------------------------------------------------------------------
+
+
+def _on_message(
+    session: Session, settings: Settings, message: dict[str, Any], now: datetime
+) -> BotResult:
+    tg_user, username, is_bot = _sender(message)
+    chat = message.get("chat") or {}
+    chat_id, chat_type = chat.get("id"), chat.get("type")
+    text = message.get("text")
+    result = BotResult(kind="message", telegram_user_id=tg_user)
+    if tg_user is None or is_bot or not isinstance(chat_id, int) or not isinstance(text, str):
+        return result
+    command, _, argument = text.strip().partition(" ")
+    command = command.split("@", 1)[0].lower()
+    argument = argument.strip()
+
+    if chat_type != "private":
+        if command == "/start" and argument:
+            # Counted as a failed attempt: link codes must be used in a private chat.
+            service.consume_link(
+                session,
+                settings,
+                code=argument,
+                telegram_user_id=tg_user,
+                chat_id=chat_id,
+                chat_type=str(chat_type),
+                username=username,
+                now=now,
+            )
+            result.actions.append(
+                Reply(chat_id, "For your privacy, link SCREED in a private chat with this bot.")
+            )
+            result.outcome = "link_refused_not_private"
+        return result
+
+    user = _active_user(session, tg_user)
+    ctx = _Ctx(session, settings, now, chat_id, user)
+    if user is not None and service.reactivate_channel(
+        session, user_id=user.id, chat_id=str(chat_id), now=now
+    ):
+        ctx.say("Welcome back — alert delivery to this chat is active again.")
+
+    if command == "/start":
+        result.outcome = _start(ctx, argument, tg_user, username)
+    elif command == "/help":
+        ctx.say(HELP)
+        result.outcome = "help"
+    elif user is None:
+        ctx.say("This Telegram account is not linked to SCREED yet.\n\n" + _link_hint(settings))
+        result.outcome = "not_linked"
+    else:
+        handler = COMMANDS.get(command)
+        if handler is None:
+            ctx.say("Unknown command. Send /help for the list.")
+            result.outcome = "unknown_command"
+        else:
+            handler(ctx, argument)
+            result.outcome = command.lstrip("/")
+    result.actions = ctx.actions
+    return result
+
+
+LINK_MESSAGES = {
+    "invalid": "This link is not valid. Create a new one from your SCREED account settings.",
+    "used": "This link was already used or replaced. Create a new one from your SCREED account settings.",
+    "expired": "This link has expired. Create a new one from your SCREED account settings.",
+    "linked_elsewhere": "This Telegram account is already linked to a different SCREED account. Unlink it there first.",
+    "account_has_other": "That SCREED account is already linked to a different Telegram account.",
+    "account_inactive": "That SCREED account is not active.",
+    "not_private": "For your privacy, link SCREED in a private chat with this bot.",
+}
+
+
+def _start(ctx: _Ctx, code: str, tg_user: int, username: str | None) -> str:
+    if code:
+        outcome = service.consume_link(
+            ctx.session,
+            ctx.settings,
+            code=code,
+            telegram_user_id=tg_user,
+            chat_id=ctx.chat_id,
+            chat_type="private",
+            username=username,
+            now=ctx.now,
+        )
+        if not outcome.ok:
+            ctx.say(LINK_MESSAGES.get(outcome.reason, LINK_MESSAGES["invalid"]))
+            return f"link_{outcome.reason}"
+        ctx.user = ctx.session.get(User, outcome.user_id)
+        eff = schedule.effective(service.settings_row(ctx.session, outcome.user_id), ctx.settings)
+        lines = ["✅ <b>Your SCREED account is linked.</b>"]
+        if eff.enabled:
+            lines.append("Job alerts will arrive here.")
+        else:
+            lines.append("Job alerts are off. Send /alerts on to receive matching jobs here.")
+        lines.append("Send /help for everything this bot can do.")
+        ctx.say("\n".join(lines))
+        return "linked" if outcome.reason == "linked" else "link_already_linked"
+    if ctx.user is not None:
+        ctx.say(
+            "👋 Welcome back to SCREED.\n\n" + _settings_text(ctx) + "\n\nSend /help for commands."
+        )
+        return "start_linked"
+    ctx.say(
+        "👋 <b>Welcome to SCREED</b> — job matches from your SCREED preferences, delivered here.\n\n"
+        + _link_hint(ctx.settings)
+    )
+    return "start_unlinked"
+
+
+def _settings_text(ctx: _Ctx) -> str:
+    assert ctx.user is not None
+    eff = schedule.effective(service.settings_row(ctx.session, ctx.user.id), ctx.settings)
+    profiles = ctx.session.scalars(
+        select(PreferenceProfile.name).where(
+            PreferenceProfile.user_id == ctx.user.id, PreferenceProfile.is_active.is_(True)
+        )
+    ).all()
+    quiet = (
+        f"{eff.quiet_start.strftime('%H:%M')}–{eff.quiet_end.strftime('%H:%M')}"
+        if eff.quiet_start and eff.quiet_end
+        else "off"
+    )
+    lines = [
+        "<b>Account</b>: linked ✅",
+        f"<b>Alerts</b>: {'on' if eff.enabled else 'off'}"
+        + (
+            f" (paused until {eff.paused_until.astimezone(eff.tz).strftime('%d %b %H:%M')})"
+            if eff.is_paused(ctx.now) and eff.paused_until
+            else ""
+        ),
+        f"<b>Frequency</b>: {eff.frequency}",
+        f"<b>Minimum score</b>: {eff.min_score}",
+        f"<b>Max per day</b>: {eff.max_per_day}",
+        f"<b>Quiet hours</b>: {quiet}",
+        f"<b>Time zone</b>: {esc(eff.timezone)}",
+        f"<b>Active preference profiles</b>: {esc(', '.join(profiles)) if profiles else 'none — create one in SCREED'}",
+    ]
+    return "\n".join(lines)
+
+
+def _cmd_settings(ctx: _Ctx, _: str) -> None:
+    ctx.say(_settings_text(ctx))
+
+
+def _apply(ctx: _Ctx, **values: Any) -> bool:
+    assert ctx.user is not None
+    try:
+        update_ = AlertSettingsUpdate(**values)
+    except ValidationError as error:
+        first = error.errors()[0]
+        ctx.say(f"⚠️ {esc(first.get('msg', 'Invalid value'))}")
+        return False
+    service.update_alert_settings(
+        ctx.session, ctx.settings, user_id=ctx.user.id, update_=update_, now=ctx.now
+    )
+    return True
+
+
+def _cmd_alerts(ctx: _Ctx, argument: str) -> None:
+    choice = argument.lower()
+    if choice not in ("on", "off"):
+        ctx.say("Usage: /alerts on  or  /alerts off")
+        return
+    if _apply(ctx, enabled=choice == "on"):
+        if choice == "on":
+            active = ctx.session.scalar(
+                select(PreferenceProfile.id)
+                .where(
+                    PreferenceProfile.user_id == ctx.user.id,  # type: ignore[union-attr]
+                    PreferenceProfile.is_active.is_(True),
+                )
+                .limit(1)
+            )
+            note = (
+                ""
+                if active
+                else "\nYou have no active preference profile yet; create one in SCREED to get matches."
+            )
+            ctx.say("🔔 Alerts are on." + note)
+        else:
+            ctx.say("🔕 Alerts are off. Queued alerts were cancelled.")
+
+
+def _cmd_pause(ctx: _Ctx, argument: str) -> None:
+    assert ctx.user is not None
+    duration = DEFAULT_PAUSE
+    if argument:
+        match = _DURATION.match(argument.lower())
+        if not match:
+            ctx.say("Usage: /pause, /pause 12h or /pause 3d (at most 90 days)")
+            return
+        amount, unit = int(match.group(1)), match.group(2)
+        duration = timedelta(hours=amount) if unit == "h" else timedelta(days=amount)
+    try:
+        row = service.pause(ctx.session, user_id=ctx.user.id, until=ctx.now + duration, now=ctx.now)
+    except service.NotificationError as error:
+        ctx.say(f"⚠️ {esc(error)}")
+        return
+    eff = schedule.effective(row, ctx.settings)
+    assert row.paused_until is not None
+    ctx.say(
+        f"⏸ Alerts paused until {row.paused_until.astimezone(eff.tz).strftime('%d %b %Y %H:%M')} ({esc(eff.timezone)}). /resume to restart."
+    )
+
+
+def _cmd_resume(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    service.resume(ctx.session, user_id=ctx.user.id, now=ctx.now)
+    ctx.say("▶️ Alerts resumed.")
+
+
+def _cmd_minscore(ctx: _Ctx, argument: str) -> None:
+    if not argument.isdigit():
+        ctx.say("Usage: /minscore 75  (0–100)")
+        return
+    if _apply(ctx, min_score=int(argument)):
+        ctx.say(f"Minimum match score set to {int(argument)}.")
+
+
+def _cmd_frequency(ctx: _Ctx, argument: str) -> None:
+    if argument.lower() not in ("immediate", "daily", "weekly"):
+        ctx.say("Usage: /frequency immediate | daily | weekly")
+        return
+    if _apply(ctx, frequency=argument.lower()):
+        ctx.say(f"Alert frequency set to {argument.lower()}.")
+
+
+def _cmd_quiet(ctx: _Ctx, argument: str) -> None:
+    if argument.lower() == "off":
+        if _apply(ctx, quiet_hours_start=None, quiet_hours_end=None):
+            ctx.say("Quiet hours turned off.")
+        return
+    start, sep, end = argument.partition("-")
+    if not sep:
+        ctx.say("Usage: /quiet 22:00-07:00  or  /quiet off")
+        return
+    if _apply(ctx, quiet_hours_start=start.strip(), quiet_hours_end=end.strip()):
+        ctx.say(f"Quiet hours set to {esc(start.strip())}–{esc(end.strip())} (your time zone).")
+
+
+def _cmd_timezone(ctx: _Ctx, argument: str) -> None:
+    if not argument:
+        ctx.say("Usage: /timezone Europe/Berlin  (an IANA time zone name)")
+        return
+    if _apply(ctx, timezone=argument):
+        ctx.say(f"Time zone set to {esc(argument)}.")
+
+
+def _cmd_unlink(ctx: _Ctx, _: str) -> None:
+    ctx.say(
+        "Disconnect this Telegram account from SCREED? Alerts stop; your SCREED account, "
+        "preferences and saved jobs are kept.",
+        {
+            "inline_keyboard": [
+                [
+                    {"text": "Yes, unlink", "callback_data": "unlink:confirm"},
+                    {"text": "Cancel", "callback_data": "unlink:cancel"},
+                ]
+            ]
+        },
+    )
+
+
+def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
+    if not rows:
+        ctx.say(empty)
+        return
+    cards = load_cards(ctx.session, [row.job_id for row in rows])
+    lines = [f"<b>{title}</b>"]
+    buttons = []
+    for index, row in enumerate(rows, start=1):
+        card = cards[row.job_id]
+        details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
+        score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
+        lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}")
+        if details:
+            lines.append(esc(" · ".join(details)))
+        buttons.append({"text": str(index), "callback_data": f"job:{row.job_id}"})
+    ctx.say("\n".join(lines), {"inline_keyboard": [buttons]})
+
+
+def _default_profile(ctx: _Ctx) -> PreferenceProfile | None:
+    assert ctx.user is not None
+    return ctx.session.scalar(
+        select(PreferenceProfile).where(
+            PreferenceProfile.user_id == ctx.user.id, PreferenceProfile.is_default.is_(True)
+        )
+    )
+
+
+def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
+    profile = _default_profile(ctx)
+    if profile is None or not profile.is_active:
+        return []
+    statement = (
+        select(JobMatch.job_id, JobMatch.score)
+        .join(Job, Job.id == JobMatch.job_id)
+        .where(current_match_condition(profile), JobMatch.user_id == profile.user_id)
+    )
+    if not ctx.settings.fixture_sources_allowed:
+        statement = statement.where(Job.is_synthetic.is_(False))
+    if by_score:
+        statement = statement.where(JobMatch.score >= HIGH_MATCH_SCORE).order_by(
+            JobMatch.score.desc(), JobMatch.job_id
+        )
+    else:
+        statement = statement.where(JobMatch.category.in_(("strong", "partial"))).order_by(
+            JobMatch.first_matched_at.desc(), JobMatch.job_id
+        )
+    return list(ctx.session.execute(statement.limit(LIST_LIMIT)).all())
+
+
+def _cmd_recommendations(ctx: _Ctx, _: str) -> None:
+    _job_list(
+        ctx,
+        _matches(ctx, by_score=False),
+        "Latest recommendations",
+        "No current recommendations. Check your preferences in SCREED.",
+    )
+
+
+def _cmd_top(ctx: _Ctx, _: str) -> None:
+    _job_list(
+        ctx,
+        _matches(ctx, by_score=True),
+        f"Highest matches (≥ {HIGH_MATCH_SCORE})",
+        f"No current matches scoring {HIGH_MATCH_SCORE} or more.",
+    )
+
+
+def _cmd_saved(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    statement = (
+        select(SavedJob.job_id)
+        .join(Job, Job.id == SavedJob.job_id)
+        .where(SavedJob.user_id == ctx.user.id, SavedJob.unsaved_at.is_(None))
+        .order_by(SavedJob.saved_at.desc(), SavedJob.id.desc())
+        .limit(LIST_LIMIT)
+    )
+    if not ctx.settings.fixture_sources_allowed:
+        statement = statement.where(Job.is_synthetic.is_(False))
+    _job_list(
+        ctx, list(ctx.session.execute(statement).all()), "Saved jobs", "You have no saved jobs."
+    )
+
+
+STATUS_LABELS = {
+    "pending": "queued",
+    "scheduled": "scheduled",
+    "processing": "sending",
+    "sent": "sent",
+    "retrying": "retrying",
+    "failed": "failed",
+    "cancelled": "cancelled",
+    "expired": "expired",
+}
+
+
+def _cmd_history(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    rows = ctx.session.execute(
+        select(
+            Notification.job_id, Notification.status, Notification.score, Notification.created_at
+        )
+        .where(Notification.user_id == ctx.user.id)
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(10)
+    ).all()
+    if not rows:
+        ctx.say("No alerts yet.")
+        return
+    cards = load_cards(ctx.session, [row.job_id for row in rows])
+    lines = ["<b>Recent alerts</b>"]
+    for row in rows:
+        card = cards.get(row.job_id)
+        title = esc(card.title[:120]) if card else "(job removed)"
+        lines.append(
+            f"• {row.created_at.strftime('%d %b')} · {title} · {row.score}/100 · {STATUS_LABELS[row.status]}"
+        )
+    ctx.say("\n".join(lines))
+
+
+COMMANDS = {
+    "/settings": _cmd_settings,
+    "/status": _cmd_settings,
+    "/alerts": _cmd_alerts,
+    "/pause": _cmd_pause,
+    "/resume": _cmd_resume,
+    "/minscore": _cmd_minscore,
+    "/frequency": _cmd_frequency,
+    "/quiet": _cmd_quiet,
+    "/timezone": _cmd_timezone,
+    "/recommendations": _cmd_recommendations,
+    "/top": _cmd_top,
+    "/saved": _cmd_saved,
+    "/history": _cmd_history,
+    "/unlink": _cmd_unlink,
+}
+
+
+# --- callbacks ------------------------------------------------------------------------------
+
+
+def _visible_job(ctx: _Ctx, raw: str) -> Job | None:
+    if not _UUID.match(raw):
+        return None
+    job = ctx.session.get(Job, UUID(raw))
+    if job is None or (job.is_synthetic and not ctx.settings.fixture_sources_allowed):
+        return None
+    return job
+
+
+def _on_callback(
+    session: Session, settings: Settings, query: dict[str, Any], now: datetime
+) -> BotResult:
+    tg_user, _, _ = _sender(query)
+    query_id = query.get("id")
+    message = query.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    data = query.get("data")
+    result = BotResult(kind="callback_query", telegram_user_id=tg_user)
+    if tg_user is None or not isinstance(query_id, str):
+        return result
+    if not isinstance(chat_id, int) or chat.get("type") != "private" or not isinstance(data, str):
+        result.actions.append(CallbackAnswer(query_id))
+        return result
+    user = _active_user(session, tg_user)
+    ctx = _Ctx(session, settings, now, chat_id, user)
+    action, _, value = data.partition(":")
+    answer: str | None = None
+    if user is None:
+        answer = "Link your SCREED account first."
+        result.outcome = "not_linked"
+    elif action == "unlink":
+        if value == "confirm":
+            service.unlink(session, user_id=user.id, now=now, via="telegram")
+            ctx.say(
+                "Telegram is now disconnected from SCREED. Your account and data are unchanged."
+            )
+            answer, result.outcome = "Unlinked", "unlinked"
+        else:
+            answer, result.outcome = "Cancelled", "unlink_cancelled"
+    elif action in ("job", "why", "save"):
+        job = _visible_job(ctx, value)
+        if job is None:
+            answer, result.outcome = "This job is no longer available.", "job_missing"
+        elif action == "job":
+            card = load_cards(session, [job.id])[job.id]
+            saved = (
+                session.scalar(
+                    select(SavedJob.id).where(
+                        SavedJob.user_id == user.id,
+                        SavedJob.job_id == job.id,
+                        SavedJob.unsaved_at.is_(None),
+                    )
+                )
+                is not None
+            )
+            score = session.scalar(
+                select(JobMatch.score)
+                .where(JobMatch.user_id == user.id, JobMatch.job_id == job.id)
+                .order_by(JobMatch.score.desc())
+                .limit(1)
+            )
+            detail = job_detail(card, score=score, web_url=settings.public_web_url, saved=saved)
+            ctx.say(detail.text, detail.reply_markup)
+            result.outcome = "job_detail"
+        elif action == "why":
+            profile = _default_profile(ctx)
+            if profile is None:
+                answer, result.outcome = (
+                    "Create a preference profile in SCREED first.",
+                    "no_profile",
+                )
+            else:
+                explanation = evaluate(
+                    facts_for_job(job), load_criteria(profile.criteria), now
+                ).explanation()
+                card = load_cards(session, [job.id])[job.id]
+                ctx.say(explanation_text(card, explanation))
+                result.outcome = "explanation"
+        else:
+            session.execute(
+                pg_insert(SavedJob)
+                .values(user_id=user.id, job_id=job.id, saved_at=now, unsaved_at=None)
+                .on_conflict_do_update(
+                    constraint="uq_saved_jobs_user_job",
+                    set_={"saved_at": now, "unsaved_at": None},
+                    where=SavedJob.unsaved_at.is_not(None),
+                )
+            )
+            answer, result.outcome = "Saved to your SCREED jobs", "saved"
+    else:
+        result.outcome = "unknown_callback"
+    ctx.actions.insert(0, CallbackAnswer(query_id, answer))
+    result.actions = ctx.actions
+    return result
