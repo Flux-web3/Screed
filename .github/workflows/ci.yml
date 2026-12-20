@@ -82,15 +82,26 @@ jobs:
       - name: Lint
         run: ruff check src tests migrations
 
-      - name: Install the PostgreSQL 16 client (matches the server; used by the recovery tests)
-        # The runner's default pg_dump can be newer than the server; the recovery tool
-        # refuses a major-version mismatch, so pin the 16 binaries explicitly.
+      - name: PostgreSQL 16 client tools for the recovery tests (from the postgres:16 image)
+        # ubuntu-latest's archive has no PostgreSQL 16 client, and its default pg_dump is
+        # newer than the server (the recovery tool refuses a major-version mismatch). Run
+        # the client from the same postgres:16 image as the service, as the runner's user,
+        # with /tmp and the runner's temp directory mounted at the same paths.
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
-          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
-          /usr/lib/postgresql/16/bin/pg_dump --version
+          bin="$RUNNER_TEMP/pg16/bin"
+          mkdir -p "$bin"
+          for tool in pg_dump pg_restore; do
+            printf '%s\n' '#!/usr/bin/env bash' \
+              "exec docker run --rm --network host --user \"\$(id -u):\$(id -g)\" \\" \
+              '  -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE \' \
+              "  -v /tmp:/tmp -v \"$RUNNER_TEMP:$RUNNER_TEMP\" -w \"\$PWD\" \\" \
+              "  -v \"\$PWD:\$PWD\" postgres:16 $tool \"\$@\"" > "$bin/$tool"
+            chmod +x "$bin/$tool"
+          done
+          echo "SCREED_PG_BIN_DIR=$bin" >> "$GITHUB_ENV"
+          "$bin/pg_dump" --version
 
       - name: Check formatting of Build 2 modules
         run: >-
@@ -487,12 +498,26 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
 
-      - name: Install the PostgreSQL 16 client (matches the server)
+      - name: PostgreSQL 16 client tools (from the postgres:16 image)
+        # ubuntu-latest's archive has no PostgreSQL 16 client, and its default pg_dump is
+        # newer than the server (the recovery tool refuses a major-version mismatch). Run
+        # the client from the same postgres:16 image as the service, as the runner's user,
+        # with /tmp and the runner's temp directory mounted at the same paths.
+        shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
-          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
-          /usr/lib/postgresql/16/bin/pg_dump --version
+          bin="$RUNNER_TEMP/pg16/bin"
+          mkdir -p "$bin"
+          for tool in pg_dump pg_restore; do
+            printf '%s\n' '#!/usr/bin/env bash' \
+              "exec docker run --rm --network host --user \"\$(id -u):\$(id -g)\" \\" \
+              '  -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE \' \
+              "  -v /tmp:/tmp -v \"$RUNNER_TEMP:$RUNNER_TEMP\" -w \"\$PWD\" \\" \
+              "  -v \"\$PWD:\$PWD\" postgres:16 $tool \"\$@\"" > "$bin/$tool"
+            chmod +x "$bin/$tool"
+          done
+          echo "SCREED_PG_BIN_DIR=$bin" >> "$GITHUB_ENV"
+          "$bin/pg_dump" --version
 
       - name: Seed synthetic data and run the worker once
         run: |
