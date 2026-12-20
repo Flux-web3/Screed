@@ -73,6 +73,8 @@ export function routeForStartParam(param: string | null | undefined): string {
     dashboard: "/dashboard",
     jobs: "/jobs",
     saved: "/saved",
+    applications: "/applications",
+    interviews: "/applications",
     alerts: "/notifications",
     preferences: "/preferences",
     telegram: "/telegram",

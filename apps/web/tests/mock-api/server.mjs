@@ -3,6 +3,7 @@
 // state and simulate empty or failing catalogues.
 import { createServer } from "node:http";
 
+import { handleApplications } from "./applications.mjs";
 import * as F from "./fixtures.mjs";
 
 const PORT = Number(process.env.MOCK_API_PORT || 4010);
@@ -366,6 +367,18 @@ const server = createServer(async (req, res) => {
       matching: pref.matching,
     });
   }
+  if (
+    handleApplications(
+      u,
+      method,
+      path,
+      url,
+      body,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    )
+  )
+    return;
   if (method === "GET" && path === "/v1/me/saved-jobs") {
     const items = [...u.saved.values()];
     return send(res, 200, { items, next_cursor: null, limit: 100 });

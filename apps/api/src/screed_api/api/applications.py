@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from sqlalchemy import func, select
 
@@ -264,10 +264,16 @@ def _owned(db: DbDep, user_id: UUID, application_id: UUID) -> Application:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Application not found") from None
 
 
-def _conflict(error: ApplicationError) -> HTTPException:
-    return HTTPException(
-        status.HTTP_409_CONFLICT,
-        {"message": str(error), "existing_application_id": str(error.existing_id or "") or None},
+def _conflict(error: ApplicationError) -> JSONResponse:
+    """409 in the API's usual ``{detail, code}`` shape, plus the existing
+    application's id so the client can open it."""
+    return JSONResponse(
+        {
+            "detail": str(error),
+            "code": error.code,
+            "existing_application_id": str(error.existing_id) if error.existing_id else None,
+        },
+        status_code=status.HTTP_409_CONFLICT,
     )
 
 
@@ -429,7 +435,7 @@ def create_application(
             app = service.create(db, settings, principal.user_id, data, now, allow_similar=confirm)
     except ApplicationError as error:
         db.rollback()
-        raise _conflict(error) from None
+        return _conflict(error)  # type: ignore[return-value]
     except LookupError:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved job not found") from None
@@ -602,7 +608,8 @@ def add_reminder(
             db, settings, app, body.remind_at, body.note, now, actor=principal.user_id
         )
     except ApplicationError as error:
-        raise _conflict(error) from None
+        db.rollback()
+        return _conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return _detail(db, settings, app, now)
 

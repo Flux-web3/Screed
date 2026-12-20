@@ -50,8 +50,9 @@ _WORD = re.compile(r"[a-z0-9]+")
 class ApplicationError(Exception):
     """A request that conflicts with stored data (mapped to 409 by the API)."""
 
-    def __init__(self, message: str, *, existing_id: UUID | None = None) -> None:
+    def __init__(self, message: str, code: str, *, existing_id: UUID | None = None) -> None:
         super().__init__(message)
+        self.code = code
         self.existing_id = existing_id
 
 
@@ -163,7 +164,9 @@ def create(
         )
         if existing is not None:
             raise ApplicationError(
-                "You already track an application for this job", existing_id=existing
+                "You already track an application for this job",
+                "already_tracked",
+                existing_id=existing,
             )
         facts = _job_facts(session, job)
         company = data.company_name or facts["company_name"]
@@ -190,6 +193,7 @@ def create(
         if similar is not None:
             raise ApplicationError(
                 "You already track an application to this company for this title",
+                "similar_application",
                 existing_id=similar,
             )
     app = Application(
@@ -533,7 +537,9 @@ def add_custom_reminder(
     via: str = "web",
 ) -> ApplicationReminder:
     if app.status in CLOSED_STATUSES:
-        raise ApplicationError(f"The application is {app.status}; reminders are off")
+        raise ApplicationError(
+            f"The application is {app.status}; reminders are off", "application_closed"
+        )
     existing = session.scalar(
         select(ApplicationReminder).where(
             ApplicationReminder.application_id == app.id,

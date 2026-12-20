@@ -36,3 +36,16 @@ export type Accepted = S["Accepted"];
 export type WorkMode = "remote" | "hybrid" | "on_site";
 export type SavedSearchOut = S["SavedSearchOut"];
 export type SearchQuery = S["SearchQuery"];
+
+export type ApplicationOut = S["ApplicationOut"];
+export type ApplicationDetail = S["ApplicationDetail"];
+export type ApplicationPage = S["ApplicationPage"];
+export type ApplicationCreate = S["ApplicationCreate"];
+export type ApplicationUpdate = S["ApplicationUpdate"];
+export type ApplicationOverview = S["Overview"];
+export type ApplicationAnalytics = S["Analytics"];
+export type ApplicationRate = S["Rate"];
+export type InterviewOut = S["InterviewOut"];
+export type ApplicationEventOut = S["EventOut"];
+export type ApplicationReminderOut = S["ReminderOut"];
+export type JobApplicationStatus = S["JobApplicationStatus"];

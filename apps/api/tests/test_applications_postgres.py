@@ -112,8 +112,8 @@ def test_linked_application_is_unique_per_user_and_job(env: AppEnv) -> None:
     assert body["applied_on"] == env.clock().date().isoformat()
     assert [e["kind"] for e in body["events"]] == ["created"]
     again = env.create(ada, job_id=str(job_id))
-    assert again.status_code == 409
-    assert again.json()["detail"]["existing_application_id"] == body["id"]
+    assert again.status_code == 409 and again.json()["code"] == "already_tracked"
+    assert again.json()["existing_application_id"] == body["id"]
     assert env.create(bob, job_id=str(job_id)).status_code == 201  # per user
     status = env.client.get(f"{APPS}/by-job", headers=ada, params={"job_id": [str(job_id)]})
     assert status.json() == [
@@ -140,8 +140,8 @@ def test_manual_duplicates_are_flagged_but_distinct_ones_allowed(env: AppEnv) ->
     ada = env.user("ada@example.com")
     first = env.manual(ada, "Acme Ltd", "Data Engineer", location="Lagos", source="LinkedIn")
     similar = env.create(ada, company_name="ACME ltd.", job_title="data  engineer")
-    assert similar.status_code == 409
-    assert similar.json()["detail"]["existing_application_id"] == first["id"]
+    assert similar.status_code == 409 and similar.json()["code"] == "similar_application"
+    assert similar.json()["existing_application_id"] == first["id"]
     distinct = env.create(
         ada, company_name="ACME ltd.", job_title="data  engineer", confirm_distinct=True
     )

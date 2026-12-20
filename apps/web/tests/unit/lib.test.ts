@@ -13,6 +13,7 @@ import {
   runsQuery,
 } from "@/lib/admin";
 import { errorFromBody } from "@/lib/api/errors";
+import { isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
 import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
 import { productionConfigProblems } from "@/lib/config";
 import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
@@ -275,6 +276,7 @@ describe("telegram", () => {
   it("maps start parameters to routes, never to arbitrary URLs", () => {
     expect(routeForStartParam(undefined)).toBe("/dashboard");
     expect(routeForStartParam("saved")).toBe("/saved");
+    expect(routeForStartParam("applications")).toBe("/applications");
     expect(routeForStartParam("alerts")).toBe("/notifications");
     expect(routeForStartParam("job_00000000-0000-4000-8000-000000000001")).toBe(
       "/jobs/00000000-0000-4000-8000-000000000001",
@@ -457,5 +459,32 @@ describe("operator console", () => {
     for (const path of ["admin/coverage", "admin/sources/readiness", "admin/coverage/quality"]) {
       expect(proxyDecision(path.split("/"), "GET").allowed).toBe(false);
     }
+  });
+});
+
+describe("applications", () => {
+  it("never shows a percentage the API withheld", () => {
+    expect(rateText({ value: null, reason: "needs at least 5 applications" })).toBe(
+      "Not enough data (needs at least 5 applications)",
+    );
+    expect(rateText({ value: 0.3333, reason: null })).toBe("33.3%");
+  });
+
+  it("round-trips datetime-local values through ISO", () => {
+    const iso = localInputToIso("2027-01-05T14:30");
+    expect(iso).not.toBeNull();
+    expect(isoToLocalInput(iso)).toBe("2027-01-05T14:30");
+    expect(localInputToIso("")).toBeNull();
+    expect(isoToLocalInput(null)).toBe("");
+  });
+
+  it("keeps extra fields of an error body", () => {
+    const error = errorFromBody(409, {
+      detail: "You already track an application for this job",
+      code: "already_tracked",
+      existing_application_id: "abc",
+    });
+    expect(error.code).toBe("already_tracked");
+    expect(error.extra.existing_application_id).toBe("abc");
   });
 });

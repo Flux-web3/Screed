@@ -4,6 +4,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** Extra fields of the error body (e.g. `existing_application_id`). */
+    public readonly extra: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -16,7 +18,11 @@ export function errorFromBody(status: number, body: unknown): ApiError {
   if (body && typeof body === "object") {
     const record = body as { detail?: unknown; code?: unknown };
     const code = typeof record.code === "string" ? record.code : defaultCode(status);
-    if (typeof record.detail === "string") return new ApiError(status, code, record.detail);
+    if (typeof record.detail === "string") {
+      const { detail, code: _code, ...extra } = record as Record<string, unknown>;
+      void _code;
+      return new ApiError(status, code, detail as string, extra);
+    }
     if (Array.isArray(record.detail)) {
       const messages = (record.detail as ValidationItem[])
         .map((item) => {

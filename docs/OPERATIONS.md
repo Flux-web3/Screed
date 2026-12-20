@@ -114,6 +114,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `notifications:maintenance` | 60 min                        | `NOTIFY_HISTORY_RETENTION_DAYS`=180                                     | Expire overdue alerts, recover expired delivery leases, prune Telegram updates (7 d), link challenges (30 d), transitions (90 d) and finished notifications; queue health in the task details (Batch 4). |
 | `notifications:generate`    | 15 min                        | `NOTIFY_GENERATE_INTERVAL_MINUTES`                                      | Queue alerts for new eligible matches. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                                                                              |
 | `notifications:deliver`     | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                 |
+| `applications:reminders`    | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due application follow-up and interview reminders. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set and `APPLICATION_REMINDERS_ENABLED=true` (default false).**                                    |
 
 Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
@@ -356,3 +357,25 @@ These are internal guardrails, not Neon limits or guarantees.
 - Worker resilience (Batch 8): SIGTERM finishes the current task and records a clean stop; a database outage makes `run` wait and retry (5 s doubling to 300 s) instead of exiting; the worker exits 3 if the schema is behind the code. `/v1/admin/health` reports the oldest lease, unclean stops, disabled sources, revisions and storage.
 - Data recovery: the runbook is `docs/RECOVERY.md` (database restore, migration failure, bad release, worker outage, notification backlog, accidental source activation, credential compromise, account-data requests). Backup, restore and verify are CI-tested on disposable PostgreSQL; nothing has been rehearsed on Neon.
 - Deployment, rollback and the launch checklist: `docs/PRODUCTION_LAUNCH.md`, `docs/DEPLOYMENT.md` and `docs/LAUNCH_READINESS.md`.
+
+## Application reminders
+
+The application workspace (`/v1/me/applications`, web `/applications`) stores
+follow-up, interview and custom reminders in `application_reminders`. They are
+delivered by the existing worker task `applications:reminders` through the same
+Telegram client, throttle, quiet hours, pause, time zone and retry rules as job
+alerts. There is no second scheduler.
+
+- Off by default: set `APPLICATION_REMINDERS_ENABLED=true` only after production
+  Telegram delivery has been verified. Until then reminders are recorded but
+  not sent, and the UI says so.
+- Each reminder is claimed under a lease (`FOR UPDATE SKIP LOCKED`); a lease
+  left by a crashed worker is retried after `NOTIFY_LEASE_SECONDS`.
+- At claim time a reminder is cancelled, never sent, when the application was
+  deleted, rejected or withdrawn, the interview is no longer upcoming, the user
+  turned reminders off (`reminders_enabled` in alert settings), the account is
+  not active or no Telegram channel is active. Reminders more than 48 hours late
+  expire.
+- Messages contain the job title, company, time and the user's short reminder
+  note, never private application notes. Application notes are not shown in any
+  admin view or log.
