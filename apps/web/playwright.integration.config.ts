@@ -28,6 +28,8 @@ const apiEnv = {
   RATE_LIMIT_BACKEND: "postgres",
   RATE_LIMIT_HASH_SECRET: "integration-only-rate-limit-hash-secret-0001",
   AUTH_RATE_LIMIT_PER_MINUTE: "1000",
+  // The suite registers many accounts from one address; the 5/hour limit has its own API tests.
+  AUTH_REGISTER_LIMIT_PER_HOUR: "1000",
   API_RATE_LIMIT_PER_MINUTE: "5000",
   EMAIL_BACKEND: "none",
   TELEGRAM_BOT_TOKEN: "123456:integration-token-not-real",
