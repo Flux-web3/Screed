@@ -10,9 +10,6 @@ Provider-independent (Batch 7). ``EMAIL_BACKEND`` selects the implementation:
 * ``smtp`` — ``SmtpMailer``: the production contract. Any SMTP provider works;
   TLS is mandatory (STARTTLS or implicit TLS). No provider has been chosen and
   no credentials exist in the repository.
-* ``resend`` / ``brevo`` — ``HttpsApiMailer``: the provider's HTTPS API with
-  ``EMAIL_API_KEY`` (works where outbound SMTP is blocked, e.g. free Render).
-  Adding a provider means adding one request builder; nothing else changes.
 
 Logging never includes a link, token or full recipient address: only the
 message kind, backend, outcome and the recipient's domain. Messages are
@@ -30,11 +27,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import EmailMessage
-from email.utils import format_datetime, make_msgid, parseaddr
+from email.utils import format_datetime, make_msgid
 from pathlib import Path
-from typing import Any, Protocol
-
-import httpx
+from typing import Protocol
 
 from screed_api.config import Settings
 
@@ -195,87 +190,7 @@ class SmtpMailer:
             raise EmailDeliveryError(f"smtp delivery failed ({type(error).__name__})") from None
 
 
-def _resend_request(message: EmailMessage, key: str) -> tuple[str, dict[str, str], dict[str, Any]]:
-    return (
-        "https://api.resend.com/emails",
-        {"Authorization": f"Bearer {key}"},
-        {
-            "from": message["From"],
-            "to": [message["To"]],
-            "subject": message["Subject"],
-            "text": message.get_content(),
-        },
-    )
-
-
-def _brevo_request(message: EmailMessage, key: str) -> tuple[str, dict[str, str], dict[str, Any]]:
-    name, address = parseaddr(message["From"])
-    sender: dict[str, str] = {"email": address}
-    if name:
-        sender["name"] = name
-    return (
-        "https://api.brevo.com/v3/smtp/email",
-        {"api-key": key},
-        {
-            "sender": sender,
-            "to": [{"email": message["To"]}],
-            "subject": message["Subject"],
-            "textContent": message.get_content(),
-        },
-    )
-
-
-HTTPS_PROVIDERS = {"resend": _resend_request, "brevo": _brevo_request}
-
-
-class HttpsApiMailer:
-    """A transactional-email provider's HTTPS API (``resend`` or ``brevo``).
-
-    One retry on a transport error, 429 or 5xx; any other status fails at once.
-    Errors carry only the provider and status, never the address, key or body.
-    """
-
-    def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
-        problems = settings.email_problems()
-        if problems:
-            raise ValueError("; ".join(problems))
-        self.backend = settings.email_backend
-        self.settings = settings
-        self.client = client
-
-    def send(self, message: OutboundEmail) -> None:
-        settings = self.settings
-        assert settings.email_from and settings.email_api_key
-        email = render(message, settings.email_from)
-        url, headers, body = HTTPS_PROVIDERS[self.backend](
-            email, settings.email_api_key.get_secret_value()
-        )
-        client = self.client or httpx.Client(timeout=settings.email_api_timeout_seconds)
-        try:
-            for attempt in (1, 2):
-                try:
-                    response = client.post(url, headers=headers, json=body)
-                except httpx.HTTPError as error:
-                    if attempt == 2:
-                        raise EmailDeliveryError(
-                            f"{self.backend} delivery failed ({type(error).__name__})"
-                        ) from None
-                    continue
-                if response.status_code < 300:
-                    return
-                retryable = response.status_code == 429 or response.status_code >= 500
-                if attempt == 2 or not retryable:
-                    raise EmailDeliveryError(
-                        f"{self.backend} delivery failed (HTTP {response.status_code})"
-                    )
-        finally:
-            if self.client is None:
-                client.close()
-
-
 def build_mailer(settings: Settings) -> Mailer:
-    if settings.email_backend in HTTPS_PROVIDERS:
-        return HttpsApiMailer(settings)
     if settings.email_backend == "memory":
         return MemoryMailer()
     if settings.email_backend == "file":

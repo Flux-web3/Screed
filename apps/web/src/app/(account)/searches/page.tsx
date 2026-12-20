@@ -1,11 +1,11 @@
 import { SavedSearchesList } from "@/components/SavedSearchesList";
 import { me } from "@/lib/api/server";
-import { requireAccount } from "@/lib/guard";
+import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Saved searches" };
 
 export default async function SavedSearchesPage() {
-  await requireAccount("/searches");
+  await requireLinkedAccount("/searches");
   const items = await me.savedSearches();
   return (
     <>

@@ -394,7 +394,7 @@ const server = createServer(async (req, res) => {
     return send(res, 201, {
       code: "test-code",
       deep_link: "https://t.me/screed_test_bot?start=test-code",
-      expires_at: "2026-12-19T09:10:00Z",
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
     });
   }
   return error(res, 404, "Not Found");

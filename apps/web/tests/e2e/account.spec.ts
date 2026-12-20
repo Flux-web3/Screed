@@ -23,7 +23,17 @@ test("register, sign in, sign out", async ({ page, context }) => {
 
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL("**/dashboard");
+  // A new account has no Telegram yet: it lands on the onboarding screen.
+  await page.waitForURL("**/telegram");
+  await expect(page.getByRole("heading", { name: "Connect Telegram to continue" })).toBeVisible();
+  // Product pages stay closed until Telegram is linked.
+  await page.goto("/dashboard");
+  await page.waitForURL("**/telegram?next=%2Fdashboard");
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  // The bot confirms the link; the page notices by itself and moves on.
+  await mock("link-telegram", { email: "new@example.com" });
+  await page.waitForURL("**/dashboard", { timeout: 15_000 });
 
   const cookie = (await context.cookies()).find((c) => c.name === "screed_session");
   expect(cookie?.httpOnly).toBe(true);
@@ -206,15 +216,13 @@ test("signed-out save sends you to sign in", async ({ page }) => {
 test("alert settings require Telegram, then save, pause, resume and show history", async ({
   page,
 }) => {
-  await signIn(page, "ada@example.com", "/notifications");
-  await expect(page.getByText("Link your Telegram account")).toBeVisible();
-  await page.getByLabel("Send me job alerts on Telegram").check();
-  await page.getByRole("button", { name: "Save alert settings" }).click();
-  await expect(alert(page)).toContainText("Link Telegram");
-  await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
-
+  // Unlinked: alert settings are behind the Telegram onboarding screen.
+  await signIn(page, "ada@example.com", "/notifications", { linked: false });
+  await expect(page.getByTestId("telegram-onboarding")).toBeVisible();
+  await page.getByRole("button", { name: "Create linking link" }).click();
   await mock("link-telegram", { email: "ada@example.com" });
-  await page.reload();
+  await page.waitForURL("**/notifications", { timeout: 15_000 });
+  await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
   await page.getByLabel("Send me job alerts on Telegram").check();
   await page.getByLabel("How often").selectOption("daily");
   await page.getByLabel("Minimum match score").fill("70");
@@ -235,11 +243,12 @@ test("alert settings require Telegram, then save, pause, resume and show history
 });
 
 test("telegram linking journey and unlink", async ({ page }) => {
-  await signIn(page, "ada@example.com", "/telegram");
+  await signIn(page, "ada@example.com", "/telegram", { linked: false });
   await page.getByRole("button", { name: /Create (a )?link/i }).click();
   await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
   await mock("link-telegram", { email: "ada@example.com" });
-  await page.getByRole("button", { name: /refresh status/ }).click();
+  await page.waitForURL("**/dashboard", { timeout: 15_000 });
+  await page.goto("/telegram");
   await expect(page.getByRole("heading", { name: "Linked" })).toBeVisible();
   await page
     .getByRole("button", { name: /Unlink/ })
@@ -250,6 +259,9 @@ test("telegram linking journey and unlink", async ({ page }) => {
     .getByRole("button", { name: /Unlink/ })
     .click();
   await expect(page.getByRole("heading", { name: "Link your Telegram account" })).toBeVisible();
+  // Unlinked again: product pages send the user back to onboarding.
+  await page.goto("/saved");
+  await page.waitForURL("**/telegram?next=%2Fsaved");
 });
 
 test("account export and deletion with password confirmation", async ({ page }) => {

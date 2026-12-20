@@ -1,11 +1,11 @@
 import { PreferenceManager } from "@/components/PreferenceManager";
 import { me } from "@/lib/api/server";
-import { requireAccount } from "@/lib/guard";
+import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Preferences" };
 
 export default async function PreferencesPage() {
-  await requireAccount("/preferences");
+  await requireLinkedAccount("/preferences");
   const profiles = await me.preferences();
   return (
     <>

@@ -14,12 +14,24 @@ export async function mock(path: string, body?: unknown) {
   return response.status === 204 ? null : response.json();
 }
 
-export async function signIn(page: Page, email = "ada@example.com", next = "/dashboard") {
+/**
+ * Sign in. Product pages require a linked Telegram account, so by default the
+ * account is linked first (through the mock API, as the bot would). Pass
+ * `{ linked: false }` to exercise the onboarding gate.
+ */
+export async function signIn(
+  page: Page,
+  email = "ada@example.com",
+  next = "/dashboard",
+  { linked = true }: { linked?: boolean } = {},
+) {
+  if (linked) await mock("link-telegram", { email });
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(`**${next}`);
+  if (linked || next === "/telegram" || next === "/account") await page.waitForURL(`**${next}`);
+  else await page.waitForURL(`**/telegram?next=${encodeURIComponent(next)}`);
 }
 
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */

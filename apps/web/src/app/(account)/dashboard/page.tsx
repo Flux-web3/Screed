@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
 import type { PreferenceOut, RecommendationPage } from "@/lib/api/types";
 import { CATEGORY_LABELS, formatDateTime, label } from "@/lib/format";
-import { requireAccount } from "@/lib/guard";
+import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Recommendations" };
@@ -26,7 +26,7 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireAccount("/dashboard");
+  await requireLinkedAccount("/dashboard");
   const raw = await searchParams;
   const preferences = await me.preferences();
   if (!preferences.length) {
