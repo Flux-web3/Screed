@@ -1,6 +1,11 @@
 import { AdminNav } from "@/components/admin/AdminNav";
 import { coverageQuery, humanize, percent, qualityQuery, type RawParams } from "@/lib/admin";
-import type { CoverageReport, Distribution, QualityReport } from "@/lib/admin-types";
+import {
+  MARKET_SEGMENTS,
+  type CoverageReport,
+  type Distribution,
+  type QualityReport,
+} from "@/lib/admin-types";
 import { adminGet } from "@/lib/api/admin-server";
 import { formatDateTime } from "@/lib/format";
 
@@ -128,6 +133,24 @@ function Coverage({ report }: { report: CoverageReport }) {
           <dd>{percent(report.countries?.known_country_jobs_share)}</dd>
         </div>
       </dl>
+      {report.markets ? (
+        <Table
+          caption="Market segments (live jobs; global remote = remote with no stated country)"
+          head={["Segment", "Jobs", "Share"]}
+          rows={MARKET_SEGMENTS.map((name) => [
+            humanize(name),
+            report.markets![name].count,
+            percent(report.markets![name].share),
+          ])}
+        />
+      ) : null}
+      {report.markets?.gaps.length ? (
+        <ul className="notice notice--warning" aria-label="Coverage gaps">
+          {report.markets.gaps.map((gap) => (
+            <li key={gap}>{gap}</li>
+          ))}
+        </ul>
+      ) : null}
       <Table
         caption="By source"
         head={["Source", "Listings", "Jobs", "Last success"]}

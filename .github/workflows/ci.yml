@@ -144,7 +144,7 @@ jobs:
           migrations/versions/0008_shared_rate_limits.py
           migrations/versions/0009_saved_searches_job_reports.py src/screed_api/db/roles.py
           tests/test_saved_searches_postgres.py tests/test_db_roles_postgres.py tests/test_onboarding_postgres.py
-          tests/test_operations_postgres.py tests/test_operations_unit.py src/screed_api/backup_drill.py src/screed_api/ops_alert.py src/screed_api/worker/batch.py
+          tests/test_operations_postgres.py tests/test_operations_unit.py tests/test_discovery_postgres.py tests/test_discovery_unit.py src/screed_api/catalogue/duplicates.py migrations/versions/0010_duplicate_review.py src/screed_api/backup_drill.py src/screed_api/ops_alert.py src/screed_api/worker/batch.py
           tests/test_registration_abuse_postgres.py tests/test_password_denylist_unit.py
           src/screed_api/ratelimit src/screed_api/observability.py src/screed_api/models/ratelimit.py
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py

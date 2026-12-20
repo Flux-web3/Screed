@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # explicitly enabled (for example, for a production smoke test).
     ingestion_allow_fixture_sources: bool | None = None
     ingestion_max_pages_per_run: int = 50
+    #: HTTP attempts (including retries) one run may make; providers' own
+    #: descriptors may set a lower budget.
+    ingestion_max_requests_per_run: int = Field(default=120, ge=1)
     ingestion_max_items_per_page: int = 500
     ingestion_stale_run_after_seconds: int = 1800
     ingestion_http_timeout_seconds: float = 20.0
@@ -86,6 +89,7 @@ class Settings(BaseSettings):
     worker_ingestion_interval_minutes: int = Field(default=60, ge=1)
     worker_lifecycle_interval_minutes: int = Field(default=60, ge=1)
     worker_reclassify_interval_minutes: int = Field(default=360, ge=1)
+    worker_duplicates_interval_minutes: int = Field(default=180, ge=5)
     worker_schedule_fixture_sources: bool = True
     worker_lease_seconds: int = Field(default=7200, ge=60)
     worker_max_sleep_seconds: int = Field(default=3600, ge=10)

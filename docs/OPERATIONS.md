@@ -1,6 +1,7 @@
 # SCREED Operations and Observability
 
 ## Processes
+
 - Web (Next.js, `apps/web`): serves the website and Mini App and holds no state. `npm ci && npm run build && npm run start`. It needs `SCREED_API_URL`, `NEXT_PUBLIC_SITE_URL` and, behind Render's proxy, `SCREED_TRUST_PROXY_HEADERS=true`. See apps/web/README.md.
 - API: interactive requests only; keep request work bounded.
 - Worker: scheduled ingestion, matching, verification and Telegram notifications.
@@ -8,7 +9,9 @@
 - Telegram: Bot API webhook or controlled polling according to deployment configuration.
 
 ## Website and Mini App (Batch 5)
+
 Launch dependencies (owner actions; none done):
+
 1. Host the web service on HTTPS at the public origin. Set:
    - `NEXT_PUBLIC_SITE_URL` to that origin, and the API's `APP_BASE_URL` to the same value (email links);
    - the API's `PUBLIC_WEB_URL` to the same value ("View on SCREED" buttons).
@@ -18,6 +21,7 @@ Launch dependencies (owner actions; none done):
    - the same random `SCREED_CLIENT_IP_RELAY_SECRET` / `API_CLIENT_IP_RELAY_SECRET` on both (Batch 7, D-051).
 
    Together these make rate limits apply per visitor. See `docs/DEPLOYMENT.md`.
+
 3. In BotFather, set the bot's Mini App / menu button URL to `<origin>/miniapp`. Deep links use `startapp=<param>`, where param is `job_<uuid>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences` or `telegram`.
 4. Smoke test in a real Telegram client:
    - a linked account opens signed in;
@@ -28,6 +32,7 @@ Launch dependencies (owner actions; none done):
 Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed` with a reason code (`bad_signature`, `expired`, `malformed`, …). The client only ever sees a generic message.
 
 ## Neon operations
+
 - Autosuspend enabled.
 - No synthetic database pings.
 - Runtime uses pooled connections where supported.
@@ -38,6 +43,7 @@ Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed`
 - Define a paid-plan or controlled-degradation response before Free quota exhaustion.
 
 ## Running ingestion (Build 2)
+
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
@@ -50,16 +56,18 @@ Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disa
 A run whose connector returns a cursor it already returned ends as `partial` with `error_code = cursor_loop` instead of looping. Only connectors that declare `full_snapshot=True` (every successful run returns the complete current set) mark absent listings `missing_since`, and only after a `succeeded` run.
 
 ### Run statuses
-| Status | Meaning |
-|---|---|
-| `running` | In progress; heartbeat updated after every committed page. At most one per source. |
-| `succeeded` | Every page fetched and committed. Rejected records do not fail a run. Sync state advances. |
-| `partial` | Some pages committed, then a failure (`error_code`), or `page_limit_reached`. Committed work is kept. |
-| `failed` | Nothing committed (failure on the first page), or reclaimed as `abandoned`. |
+
+| Status      | Meaning                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `running`   | In progress; heartbeat updated after every committed page. At most one per source.                    |
+| `succeeded` | Every page fetched and committed. Rejected records do not fail a run. Sync state advances.            |
+| `partial`   | Some pages committed, then a failure (`error_code`), or `page_limit_reached`. Committed work is kept. |
+| `failed`    | Nothing committed (failure on the first page), or reclaimed as `abandoned`.                           |
 
 Source health: `healthy` after a success; `degraded` after 1–2 consecutive failures/partials; `failing` after 3 or more. A run whose heartbeat is older than `INGESTION_STALE_RUN_AFTER_SECONDS` (default 1800) is marked `failed/abandoned` when the next run starts.
 
 ### Useful queries
+
 ```sql
 SELECT source_key, is_enabled, authorization_status, health_status, consecutive_failures,
        last_success_at, last_error_summary FROM sources ORDER BY source_key;
@@ -70,15 +78,19 @@ SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DE
 ```
 
 ### Disable a source (kill switch)
+
 Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
 
 ### Live sources (Batch 6)
+
 No live source is approved or enabled. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
 - Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) applied with `Retry-After` support; `sources.rate_limit_per_minute` can only tighten it.
 
 ## Running the worker (Batch 2)
+
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
@@ -90,48 +102,85 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 `run` handles SIGTERM/SIGINT gracefully: it finishes the current task, records a stopped heartbeat and exits. Several workers may run at once; each task is leased with `FOR UPDATE SKIP LOCKED`, and a lease that outlives `WORKER_LEASE_SECONDS` (default 7200) is reclaimed by another worker, whose claim closes the orphaned `task_runs` row as `failed`.
 
 ### Schedules
-| Task key | Default interval | Setting | Does |
-|---|---|---|---|
-| `ingest:<source_key>` | 60 min | `WORKER_INGESTION_INTERVAL_MINUTES` | One ingestion run. Fixture sources only where fixtures are allowed and `WORKER_SCHEDULE_FIXTURE_SOURCES=true`; live sources only when approved in code (they still need `sources.is_enabled`). |
-| `maintenance:lifecycle` | 60 min | `WORKER_LIFECYCLE_INTERVAL_MINUTES` | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21). |
-| `maintenance:reclassify` | 6 h | `WORKER_RECLASSIFY_INTERVAL_MINUTES` | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500. |
-| `maintenance:recover_runs` | max(1 h, stale-run threshold) | — | Mark ingestion runs without a recent heartbeat `failed/abandoned`. |
-| `maintenance:prune` | 24 h | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows. |
-| `maintenance:matching` | 60 min | `MATCH_REFRESH_INTERVAL_MINUTES` | Recalculate stored matches for due preference profiles (Batch 3). |
-| `notifications:maintenance` | 60 min | `NOTIFY_HISTORY_RETENTION_DAYS`=180 | Expire overdue alerts, recover expired delivery leases, prune Telegram updates (7 d), link challenges (30 d), transitions (90 d) and finished notifications; queue health in the task details (Batch 4). |
-| `notifications:generate` | 15 min | `NOTIFY_GENERATE_INTERVAL_MINUTES` | Queue alerts for new eligible matches. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.** |
-| `notifications:deliver` | 5 min | `NOTIFY_DELIVERY_INTERVAL_MINUTES` | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.** |
+
+| Task key                    | Default interval              | Setting                                                                 | Does                                                                                                                                                                                                     |
+| --------------------------- | ----------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ingest:<source_key>`       | 60 min                        | `WORKER_INGESTION_INTERVAL_MINUTES`                                     | One ingestion run. Fixture sources only where fixtures are allowed and `WORKER_SCHEDULE_FIXTURE_SOURCES=true`; live sources only when approved in code (they still need `sources.is_enabled`).           |
+| `maintenance:lifecycle`     | 60 min                        | `WORKER_LIFECYCLE_INTERVAL_MINUTES`                                     | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21).                                                                                                      |
+| `maintenance:reclassify`    | 6 h                           | `WORKER_RECLASSIFY_INTERVAL_MINUTES`                                    | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500.                                                                                                                     |
+| `maintenance:recover_runs`  | max(1 h, stale-run threshold) | —                                                                       | Mark ingestion runs without a recent heartbeat `failed/abandoned`.                                                                                                                                       |
+| `maintenance:prune`         | 24 h                          | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows.                                                                  |
+| `maintenance:matching`      | 60 min                        | `MATCH_REFRESH_INTERVAL_MINUTES`                                        | Recalculate stored matches for due preference profiles (Batch 3).                                                                                                                                        |
+| `notifications:maintenance` | 60 min                        | `NOTIFY_HISTORY_RETENTION_DAYS`=180                                     | Expire overdue alerts, recover expired delivery leases, prune Telegram updates (7 d), link challenges (30 d), transitions (90 d) and finished notifications; queue health in the task details (Batch 4). |
+| `notifications:generate`    | 15 min                        | `NOTIFY_GENERATE_INTERVAL_MINUTES`                                      | Queue alerts for new eligible matches. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                                                                              |
+| `notifications:deliver`     | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                 |
 
 Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
 `maintenance:matching` (every `MATCH_REFRESH_INTERVAL_MINUTES`, default 60) recalculates up to `MATCH_MAX_PROFILES_PER_RUN` (200) due preference profiles, one short transaction each: incremental (only jobs changed since the last run) unless the criteria or scoring model changed, it was never calculated, or the last full run is over 24 h old. A failing profile is counted in the task details and retried next run without blocking others. `maintenance:prune` also deletes expired/revoked sessions and used tokens (7-day grace) and audit events older than `SECURITY_AUDIT_RETENTION_DAYS`.
 
 ### Neon idle behaviour
+
 With a bot token configured, `notifications:deliver` wakes the database every 5 minutes (and generation every 15), which keeps Neon compute from suspending for long; raise `NOTIFY_DELIVERY_INTERVAL_MINUTES` to trade alert latency for compute. Without a token neither task is scheduled.
 
 The worker never polls on a fixed short interval. After each pass it sleeps until the next due task (at most `WORKER_MAX_SLEEP_SECONDS`, default 3600) and closes its pooled connections before sleeping, so with hourly schedules Neon can suspend between passes. Shorter intervals keep compute awake longer — measure before tightening.
 
 ## Operator API (Batch 2)
+
 Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset means 404. Send `Authorization: Bearer <token>`.
 
-| Endpoint | Returns |
-|---|---|
-| `GET /v1/admin/overview` | Catalogue (jobs by status, synthetic jobs, listings, missing listings, companies, freshness), ingestion (sources, running runs) and worker (overdue/failing tasks, last activity) summaries. |
-| `GET /v1/admin/sources` | Every source with kind, authorization, enabled flag and disable reason, health, failure streak, last success/failure and error summary, source policy, why it would not run now, credentials presence, listing freshness counts and the latest run with rejection reasons. |
-| `POST /v1/admin/sources/{source_key}/status` | Kill switch: `{"enabled": false, "reason": "…"}` / `{"enabled": true}` (409 for unapproved live sources). |
-| `GET /v1/admin/runs?source_key=&status=&limit=` | Recent ingestion runs with all counters. |
-| `GET /v1/admin/runs/{id}/rejections` | Recorded rejection samples with reason codes. |
-| `GET /v1/admin/worker` | Schedules, recent task runs and worker heartbeats. |
-| `GET /v1/admin/jobs/quality` | Quality-score buckets, quality-flag counts and the number of jobs not yet classified by the current version. |
+| Endpoint                                        | Returns                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/overview`                        | Catalogue (jobs by status, synthetic jobs, listings, missing listings, companies, freshness), ingestion (sources, running runs) and worker (overdue/failing tasks, last activity) summaries.                                                                               |
+| `GET /v1/admin/sources`                         | Every source with kind, authorization, enabled flag and disable reason, health, failure streak, last success/failure and error summary, source policy, why it would not run now, credentials presence, listing freshness counts and the latest run with rejection reasons. |
+| `POST /v1/admin/sources/{source_key}/status`    | Kill switch: `{"enabled": false, "reason": "…"}` / `{"enabled": true}` (409 for unapproved live sources).                                                                                                                                                                  |
+| `GET /v1/admin/runs?source_key=&status=&limit=` | Recent ingestion runs with all counters.                                                                                                                                                                                                                                   |
+| `GET /v1/admin/runs/{id}/rejections`            | Recorded rejection samples with reason codes.                                                                                                                                                                                                                              |
+| `GET /v1/admin/worker`                          | Schedules, recent task runs and worker heartbeats.                                                                                                                                                                                                                         |
+| `GET /v1/admin/jobs/quality`                    | Quality-score buckets, quality-flag counts and the number of jobs not yet classified by the current version.                                                                                                                                                               |
 
 ### Accounts (Batch 3)
+
 - Disable or re-enable an account (revokes its sessions on disable):
   `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status`
 - No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
 - Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
 - Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`
 
+### Duplicate review and reprocessing
+
+- Exact matches (the same job-specific URL from two providers for one company)
+  merge automatically at ingestion.
+- Everything else is evidence only. The `maintenance:duplicates` task queues pairs
+  of open jobs that meet all of these conditions:
+  - they come from different sources at the same company;
+  - they have the same normalized title;
+  - no fact conflicts between them: country, city, work mode, employment type,
+    seniority or disclosed salary.
+
+  Each queued pair gets a 0–100 confidence score and the evidence behind it.
+
+- Review the pairs at `/admin/duplicates`, or with `GET /v1/admin/duplicates` and
+  `POST /v1/admin/duplicates/{id}/decision` (`merge` or `distinct`, plus the
+  operator's name).
+- A merge does the following:
+  - moves the duplicate's listings onto the canonical job, so both providers stay
+    attributed;
+  - closes the duplicate with `closed_reason=duplicate`;
+  - moves the duplicate's saved jobs over to the canonical job.
+
+  A user who was already alerted about either job is not alerted again.
+
+- A pair marked `distinct` is never suggested again. Pending pairs whose job closed
+  are marked `superseded`.
+- `POST /v1/admin/tasks/{task_key}/run-now` brings an idempotent task forward. It
+  covers `ingest:*`, reclassify, duplicates, lifecycle and matching. Ingestion still
+  requires an approved, enabled source.
+- `INGESTION_MAX_REQUESTS_PER_RUN` caps fetch attempts per run, retries included. A
+  run that reaches the cap ends `partial` with `request_budget_exhausted`.
+
 ## Telegram bot and alerts (Batch 4)
+
 Nothing below has been run against a real bot: no token has been provided, no webhook is registered, and delivery is verified only against a mocked Bot API. Each step changes a live external service and needs owner authorization.
 
 1. Create the bot with @BotFather (owner), then set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, a random `TELEGRAM_WEBHOOK_SECRET` (1–256 of `A-Z a-z 0-9 _ -`) and `PUBLIC_WEB_URL` on the API **and** worker services. Never commit them.
@@ -152,13 +201,15 @@ Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, daily cap,
 Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_MAX_PER_DAY=10`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
 Operator endpoints:
-| Endpoint | Returns / does |
-|---|---|
-| `GET /v1/admin/notifications/health` | Counts by status, oldest due backlog (s), stale leases, sent and failed (by error) in 24 h, channels by status. |
+
+| Endpoint                                    | Returns / does                                                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/notifications/health`        | Counts by status, oldest due backlog (s), stale leases, sent and failed (by error) in 24 h, channels by status. |
 | `GET /v1/admin/notifications/failed?limit=` | Recent failed notifications: ids, error code and sanitized description, attempts (no message text or chat ids). |
-| `POST /v1/admin/notifications/{id}/retry` | Requeue a **failed** notification (attempts reset, new expiry window, logged as `admin_retry`). |
+| `POST /v1/admin/notifications/{id}/retry`   | Requeue a **failed** notification (attempts reset, new expiry window, logged as `admin_retry`).                 |
 
 Useful queries:
+
 ```sql
 SELECT status, count(*) FROM notifications GROUP BY 1;
 SELECT last_error_code, count(*) FROM notifications WHERE status = 'failed'
@@ -172,6 +223,7 @@ Duplicate risk: delivery is at-least-once. If a worker dies between Telegram acc
 A token rejected by Telegram (401/404) fails `notifications:deliver` with "telegram rejected the bot token" and leaves alerts queued; fix the token and the next run continues.
 
 ### Useful worker queries
+
 ```sql
 SELECT task_key, enabled, next_run_at, last_status, consecutive_failures, lease_owner, last_error
   FROM scheduled_tasks ORDER BY next_run_at;
@@ -184,9 +236,11 @@ SELECT worker_id, last_seen_at, current_task, tasks_succeeded, tasks_failed, sto
 Logs: set `LOG_FORMAT=json` in deployed environments for one JSON object per line with structured fields (`task_key`, `status`, `attempt`, `duration_s`, `source_key`, …).
 
 ## Initial ingestion cadence
+
 Start with configurable 30–60 minute batches during development and beta. Tune per-source cadence to source rules, freshness needs and measured Neon consumption. Do not hard-code a universal 15-minute fetch cadence before measuring.
 
 ## Health and observability (Batch 7)
+
 - `GET /health/live`: the process is up; no database access. Use it for platform health checks.
 - `GET /health/ready`: the database answers `SELECT 1`, and `alembic_version` equals the code's migration head.
   - It returns 200 with `"status": "ready"`, or 503 with `"status": "not_ready"` and `checks.database` set to `unavailable` or `checks.migrations` set to `pending`, `ahead`, `not_migrated` or `unknown`.
@@ -197,7 +251,8 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - `sources_failing`; `notification_backlog` (queued for 30+ min); `notification_leases_expired`; `notifications_failed_24h`;
   - `migrations_*`.
 
-  It also reports the email delivery mode and the *number* of production configuration problems, never their values.
+  It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
+
 - **Request IDs.** Every response carries `X-Request-ID`. The API accepts an incoming value matching `[A-Za-z0-9._-]{8,64}` and otherwise generates one. The website sends `web-<uuid>` on each API call, so web and API logs correlate.
 - **Logs.** With `LOG_FORMAT=json`, one JSON object per line includes `request_id`.
   - Access lines (`screed.access`) record method, path without query string, status and duration.
@@ -210,7 +265,9 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - Size check: `SELECT scope, count(*) FROM rate_limit_counters GROUP BY scope;`
 
 ## Monitoring and alert runbooks (Batch 10)
+
 Batch 10 adds:
+
 - **Source-authorization detection.** These reasons make `/v1/admin/health` `failing`:
   - `source_enabled_without_approval`: a live source is enabled but not in `APPROVED_SOURCES` or not reviewed;
   - `unapproved_source_ran`: a live source not approved now has a run in the last 24 h;
@@ -223,46 +280,46 @@ Batch 10 adds:
 
 Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neon on the admin-health queries. That is roughly 24 short Neon wake-ups a day. Lower the schedule if compute hours run short.
 
-| Reason | Severity | First response |
-|---|---|---|
-| `api_unreachable` (monitor) | failing | Open the Render dashboard: is the service live, crashed or deploying? Check its logs by request ID. A cold start longer than 120 s on the free plan also shows here; repeated occurrences mean the free plan is not adequate (owner decision). |
-| `admin_token_missing` / `admin_health_unavailable` (monitor) | failing | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API cannot reach the database. Check `/health/ready`. |
-| `worker_not_running` | failing | Expected while no worker is deployed (option D). Otherwise restart the worker; if it exits with 3, migrate first (`RECOVERY.md` sections 2 and 4). |
-| `migrations_pending` / `migrations_not_migrated` | failing | Code is newer than the schema: run `release preflight` and then `release migrate` (`PRODUCTION_LAUNCH.md` section 4). |
-| `migrations_ahead` | failing | Schema newer than the running code (a rollback). Safe while migrations are additive; redeploy the newer release when fixed. |
-| `migrations_unknown` | failing | The code's migrations are missing from the build. Redeploy from a clean commit. |
-| `source_enabled_without_approval` / `unapproved_source_ran` | failing | **Kill switch now**: `POST /v1/admin/sources/{key}/status` to disable it. Then follow `RECOVERY.md` section 6 (accidental source activation). |
-| `fixture_source_ran_in_production` | failing | Fixture data may be in the production catalogue. Set `INGESTION_ALLOW_FIXTURE_SOURCES=false` and `WORKER_SCHEDULE_FIXTURE_SOURCES=false` (the startup guard already refuses `true`, so check how it ran), disable the fixture source, then follow `RECOVERY.md` section 6 to remove its listings. |
-| `tasks_overdue` / `task_leases_expired` / `tasks_failing` | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error. |
-| `sources_failing` | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal. |
-| `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog). |
-| `database_size_high` | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision. |
-| `web_unreachable` (monitor) | failing | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here. |
-| `worker_runs_missing` | failing | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 45). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover. |
-| `ingestion_stale` | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task. |
-| `api_server_errors` | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9). |
+| Reason                                                                              | Severity | First response                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api_unreachable` (monitor)                                                         | failing  | Open the Render dashboard: is the service live, crashed or deploying? Check its logs by request ID. A cold start longer than 120 s on the free plan also shows here; repeated occurrences mean the free plan is not adequate (owner decision).                                                    |
+| `admin_token_missing` / `admin_health_unavailable` (monitor)                        | failing  | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API cannot reach the database. Check `/health/ready`.                                                                                                                                                                 |
+| `worker_not_running`                                                                | failing  | Expected while no worker is deployed (option D). Otherwise restart the worker; if it exits with 3, migrate first (`RECOVERY.md` sections 2 and 4).                                                                                                                                                |
+| `migrations_pending` / `migrations_not_migrated`                                    | failing  | Code is newer than the schema: run `release preflight` and then `release migrate` (`PRODUCTION_LAUNCH.md` section 4).                                                                                                                                                                             |
+| `migrations_ahead`                                                                  | failing  | Schema newer than the running code (a rollback). Safe while migrations are additive; redeploy the newer release when fixed.                                                                                                                                                                       |
+| `migrations_unknown`                                                                | failing  | The code's migrations are missing from the build. Redeploy from a clean commit.                                                                                                                                                                                                                   |
+| `source_enabled_without_approval` / `unapproved_source_ran`                         | failing  | **Kill switch now**: `POST /v1/admin/sources/{key}/status` to disable it. Then follow `RECOVERY.md` section 6 (accidental source activation).                                                                                                                                                     |
+| `fixture_source_ran_in_production`                                                  | failing  | Fixture data may be in the production catalogue. Set `INGESTION_ALLOW_FIXTURE_SOURCES=false` and `WORKER_SCHEDULE_FIXTURE_SOURCES=false` (the startup guard already refuses `true`, so check how it ran), disable the fixture source, then follow `RECOVERY.md` section 6 to remove its listings. |
+| `tasks_overdue` / `task_leases_expired` / `tasks_failing`                           | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error.                                                                                                                                                                                      |
+| `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
+| `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
+| `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
+| `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
+| `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 45). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
+| `ingestion_stale`                                                                   | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task.                                                                                           |
+| `api_server_errors`                                                                 | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9).                                                                                                                                                       |
 
 ## Operations automation (GitHub Actions, free)
 
 All three workflows run only for `main`, only after the owner opts in with a repository variable, and each uses its own GitHub environment (deployment branch `main` only, no required reviewers, so scheduled runs are not held). None runs from a pull request.
 
-| Workflow | Opt-in variable | Environment | Schedule | What it does |
-|---|---|---|---|---|
-| Scheduled worker (`worker.yml`) | `SCREED_WORKER_ENABLED` | `production-worker` | every 15 min | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`) |
-| Backup and restore drill (`backup.yml`) | `SCREED_BACKUP_ENABLED` | `production-backup` | daily 03:41 UTC | Dump (direct URL), integrity check, restore into a new Neon branch, verify, delete the branch, `age`-encrypt, upload, enforce retention |
-| Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID` |
+| Workflow                                | Opt-in variable          | Environment          | Schedule        | What it does                                                                                                                            |
+| --------------------------------------- | ------------------------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | every 15 min    | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
+| Backup and restore drill (`backup.yml`) | `SCREED_BACKUP_ENABLED`  | `production-backup`  | daily 03:41 UTC | Dump (direct URL), integrity check, restore into a new Neon branch, verify, delete the branch, `age`-encrypt, upload, enforce retention |
+| Production monitor (`monitor.yml`)      | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly          | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`                                                    |
 
 When the worker runs from Actions, set `OPS_WORKER_MODE=scheduled` on the **API** service too (Render), so admin health expects recent runs instead of a live heartbeat.
 
 **`screed-worker batch` exit codes**
 
-| Code | Meaning | Response |
-|---|---|---|
-| 0 | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None |
-| 1 | At least one task failed | It retries with backoff on later runs; `tasks_failing` appears after 3 failures |
-| 3 | Schema behind the code | Reported as a warning, not a failure. Run the deploy workflow (migrations) |
-| 4 | Owner-level database credentials | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`) |
-| 5 | Database unavailable after 4 backoff retries | Neon status and compute limits; the next run retries |
+| Code | Meaning                                                                                      | Response                                                                        |
+| ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
+| 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures |
+| 3    | Schema behind the code                                                                       | Reported as a warning, not a failure. Run the deploy workflow (migrations)      |
+| 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
+| 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
 
 A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires after `WORKER_LEASE_SECONDS`, and a later run claims the task again. The worker's tasks are idempotent.
 
@@ -271,6 +328,7 @@ A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires
 **Backups.** Generate an age key pair on a trusted machine (`age-keygen -o screed-backup.key`) and keep the private key offline. Put only the public key (`age1…`) in `BACKUP_AGE_RECIPIENTS`. Each backup artifact holds only the encrypted dump and a manifest of counts and checksums. Retention keeps the newest `SCREED_BACKUP_KEEP` (default 14) and deletes anything older than 35 days. Artifacts of a public repository can be downloaded by others, which is why only `age`-encrypted dumps are uploaded. If that is not acceptable, leave backups off and use the manual procedure in `RECOVERY.md`. A drill never restores over production: it creates a `restore-drill-*` branch, refuses any target on the production endpoint or any database other than `restore_check`, and deletes the branch afterwards. A branch left by a cancelled run is deleted at the start of the next run.
 
 ## Metrics
+
 - Source fetch success, duration and freshness.
 - Jobs fetched, accepted, rejected, updated and deduplicated.
 - Median discovery delay and stale-listing rate.
@@ -281,6 +339,7 @@ A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires
 - API latency and error rate.
 
 ## Suggested Free-tier guardrails
+
 - 60 CU-hours/month: warning.
 - 80 CU-hours/month: high warning.
 - Before 90 CU-hours: execute the agreed mitigation or capacity plan.
@@ -288,6 +347,7 @@ A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires
 These are internal guardrails, not Neon limits or guarantees.
 
 ## Recovery
+
 - Source failures: exponential backoff, source disable switch and visible run status.
 - Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications leased by a dead worker are retried after their lease (at-least-once; see Telegram bot and alerts).
 - Stuck task: inspect `scheduled_tasks.lease_owner/lease_expires_at`; it is reclaimed automatically after the lease. To pause a task, `UPDATE scheduled_tasks SET enabled = false WHERE task_key = '...'` (the next worker start re-enables tasks that are still planned — remove the source's approval or disable the source instead for a durable stop).

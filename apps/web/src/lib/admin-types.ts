@@ -100,6 +100,65 @@ export type CoverageReport = {
   completeness:
     | ({ source_key: string; listings: number } & Record<string, CountShare | number | string>)[]
     | null;
+  markets?: Markets | null;
+};
+
+export const MARKET_SEGMENTS = [
+  "nigeria",
+  "africa",
+  "africa_remote",
+  "global_remote",
+  "remote_any",
+  "salary_disclosed",
+  "possibly_stale",
+] as const;
+
+export type Markets = { jobs: number; gaps: string[] } & Record<
+  (typeof MARKET_SEGMENTS)[number],
+  { count: number; share: number | null }
+>;
+
+export type DuplicateJob = {
+  id: string;
+  title: string;
+  company_name: string | null;
+  country_code: string | null;
+  city: string | null;
+  work_mode: string | null;
+  employment_type: string | null;
+  seniority: string | null;
+  status: string;
+  quality_score: number | null;
+  published_at: string | null;
+  first_seen_at: string;
+  is_synthetic: boolean;
+  sources: string[];
+};
+
+export type DuplicateCandidate = {
+  id: string;
+  confidence: number;
+  evidence: {
+    title_key: string;
+    signals: string[];
+    description_similarity?: number;
+    published_gap_days?: number;
+    suggested_canonical_job_id?: string;
+  };
+  status: "pending" | "merged" | "distinct" | "superseded";
+  detected_at: string;
+  canonical_job_id: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  job_a: DuplicateJob | null;
+  job_b: DuplicateJob | null;
+};
+
+export type DuplicatePage = {
+  status: DuplicateCandidate["status"];
+  pending_total: number;
+  items: DuplicateCandidate[];
 };
 
 export type QualityRow = {

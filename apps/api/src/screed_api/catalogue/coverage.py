@@ -46,6 +46,33 @@ _ELIGIBLE = """
 
 _KNOWN_COUNTRY = "j.country_code ~ '^[A-Z]{2}$'"
 
+#: ISO 3166-1 alpha-2 codes of African countries and territories (UN M49 Africa).
+AFRICA_COUNTRIES = (
+    "DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY "
+    "MG MW ML MR MU YT MA MZ NA NE NG RE RW SH ST SN SC SL SO ZA SS SD TZ TG TN UG EH ZM ZW"
+).split()
+
+#: Market segments SCREED reports on. "global_remote" is a remote job with no
+#: stated country: SCREED does not infer eligibility it was not given.
+_MARKETS = text(
+    f"""
+    WITH {_ELIGIBLE}
+    SELECT
+        count(*) AS jobs,
+        count(*) FILTER (WHERE j.country_code = 'NG') AS nigeria,
+        count(*) FILTER (WHERE j.country_code = ANY(:africa)) AS africa,
+        count(*) FILTER (WHERE j.country_code = ANY(:africa) AND j.work_mode = 'remote')
+            AS africa_remote,
+        count(*) FILTER (WHERE j.work_mode = 'remote' AND j.country_code IS NULL)
+            AS global_remote,
+        count(*) FILTER (WHERE j.work_mode = 'remote') AS remote_any,
+        count(*) FILTER (WHERE j.salary_min IS NOT NULL OR j.salary_max IS NOT NULL)
+            AS salary_disclosed,
+        count(*) FILTER (WHERE j.status = 'possibly_stale') AS possibly_stale
+    FROM eligible_jobs e JOIN jobs j ON j.id = e.job_id
+    """
+)
+
 _TOTALS = text(
     f"""
     WITH {_ELIGIBLE}
@@ -261,6 +288,7 @@ def coverage_report(
             "distributions": None,
             "freshness": None,
             "completeness": None,
+            "markets": None,
         }
 
     countries = list(session.execute(_COUNTRIES, params).mappings())
@@ -317,6 +345,31 @@ def coverage_report(
             "last_seen_listings": dict(session.execute(_LAST_SEEN, params).mappings().one()),
         },
         "completeness": completeness,
+        "markets": _markets(session, params),
+    }
+
+
+def _markets(session: Session, params: dict[str, Any]) -> dict[str, Any]:
+    row = session.execute(_MARKETS, params | {"africa": AFRICA_COUNTRIES}).mappings().one()
+    jobs = row["jobs"]
+    segments = (
+        "nigeria",
+        "africa",
+        "africa_remote",
+        "global_remote",
+        "remote_any",
+        "salary_disclosed",
+        "possibly_stale",
+    )
+    gaps = [
+        f"no live {name.replace('_', ' ')} jobs in scope"
+        for name in ("nigeria", "africa", "global_remote")
+        if row[name] == 0
+    ]
+    return {
+        "jobs": jobs,
+        **{name: {"count": row[name], "share": _share(row[name], jobs)} for name in segments},
+        "gaps": gaps,
     }
 
 

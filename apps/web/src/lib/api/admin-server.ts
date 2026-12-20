@@ -37,6 +37,17 @@ export async function adminGet<T>(path: string, query?: URLSearchParams): Promis
   }
 }
 
+/** POST to an admin endpoint (server actions only). Returns the API's status. */
+export async function adminPost(path: string, body: unknown): Promise<number> {
+  requireAdminUi();
+  const token = await adminToken();
+  if (!token) redirect("/admin/login");
+  const response = await apiRequest(`/v1/admin/${path}`, { method: "POST", token, body });
+  await response.text().catch(() => null);
+  if (response.status === 401 || response.status === 404) redirect("/admin/login?expired=1");
+  return response.status;
+}
+
 /** Whether the API accepts this token as its admin token. */
 export async function adminTokenAccepted(
   token: string,

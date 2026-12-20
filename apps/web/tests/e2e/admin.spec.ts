@@ -14,7 +14,13 @@ test.beforeEach(async () => {
 });
 
 test("console pages require an operator sign-in", async ({ page }) => {
-  for (const path of ["/admin", "/admin/sources", "/admin/coverage", "/admin/runs"]) {
+  for (const path of [
+    "/admin",
+    "/admin/sources",
+    "/admin/coverage",
+    "/admin/runs",
+    "/admin/duplicates",
+  ]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/admin\/login$/);
   }
@@ -85,6 +91,33 @@ test("measured coverage keeps unknown geography separate", async ({ page }) => {
   await expect(countries).toContainText("GH");
   await expect(report).toContainText("lever-acme has stored listings but no successful run");
   await expect(report).toContainText("50.0%");
+  const markets = page.getByRole("table", { name: /Market segments/ });
+  await expect(markets.getByRole("row", { name: /^nigeria 6 25.0%$/i })).toBeVisible();
+  await expect(report).toContainText("no live global remote jobs in scope");
+});
+
+test("duplicate review shows evidence and records a merge decision", async ({ page }) => {
+  await signInOperator(page);
+  await page.waitForURL("**/admin/sources");
+  await page.goto("/admin/duplicates");
+  const pair = page.getByTestId("duplicate-pair");
+  await expect(pair).toHaveCount(1);
+  await expect(pair).toContainText("same city");
+  await expect(pair).toContainText("Description similarity 91%");
+  await expect(pair).toContainText("greenhouse-acme");
+  await expect(pair.getByLabel("Keep (canonical)")).toHaveValue(
+    "00000000-0000-4000-a000-0000000000d1",
+  );
+  await expectAccessible(page);
+  // A decision needs the operator's name.
+  await pair.getByRole("button", { name: "Merge" }).click();
+  await expect(page.getByTestId("duplicate-pair")).toHaveCount(1);
+  await pair.getByLabel("Your name").fill("Ops On Call");
+  await pair.getByRole("button", { name: "Merge" }).click();
+  await expect(page.getByRole("status")).toContainText("Merged");
+  await expect(page.getByTestId("duplicate-pair")).toHaveCount(0);
+  await page.goto("/admin/duplicates?status=merged");
+  await expect(page.getByTestId("duplicate-pair")).toContainText("merged by admin:Ops On Call");
 });
 
 test("runs page lists failures and paginates", async ({ page }) => {

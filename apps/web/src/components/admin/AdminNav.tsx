@@ -7,6 +7,7 @@ const TABS = [
   { href: "/admin/sources", label: "Source readiness" },
   { href: "/admin/coverage", label: "Coverage" },
   { href: "/admin/runs", label: "Runs" },
+  { href: "/admin/duplicates", label: "Duplicates" },
 ];
 
 export function AdminNav() {

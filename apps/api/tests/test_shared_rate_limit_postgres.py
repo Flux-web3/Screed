@@ -271,8 +271,8 @@ def test_admin_health_reports_worker_and_delivery_state(pg_session_factory) -> N
     assert report["database"] == {
         "database": "ok",
         "migrations": "ok",
-        "current_revision": "0009_saved_searches_job_reports",
-        "expected_revision": "0009_saved_searches_job_reports",
+        "current_revision": "0010_duplicate_review",
+        "expected_revision": "0010_duplicate_review",
     }
     with pg_session_factory() as session, session.begin():
         session.add(WorkerHeartbeat(worker_id="w-1", started_at=T0, last_seen_at=T0))

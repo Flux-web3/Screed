@@ -103,7 +103,7 @@ def test_stop_finishes_the_current_task_and_leases_nothing_more(
         assert beat.stopped_at is not None and beat.current_task is None
     # Work that was not started is still due for the next worker.
     successor = make_worker(pg_session_factory, clock, worker_id="w-next")
-    assert successor.run_due().count == 7
+    assert successor.run_due().count == 8
 
 
 # --- unexpected termination (SIGKILL) -----------------------------------------------------
@@ -218,7 +218,7 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    assert len(ran) == 8 and set(ran.values()) == {1}
+    assert len(ran) == 9 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
@@ -346,7 +346,7 @@ def test_worker_survives_a_database_outage_and_resumes(
     logged = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
     assert "never-logged-secret" not in logged
     with pg_session_factory() as session:
-        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 8
+        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 9
         assert session.get(WorkerHeartbeat, "w-outage").stopped_at is not None
 
 
