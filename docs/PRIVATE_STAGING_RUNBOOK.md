@@ -13,7 +13,8 @@ gated `deploy.yml`, plus a Neon **branch** for rehearsing migrations and restore
 Why not a separate always-available staging stack: Render's 750 free hours are shared by the
 whole workspace, `deploy.yml` targets only the `production` GitHub environment, and a second
 stack doubles secrets to manage. The private environment _is_ the staging stage: no live
-sources, no worker, no Telegram, no email, no billing, URL not published. A separate staging
+sources, no worker, no email, no billing, URL not published. Telegram is off for steps 1–12 and
+switched on in step 13; see "Telegram and the website gate" below. A separate staging
 stack (second Neon project + second pair of Render services, deployed manually per
 `PRODUCTION_LAUNCH.md` §3 "without GitHub Actions") remains possible at $0 if the owner prefers.
 
@@ -22,8 +23,52 @@ HTTPS against an empty, migrated Neon database; registration, login, saved jobs,
 and deletion work; a backup has been restored and verified; monitoring runs hourly. The
 catalogue is **empty by design** and must be described as such.
 
+**Telegram and the website gate (reconciled with PR #18, merged `9c780a2`).** The website
+requires a linked Telegram account for every product page (dashboard, saved jobs, saved
+searches, preferences, notifications). Until step 13 configures the bot, signed-in users see
+"Telegram is temporarily unavailable" and can only reach account management (export, delete,
+sign out). That is the correct state for steps 1–12, not a failure. Linking itself is
+synchronous in the API (webhook → link), so it does **not** need the worker. Alert _delivery_
+needs the worker and live (non-synthetic) jobs, so it cannot be demonstrated until a source is
+approved.
+
 **Total cost: $0** (Neon Free, Render Hobby workspace with free instances, GitHub Actions on a
 public repository). Paid items appear only as alternatives and are labelled.
+
+## Ordered checklist
+
+Checked against `main` at `9c780a2` (PR #18) on 2026-12-20. Legend: **A** your explicit approval
+at the time · **C** your credentials or account · **$** could become paid (none does if no payment
+method is added). Provider facts last checked on 2026-12-20; recheck them at creation time.
+
+| #   | Action                                                                                                           | Who / gate         | Paid?                     |
+| --- | ---------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------- |
+| 1   | Neon and Render accounts; connect Render to GitHub (`Flux-web3/Screed` only); **no payment method**              | You · C            | No                        |
+| 2   | Neon project `screed-production`, PG 16, `aws-eu-central-1`; role `screed_app` + `db.roles grants` SQL           | A · C              | No (Free: 100 CU-h, 1 GB) |
+| 3   | Generate secrets locally (relay, admin token); store in a password manager                                       | You                | No                        |
+| 4   | Render Blueprint from `render.yaml` (2 free web services, Frankfurt, auto-deploy off); enter `sync:false` values | A · C              | No (750 h/workspace)      |
+| 5   | GitHub environments `production` (reviewer: you) and `production-monitor` with secrets/variables (step 4 table)  | A · C              | No                        |
+| 6   | `release check-config` locally; redeploy API; `/health/ready` shows DB ok, migrations pending                    | Me + you           | No                        |
+| 7   | Neon restore branch, then the **Deploy to production** workflow (migrates 0001→0009, deploys, verifies)          | A                  | No                        |
+| 8   | Checks 9–10: admin health, HTTPS, register/login, Telegram gate shown, export and delete                         | Me + you           | No                        |
+| 9   | Backup → encrypted store → restore to scratch branch → verify                                                    | A · C              | No                        |
+| 10  | Enable hourly monitor (`SCREED_MONITOR_ENABLED=true`)                                                            | A                  | No                        |
+| 11  | Telegram: BotFather bot, secrets in Render, webhook, menu, Mini App domain, link test (step 13)                  | A · C              | No                        |
+| —   | Not in this plan: worker (needs a paid Render worker or the documented free alternative), sources, email         | Separate decisions | Worker may be paid        |
+
+Exact values the services need (all already declared in `render.yaml` or the step 4 table):
+
+- **API start:** `uvicorn screed_api.main:app --host 0.0.0.0 --port $PORT --no-server-header`. Health check: `/health/live` (polled), `/health/ready` (after each deploy). Build: `pip install -r requirements.lock && pip install --no-deps . && pip check`. Python 3.12.8.
+- **Web start:** `npx next start -p $PORT`. Health check: `/healthz`. Build: `npm ci && npm run build`. Node 22.
+- **Database:** pooled URL as `screed_app` → `DATABASE_URL` (Render). Direct URL as `neondb_owner` → `DATABASE_DIRECT_URL` (GitHub `production` only). Migration head is `0009_saved_searches_job_reports`.
+- **Fixed by `render.yaml`:** `ENVIRONMENT=production`, `EMAIL_BACKEND=none`, `AUTH_REQUIRE_VERIFIED_EMAIL=false`, `RATE_LIMIT_BACKEND=postgres`, fixture sources off, `LOG_FORMAT=json`, `SCREED_COOKIE_SECURE=true`.
+- `AUTH_REGISTER_LIMIT_PER_HOUR` defaults to 5 per IP; production refuses 0. Registration stays open.
+
+Free-plan constraints to expect:
+
+- **Render Free:** about 1 minute cold start after 15 minutes idle. 750 instance hours per month per workspace. No free background workers. Local disk is lost on spin-down. Region cannot be changed after creation.
+- **Neon Free:** 100 CU-hours per project per month, 1 GB storage per project, 5 GB egress, compute suspends when idle. Exceeding a limit suspends or blocks writes; it is not billed.
+- **Region:** both providers list Frankfurt. Neither page restricts the Free plan by region, so confirm the Free option is offered in the creation dialog.
 
 ## Steps
 
@@ -74,7 +119,7 @@ Generate every secret on a trusted machine (`python -c "import secrets;print(sec
 | GitHub env `production` (required reviewer: owner; branch `main` only) | secrets `DATABASE_DIRECT_URL`, `RENDER_DEPLOY_HOOK_API`, `RENDER_DEPLOY_HOOK_WEB`; variables `SCREED_API_URL`, `SCREED_WEB_URL`, `SCREED_ADMIN_UI_ENABLED` (`false`) |                                       |
 | GitHub env `production-monitor` (no reviewers; branch `main` only)     | secret `SCREED_ADMIN_TOKEN` (= `ADMIN_API_TOKEN`); variable `SCREED_API_URL`                                                                                         |                                       |
 
-Never set: `TELEGRAM_*`, `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARDS`, `INGESTION_LEVER_SITES`, `SCREED_MONITOR_ENABLED` (until step 12). `APPROVED_SOURCES` is a code constant and stays empty.
+Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `PUBLIC_WEB_URL`. Never set: `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARDS`, `INGESTION_LEVER_SITES`, `SCREED_MONITOR_ENABLED` (until step 12). `APPROVED_SOURCES` is a code constant and stays empty.
 
 - **Verify:** `ENVIRONMENT=production … python -m screed_api.release check-config` with the API values exported in a local shell → no problems listed (it prints names, never values). Render's _Environment_ tab shows every key.
 - **Failure/rollback:** correct the value and redeploy the service. Rotating a secret: `PRODUCTION_LAUNCH.md` §2. **Cost:** $0.
@@ -116,7 +161,8 @@ Never set: `TELEGRAM_*`, `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARD
 ### 10. HTTPS and authentication checks
 
 - `http://` URLs redirect to `https://`; certificate valid (Render-managed).
-- Register a test account, log in, save a job (none exist: verify the empty state instead), set a preference profile, export the account, delete the account.
+- Register a test account and log in. You should land on the "Telegram is temporarily unavailable" gate. `/dashboard`, `/saved`, `/searches`, `/preferences` and `/notifications` must all redirect to it. Then export the account and delete it from `/account`.
+- Saving jobs, preference profiles and saved searches are checked in step 13.6, after linking.
 - Session cookie flags in browser dev tools: `HttpOnly`, `Secure`, `SameSite`; admin cookie scoped to `/admin`.
 - Second test account cannot read the first account's data (`PRODUCTION_LAUNCH.md` §8 part B).
 - Rate limiting: repeated failed logins lock out per `AUTH_MAX_FAILED_LOGINS`.
@@ -140,7 +186,7 @@ Never set: `TELEGRAM_*`, `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARD
 - **Owner action:** set repository variable `SCREED_MONITOR_ENABLED=true`; choose who watches the repository for failure emails.
 - **Technical:** run _Production monitor_ once manually; then hourly.
 - **Expected:** green run; Render and Neon usage visible in their dashboards (hours, CU-hours, egress).
-- **Acceptance:** steps 2–12 green, evidence recorded in a private soft-launch report (R4), catalogue reported as empty, no source/worker/Telegram/email/billing enabled.
+- **Acceptance:** steps 2–12 green, evidence recorded in a private soft-launch report (R4), catalogue reported as empty, no source/worker/Telegram/email/billing enabled. Then step 13 (Telegram) completes the user journey.
 - **Failure:** monitor red → `OPERATIONS.md` runbook for the reason code. Disable by unsetting the variable. **Cost:** $0 (each run wakes the API; ~24 short wakes/day fits the 750 h and 100 CU-h budgets).
 
 ### 13. Telegram activation 🔒 (after steps 1–12 are green; owner approval required)
@@ -201,7 +247,8 @@ screed-telegram configure-menu --web-app-url https://<web-host>/miniapp
 1. Register on the website, then sign in. You land on "Connect Telegram to continue".
 2. Create the linking link, open it in Telegram and press Start. The bot confirms, and within a few seconds the website moves on to the dashboard.
 3. Open the Mini App from the menu button. It signs into the **same** account (the same saved searches appear).
-4. Negative checks: open the same link again (the bot says it was already used); wait out `TELEGRAM_LINK_TTL_MINUTES` on a fresh link (the website shows "expired" and offers a new one).
+4. On the website, set a preference profile and create a saved search, then confirm alert settings can be switched on. With an empty catalogue no alert follows.
+5. Negative checks: open the same link again (the bot says it was already used); wait out `TELEGRAM_LINK_TTL_MINUTES` on a fresh link (the website shows "expired" and offers a new one).
 
 **13.7 Verify real notification delivery.**
 
