@@ -560,7 +560,7 @@ jobs:
           set -euo pipefail
           python scripts/integration_seed.py
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 8, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 9, r"
 
       - name: Back up with the recovery CLI
         run: |
