@@ -20,7 +20,13 @@ from screed_api.models.notification import (
     TelegramUpdate,
     UserNotificationSettings,
 )
-from screed_api.models.personal import JobMatch, PreferenceProfile, SavedJob
+from screed_api.models.personal import (
+    JobMatch,
+    JobReport,
+    PreferenceProfile,
+    SavedJob,
+    SavedSearch,
+)
 from screed_api.models.ratelimit import RateLimitCounter
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
@@ -39,6 +45,8 @@ __all__ = [
     "PreferenceProfile",
     "RateLimitCounter",
     "SavedJob",
+    "SavedSearch",
+    "JobReport",
     "ScheduledTask",
     "SecurityAuditEvent",
     "Source",

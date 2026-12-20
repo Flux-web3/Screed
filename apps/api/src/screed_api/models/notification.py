@@ -40,7 +40,7 @@ NOTIFICATION_STATUSES = (
 )
 QUEUED_STATUSES = ("pending", "scheduled", "retrying")
 TERMINAL_STATUSES = ("sent", "failed", "cancelled", "expired")
-NOTIFICATION_KINDS = ("new_match", "job_reopened", "job_updated")
+NOTIFICATION_KINDS = ("new_match", "job_reopened", "job_updated", "saved_search")
 IN_FLIGHT_STATUSES = (*QUEUED_STATUSES, "processing")
 CHANNELS = ("telegram",)
 CHANNEL_STATUSES = ("active", "blocked", "revoked")

@@ -60,6 +60,7 @@ HEADINGS = {
     "new_match": "🆕 New job match",
     "job_reopened": "🔁 Reopened job",
     "job_updated": "✏️ Updated job",
+    "saved_search": "🔎 Saved search",
 }
 
 
@@ -158,7 +159,8 @@ def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> d
 
 def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
     heading = HEADINGS.get(item.kind, HEADINGS["new_match"])
-    lines = [f"<b>{heading} · {item.score}/100</b>", "", f"<b>{_title(item.job)}</b>"]
+    score = "" if item.kind == "saved_search" else f" · {item.score}/100"
+    lines = [f"<b>{heading}{score}</b>", "", f"<b>{_title(item.job)}</b>"]
     lines += _facts(item.job)
     if item.changes:
         lines += ["", "<b>Changed:</b> " + esc(", ".join(item.changes))]
@@ -182,7 +184,8 @@ def render_digest(items: list[AlertItem], *, frequency: str) -> OutboundMessage:
     for index, item in enumerate(items[:MAX_DIGEST_ITEMS], start=1):
         job = item.job
         details = [p for p in (job.company, location_text(job), salary_text(job)) if p]
-        entry = f"\n{index}. <b>{_title(job)}</b> · {item.score}/100"
+        score = "" if item.kind == "saved_search" else f" · {item.score}/100"
+        entry = f"\n{index}. <b>{_title(job)}</b>{score}"
         if item.kind == "job_updated":
             entry += " · ✏️ updated"
             if item.changes:

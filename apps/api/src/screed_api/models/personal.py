@@ -173,3 +173,75 @@ class JobMatch(Base):
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     previous_score: Mapped[int | None] = mapped_column(SmallInteger)
     score_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+SAVED_SEARCH_LIMIT = 10
+JOB_REPORT_REASONS = ("expired", "spam", "inaccurate", "duplicate", "other")
+
+
+class SavedSearch(Base):
+    """A user's saved catalogue search. ``query`` holds the search filters
+    (validated by ``api.saved_searches.SearchQuery``); with ``alerts_enabled``
+    the worker alerts on new jobs that match it (``notifications.generation``).
+    ``checked_through`` is the alert watermark: only jobs listed after it are
+    considered, so saving a search never alerts on the existing backlog."""
+
+    __tablename__ = "saved_searches"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_saved_searches_user_name"),
+        Index("ix_saved_searches_alerts", "user_id", postgresql_where=text("alerts_enabled")),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    query: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False)
+    alerts_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    checked_through: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class JobReport(Base):
+    """A signed-in user's report that a listing is wrong (expired, spam, ...).
+    One open report per user and job; operators review them in ``/v1/admin``."""
+
+    __tablename__ = "job_reports"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_job_reports_user_job"),
+        CheckConstraint(
+            "reason IN (" + ", ".join(f"'{r}'" for r in JOB_REPORT_REASONS) + ")",
+            name="valid_reason",
+        ),
+        CheckConstraint("status IN ('open', 'resolved', 'dismissed')", name="valid_status"),
+        Index("ix_job_reports_job_status", "job_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="open", server_default=text("'open'")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
