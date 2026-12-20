@@ -82,8 +82,8 @@ Never set: `TELEGRAM_*`, `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARD
 
 ### 6. Migration execution and verification 🔒
 - **Owner action:** in Neon, create branch `pre-deploy-<short-sha>` from `main` (restore point). Optionally take an encrypted dump (step 11 commands).
-- **Technical:** run GitHub Actions **Deploy to production (manual)** with the full `main` SHA, the restore-point name and `deploy production`; approve in the `production` environment. The workflow checks CI on the SHA, runs preflight, applies `0001`→`0008` over the direct URL, deploys both services with `&ref=<sha>`, and runs `release verify`.
-- **Expected:** preflight `not_migrated` → migrate → state `ok` at `0008_shared_rate_limits`.
+- **Technical:** run GitHub Actions **Deploy to production (manual)** with the full `main` SHA, the restore-point name and `deploy production`; approve in the `production` environment. The workflow checks CI on the SHA, runs preflight, applies `0001`→`0009` over the direct URL, deploys both services with `&ref=<sha>`, and runs `release verify`.
+- **Expected:** preflight `not_migrated` → migrate → state `ok` at `0009_saved_searches_job_reports`.
 - **Verify:** workflow log; `DATABASE_DIRECT_URL=… python -m screed_api.release preflight` → exit 0, state `ok`.
 - **Failure/rollback:** a failed migration rolls back its transaction; the database stays at the previous revision. Fix forward in a new commit (`RECOVERY.md` §2). Destructive restore from the branch needs owner approval. **Cost:** $0.
 

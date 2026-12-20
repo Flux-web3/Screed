@@ -19,6 +19,7 @@ import sys
 from typing import Any
 
 from screed_api.config import get_settings, require_safe_production
+from screed_api.telegram.bot import MENU_COMMANDS
 from screed_api.telegram.client import TelegramClient, TelegramError
 
 SAFE_WEBHOOK_FIELDS = (
@@ -47,6 +48,14 @@ def main(argv: list[str] | None = None) -> int:
     set_hook.add_argument("url", help="public HTTPS URL ending in /v1/telegram/webhook")
     set_hook.add_argument("--drop-pending", action="store_true", help="discard queued updates")
     commands.add_parser("delete-webhook", help="remove the webhook registration")
+    menu = commands.add_parser(
+        "configure-menu", help="set the command list and the Mini App menu button"
+    )
+    menu.add_argument(
+        "--web-app-url",
+        help="public https:// URL of the Mini App (e.g. https://<web>/miniapp); "
+        "omit to show the command list instead",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -74,6 +83,14 @@ def main(argv: list[str] | None = None) -> int:
                 drop_pending=args.drop_pending,
             )
             output = _redacted(client.get_webhook_info())
+        elif args.command == "configure-menu":
+            url = args.web_app_url
+            if url is not None and not url.startswith("https://"):
+                print("the Mini App URL must be https://", file=sys.stderr)
+                return 2
+            client.set_my_commands(list(MENU_COMMANDS))
+            client.set_chat_menu_button(url)
+            output = {"commands": [c for c, _ in MENU_COMMANDS], "menu_button": url or "commands"}
         else:
             client.delete_webhook()
             output = {"deleted": True}

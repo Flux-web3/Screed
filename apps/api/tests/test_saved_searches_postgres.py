@@ -6,11 +6,14 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, update
-from test_notifications_postgres import NotifyEnv, env  # noqa: F401 - fixture
+from test_notifications_postgres import NotifyEnv
+from test_notifications_postgres import env as notify_env
 
 from screed_api.models import Job, JobReport, SavedSearch
 
 pytestmark = pytest.mark.postgres
+
+env = pytest.fixture(name="env")(notify_env.__wrapped__)
 
 DESIGN = {"name": "Design", "query": {"q": "designer"}}
 
@@ -156,3 +159,38 @@ def test_job_reports(env: NotifyEnv) -> None:
     with env.factory() as session:
         reports = list(session.scalars(select(JobReport)))
     assert [(r.reason, r.note, r.status) for r in reports] == [("spam", "bad", "open")]
+
+
+def test_bot_lists_saved_searches(env: NotifyEnv) -> None:
+    headers = linked_user(env)
+    env.message("/searches")
+    assert "no saved searches" in env.telegram.texts(1001)[-1]
+    env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN)
+    env.message("/searches")
+    assert "Design · alerts on" in env.telegram.texts(1001)[-1]
+
+
+def test_admin_abuse_and_report_review(env: NotifyEnv) -> None:
+    from test_accounts_postgres import ADMIN_TOKEN
+
+    admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    assert env.client.get("/v1/admin/abuse").status_code == 401
+    ada = env.user("ada@example.com")
+    bob = env.user("bob@example.com")
+    with env.factory() as session:
+        job_id = session.scalars(select(Job.id).limit(1)).one()
+    for headers, reason in ((ada, "expired"), (bob, "spam")):
+        env.client.post(f"/v1/jobs/{job_id}/report", headers=headers, json={"reason": reason})
+    abuse = env.client.get("/v1/admin/abuse", headers=admin).json()
+    assert abuse["registrations"]["last_hour"] == 2 and abuse["accounts"] == {"active": 2}
+    assert abuse["open_job_reports"] == {"expired": 1, "spam": 1}
+    assert "ada@" not in str(abuse)
+    reports = env.client.get("/v1/admin/reports", headers=admin).json()
+    assert reports[0]["job_id"] == str(job_id) and reports[0]["reports"] == 2
+    assert reports[0]["reasons"] == ["expired", "spam"]
+    url = f"/v1/admin/reports/{job_id}/resolve"
+    assert env.client.post(url, headers=ada, json={"status": "resolved"}).status_code in (401, 403)
+    done = env.client.post(url, headers=admin, json={"status": "dismissed"})
+    assert done.status_code == 200 and done.json()["reports"] == 2
+    assert env.client.get("/v1/admin/reports", headers=admin).json() == []
+    assert env.client.post(url, headers=admin, json={"status": "dismissed"}).status_code == 404

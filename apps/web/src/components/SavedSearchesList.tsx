@@ -41,23 +41,30 @@ export function SavedSearchesList({ initial }: { initial: SavedSearchOut[] }) {
                   <input
                     type="checkbox"
                     checked={item.alerts_enabled}
-                    onChange={(event) =>
-                      run(
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      const previous = items;
+                      setItems((all) =>
+                        all.map((i) => (i.id === item.id ? { ...i, alerts_enabled: enabled } : i)),
+                      );
+                      void run(
                         async () => {
-                          const updated = await api<SavedSearchOut>(
-                            `me/saved-searches/${item.id}`,
-                            {
-                              method: "PATCH",
-                              body: { alerts_enabled: event.target.checked },
-                            },
-                          );
-                          setItems((all) => all.map((i) => (i.id === item.id ? updated : i)));
+                          try {
+                            const updated = await api<SavedSearchOut>(
+                              `me/saved-searches/${item.id}`,
+                              { method: "PATCH", body: { alerts_enabled: enabled } },
+                            );
+                            setItems((all) => all.map((i) => (i.id === item.id ? updated : i)));
+                          } catch (caught) {
+                            setItems(previous);
+                            throw caught;
+                          }
                         },
-                        event.target.checked
+                        enabled
                           ? `Alerts on for “${item.name}”.`
                           : `Alerts off for “${item.name}”.`,
-                      )
-                    }
+                      );
+                    }}
                   />
                   Alerts
                 </label>

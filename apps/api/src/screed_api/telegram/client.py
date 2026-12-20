@@ -209,6 +209,21 @@ class TelegramClient:
     def get_webhook_info(self) -> Any:
         return self.call("getWebhookInfo")
 
+    def set_my_commands(self, commands: list[tuple[str, str]]) -> Any:
+        return self.call(
+            "setMyCommands",
+            {"commands": [{"command": c, "description": d[:256]} for c, d in commands]},
+        )
+
+    def set_chat_menu_button(self, web_app_url: str | None, text: str = "Open SCREED") -> Any:
+        """The bot's default menu button: the Mini App, or the command list."""
+        if web_app_url is None:
+            return self.call("setChatMenuButton", {"menu_button": {"type": "commands"}})
+        return self.call(
+            "setChatMenuButton",
+            {"menu_button": {"type": "web_app", "text": text, "web_app": {"url": web_app_url}}},
+        )
+
     def get_me(self) -> Any:
         return self.call("getMe")
 

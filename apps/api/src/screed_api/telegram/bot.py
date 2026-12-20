@@ -32,6 +32,7 @@ from screed_api.models import (
     Notification,
     PreferenceProfile,
     SavedJob,
+    SavedSearch,
     User,
 )
 from screed_api.notifications import schedule, service
@@ -50,6 +51,7 @@ HELP = (
     "/recommendations — latest matches\n"
     "/top — your highest matches\n"
     "/saved — saved jobs\n"
+    "/searches — saved searches and their alerts\n"
     "/settings — account and alert settings\n"
     "/alerts on|off — job alerts\n"
     "/pause [12h|3d] · /resume\n"
@@ -500,7 +502,11 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
     assert ctx.user is not None
     rows = ctx.session.execute(
         select(
-            Notification.job_id, Notification.status, Notification.score, Notification.created_at
+            Notification.job_id,
+            Notification.status,
+            Notification.score,
+            Notification.created_at,
+            Notification.kind,
         )
         .where(Notification.user_id == ctx.user.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
@@ -515,9 +521,43 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
         card = cards.get(row.job_id)
         title = esc(card.title[:120]) if card else "(job removed)"
         lines.append(
-            f"• {row.created_at.strftime('%d %b')} · {title} · {row.score}/100 · {STATUS_LABELS[row.status]}"
+            f"• {row.created_at.strftime('%d %b')} · {title}"
+            + ("" if row.kind == "saved_search" else f" · {row.score}/100")
+            + f" · {STATUS_LABELS[row.status]}"
         )
     ctx.say("\n".join(lines))
+
+
+def _cmd_searches(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    rows = list(
+        ctx.session.scalars(
+            select(SavedSearch)
+            .where(SavedSearch.user_id == ctx.user.id)
+            .order_by(SavedSearch.created_at, SavedSearch.id)
+        )
+    )
+    if not rows:
+        ctx.say("You have no saved searches. Save one from a search on the website.")
+        return
+    lines = ["<b>Saved searches</b>"]
+    for row in rows:
+        lines.append(f"• {esc(row.name)} · alerts {'on' if row.alerts_enabled else 'off'}")
+    lines.append("\nManage them under Saved searches on the website.")
+    ctx.say("\n".join(lines))
+
+
+#: Shown in Telegram's command menu (``screed-telegram configure-menu``).
+MENU_COMMANDS = (
+    ("recommendations", "Latest job matches"),
+    ("top", "Your highest matches"),
+    ("saved", "Saved jobs"),
+    ("searches", "Saved searches"),
+    ("settings", "Account and alert settings"),
+    ("alerts", "Turn job alerts on or off"),
+    ("history", "Recent alerts"),
+    ("help", "All commands"),
+)
 
 
 COMMANDS = {
@@ -533,6 +573,7 @@ COMMANDS = {
     "/recommendations": _cmd_recommendations,
     "/top": _cmd_top,
     "/saved": _cmd_saved,
+    "/searches": _cmd_searches,
     "/history": _cmd_history,
     "/unlink": _cmd_unlink,
 }

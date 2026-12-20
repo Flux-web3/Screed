@@ -154,7 +154,7 @@ The gated form of this procedure is `release preflight` followed by `release mig
    export DATABASE_URL='<pooled url>' DATABASE_DIRECT_URL='<direct url>'   # never commit these
    alembic current          # expect the previous head
    alembic upgrade head
-   alembic current          # expect the new head (0008_shared_rate_limits)
+   alembic current          # expect the new head (0009_saved_searches_job_reports)
    ```
 3. Deploy the services (below), then check `GET /health/ready` on the API. The `migrations` field must be `ok`.
 
