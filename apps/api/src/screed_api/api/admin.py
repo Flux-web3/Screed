@@ -18,7 +18,9 @@ from screed_api.auth.mailer import delivery_mode
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.db.migration_state import database_migration_state
+from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
@@ -35,6 +37,7 @@ from screed_api.models import (
 )
 from screed_api.notifications.maintenance import queue_health
 from screed_api.notifications.service import log_transitions
+from screed_api.observability import response_stats
 
 logger = logging.getLogger("screed.admin")
 
@@ -575,6 +578,38 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             .order_by(Source.source_key)
         )
     )
+
+    # Defence in depth for the authorization gate (Batch 10): the pipeline refuses
+    # these, so any hit means the gate or the data was bypassed (e.g. by SQL).
+    def unapproved(key: str) -> bool:
+        return authorization_for(key) is not AuthorizationStatus.APPROVED
+
+    enabled_unapproved = sorted(
+        key
+        for key in db.scalars(
+            select(Source.source_key).where(
+                Source.source_kind == "live", Source.is_enabled.is_(True)
+            )
+        )
+        if unapproved(key)
+    )
+    recent_runs = db.execute(
+        select(Source.source_key, Source.source_kind)
+        .join(SourceRun, SourceRun.source_id == Source.id)
+        .where(SourceRun.started_at >= now - timedelta(hours=24))
+        .distinct()
+    ).all()
+    unapproved_ran = sorted(k for k, kind in recent_runs if kind == "live" and unapproved(k))
+    fixture_ran = sorted(k for k, kind in recent_runs if kind != "live")
+    if enabled_unapproved:
+        failing.append("source_enabled_without_approval")
+    if unapproved_ran:
+        failing.append("unapproved_source_ran")
+    if settings.is_production and fixture_ran:
+        failing.append("fixture_source_ran_in_production")
+    api_stats = response_stats.snapshot()
+    if api_stats["server_errors"] >= settings.ops_api_error_threshold:
+        reasons.append("api_server_errors")
     queue = queue_health(db, now)
     if queue["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
         reasons.append("notification_backlog")
@@ -592,6 +627,8 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         _, current, expected = database_migration_state(db)
         revisions = {"current_revision": current, "expected_revision": expected}
         storage = storage_snapshot(db)
+        if storage["database_bytes"] > settings.ops_database_size_warn_mb * 1024 * 1024:
+            reasons.append("database_size_high")
     status_value = "failing" if failing else "degraded" if reasons else "ok"
     return {
         "status": status_value,
@@ -610,7 +647,11 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "ingestion": {
             "failing_enabled_sources": failing_sources,
             "disabled_sources": disabled_sources,
+            "enabled_without_approval": enabled_unapproved,
+            "unapproved_runs_24h": unapproved_ran,
+            "fixture_runs_24h": fixture_ran,
         },
+        "api": api_stats,
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
@@ -618,6 +659,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "email_delivery": email,
         "database": {**readiness, **revisions},
         "storage": storage,
+        "storage_warn_bytes": settings.ops_database_size_warn_mb * 1024 * 1024,
         "configuration_problems": len(settings.production_problems()),
     }
 

@@ -209,6 +209,36 @@ Start with configurable 30–60 minute batches during development and beta. Tune
 - **Rate-limit counters (D-047).** Table `rate_limit_counters`. Expired rows are deleted by the worker's prune task (`rate_limit_counters_deleted` in its result).
   - Size check: `SELECT scope, count(*) FROM rate_limit_counters GROUP BY scope;`
 
+## Monitoring and alert runbooks (Batch 10)
+Batch 10 adds:
+- **Source-authorization detection.** These reasons make `/v1/admin/health` `failing`:
+  - `source_enabled_without_approval`: a live source is enabled but not in `APPROVED_SOURCES` or not reviewed;
+  - `unapproved_source_ran`: a live source not approved now has a run in the last 24 h;
+  - `fixture_source_ran_in_production`: a fixture run in the last 24 h, with `ENVIRONMENT=production`.
+- **Growth and error detection** (degraded):
+  - `database_size_high`: the database is larger than `OPS_DATABASE_SIZE_WARN_MB` (default 400; Neon Free storage is limited);
+  - `api_server_errors`: at least `OPS_API_ERROR_THRESHOLD` (default 10) 5xx responses in the last 15 minutes in the API process that answered. This is per process and resets on restart. Counts are in the response's `api` block.
+- **The deployed commit** in `/health/live` and the website's `/healthz`.
+- **`python -m screed_api.release monitor`** and the hourly **Production monitor** workflow. Setup: `PRODUCTION_LAUNCH.md` section 11. The output carries only status and reason codes.
+
+Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neon on the admin-health queries. That is roughly 24 short Neon wake-ups a day. Lower the schedule if compute hours run short.
+
+| Reason | Severity | First response |
+|---|---|---|
+| `api_unreachable` (monitor) | failing | Open the Render dashboard: is the service live, crashed or deploying? Check its logs by request ID. A cold start longer than 120 s on the free plan also shows here; repeated occurrences mean the free plan is not adequate (owner decision). |
+| `admin_token_missing` / `admin_health_unavailable` (monitor) | failing | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API cannot reach the database. Check `/health/ready`. |
+| `worker_not_running` | failing | Expected while no worker is deployed (option D). Otherwise restart the worker; if it exits with 3, migrate first (`RECOVERY.md` sections 2 and 4). |
+| `migrations_pending` / `migrations_not_migrated` | failing | Code is newer than the schema: run `release preflight` and then `release migrate` (`PRODUCTION_LAUNCH.md` section 4). |
+| `migrations_ahead` | failing | Schema newer than the running code (a rollback). Safe while migrations are additive; redeploy the newer release when fixed. |
+| `migrations_unknown` | failing | The code's migrations are missing from the build. Redeploy from a clean commit. |
+| `source_enabled_without_approval` / `unapproved_source_ran` | failing | **Kill switch now**: `POST /v1/admin/sources/{key}/status` to disable it. Then follow `RECOVERY.md` section 6 (accidental source activation). |
+| `fixture_source_ran_in_production` | failing | Fixture data may be in the production catalogue. Set `INGESTION_ALLOW_FIXTURE_SOURCES=false` and `WORKER_SCHEDULE_FIXTURE_SOURCES=false` (the startup guard already refuses `true`, so check how it ran), disable the fixture source, then follow `RECOVERY.md` section 6 to remove its listings. |
+| `tasks_overdue` / `task_leases_expired` / `tasks_failing` | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error. |
+| `sources_failing` | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal. |
+| `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog). |
+| `database_size_high` | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision. |
+| `api_server_errors` | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9). |
+
 ## Metrics
 - Source fetch success, duration and freshness.
 - Jobs fetched, accepted, rejected, updated and deduplicated.
@@ -234,4 +264,4 @@ These are internal guardrails, not Neon limits or guarantees.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
 - Worker resilience (Batch 8): SIGTERM finishes the current task and records a clean stop; a database outage makes `run` wait and retry (5 s doubling to 300 s) instead of exiting; the worker exits 3 if the schema is behind the code. `/v1/admin/health` reports the oldest lease, unclean stops, disabled sources, revisions and storage.
 - Data recovery: the runbook is `docs/RECOVERY.md` (database restore, migration failure, bad release, worker outage, notification backlog, accidental source activation, credential compromise, account-data requests). Backup, restore and verify are CI-tested on disposable PostgreSQL; nothing has been rehearsed on Neon.
-- Deployment, rollback and the launch checklist: `docs/DEPLOYMENT.md` and `docs/LAUNCH_READINESS.md`.
+- Deployment, rollback and the launch checklist: `docs/PRODUCTION_LAUNCH.md`, `docs/DEPLOYMENT.md` and `docs/LAUNCH_READINESS.md`.

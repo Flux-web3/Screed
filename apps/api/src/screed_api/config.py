@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     worker_retry_base_seconds: int = Field(default=60, ge=1)
     worker_retry_max_seconds: int = Field(default=3600, ge=1)
     worker_history_retention_days: int = Field(default=30, ge=1)
+    #: Admin health turns "degraded" above this database size (Neon's free plan
+    #: allows 0.5 GB per project) and at this many API 5xx responses in 15 min.
+    ops_database_size_warn_mb: int = Field(default=400, ge=1)
+    ops_api_error_threshold: int = Field(default=10, ge=1)
 
     # Public API (Batch 2).
     api_rate_limit_per_minute: int = Field(default=120, ge=0)  # 0 disables

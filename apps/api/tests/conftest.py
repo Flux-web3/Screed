@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.db.session import build_engine, normalize_postgres_url
+from screed_api.observability import response_stats
 
 API_ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_TABLES = (
@@ -91,3 +92,12 @@ def pg_session_factory(pg_engine: Engine) -> Iterator[sessionmaker[Session]]:
     with pg_engine.begin() as connection:
         connection.execute(text(f"TRUNCATE {', '.join(CATALOGUE_TABLES)} CASCADE"))
     yield sessionmaker(bind=pg_engine, autoflush=False, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_response_stats() -> Iterator[None]:
+    """The API's 5xx counter is process-wide (Batch 10). Start each test from
+    zero so one test's server errors never change another's health status."""
+    response_stats.reset()
+    yield
+    response_stats.reset()

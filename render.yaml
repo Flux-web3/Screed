@@ -18,7 +18,8 @@ services:
     runtime: python
     plan: free
     rootDir: apps/api
-    buildCommand: pip install .
+    # Exact versions CI tested (requirements.lock), then the app without resolving.
+    buildCommand: pip install -r requirements.lock && pip install --no-deps . && pip check
     # Migrations are NOT run here: they are applied as a separate, reviewed step
     # with DATABASE_DIRECT_URL before the deploy (docs/DEPLOYMENT.md
     # "Migration procedure").
@@ -67,7 +68,8 @@ services:
     rootDir: apps/web
     buildCommand: npm ci && npm run build
     startCommand: npx next start -p $PORT
-    healthCheckPath: /
+    # Liveness without an API call (see src/app/healthz/route.ts).
+    healthCheckPath: /healthz
     autoDeploy: false
     envVars:
       - key: NODE_VERSION

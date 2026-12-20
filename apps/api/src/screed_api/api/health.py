@@ -16,6 +16,8 @@ admin API: ``GET /v1/admin/health``.
 from __future__ import annotations
 
 import logging
+import os
+import re
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -57,10 +59,22 @@ def database_checks(request: Request) -> dict[str, str]:
     return {"database": "ok", "migrations": migration_state(current, expected_migration_head())}
 
 
+_COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def deployed_commit() -> str | None:
+    """The commit this process runs, when the host says (Render sets
+    ``RENDER_GIT_COMMIT``; ``SCREED_RELEASE_COMMIT`` elsewhere). Lets a deploy
+    confirm the new release is the one serving. The repository is public, so
+    the commit id is not sensitive."""
+    value = os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("SCREED_RELEASE_COMMIT") or ""
+    return value.lower() if _COMMIT.fullmatch(value) else None
+
+
 @router.get("/health/live", name="liveness")
-def liveness() -> dict[str, str]:
+def liveness() -> dict[str, str | None]:
     """Report that the API process can accept requests without touching Neon."""
-    return {"status": "ok", "service": "screed-api"}
+    return {"status": "ok", "service": "screed-api", "commit": deployed_commit()}
 
 
 @router.get("/health/ready", name="readiness")

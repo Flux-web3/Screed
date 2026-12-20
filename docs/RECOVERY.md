@@ -149,7 +149,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 1. The whole `alembic upgrade` runs in **one transaction**. A failed or killed upgrade rolls back every migration in that run, and the database stays at the revision it had before. There is nothing to repair by hand: no partial columns and no half-created tables (CI-tested by killing the process with SIGKILL mid-migration, and by forcing a conflict in 0008 after 0007 ran).
 2. If the process was killed, PostgreSQL rolls back once it notices the dead connection. Wait until no other session of the deployer is listed in `pg_stat_activity`.
 3. Upgrades take a transaction-scoped PostgreSQL advisory lock (`migrations/env.py`). A second concurrent `alembic upgrade` waits, then finds nothing to do (CI-tested). The lock is released automatically on commit, rollback or disconnect, so a crashed run never leaves a lock behind.
-4. Fix the cause: the error text names the object; for a lock timeout, retry outside peak hours. Then rerun `alembic upgrade head`.
+4. Fix the cause: the error text names the object; for a lock timeout, retry outside peak hours. Then rerun `alembic upgrade head`, or the gated form `python -m screed_api.release migrate --restore-point NAME` (Batch 10). The gated form refuses to run without a named restore point, refuses a schema that is `ahead` or `unknown`, and fails unless the state afterwards is `ok`. The deploy workflow stops at a failed migration before any code is deployed (`PRODUCTION_LAUNCH.md` sections 3–4).
 5. Keep the previous release running. It is compatible with the old schema, and the worker refuses to run against a schema that is behind the code.
 
 **Data-loss risks**
@@ -183,7 +183,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 - `git log` between the two commits; the list of migrations that the release added.
 
 **Recovery steps**
-1. **Code:** redeploy the previous commit from Render's deploy history.
+1. **Code:** run the *Deploy to production (manual)* workflow with the previous commit (Batch 10). Its preflight sees the schema `ahead`, skips migration, and verifies with `release verify --rollback`, which accepts exactly that state and nothing else. Or redeploy the previous commit from Render's deploy history and run `release verify --rollback` by hand.
    - Migrations are additive, so the old code runs against the new schema.
    - A database that is "ahead" of the code is reported as `migrations: ahead`: readiness returns 503 so the mismatch is visible, while the worker logs a warning and keeps running (CI-tested).
 2. **Configuration:** revert the environment variable and redeploy.

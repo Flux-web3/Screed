@@ -130,3 +130,96 @@ def test_commands_and_health_paths_point_at_real_code() -> None:
     assert client.get("/health/ready").status_code in (200, 503)  # the route exists
     web = SERVICES["screed-web"]
     assert "$PORT" in web["startCommand"] and "next start" in web["startCommand"]
+
+
+def test_web_health_check_never_calls_the_api() -> None:
+    """Render polls the health path continuously; a page that fetches from the API
+    (such as "/") would keep the API and Neon awake and fail when the API sleeps."""
+    web = SERVICES["screed-web"]
+    assert web["healthCheckPath"] == "/healthz"
+    route = (REPO / "apps/web/src/app/healthz/route.ts").read_text()
+    assert "fetch(" not in route and "@/lib/api" not in route
+
+
+def test_api_build_installs_exactly_the_locked_dependencies() -> None:
+    build = SERVICES["screed-api"]["buildCommand"]
+    assert "pip install -r requirements.lock" in build
+    assert "--no-deps ." in build and "pip check" in build
+    lock = (REPO / "apps/api/requirements.lock").read_text().splitlines()
+    pins = [line for line in lock if line and not line.startswith("#")]
+    assert pins and all("==" in line for line in pins), "every runtime dependency is pinned"
+    names = {line.split("==")[0].lower().replace("_", "-") for line in pins}
+    for required in ("fastapi", "sqlalchemy", "alembic", "psycopg", "uvicorn", "httpx"):
+        assert required in names
+
+
+WORKFLOWS = REPO / ".github" / "workflows"
+
+
+def workflow(name: str) -> dict[str, Any]:
+    data = yaml.safe_load((WORKFLOWS / name).read_text())
+    # PyYAML reads the bare key `on` as the boolean True.
+    data["on"] = data.pop(True, data.get("on"))
+    return data
+
+
+def ci_job_names() -> list[str]:
+    return [job["name"] for job in workflow("ci.yml")["jobs"].values()]
+
+
+def test_deploy_is_manual_gated_and_ordered() -> None:
+    deploy = workflow("deploy.yml")
+    assert set(deploy["on"]) == {"workflow_dispatch"}, "deploy must never run on push/schedule"
+    assert deploy["permissions"] == {"contents": "read", "checks": "read"}
+    assert deploy["concurrency"]["cancel-in-progress"] is False
+    (job,) = deploy["jobs"].values()
+    assert job["environment"] == "production"
+    names = [step["name"] for step in job["steps"]]
+    order = [
+        "Confirmation and configuration are present",
+        "Commit is on main and every required CI job passed on it",
+        "Preflight (database reachable, migration state known)",
+        "Apply migrations (after the named restore point)",
+        "Deploy the API and wait until it serves this commit",
+        "Deploy the website and wait until it serves this commit",
+        "Post-deploy verification",
+    ]
+    assert [n for n in names if n in order] == order
+    steps = {step["name"]: step for step in job["steps"]}
+    # No step may swallow a failure and carry on.
+    assert not any(step.get("continue-on-error") for step in job["steps"])
+    gate = steps["Commit is on main and every required CI job passed on it"]["run"]
+    for ci_job in ci_job_names():
+        assert f'"{ci_job}"' in gate, f"deploy does not require CI job {ci_job!r}"
+    assert '[ "$conclusion" = "success" ]' in gate
+    migrate = steps["Apply migrations (after the named restore point)"]
+    assert "--restore-point" in migrate["run"]
+    # Only a rollback onto a newer (additive) schema skips the migration step.
+    assert migrate["if"] == "steps.preflight.outputs.state != 'ahead'"
+    assert all(
+        "if" not in step
+        for step in job["steps"]
+        if step is not migrate and step["name"] != "What to do if this failed"
+    )
+    verification = steps["Post-deploy verification"]["run"]
+    assert "--expect-commit" in verification and "--rollback" in verification
+    assert '"deploy production"' in steps["Confirmation and configuration are present"]["run"]
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "monitor.yml"])
+def test_workflow_inputs_and_secrets_never_reach_a_script_directly(name: str) -> None:
+    # Inputs, variables and secrets go through env, so a crafted input cannot
+    # inject shell and a secret never appears in a command line.
+    for job in workflow(name)["jobs"].values():
+        for step in job["steps"]:
+            assert "${{" not in step.get("run", ""), f"{name}: {step.get('name')}"
+
+
+def test_monitor_is_free_and_off_until_the_owner_enables_it() -> None:
+    monitor = workflow("monitor.yml")
+    assert set(monitor["on"]) == {"schedule", "workflow_dispatch"}
+    (job,) = monitor["jobs"].values()
+    assert job["if"] == "vars.SCREED_MONITOR_ENABLED == 'true'"
+    run = " ".join(step.get("run", "") for step in job["steps"])
+    assert "screed_api.release monitor" in run and "--fail-on-degraded" in run
+    assert "SCREED_ADMIN_TOKEN" in str(job["steps"][-1]["env"])

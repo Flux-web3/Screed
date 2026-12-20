@@ -1,0 +1,53 @@
+# Production monitor (Batch 10) - free, no paid service.
+#
+# Every hour (and on demand), run `release monitor` against the production API's
+# /health/live and /v1/admin/health. A degraded or failing status, or an
+# unreachable API, fails the run, and GitHub emails the repository's watchers
+# about it. The output holds only status and reason codes (see
+# docs/OPERATIONS.md for the runbook for each), never tokens or personal data.
+#
+# Off until the owner sets the repository variable SCREED_MONITOR_ENABLED=true
+# and provides SCREED_API_URL (variable) and SCREED_ADMIN_TOKEN (secret) in the
+# "production" environment. Note: each hourly check wakes a sleeping free Render
+# service; that is intended (it measures availability) but uses free-plan hours.
+name: Production monitor
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Production health
+    if: vars.SCREED_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the API's locked dependencies
+        working-directory: apps/api
+        run: |
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+
+      - name: Check production health
+        working-directory: apps/api
+        env:
+          API_URL: ${{ vars.SCREED_API_URL }}
+          SCREED_ADMIN_TOKEN: ${{ secrets.SCREED_ADMIN_TOKEN }}
+        run: python -m screed_api.release monitor --api "$API_URL" --wait 120 --fail-on-degraded

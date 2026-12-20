@@ -5,6 +5,9 @@ out. No Render service, Neon project, domain, webhook or secret exists for
 SCREED. Applying any of it needs the owner's explicit authorization. It creates
 resources on the owner's accounts and may incur cost.
 
+The step-by-step launch runbook, with owner approval gates and the readiness
+assessment, is [`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10).
+
 The Blueprint is [`render.yaml`](../render.yaml).
 `apps/api/tests/test_deploy_config_unit.py` validates it in CI. The tests check that:
 - no secret values are committed;
@@ -17,7 +20,7 @@ The Blueprint is [`render.yaml`](../render.yaml).
 | Component | Where | Plan in the Blueprint | Notes |
 |---|---|---|---|
 | API (`screed-api`) | Render web service, Python | Free | `uvicorn screed_api.main:app` |
-| Website + Mini App (`screed-web`) | Render web service, Node | Free | `next start` on the production build |
+| Website + Mini App (`screed-web`) | Render web service, Node | Free | `next start` on the production build; health check `/healthz` (Batch 10) |
 | Background worker | **Not in the Blueprint** | — | Render background workers are paid. See [Worker options](#worker-options): an owner decision. |
 | PostgreSQL | Neon (external) | Neon free plan (owner's account) | Pooled URL for runtime, direct URL for migrations |
 | Email | None | — | `EMAIL_BACKEND=none`. The product says email is unavailable (D-048). |
@@ -44,6 +47,7 @@ Pricing and limits change, so confirm them on Render's and Neon's pricing pages 
 **Neon free plan**
 - Compute **scales to zero after a few minutes idle**; the first query after that pays a short resume delay.
   - For this reason Render's health check uses `/health/live`, which does not touch the database. Anything polling `/health/ready` more often than the suspend interval keeps the compute awake and spends compute hours.
+  - The website's health check is `/healthz`, not `/`. Batch 10 found that `/` renders the job list, which calls the API (and so Neon) on every check, which would have kept both awake around the clock.
 - Storage and monthly compute are limited per project.
 - History, which is used for point-in-time restore and branching, is kept for 6 hours on the free plan (capped at 1 GB; audited in Batch 8, `docs/RECOVERY.md`). A mistake found later can only be repaired from a dump or a manual snapshot.
 
@@ -117,8 +121,29 @@ It refuses unsafe production configuration in the same way as the API.
   - The exact `X-Forwarded-For` chain on Render must be **verified on a staging deploy** before launch (see `docs/LAUNCH_READINESS.md`).
 - The worker never calls the API over HTTP; it shares the database.
 
+## Builds are reproducible (Batch 10)
+- The API installs exactly `apps/api/requirements.lock` (every runtime dependency pinned), then the package with `--no-deps`, then `pip check`. CI installs the same lock, imports the app from a clean environment built only from it, and runs `pip-audit --strict` on it. Before Batch 10 the build resolved the newest versions at deploy time, so a deploy could run untested dependency versions.
+- The website installs `package-lock.json` with `npm ci`; CI runs `npm audit`.
+- To change a dependency: edit `pyproject.toml`, regenerate the lock in a clean Python 3.12 environment (instructions at the top of the lock file), commit both.
+
+## Release tooling (Batch 10)
+`python -m screed_api.release` (from `apps/api`) prints one JSON line and exits 0 (ok), 2 (pending or degraded) or 1 (failed). It never prints secrets.
+
+| Command | What it does |
+|---|---|
+| `check-config` | Runs the production startup guard on the current environment; names refused variables only |
+| `preflight` | Database reachable and migration state (read-only) |
+| `migrate --restore-point NAME` | Applies migrations only with a named restore point; refuses `ahead`/`unknown`; fails unless the state after is `ok` |
+| `verify --api URL --web URL [--expect-commit SHA] [--expect-admin-ui]` | Post-deploy HTTP checks of both services (read-only; waits for cold starts) |
+| `monitor --api URL [--fail-on-degraded]` | Liveness plus `/v1/admin/health` (token from `SCREED_ADMIN_TOKEN`) |
+
+GitHub Actions workflows (free; both inert until the owner configures the `production` environment):
+- **Deploy to production (manual)**, `.github/workflows/deploy.yml`: manual only, typed confirmation, environment approval. Gates on the commit being on `main` with all five CI jobs green, then preflight, migrate, deploy hooks, commit-confirmed health and `verify`. Sequence: `PRODUCTION_LAUNCH.md` section 3.
+- **Production monitor**, `.github/workflows/monitor.yml`: hourly `release monitor` once `SCREED_MONITOR_ENABLED=true`.
+
 ## Migration procedure
 Run migrations as a separate, reviewed step before deploying code that needs them.
+The gated form of this procedure is `release preflight` followed by `release migrate --restore-point NAME` (above). The deploy workflow runs both.
 
 1. Take a restore point: create a Neon branch (or snapshot) of the production branch, named after the commit. For an off-platform copy, run `python -m screed_api.recovery backup FILE` over the direct URL (`docs/RECOVERY.md`).
 2. From a trusted machine with the repository at the commit to deploy, run:
@@ -159,13 +184,15 @@ These are the options; none has been chosen. The choice is an owner decision.
 ## Health checks
 | Endpoint | Purpose | Database | Used by |
 |---|---|---|---|
-| `GET /health/live` | Process is up | No | Render's health check (continuous) |
+| `GET /health/live` | Process is up; reports the deployed commit (Batch 10) | No | Render's health check (continuous) |
+| Website `GET /healthz` | Website process is up; reports the deployed commit | No (never calls the API) | Render's health check for `screed-web` (Batch 10) |
 | `GET /health/ready` | Database reachable and schema at the expected migration head; 503 otherwise | Yes | Post-deploy smoke test; an uptime monitor at a low frequency |
 | `GET /v1/admin/health` (admin token) | Operational state: worker heartbeat, overdue/failing tasks, source failures, notification backlog and failures, email mode, database and migrations, count of configuration problems | Yes | Operators |
 
 All three return no secrets and no personal data. Requests carry an `X-Request-ID`, which is echoed back and included in every log line.
 
 ## Smoke tests after a deploy (production verification)
+Batch 10 automates the read-only checks as `release verify` (above; `PRODUCTION_LAUNCH.md` section 8). The list below remains the manual part.
 These have **never been run**, because nothing is deployed. Each is a real check against production, and none can be replaced by a CI result.
 
 1. `curl -fsS https://<api>/health/live` and `curl -fsS https://<api>/health/ready`: `status` is `ready`, `checks.migrations` is `ok`.
@@ -177,7 +204,7 @@ These have **never been run**, because nothing is deployed. Each is a real check
 7. Rate limits: repeated failed logins from one browser get `429`, while another network is unaffected. This verifies the relay and the `X-Forwarded-For` chain.
 
 ## Rollback
-- **Code:** redeploy the previous commit from Render's deploy history. The schema stays compatible because migrations are additive.
+- **Code:** run the deploy workflow with the previous commit (preflight reports `ahead`, so migration is skipped), or redeploy the previous commit from Render's deploy history. The schema stays compatible because migrations are additive.
 - **Configuration:** revert the environment variable and redeploy.
 - **Data:** restore from the Neon branch or snapshot taken before the migration. This is destructive: it needs owner approval and a record of what will be lost. The procedures are in `docs/RECOVERY.md`.
 - **Sources:** each source has a kill switch, `POST /v1/admin/sources/{source_key}/status` (Batch 6).

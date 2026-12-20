@@ -1,4 +1,9 @@
-# Launch readiness checklist (Batch 7, updated in Batches 8 and 9)
+# Launch readiness checklist (Batch 7, updated in Batches 8–10)
+
+The launch runbook and the overall readiness assessment are in
+[`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10). It separates technical
+readiness from source-authorization, commercial and legal readiness, and lists
+every owner approval gate (G1–G14).
 
 Every item has exactly one category:
 
@@ -15,7 +20,7 @@ Every item has exactly one category:
 |---|---|---|
 | Domain name and DNS | 3 | Not chosen. Needed for `APP_BASE_URL`, `NEXT_PUBLIC_SITE_URL`, HTTPS, the Mini App URL and the webhook. |
 | Render services (API, web) | 2 | `render.yaml` uses free web services and is validated in CI (`test_deploy_config_unit.py`). It needs the owner's Render account and deploy authorization. |
-| Background worker hosting | 3 | Options A–D in `docs/DEPLOYMENT.md`. Render workers are paid; the free option has trade-offs. |
+| Background worker hosting | 3 | Options A–D in `docs/DEPLOYMENT.md` and `PRODUCTION_LAUNCH.md` section 5. Render workers are paid; the free option has trade-offs. Recommended now: D (no worker) until a live source is approved. |
 | Web ⇄ API client-address chain on Render | 2 | The relay is implemented and tested: a unit test, plus a PostgreSQL test where two visitors behind one web server get separate budgets. Render's real `X-Forwarded-For` chain must be checked on a staging deploy (smoke test 7). |
 
 ## Neon (PostgreSQL)
@@ -34,8 +39,11 @@ Every item has exactly one category:
 |---|---|---|
 | Production deploy authorization | 3 | Not given. Nothing is deployed. |
 | Deploy-config validation | 1 | CI checks: no committed secrets, free plans only, variables known to the code, production values pass the guard. |
-| Production smoke tests | 2 | Written in `docs/DEPLOYMENT.md`; **never run**. The CI HTTP smoke tests run against CI's PostgreSQL, not production. |
-| Rollback | 2 | Documented (code, configuration, data, sources); not exercised on a deployment. |
+| Production smoke tests | 2 | Batch 10: automated as `release verify` (read-only HTTP checks of both services, including cold-start wait, commit, headers, admin and webhook refusal, the proxy's admin block). CI-tested against mocked endpoints and against the real web and API in the integration job. **Never run against production.** |
+| Rollback | 2 | Documented (code, configuration, data, sources). Batch 10: the deploy workflow handles a code rollback (schema `ahead`: migration skipped, `verify --rollback`); unit-tested. Not exercised on a deployment. |
+| Reproducible builds and dependency audit | 1 | Batch 10: `apps/api/requirements.lock` pins every runtime dependency; Render and CI install it; CI imports the app from the lock alone and runs `pip-audit --strict` and `npm audit` on every commit. |
+| Gated deploy workflow | 2 | Batch 10: `.github/workflows/deploy.yml`. Manual only, typed confirmation, `production` environment approval; requires the commit on `main` with all five CI jobs green, then preflight, migrate with a restore point, deploy hooks, commit-confirmed health, verify. Its gates are asserted by a CI test. **Never run**; needs the owner's environment, secrets and G1. |
+| Migration gate | 1 | Batch 10: `release preflight` and `release migrate --restore-point` (PostgreSQL tests: not migrated, pending, missing restore point, ahead refused, unreachable database prints no URL). |
 
 ## HTTPS and security
 | Item | Category | Evidence and next step |
@@ -71,7 +79,9 @@ Every item has exactly one category:
 |---|---|---|
 | Liveness, readiness, operational health | 1 | Tests: readiness 200/503 and a pending-migration state; admin health is ok/degraded/failing depending on worker heartbeat. CI smoke tests check `/health/ready` and `/v1/admin/health`. |
 | Request IDs and structured JSON logs | 1 | Unit tests; the integration run shows request IDs flowing from the web to the API. |
-| External uptime monitor and alerting channel | 3 | Not chosen. Poll `/health/ready` no more often than Neon's suspend interval allows (cost). |
+| External uptime monitor and alerting channel | 2 | Batch 10: the free **Production monitor** workflow (hourly `release monitor`, failure emails from GitHub). Off until the owner sets `SCREED_MONITOR_ENABLED` (3: who receives alerts). |
+| Detection of source-authorization violations, database growth, API error rate | 1 | Batch 10: `/v1/admin/health` reasons `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production`, `database_size_high`, `api_server_errors`. PostgreSQL tests. Runbooks in `docs/OPERATIONS.md`. |
+| Website health check does not wake the API | 1 | Batch 10: Render checks `/healthz`, which makes no API call (test). Previously `/`, which queried the API and Neon on every check. |
 | Worker crash recovery | 1 | Batch 8: graceful stop, a real SIGKILL followed by lease reclaim, overlapping `once` runs, a poison task, a database outage during `run`, and a restart after an interrupted delivery (each alert sent exactly once) are all tested on PostgreSQL. A hard kill delays the claimed task by up to `WORKER_LEASE_SECONDS` (2 h). |
 | Operational diagnostics | 1 | Batch 8: `/v1/admin/health` adds the oldest lease age, unclean worker stops, disabled sources, revisions, and database and table sizes (test). |
 | Recovery runbook | 2 | `docs/RECOVERY.md` covers 8 procedures. The parts that touch Neon or Render have not been exercised. |

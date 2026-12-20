@@ -279,6 +279,21 @@ Trade-offs, for the owner:
 
 Per-operator admin accounts are an open decision.
 
+### D-061 — Runtime Python dependencies are pinned in a lock file
+Accepted in Batch 10. `render.yaml` used to run `pip install .`, which resolves the newest versions allowed by `pyproject.toml` at deploy time. A deploy could therefore run dependency versions CI never tested. `apps/api/requirements.lock` now pins every runtime package. Render and CI both install it, CI proves the lock alone runs the app, and `pip-audit --strict` checks it on every commit. Development tools stay unpinned and constrained by the lock.
+
+### D-062 — The website's platform health check never calls the API
+Accepted in Batch 10. Render's health check for `screed-web` was `/`. That page lists jobs from the API, so every check would wake the API and Neon and keep both from sleeping (cost on the free plans). `/healthz` reports only that the Next.js process is up and its commit. Whether the website reaches the API is checked by `release verify`, on demand.
+
+### D-063 — Deploys go through one gated, manual workflow; nothing deploys on push
+Accepted in Batch 10. `.github/workflows/deploy.yml` is manual only, needs a typed confirmation and the `production` environment's reviewers. It refuses a commit that is not on `main` or lacks a successful run of every CI job, and it refuses to migrate without a named restore point. It deploys code only after the migration succeeds and confirms each service serves the requested commit before verifying. Render's `autoDeploy` stays off. Nothing is rolled back automatically: an automatic data rollback would be destructive, and a code rollback is the same workflow run with the previous commit. A test asserts the gates and their order.
+
+### D-064 — Monitoring uses the API's own admin health and a scheduled GitHub workflow
+Accepted in Batch 10. No paid monitoring service. `/v1/admin/health` detects the release-relevant failures, adding source-authorization violations, database growth and the API's recent 5xx count. The hourly **Production monitor** workflow alerts through GitHub's failure emails. The 5xx count is per process and in memory: a durable metric would need storage or a service, which was not justified at this stage.
+
+### D-065 — No worker in production until a live source is approved
+Recommended in Batch 10, pending the owner (gate G5). The free plan cannot run the worker, and while `APPROVED_SOURCES` is empty a worker has nothing to ingest and no real job to alert on. Before alerts are offered, a continuously running worker (option A, paid) is recommended. The scheduled-Actions option (C) was not implemented: it would put the production database URL and bot token into Actions secrets for a less reliable schedule.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
@@ -291,7 +306,8 @@ Per-operator admin accounts are an open decision.
 - Approved initial source list and legal/contractual use rights.
 - Authentication provider for launch: built-in auth is implemented (D-021); keep it or adopt a provider? No paid service introduced.
 - Transactional email provider (needed before email verification can be required or reset links delivered). The interface and SMTP contract are ready (D-048). Check Render free-plan SMTP restrictions before choosing.
-- Worker hosting: paid Render background worker, a paid cron job, or a free scheduled `screed-worker once` (`docs/DEPLOYMENT.md`).
+- Worker hosting: paid Render background worker, a paid cron job, or a free scheduled `screed-worker once` (`docs/DEPLOYMENT.md`); Batch 10 recommends none until a source is approved (D-065).
+- Launch approval gates G1–G14 (`docs/PRODUCTION_LAUNCH.md` section 12), including merging PRs #2–#13, the GitHub `production` environment and whether to enable the monitor.
 - Production deploy authorization, domain and uptime monitoring (`docs/LAUNCH_READINESS.md`).
 - Final privacy notice and terms wording (drafts at `/privacy`, `/terms`).
 - Bot username, bot ownership and webhook domain (no bot is configured; no webhook registered).
