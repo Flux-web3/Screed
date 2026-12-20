@@ -21,7 +21,11 @@ const PUBLIC_WRITE = [
   /^auth\/password-reset\/(request|confirm)$/,
   /^auth\/email-verification\/confirm$/,
 ];
-const AUTHENTICATED_WRITE = [/^auth\/email-verification\/request$/, /^auth\/logout-all$/];
+const AUTHENTICATED_WRITE = [
+  /^auth\/email-verification\/request$/,
+  /^auth\/logout-all$/,
+  /^jobs\/[0-9a-f-]{36}\/report$/,
+];
 const PRIVATE = /^me(\/[A-Za-z0-9_-]+)*$/;
 
 export type ProxyDecision =

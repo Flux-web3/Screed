@@ -1,0 +1,86 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { api, errorMessage } from "@/lib/client";
+import type { SavedSearchOut } from "@/lib/api/types";
+import { searchHref } from "@/lib/search";
+
+export function SavedSearchesList({ initial }: { initial: SavedSearchOut[] }) {
+  const [items, setItems] = useState(initial);
+  const [status, setStatus] = useState<string | null>(null);
+  async function run(action: () => Promise<void>, done: string) {
+    setStatus(null);
+    try {
+      await action();
+      setStatus(done);
+    } catch (caught) {
+      setStatus(errorMessage(caught));
+    }
+  }
+  if (items.length === 0) {
+    return (
+      <p>
+        No saved searches yet. Run a search on <Link href="/jobs">Find jobs</Link> and choose “Save
+        search” to get alerts for new matching jobs.
+      </p>
+    );
+  }
+  return (
+    <>
+      <ul className="list-plain">
+        {items.map((item) => (
+          <li key={item.id} className="card">
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <Link href={searchHref(item.query)}>
+                <strong>{item.name}</strong>
+              </Link>
+              <span className="row">
+                <label className="row small">
+                  <input
+                    type="checkbox"
+                    checked={item.alerts_enabled}
+                    onChange={(event) =>
+                      run(
+                        async () => {
+                          const updated = await api<SavedSearchOut>(
+                            `me/saved-searches/${item.id}`,
+                            {
+                              method: "PATCH",
+                              body: { alerts_enabled: event.target.checked },
+                            },
+                          );
+                          setItems((all) => all.map((i) => (i.id === item.id ? updated : i)));
+                        },
+                        event.target.checked
+                          ? `Alerts on for “${item.name}”.`
+                          : `Alerts off for “${item.name}”.`,
+                      )
+                    }
+                  />
+                  Alerts
+                </label>
+                <button
+                  type="button"
+                  className="button button--small button--secondary"
+                  onClick={() =>
+                    run(async () => {
+                      await api(`me/saved-searches/${item.id}`, { method: "DELETE" });
+                      setItems((all) => all.filter((i) => i.id !== item.id));
+                    }, `Deleted “${item.name}”.`)
+                  }
+                >
+                  Delete
+                </button>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p role="status" className="small">
+        {status}
+      </p>
+    </>
+  );
+}

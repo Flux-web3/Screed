@@ -118,7 +118,11 @@ class Settings(BaseSettings):
     # Account email (Batch 7). "none": delivery unavailable (reported as such);
     # "memory": tests; "file": local development only (writes .eml files);
     # "smtp": any SMTP provider (production contract, no provider chosen).
-    email_backend: Literal["none", "memory", "file", "smtp"] = "none"
+    email_backend: Literal["none", "memory", "file", "smtp", "resend", "brevo"] = "none"
+    #: API key for the HTTPS email backends (``resend``, ``brevo``). Free Render
+    #: blocks outbound SMTP, so these are the supported production options there.
+    email_api_key: SecretStr | None = None
+    email_api_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     email_from: str | None = None
     email_file_dir: str = ".screed-mail"
     email_smtp_host: str | None = None
@@ -217,6 +221,7 @@ class Settings(BaseSettings):
         "rate_limit_hash_secret",
         "api_client_ip_relay_secret",
         "email_smtp_password",
+        "email_api_key",
         mode="before",
     )
     @classmethod
@@ -279,7 +284,7 @@ class Settings(BaseSettings):
     @property
     def email_delivery_available(self) -> bool:
         """Whether account email can actually reach a user's inbox."""
-        return self.email_backend == "smtp" and not self.email_problems()
+        return self.email_backend in ("smtp", "resend", "brevo") and not self.email_problems()
 
     def email_problems(self) -> list[str]:
         problems = []
@@ -290,6 +295,12 @@ class Settings(BaseSettings):
                 problems.append("EMAIL_FROM is required for EMAIL_BACKEND=smtp")
             if (self.email_smtp_username is None) != (self.email_smtp_password is None):
                 problems.append("EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD go together")
+        if self.email_backend in ("resend", "brevo"):
+            backend = self.email_backend
+            if self.email_api_key is None:
+                problems.append(f"EMAIL_API_KEY is required for EMAIL_BACKEND={backend}")
+            if not self.email_from:
+                problems.append(f"EMAIL_FROM is required for EMAIL_BACKEND={backend}")
         return problems
 
     def production_problems(self) -> list[str]:
@@ -332,10 +343,10 @@ class Settings(BaseSettings):
         if self.auth_register_limit_per_hour == 0:
             problems.append("AUTH_REGISTER_LIMIT_PER_HOUR must be > 0")
         if self.email_backend in ("memory", "file"):
-            problems.append("EMAIL_BACKEND must be smtp or none in production")
+            problems.append("EMAIL_BACKEND must be smtp, resend, brevo or none in production")
         problems.extend(self.email_problems())
         if self.auth_require_verified_email and not self.email_delivery_available:
-            problems.append("AUTH_REQUIRE_VERIFIED_EMAIL needs a working EMAIL_BACKEND=smtp")
+            problems.append("AUTH_REQUIRE_VERIFIED_EMAIL needs a working email backend")
         if self.log_format != "json":
             problems.append("LOG_FORMAT must be json")
         return problems

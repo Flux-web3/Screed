@@ -34,3 +34,5 @@ export type SessionToken = S["SessionToken"];
 export type Accepted = S["Accepted"];
 
 export type WorkMode = "remote" | "hybrid" | "on_site";
+export type SavedSearchOut = S["SavedSearchOut"];
+export type SearchQuery = S["SearchQuery"];

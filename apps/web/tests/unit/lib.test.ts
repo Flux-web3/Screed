@@ -18,7 +18,7 @@ import { productionConfigProblems } from "@/lib/config";
 import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
 import { safeNext } from "@/lib/navigation";
 import { formFromProfile, payloadFromForm, splitList } from "@/lib/preferences";
-import { hasFilters, jobQuery, pageHref } from "@/lib/search";
+import { hasFilters, jobQuery, pageHref, savedSearchQuery, searchHref } from "@/lib/search";
 import { sessionCookieOptions } from "@/lib/session";
 import { applyTheme, contrastRatio, routeForStartParam } from "@/lib/telegram";
 
@@ -131,6 +131,31 @@ describe("BFF proxy rules", () => {
     expect(proxyDecision(["me", "..", "admin"], "GET")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["me", "%2e%2e"], "GET")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["telegram", "webhook"], "POST")).toEqual({ allowed: false, status: 404 });
+    const job = "0b6b2e9e-8f43-4c55-9a51-0f2f4c1d3e6a";
+    expect(proxyDecision(["jobs", job, "report"], "POST")).toEqual({
+      allowed: true,
+      authenticated: true,
+    });
+    expect(proxyDecision(["jobs", job, "report"], "GET")).toEqual({ allowed: false, status: 404 });
+    expect(proxyDecision(["jobs", "x", "report"], "POST")).toEqual({ allowed: false, status: 404 });
+  });
+
+  it("converts search filters to a saved-search query and back", () => {
+    const query = new URLSearchParams(
+      "q=designer&country=DE&work_mode=remote&work_mode=hybrid&salary_min=50000&currency=EUR&sort=recent",
+    );
+    const saved = savedSearchQuery(query);
+    expect(saved).toEqual({
+      q: "designer",
+      countries: ["DE"],
+      work_modes: ["remote", "hybrid"],
+      salary_min: 50000,
+      currency: "EUR",
+    });
+    const back = new URL(searchHref(saved), "https://x.test").searchParams;
+    expect(back.getAll("work_mode")).toEqual(["remote", "hybrid"]);
+    expect(back.get("country")).toBe("DE");
+    expect(searchHref({})).toBe("/jobs");
   });
 
   it("requires same origin and the CSRF header for mutations", () => {

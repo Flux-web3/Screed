@@ -566,6 +566,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/jobs/{job_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a wrong listing (one report per user and job; repeat updates it) */
+        post: operations["report_job_v1_jobs__job_id__report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -933,6 +950,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/me/saved-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved searches */
+        get: operations["list_saved_searches_v1_me_saved_searches_get"];
+        put?: never;
+        /** Save a search (at most 10 per account) */
+        post: operations["create_saved_search_v1_me_saved_searches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/saved-searches/{search_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete */
+        delete: operations["delete_saved_search_v1_me_saved_searches__search_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update */
+        patch: operations["update_saved_search_v1_me_saved_searches__search_id__patch"];
         trace?: never;
     };
     "/v1/me/sessions": {
@@ -1307,6 +1360,16 @@ export interface components {
             /** Sort */
             sort: string;
         };
+        /** JobReportIn */
+        JobReportIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "expired" | "spam" | "inaccurate" | "duplicate" | "other";
+        };
         /** JobSummary */
         JobSummary: {
             /** City */
@@ -1498,13 +1561,15 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_match" | "job_reopened" | "job_updated";
+            kind: "new_match" | "job_reopened" | "job_updated" | "saved_search";
             /** Last Attempt At */
             last_attempt_at: string | null;
             /** Last Error Code */
             last_error_code: string | null;
             /** Read At */
             read_at: string | null;
+            /** Saved Search Name */
+            saved_search_name?: string | null;
             /**
              * Scheduled At
              * Format: date-time
@@ -1550,9 +1615,11 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_match" | "job_reopened" | "job_updated";
+            kind: "new_match" | "job_reopened" | "job_updated" | "saved_search";
             /** Read At */
             read_at: string | null;
+            /** Saved Search Name */
+            saved_search_name?: string | null;
             /**
              * Scheduled At
              * Format: date-time
@@ -1860,6 +1927,83 @@ export interface components {
             limit: number;
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** SavedSearchIn */
+        SavedSearchIn: {
+            /**
+             * Alerts Enabled
+             * @default true
+             */
+            alerts_enabled: boolean;
+            /** Name */
+            name: string;
+            query: components["schemas"]["SearchQuery"];
+        };
+        /** SavedSearchOut */
+        SavedSearchOut: {
+            /** Alerts Enabled */
+            alerts_enabled: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Query */
+            query: {
+                [key: string]: unknown;
+            };
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** SavedSearchPatch */
+        SavedSearchPatch: {
+            /** Alerts Enabled */
+            alerts_enabled?: boolean | null;
+            /** Name */
+            name?: string | null;
+            query?: components["schemas"]["SearchQuery"] | null;
+        };
+        /**
+         * SearchQuery
+         * @description The filters of ``GET /v1/jobs`` (minus sorting and paging).
+         */
+        SearchQuery: {
+            /** Countries */
+            countries?: string[];
+            /** Currency */
+            currency?: string | null;
+            /** Employment Types */
+            employment_types?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[];
+            /** Job Functions */
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            /** Location */
+            location?: string | null;
+            /** Q */
+            q?: string | null;
+            /** Salary Min */
+            salary_min?: number | string | null;
+            /** Seniorities */
+            seniorities?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[];
+            /** Skills */
+            skills?: string[];
+            /**
+             * Skills Match
+             * @default any
+             * @enum {string}
+             */
+            skills_match: "any" | "all";
+            /** Work Modes */
+            work_modes?: ("remote" | "hybrid" | "on_site")[];
         };
         /** SessionOut */
         SessionOut: {
@@ -3083,6 +3227,45 @@ export interface operations {
             };
         };
     };
+    report_job_v1_jobs__job_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_account_v1_me_get: {
         parameters: {
             query?: never;
@@ -4035,6 +4218,140 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_searches_v1_me_saved_searches_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_saved_search_v1_me_saved_searches_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_saved_search_v1_me_saved_searches__search_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_saved_search_v1_me_saved_searches__search_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"];
+                };
             };
             /** @description Validation Error */
             422: {

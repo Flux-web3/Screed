@@ -353,3 +353,54 @@ test("API validation errors are shown and the user can recover", async ({ page }
   expect(valid.status).toBe(200);
   expect(valid.body.min_score).toBe(60);
 });
+
+test("searches can be saved, managed and isolated; listings can be reported", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "searcher", "/jobs");
+  await page.goto("/jobs?q=designer&work_mode=on_site");
+  await page.getByLabel("Name for this search").fill("On-site design");
+  await page.getByRole("button", { name: "Save search" }).click();
+  await expect(statusText(page)).toContainText("Search saved");
+  // The same name again is refused with a readable message.
+  await page.getByRole("button", { name: "Save search" }).click();
+  await expect(statusText(page)).toContainText("exists");
+
+  await page.goto("/searches");
+  await expect(page.getByRole("link", { name: "On-site design" })).toBeVisible();
+  await page.getByLabel("Alerts").uncheck();
+  await expect(statusText(page)).toContainText("Alerts off");
+  const listed = await proxy(page, "me/saved-searches");
+  expect(listed.status).toBe(200);
+  expect(listed.body[0]).toMatchObject({
+    name: "On-site design",
+    alerts_enabled: false,
+    query: { q: "designer", work_modes: ["on_site"] },
+  });
+  await page.getByRole("link", { name: "On-site design" }).click();
+  await expect(page).toHaveURL(/q=designer/);
+
+  // Another account cannot see or change it.
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await newAccount(otherPage, "other-searcher", "/searches");
+  await expect(otherPage.getByText("No saved searches yet")).toBeVisible();
+  const foreign = await proxy(otherPage, `me/saved-searches/${listed.body[0].id}`, {
+    method: "DELETE",
+  });
+  expect(foreign.status).toBe(404);
+  await other.close();
+
+  // Report a listing from its detail page.
+  await page.goto("/jobs?q=designer");
+  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.getByRole("button", { name: "Report a problem" }).click();
+  await page.getByLabel("Reason").selectOption("expired");
+  await page.getByRole("button", { name: "Send report" }).click();
+  await expect(statusText(page)).toContainText("review this listing");
+
+  await page.goto("/searches");
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No saved searches yet")).toBeVisible();
+});
