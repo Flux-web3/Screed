@@ -219,7 +219,13 @@ def test_merge_never_sends_a_second_alert_for_the_same_vacancy(env: NotifyEnv) -
         # under the (now merged, closed) duplicate; the canonical job is matched
         # but has no alert of its own yet.
         duplicate = session.scalar(
-            select(Job.id).where(Job.id != canonical, Job.status == "open").limit(1)
+            select(Job.id)
+            .where(
+                Job.id.not_in(select(Notification.job_id)),  # no alert of its own
+                Job.status == "open",
+            )
+            .order_by(Job.id)
+            .limit(1)
         )
         session.execute(
             update(Job)
