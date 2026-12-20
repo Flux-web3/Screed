@@ -59,6 +59,8 @@ class AlertSettingsOut(BaseModel):
     quiet_hours_end: str | None
     timezone: str
     digest_time: str
+    #: Telegram reminders for application follow-ups and interviews.
+    reminders_enabled: bool = True
     #: Which fields use the server default (not set by the user).
     defaults: list[str]
 
@@ -167,7 +169,9 @@ def _settings_out(db: DbDep, settings: SettingsDep, user_id: UUID) -> AlertSetti
         for name in ("frequency", "min_score", "max_per_day", "timezone")
         if row is None or getattr(row, name) is None
     ]
-    return AlertSettingsOut(**data, defaults=defaults)
+    return AlertSettingsOut(
+        **data, reminders_enabled=row.reminders_enabled if row else True, defaults=defaults
+    )
 
 
 @router.get("/notifications/settings", response_model=AlertSettingsOut, summary="Alert settings")

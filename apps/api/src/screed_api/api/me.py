@@ -26,6 +26,10 @@ from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, Settings
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
 from screed_api.models import (
+    Application,
+    ApplicationEvent,
+    ApplicationInterview,
+    ApplicationReminder,
     AuthSession,
     JobMatch,
     Notification,
@@ -310,6 +314,7 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
                 "quiet_hours_start",
                 "quiet_hours_end",
                 "timezone",
+                "reminders_enabled",
                 "updated_at",
             ),
         ),
@@ -345,7 +350,85 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
                 .order_by(Notification.created_at)
             )
         ],
+        "applications": _export_applications(db, user_id),
     }
+
+
+_APPLICATION_COLUMNS = (
+    "id",
+    "job_id",
+    "company_name",
+    "job_title",
+    "application_url",
+    "location",
+    "source",
+    "applied_on",
+    "status",
+    "status_changed_at",
+    "first_response_at",
+    "contact_name",
+    "contact_email",
+    "contact_phone",
+    "recruiter_name",
+    "notes",
+    "next_follow_up_at",
+    "follow_up_note",
+    "created_at",
+    "updated_at",
+)
+
+
+def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None]:
+    """Applications with their full history, interviews and reminders.
+    Delivery bookkeeping (leases, error codes) is left out."""
+    out = []
+    for app in db.scalars(
+        select(Application).where(Application.user_id == user_id).order_by(Application.created_at)
+    ):
+        row = _columns(app, _APPLICATION_COLUMNS)
+        assert row is not None
+        row["events"] = [
+            {
+                **(_columns(e, ("kind", "from_status", "to_status", "via", "created_at")) or {}),
+                "details": e.details,
+            }
+            for e in db.scalars(
+                select(ApplicationEvent)
+                .where(ApplicationEvent.application_id == app.id)
+                .order_by(ApplicationEvent.seq)
+            )
+        ]
+        row["interviews"] = [
+            _columns(
+                i,
+                (
+                    "scheduled_at",
+                    "duration_minutes",
+                    "kind",
+                    "location",
+                    "interviewer",
+                    "notes",
+                    "preparation",
+                    "status",
+                    "created_at",
+                ),
+            )
+            for i in db.scalars(
+                select(ApplicationInterview)
+                .where(ApplicationInterview.application_id == app.id)
+                .order_by(ApplicationInterview.scheduled_at)
+            )
+        ]
+        row["reminders"] = [
+            _columns(r, ("kind", "remind_at", "note", "status", "sent_at", "created_at"))
+            for r in db.scalars(
+                select(ApplicationReminder)
+                .where(ApplicationReminder.application_id == app.id)
+                .order_by(ApplicationReminder.remind_at)
+            )
+        ]
+        out.append(row)
+    return out
 
 
 def _columns(row: Any, names: tuple[str, ...]) -> dict[str, Any] | None:

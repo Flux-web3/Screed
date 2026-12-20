@@ -21,6 +21,8 @@ from screed_api.auth.errors import IdentityAlreadyLinked
 from screed_api.auth.service import audit, link_identity
 from screed_api.config import Settings
 from screed_api.models import (
+    Application,
+    ApplicationReminder,
     Notification,
     NotificationChannel,
     NotificationTransition,
@@ -166,9 +168,26 @@ def update_alert_settings(
 ) -> UserNotificationSettings:
     row = _ensure_row(session, user_id, now)
     for name in update_.model_fields_set:
-        setattr(row, name, getattr(update_, name))
+        value = getattr(update_, name)
+        if name == "reminders_enabled" and value is None:
+            value = True  # the default
+        setattr(row, name, value)
     _touch(row, now)
     session.flush()
+    if "reminders_enabled" in update_.model_fields_set and not row.reminders_enabled:
+        session.execute(
+            update(ApplicationReminder)
+            .where(
+                ApplicationReminder.user_id == user_id,
+                ApplicationReminder.status.in_(("pending", "retrying")),
+            )
+            .values(status="cancelled", status_reason="reminders_disabled", updated_at=now)
+        )
+    elif "reminders_enabled" in update_.model_fields_set:
+        from screed_api.applications.service import sync_reminders  # avoid import cycle
+
+        for app in session.scalars(select(Application).where(Application.user_id == user_id)):
+            sync_reminders(session, settings, app, now)
     if not row.enabled:
         cancel_queued(session, user_id=user_id, reason="alerts_disabled", now=now)
     else:
