@@ -92,19 +92,28 @@ start in production with unsafe values.
 `SCREED_PASSWORD_MIN_LENGTH=12`. `SCREED_ADMIN_UI_ENABLED` stays unset (console
 off) unless the owner enables the operator console.
 
-**GitHub environment `production`** (for the deploy and monitor workflows):
+**GitHub environment `production`** (deploy workflow; `production-monitor` for the monitor, see below):
 
 | Name | Kind | Used by |
 |---|---|---|
 | `DATABASE_DIRECT_URL` | secret | Deploy: preflight and migration |
 | `RENDER_DEPLOY_HOOK_API`, `RENDER_DEPLOY_HOOK_WEB` | secret | Deploy: triggers Render (deploy hooks are free) |
-| `SCREED_ADMIN_TOKEN` | secret | Monitor: same value as the API's `ADMIN_API_TOKEN` |
-| `SCREED_API_URL`, `SCREED_WEB_URL` | variable | Deploy and monitor |
+| `SCREED_API_URL`, `SCREED_WEB_URL` | variable | Deploy |
 | `SCREED_ADMIN_UI_ENABLED` | variable | Deploy: verify the console is on (`true`) or off |
 | `SCREED_MONITOR_ENABLED` | repository variable | Monitor: `true` turns the hourly check on |
 
 Give the environment **required reviewers** (the owner) so no deploy runs without
 an approval click.
+
+**GitHub environment `production-monitor`** (monitor workflow only, **no** required
+reviewers, or every hourly run would wait for an approval). It holds only:
+
+| Name | Kind | Used by |
+|---|---|---|
+| `SCREED_ADMIN_TOKEN` | secret | Monitor: same value as the API's `ADMIN_API_TOKEN` |
+| `SCREED_API_URL` | variable | Monitor |
+
+Restrict both environments to the `main` branch (deployment branch rule).
 
 **Changing an environment variable safely.** Change it in Render and redeploy
 that service (Render restarts it). Then run `release verify` (section 8). A

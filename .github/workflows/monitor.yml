@@ -8,7 +8,9 @@
 #
 # Off until the owner sets the repository variable SCREED_MONITOR_ENABLED=true
 # and provides SCREED_API_URL (variable) and SCREED_ADMIN_TOKEN (secret) in the
-# "production" environment. Note: each hourly check wakes a sleeping free Render
+# "production-monitor" environment. It is deliberately NOT the "production"
+# environment: that one has required reviewers, which would hold every hourly
+# run for a manual approval (docs/PRODUCTION_LAUNCH.md section 2). Note: each hourly check wakes a sleeping free Render
 # service; that is intended (it measures availability) but uses free-plan hours.
 name: Production monitor
 
@@ -30,7 +32,7 @@ jobs:
     if: vars.SCREED_MONITOR_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: production
+    environment: production-monitor
     steps:
       - uses: actions/checkout@v4
 

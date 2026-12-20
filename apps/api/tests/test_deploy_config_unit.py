@@ -223,3 +223,7 @@ def test_monitor_is_free_and_off_until_the_owner_enables_it() -> None:
     run = " ".join(step.get("run", "") for step in job["steps"])
     assert "screed_api.release monitor" in run and "--fail-on-degraded" in run
     assert "SCREED_ADMIN_TOKEN" in str(job["steps"][-1]["env"])
+    # The deploy environment has required reviewers; the hourly monitor must not
+    # share it, or every scheduled run waits for a manual approval.
+    assert job["environment"] == "production-monitor"
+    assert workflow("deploy.yml")["jobs"]["deploy"]["environment"] == "production"
