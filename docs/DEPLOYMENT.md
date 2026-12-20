@@ -30,22 +30,24 @@ No Redis, queue, workflow platform or other paid service is required (D-047).
 
 ## Free-tier limitations (verify before relying on them)
 
-These describe the providers' published free plans as understood when this was written.
-Pricing and limits change, so confirm them on Render's and Neon's pricing pages before launch.
+These describe the providers' published free plans. They were re-checked against the official
+documentation on 2026-12-20 (figures and links: `INFRASTRUCTURE_READINESS.md` §1). Pricing and
+limits change, so confirm them again before launch.
 
 **Render free web services**
 - They **spin down after about 15 minutes without inbound traffic**. The first request afterwards waits for a cold start, which can take up to about a minute.
   - Telegram webhook calls during a cold start may time out; Telegram retries them, and duplicates are dropped by `update_id` dedupe.
-- They have a monthly cap on free instance hours, shared across the workspace. Two always-on services would exceed it, so free services must be allowed to sleep.
+- They share **750 free instance hours per workspace per month**. Two always-on services would exceed it, so free services must be allowed to sleep. A staging copy in the same workspace shares the same hours.
 - They **cannot receive private-network traffic**. The website therefore calls the API's public `https://` URL.
   - This puts a second proxy between the web server and the API, which the client-IP relay handles (D-051).
 - **Pre-deploy commands** are a paid feature. Migrations are run as a separate step instead (below).
 - **No background workers and no cron jobs** on the free plan.
-- Outbound SMTP may be restricted on free instances. Check this before choosing an SMTP email provider; an HTTPS API provider would not be affected.
+- **Outbound SMTP is blocked** on free instances (ports 25, 465 and 587; confirmed 2026-12-20). The API's only real email backend is SMTP, so email delivery needs either a paid instance or a new HTTPS-API email backend (gap G-2 in `INFRASTRUCTURE_READINESS.md`).
+- `render.yaml` uses `autoDeploy: false`, which Render now documents as **deprecated** in favour of `autoDeployTrigger` (`off`). Replace it before applying the Blueprint (gap G-1); a new service with neither field auto-deploys on every commit.
 - No persistent disk. SCREED keeps no state on disk; `EMAIL_BACKEND=file` is refused in production.
 
 **Neon free plan**
-- Compute **scales to zero after a few minutes idle**; the first query after that pays a short resume delay.
+- Compute **scales to zero after 5 minutes idle** (fixed on Free); the first query after that pays a short resume delay. Free allows 100 CU-hours and 5 GB egress per project per month; exceeding either suspends the compute until the next month.
   - For this reason Render's health check uses `/health/live`, which does not touch the database. Anything polling `/health/ready` more often than the suspend interval keeps the compute awake and spends compute hours.
   - The website's health check is `/healthz`, not `/`. Batch 10 found that `/` renders the job list, which calls the API (and so Neon) on every check, which would have kept both awake around the clock.
 - Storage and monthly compute are limited per project.

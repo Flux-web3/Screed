@@ -82,7 +82,7 @@ start in production with unsafe values.
 | `ADMIN_API_TOKEN` | secret | Random, 32+ characters. Operators and the monitor use it. |
 | `EMAIL_BACKEND` | fixed | `none` until a provider is approved |
 | `INGESTION_ALLOW_FIXTURE_SOURCES`, `WORKER_SCHEDULE_FIXTURE_SOURCES` | fixed | `false`: fixture data never enters production |
-| `APPROVED_SOURCES` | **not set** | Empty. Setting it is a source-activation decision (🔒). |
+| `APPROVED_SOURCES` | **code constant, not an environment variable** | `frozenset()` in `ingestion/approvals.py`. Changing it is a reviewed code change and a source-activation decision (🔒). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `PUBLIC_WEB_URL` | secret / fixed | Only when Telegram is launched. The webhook secret must be 32+ characters. |
 | `OPS_DATABASE_SIZE_WARN_MB`, `OPS_API_ERROR_THRESHOLD` | optional | Monitoring thresholds (defaults 400 MB and 10 server errors in 15 minutes). |
 
@@ -117,8 +117,9 @@ Restrict both environments to the `main` branch (deployment branch rule).
 
 **Changing an environment variable safely.** Change it in Render and redeploy
 that service (Render restarts it). Then run `release verify` (section 8). A
-variable that changes behaviour across the API and worker (for example
-`APPROVED_SOURCES`) must change on both together. Rotating `ADMIN_API_TOKEN`
+variable that changes behaviour across the API and worker (for example the
+Telegram variables) must change on both together; `APPROVED_SOURCES` is code, so
+both pick it up from the same deployed commit. Rotating `ADMIN_API_TOKEN`
 also requires updating the GitHub secret `SCREED_ADMIN_TOKEN`, or the monitor
 reports `admin_health_unavailable`. Rotating the relay secret requires changing
 both services; until both match, every visitor shares one rate-limit budget
@@ -194,7 +195,7 @@ launching alerts.
 
 When a worker is deployed:
 1. Migrate first (section 4). A worker on a pending schema exits with code 3 and must be restarted after the migration.
-2. Use the same environment as the API (database URL, Telegram variables, `APPROVED_SOURCES`), with `ENVIRONMENT=production`.
+2. Use the same environment as the API (database URL, Telegram variables; `APPROVED_SOURCES` comes from the same commit), with `ENVIRONMENT=production`.
 3. Start it. Within a minute, `GET /v1/admin/health` should drop the `worker_not_running` reason.
 4. SIGTERM stops it gracefully: the current task finishes or its lease is released. A hard kill delays the task it held by up to `WORKER_LEASE_SECONDS`.
 
