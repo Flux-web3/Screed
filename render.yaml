@@ -17,6 +17,9 @@ services:
     name: screed-api
     runtime: python
     plan: free
+    # Owner decision (R2, G-7): Frankfurt, paired with Neon aws-eu-central-1.
+    # Render cannot change a service's region after creation.
+    region: frankfurt
     rootDir: apps/api
     # Exact versions CI tested (requirements.lock), then the app without resolving.
     buildCommand: pip install -r requirements.lock && pip install --no-deps . && pip check
@@ -65,6 +68,9 @@ services:
     name: screed-web
     runtime: node
     plan: free
+    # Owner decision (R2, G-7): Frankfurt, paired with Neon aws-eu-central-1.
+    # Render cannot change a service's region after creation.
+    region: frankfurt
     rootDir: apps/web
     buildCommand: npm ci && npm run build
     startCommand: npx next start -p $PORT
