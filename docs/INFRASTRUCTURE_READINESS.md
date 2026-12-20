@@ -63,7 +63,7 @@ Sources: [pricing](https://render.com/pricing), [free](https://render.com/docs/f
 | Deploy hooks | `https://api.render.com/deploy/srv-…?key=…`; `&ref=<sha>` deploys a specific commit | Matches `deploy.yml`. A bad SHA returns 404, a suspended service 409. |
 | `RENDER_GIT_COMMIT` | Set at build time and runtime | `deploy.yml` reads it through `/health/live` and `/healthz`. |
 | Custom domains | Included on Hobby (2 per workspace, then $0.25/month each); automatic TLS; HTTP→HTTPS redirect | No extra cost for `screed-api` + `screed-web` on custom subdomains. |
-| Blueprint | `autoDeploy` is **deprecated**; replaced by `autoDeployTrigger` (`commit`, `checksPass`, `off`). If both are present `autoDeployTrigger` wins; if omitted on a new service the default is `commit` | `render.yaml` still uses `autoDeploy: false` (gap G-1). |
+| Blueprint | `autoDeploy` is **deprecated**; replaced by `autoDeployTrigger` (`commit`, `checksPass`, `off`). If both are present `autoDeployTrigger` wins; if omitted on a new service the default is `commit` | `render.yaml` now uses `autoDeployTrigger: "off"` (G-1 fix, pending merge). |
 
 ## 2. `render.yaml` against the intended architecture
 
@@ -74,7 +74,7 @@ Sources: [pricing](https://render.com/pricing), [free](https://render.com/docs/f
 | Start | `uvicorn … --port $PORT --no-server-header`; `npx next start -p $PORT`. **Matches.** |
 | Health | `/health/live`, `/healthz`: no database access. **Matches.** |
 | Migrations | Not run on Render (pre-deploy commands are paid); applied by `deploy.yml` over the direct URL. **Matches.** |
-| Auto-deploy | `autoDeploy: false` uses the **deprecated** field. Render still honours it today, but the intended gate (only `deploy.yml` deploys) should be expressed as `autoDeployTrigger: off`. **Gap G-1** — fix before applying the Blueprint (one-line change plus the `test_deploy_config_unit.py` assertion). |
+| Auto-deploy | `autoDeployTrigger: "off"` on both services; the deprecated `autoDeploy` is removed. Validated against Render's published schema (`render.com/schema/render.yaml.json`, enum `off`/`commit`/`checksPass`); `test_deploy_config_unit.py` asserts it. **G-1 fixed** in the G-1 PR (must be merged before the Blueprint is applied). |
 | Secrets | `sync: false` for every secret; `generateValue` only for `RATE_LIMIT_HASH_SECRET`. No secret in the file. **Matches.** |
 | Safety defaults | `INGESTION_ALLOW_FIXTURE_SOURCES=false`, `WORKER_SCHEDULE_FIXTURE_SOURCES=false`, `EMAIL_BACKEND=none`, `RATE_LIMIT_BACKEND=postgres`, `LOG_FORMAT=json`. **Matches.** |
 | Region | Not set, so Render's default (`oregon`) applies and **cannot be changed later**. Neon's region should be chosen to match (gap G-7, owner decision). |
@@ -171,8 +171,8 @@ procedures are already in `PRODUCTION_LAUNCH.md` (deploy failure) and `RECOVERY.
 | 1 | Code integrated and CI green | Done | `main` `4e16c63`; run 50623329776 (5/5) | — | — | — |
 | 2 | `main` protected | Done | Read back via API in R1 (5 checks, admins, no force/delete) | — | — | — |
 | 3 | Neon projects (staging, production) | Not created | — | Owner account | Runbook §2 | **Yes** |
-| 4 | Render services | Not created | — | Owner account; G-1 | Fix `autoDeployTrigger`, then runbook §3 | **Yes** |
-| 5 | Blueprint auto-deploy expressed with current field | Gap G-1 | `render.yaml` uses deprecated `autoDeploy` | Code PR | Replace with `autoDeployTrigger: off`; update test | Yes (PR merge) |
+| 4 | Render services | Not created | — | Owner account; G-1 PR merge | Merge G-1 PR, then runbook §3 | **Yes** |
+| 5 | Blueprint auto-deploy expressed with current field | Fixed in G-1 PR (unmerged) | `render.yaml` validates against Render's schema; test asserts `"off"` | PR merge | Merge the G-1 PR | Yes (PR merge) |
 | 6 | Secrets generated and stored | Not done | — | Owner | Runbook §4 | **Yes** |
 | 7 | GitHub `production` and `production-monitor` environments | Not created | Not created per handover; this session's API access to environments is refused (HTTP 403), so not independently verified | Owner (Settings) | Runbook §4 | **Yes** |
 | 8 | Migrations on real Neon | Never run | CI only | 3, 6, 7 | Runbook §6 via `deploy.yml` | **Yes** |
@@ -189,7 +189,7 @@ procedures are already in `PRODUCTION_LAUNCH.md` (deploy failure) and `RECOVERY.
 
 ## 8. Gaps found in R2
 
-- **G-1** `render.yaml` uses the deprecated `autoDeploy`; use `autoDeployTrigger: off`. Blocks applying the Blueprint (R3), not staging planning.
+- **G-1** *(fixed in the G-1 PR, pending merge)* `render.yaml` used the deprecated `autoDeploy`; now `autoDeployTrigger: "off"`. Must be merged before the Blueprint is applied (R3).
 - **G-2** Free Render blocks outbound SMTP; SCREED's only real email backend is SMTP. Email (password reset, verification) is unavailable on free hosting until an HTTPS email backend exists or the API runs on a paid instance. Blocks R5 email; does not block staging (`EMAIL_BACKEND=none`, verification not required).
 - **G-3** No access restriction for a "private" deployment beyond an unpublished URL.
 - **G-4** Runtime and migrations share one database owner role.

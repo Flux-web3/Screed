@@ -41,7 +41,7 @@ public repository). Paid items appear only as alternatives and are labelled.
 - **Failure/rollback:** delete the project (no data yet). **Cost:** $0 (100 CU-h, 1 GB, 5 GB egress per month).
 
 ### 3. Render services 🔒
-- **Prerequisite:** merge the G-1 fix (`autoDeployTrigger: off`) so new services do not deploy on every push.
+- **Prerequisite:** the G-1 fix (`autoDeployTrigger: "off"`) must be on `main` before the Blueprint is applied, so new services do not deploy on every push.
 - **Owner action:** *New → Blueprint*, select the repository and `render.yaml` on `main`. Render prompts for each `sync: false` value (step 4). Confirm two services, both *Free*, region as chosen.
 - **Technical:** the Blueprint triggers an initial build. Because `DATABASE_URL` points at an unmigrated database, the API's `/health/live` still passes (no DB access) but `/health/ready` will report migrations pending until step 6. That is expected; do not use the site before step 6.
 - **Depends on:** 1, 2, G-1. **Expected:** `screed-api` and `screed-web` exist with `onrender.com` URLs.

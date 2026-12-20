@@ -53,7 +53,12 @@ def test_blueprint_declares_only_free_web_services() -> None:
     for service in SERVICES.values():
         assert service["type"] == "web", "workers and cron jobs are paid on Render"
         assert service["plan"] == "free"
-        assert service["autoDeploy"] is False, "deploys must be triggered deliberately"
+        # Only the gated deploy workflow deploys (G-1). Render documents
+        # `autoDeploy` as deprecated; `autoDeployTrigger` replaces it, and a new
+        # service with neither field auto-deploys on every commit. The value
+        # must be the string "off": an unquoted YAML `off` parses as a boolean.
+        assert service.get("autoDeployTrigger") == "off", "deploys must be triggered deliberately"
+        assert "autoDeploy" not in service, "use autoDeployTrigger, not the deprecated autoDeploy"
     assert "databases" not in BLUEPRINT, "PostgreSQL is Neon, not a Render database"
 
 

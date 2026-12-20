@@ -130,7 +130,7 @@ both services; until both match, every visitor shares one rate-limit budget
 Every step is 🔒 until the owner authorizes the launch.
 
 1. **Choose the commit.** It must be on `main` and green in CI (all five jobs). The release candidate branches (PRs #2–#13) must be merged first (🔒).
-2. **Create the infrastructure** (🔒): the Neon project, then the Render Blueprint from `render.yaml`. Enter the secret values when Render asks. `autoDeploy` is off, so nothing deploys on push.
+2. **Create the infrastructure** (🔒): the Neon project, then the Render Blueprint from `render.yaml`. Enter the secret values when Render asks. `autoDeployTrigger` is `off`, so nothing deploys on push.
 3. **Configure GitHub:** the `production` environment with required reviewers, its secrets and variables (section 2). Copy each service's deploy hook URL from Render into the secrets.
 4. **Take a restore point** (section 4, step 1). Name it, for example `pre-deploy-<short sha>`.
 5. **Run the workflow** *Deploy to production (manual)* with the commit SHA, the restore point name and the text `deploy production`. Approve it in the `production` environment. It runs, in order, stopping at the first failure:
