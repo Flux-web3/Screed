@@ -1,4 +1,4 @@
-# Launch readiness checklist (Batch 7, updated in Batch 8)
+# Launch readiness checklist (Batch 7, updated in Batches 8 and 9)
 
 Every item has exactly one category:
 
@@ -79,11 +79,15 @@ Every item has exactly one category:
 ## Sources and data
 | Item | Category | Evidence and next step |
 |---|---|---|
-| Live connectors disabled; `APPROVED_SOURCES` empty | 1 | Batch 6 tests; unchanged in Batch 7. |
+| Live connectors disabled; `APPROVED_SOURCES` empty | 1 | Batch 6 tests; unchanged in Batches 7–9 (Batch 9 asserts it in the readiness tests). |
 | Which sources to activate; Nigeria-first vs remote-first | 3 | Owner decisions (`docs/SOURCES.md`). |
 | Adzuna commercial licence | 4 | Needs an agreement with Adzuna. |
 | Jobicy structured-data permission | 4 | Needs Jobicy's written permission. |
 | Nigerian partnerships | 3 | Owner decision. |
+| Source readiness matrix: blockers, unknown requirements, evidence still required | 1 | Batch 9: `/v1/admin/sources/readiness` + operator console; PostgreSQL tests (unknown stays unknown, approval never enables). |
+| Coverage analytics over real listings only | 1 | Batch 9: `/v1/admin/coverage` and `/coverage/quality`. Tests: fixtures and synthetic jobs excluded; job vs listing counts; unknown country never inferred; failed and partial runs; query plans on 20k rows. `docs/SOURCE_COVERAGE.md`. |
+| Real market coverage measured | 4 | Not measurable: no live source approved or run. Needs an approved source and a supervised first run. |
+| Operator console (`/admin`) | 2 | Off by default (`SCREED_ADMIN_UI_ENABLED`); e2e (mock) and real web⇄API⇄PostgreSQL tests. Shared-token operator identity is an owner decision (3, D-060). |
 | Alerts never sent for synthetic listings | 1 | Integration test: the real worker computes matches on fixture data and creates no alert. |
 
 ## Privacy and legal

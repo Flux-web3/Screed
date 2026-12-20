@@ -95,6 +95,7 @@ def source_key(country: str) -> str:
 def descriptor_for(country: str, *, credentials: bool) -> ConnectorDescriptor:
     key = source_key(country)
     return ConnectorDescriptor(
+        provider_family="adzuna",
         source_key=key,
         display_name=f"Adzuna ({country.upper()})",
         kind=SourceKind.LIVE,

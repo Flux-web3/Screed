@@ -55,6 +55,7 @@ def load_dataset(name: str) -> tuple[dict[str, Any], ...]:
 
 def fixture_descriptor(source_key: str, display_name: str) -> ConnectorDescriptor:
     return ConnectorDescriptor(
+        provider_family="fixture",
         source_key=source_key,
         display_name=display_name,
         kind=SourceKind.FIXTURE,

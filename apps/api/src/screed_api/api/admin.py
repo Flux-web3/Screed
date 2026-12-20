@@ -15,9 +15,11 @@ from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, ge
 from screed_api.api.health import database_checks
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
+from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
     Company,
@@ -232,6 +234,75 @@ def admin_sources(db: DbDep, settings: SettingsDep) -> list[dict[str, Any]]:
     return result
 
 
+@router.get(
+    "/sources/readiness",
+    summary="Source readiness matrix: authorization, requirements, blockers, evidence",
+)
+def admin_source_readiness(
+    db: DbDep,
+    settings: SettingsDep,
+    state: ReadinessState | None = None,
+    family: str | None = None,
+    kind: Literal["fixture", "live"] | None = None,
+    enabled: bool | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """What each source needs before it could be approved or run. A view only:
+    it approves and enables nothing. Unknown or undocumented facts are reported
+    as ``unknown``, never as permission."""
+    registry = build_default_registry(settings)
+    stored = {source.source_key: source for source in db.scalars(select(Source))}
+    keys = sorted(set(stored) | set(registry.keys()))
+    rows = []
+    for key in keys:
+        descriptor = registry.descriptor(key) if key in registry.keys() else None
+        source = stored.get(key) or unsynced_source(descriptor)
+        row = source_readiness(source, descriptor, settings) | {"synced": key in stored}
+        if state is not None and row["readiness_state"] != state.value:
+            continue
+        if family is not None and row["provider_family"] != family:
+            continue
+        if kind is not None and row["source_kind"] != kind:
+            continue
+        if enabled is not None and row["is_enabled"] != enabled:
+            continue
+        rows.append(row)
+    summary: dict[str, int] = {}
+    for row in rows:
+        summary[row["readiness_state"]] = summary.get(row["readiness_state"], 0) + 1
+    return {
+        "total": len(rows),
+        "limit": limit,
+        "offset": offset,
+        "by_state": summary,
+        "items": rows[offset : offset + limit],
+    }
+
+
+@router.get("/coverage", summary="Coverage of real (live, non-synthetic) persisted listings")
+def admin_coverage(
+    db: DbDep,
+    now: NowDep,
+    source_key: Annotated[str | None, Query(max_length=80)] = None,
+    include_closed: bool = False,
+) -> dict[str, Any]:
+    return coverage_report(db, now=now, source_key=source_key, include_closed=include_closed)
+
+
+@router.get("/coverage/quality", summary="Run outcomes, rejections and duplicates per source")
+def admin_coverage_quality(
+    db: DbDep,
+    now: NowDep,
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
+    source_key: Annotated[str | None, Query(max_length=80)] = None,
+    include_synthetic: bool = False,
+) -> dict[str, Any]:
+    return quality_report(
+        db, now=now, days=days, source_key=source_key, include_synthetic=include_synthetic
+    )
+
+
 class SourceStatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -280,12 +351,14 @@ def admin_runs(
     source_key: str | None = None,
     run_status: Annotated[str | None, Query(alias="status")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> list[dict[str, Any]]:
     statement = (
         select(SourceRun, Source.source_key)
         .join(Source, Source.id == SourceRun.source_id)
-        .order_by(SourceRun.started_at.desc())
+        .order_by(SourceRun.started_at.desc(), SourceRun.id)
         .limit(limit)
+        .offset(offset)
     )
     if source_key:
         statement = statement.where(Source.source_key == source_key)

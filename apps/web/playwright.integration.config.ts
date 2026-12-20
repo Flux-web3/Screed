@@ -38,6 +38,7 @@ const apiEnv = {
   NOTIFY_MAX_JOB_AGE_DAYS: "60",
   LOG_FORMAT: "json",
   LOG_LEVEL: "WARNING",
+  ADMIN_API_TOKEN: "integration-admin-token-not-real-0001",
 };
 export const INTEGRATION_API_ENV = apiEnv;
 
@@ -77,6 +78,7 @@ export default defineConfig({
         NEXT_PUBLIC_SITE_URL: `http://localhost:${WEB_PORT}`,
         SCREED_COOKIE_SECURE: "false",
         SCREED_LOCAL_TEST_MODE: "true",
+        SCREED_ADMIN_UI_ENABLED: "true",
       },
       reuseExistingServer: false,
       timeout: 60_000,

@@ -595,3 +595,57 @@ dialog::backdrop {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+/* --- operator console (/admin) ------------------------------------------------------- */
+.admin-login {
+  max-width: 32rem;
+  margin: 2rem auto;
+}
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.admin-filters .field {
+  margin: 0;
+}
+.admin-list > li + li {
+  margin-top: 1rem;
+}
+.admin-source h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.admin-blockers {
+  padding-left: 1.25rem;
+}
+.admin-table {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.admin-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+.admin-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.5rem 0;
+}
+.admin-table th,
+.admin-table td {
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}

@@ -40,6 +40,8 @@ export default defineConfig({
         SCREED_TRUST_PROXY_HEADERS: "true",
         // Plain-http test server: explicit opt-out of the production config check.
         SCREED_LOCAL_TEST_MODE: "true",
+        // The operator console is off by default; the e2e suite exercises it.
+        SCREED_ADMIN_UI_ENABLED: "true",
       },
       reuseExistingServer: false,
       timeout: 60_000,

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  adminCookieOptions,
+  adminPageHref,
+  adminUiEnabled,
+  coverageQuery,
+  offsetParam,
+  percent,
+  plausibleAdminToken,
+  qualityQuery,
+  readinessQuery,
+  runsQuery,
+} from "@/lib/admin";
 import { errorFromBody } from "@/lib/api/errors";
 import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
 import { productionConfigProblems } from "@/lib/config";
@@ -347,5 +359,78 @@ describe("API errors", () => {
     const validation = errorFromBody(422, { detail: [{ loc: ["body", "email"], msg: "invalid" }] });
     expect(validation.message).toBe("email: invalid");
     expect(errorFromBody(500, "<html>")).toMatchObject({ code: "server_error" });
+  });
+});
+
+describe("operator console", () => {
+  it("is off unless explicitly enabled", () => {
+    expect(adminUiEnabled({})).toBe(false);
+    expect(adminUiEnabled({ SCREED_ADMIN_UI_ENABLED: "1" })).toBe(false);
+    expect(adminUiEnabled({ SCREED_ADMIN_UI_ENABLED: "true" })).toBe(true);
+  });
+
+  it("keeps the operator cookie HttpOnly, Strict and scoped to /admin", () => {
+    const options = adminCookieOptions();
+    expect(options).toMatchObject({ httpOnly: true, sameSite: "strict", path: "/admin" });
+    expect(options.maxAge).toBe(8 * 60 * 60);
+    expect(adminCookieOptions(0).maxAge).toBe(0);
+  });
+
+  it("accepts only plausible bearer tokens", () => {
+    expect(plausibleAdminToken("a".repeat(16))).toBe(true);
+    expect(plausibleAdminToken("short")).toBe(false);
+    expect(plausibleAdminToken("has space in the token value")).toBe(false);
+    expect(plausibleAdminToken("x".repeat(513))).toBe(false);
+    expect(plausibleAdminToken(42)).toBe(false);
+  });
+
+  it("passes only known filters to the API", () => {
+    const q = readinessQuery({
+      state: "awaiting_approval",
+      family: "evil",
+      kind: "live",
+      enabled: "maybe",
+      offset: "30",
+    });
+    expect(Object.fromEntries(q)).toEqual({
+      limit: "25",
+      state: "awaiting_approval",
+      kind: "live",
+      offset: "25",
+    });
+    expect(offsetParam({ offset: "-5" })).toBe(0);
+    expect(offsetParam({ offset: "abc" })).toBe(0);
+    expect(coverageQuery({ source_key: "Robert'); DROP", include_closed: "true" }).toString()).toBe(
+      "include_closed=true",
+    );
+    expect(qualityQuery({ days: "9999" }).get("days")).toBe("30");
+    expect(qualityQuery({ days: "7", source_key: "jobicy" }).toString()).toBe(
+      "days=7&source_key=jobicy",
+    );
+    expect(Object.fromEntries(runsQuery({ status: "failed" }))).toEqual({
+      limit: "26",
+      status: "failed",
+      offset: "0",
+    });
+  });
+
+  it("builds page links without the page size", () => {
+    const query = new URLSearchParams({ limit: "25", state: "enabled", offset: "0" });
+    expect(adminPageHref("/admin/sources", query, 25)).toBe(
+      "/admin/sources?state=enabled&offset=25",
+    );
+    expect(adminPageHref("/admin/sources", query, 0)).toBe("/admin/sources?state=enabled");
+  });
+
+  it("never invents a percentage", () => {
+    expect(percent(0.5)).toBe("50.0%");
+    expect(percent(null)).toBe("—");
+    expect(percent(undefined)).toBe("—");
+  });
+
+  it("the public proxy never forwards admin paths", () => {
+    for (const path of ["admin/coverage", "admin/sources/readiness", "admin/coverage/quality"]) {
+      expect(proxyDecision(path.split("/"), "GET").allowed).toBe(false);
+    }
   });
 });

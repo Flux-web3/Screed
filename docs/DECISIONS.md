@@ -239,6 +239,46 @@ Accepted in Batch 8. Every pruning rule is classified in `docs/RECOVERY.md` as e
 - One gap was fixed: `worker_heartbeats` grew by a row per worker start. Rows of workers silent for `WORKER_HISTORY_RETENTION_DAYS` are now pruned with the other worker history.
 - `source_runs` (provenance) and all user data keep their current behaviour, pending owner decisions.
 
+### D-058 — Source readiness is a view; unknown is never approval
+Accepted in Batch 9. `ingestion/readiness.py` records, per provider family, only facts that `docs/SOURCES.md` documents:
+- credentials;
+- commercial-use, employer-permission, attribution and application-link requirements;
+- structured-data permission;
+- documented geography, country basis and rate limits;
+- evidence required and activation blockers.
+
+Anything not verified is `unknown` (never `no`). `GET /v1/admin/sources/readiness` combines these facts with the existing run gate (`not_runnable_reason`) and the code-level authorization. It approves and enables nothing.
+
+The authorization model is unchanged: code-level approval (`APPROVED_SOURCES`, still empty) plus the operator kill switch. Approval still registers a source disabled (state `approved_disabled`).
+
+### D-059 — Coverage counts only real listings; no composite score; no new index
+Accepted in Batch 9. `GET /v1/admin/coverage` and `/coverage/quality` aggregate in PostgreSQL. The full counting rules are in `docs/SOURCE_COVERAGE.md`.
+- **Eligible listing:** a live source **and** a non-synthetic job.
+- **Job and listing counts are separate:** job level is distinct jobs, listing level is `job_sources` rows.
+- **Country:** known only from a two-letter upper-case `country_code`, which connectors set from structured fields and never infer. Everything else is unknown.
+- **No eligible data:** "not measurable" with null metrics, not zeros.
+- **No composite source-quality score:** the underlying counts are exposed.
+
+Query plans on 20,000 generated listings showed scans with hash or group aggregates, the right plan for whole-catalogue counts, and index use for windowed run queries. So no migration or index was added. A scheduled snapshot is the planned answer if real volumes make the live report slow.
+
+### D-060 — Operator console signs in with the API admin token, kept only in an /admin cookie
+Accepted in Batch 9 as an interim operator surface. The web app had no admin UI and SCREED has no admin role, only the API's `ADMIN_API_TOKEN`.
+
+How the console works:
+- It is off unless `SCREED_ADMIN_UI_ENABLED=true`.
+- The operator enters the admin token. The web server verifies it with the API, then stores it only in an `HttpOnly`, `Secure` (in production), `SameSite=Strict` cookie with `Path=/admin` and an 8-hour lifetime.
+- Sign-in and sign-out require same-origin requests with the CSRF header.
+- The console is read-only, not linked anywhere, `noindex`, `no-store`, and absent from the Mini App.
+- The public BFF proxy still refuses admin paths.
+
+Why: the alternative was giving the web server the admin token. Anyone who could reach `/admin` would then be an admin unless a second authentication system were added, which would weaken, not preserve, the existing model.
+
+Trade-offs, for the owner:
+- The shared token identifies no individual operator.
+- Rotating it signs every operator out.
+
+Per-operator admin accounts are an open decision.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
@@ -258,6 +298,9 @@ Accepted in Batch 8. Every pruning rule is classified in `docs/RECOVERY.md` as e
 - Salary currency conversion (none implemented; salaries compare within one currency only).
 - First public release scope for application tracking.
 - Domain, bot username and visual identity.
+- Operator identity: keep the shared admin token for the operator console (D-060) or add per-operator admin accounts with audit.
+- Which `unknown` source requirements to resolve before approval (commercial use for Greenhouse/Lever, structured-data permission for all live sources, Jobicy request limits) — `docs/SOURCE_COVERAGE.md`.
+- Whether to keep scheduled coverage snapshots for trends (not built; would need a retention rule).
 - Public launch capacity and support operations.
 - Backups (Batch 8): Neon plan and history window, a backup schedule with encrypted storage and its retention (backups keep erased users until they age out), `source_runs` retention, and inactive-account retention (`docs/RECOVERY.md`).
 - Monetization and pricing.

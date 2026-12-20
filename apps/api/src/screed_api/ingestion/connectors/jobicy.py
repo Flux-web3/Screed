@@ -85,6 +85,7 @@ def source_key(geo: str | None) -> str:
 def descriptor_for(geo: str | None) -> ConnectorDescriptor:
     key = source_key(geo)
     return ConnectorDescriptor(
+        provider_family="jobicy",
         source_key=key,
         display_name=f"Jobicy remote jobs ({geo})" if geo else "Jobicy remote jobs",
         kind=SourceKind.LIVE,

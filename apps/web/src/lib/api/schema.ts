@@ -58,6 +58,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Coverage of real (live, non-synthetic) persisted listings */
+        get: operations["admin_coverage_v1_admin_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/coverage/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run outcomes, rejections and duplicates per source */
+        get: operations["admin_coverage_quality_v1_admin_coverage_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/health": {
         parameters: {
             query?: never;
@@ -213,6 +247,28 @@ export interface paths {
          *     reasons.
          */
         get: operations["admin_sources_v1_admin_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sources/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Source readiness matrix: authorization, requirements, blockers, evidence
+         * @description What each source needs before it could be approved or run. A view only:
+         *     it approves and enables nothing. Unknown or undocumented facts are reported
+         *     as ``unknown``, never as permission.
+         */
+        get: operations["admin_source_readiness_v1_admin_sources_readiness_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1696,6 +1752,12 @@ export interface components {
             /** Source Key */
             source_key: string;
         };
+        /**
+         * ReadinessState
+         * @description Where a source stands on the path to ingestion (see docs/SOURCE_COVERAGE.md).
+         * @enum {string}
+         */
+        ReadinessState: "synthetic_fixture" | "not_registered" | "rejected" | "suspended" | "awaiting_approval" | "approved_blocked" | "approved_disabled" | "enabled";
         /** RecalculationOut */
         RecalculationOut: {
             /** Evaluated */
@@ -2018,6 +2080,79 @@ export interface operations {
             };
         };
     };
+    admin_coverage_v1_admin_coverage_get: {
+        parameters: {
+            query?: {
+                source_key?: string | null;
+                include_closed?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_coverage_quality_v1_admin_coverage_quality_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                source_key?: string | null;
+                include_synthetic?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_health_v1_admin_health_get: {
         parameters: {
             query?: never;
@@ -2226,6 +2361,7 @@ export interface operations {
                 source_key?: string | null;
                 status?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -2312,6 +2448,46 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_source_readiness_v1_admin_sources_readiness_get: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["ReadinessState"] | null;
+                family?: string | null;
+                kind?: ("fixture" | "live") | null;
+                enabled?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

@@ -85,6 +85,7 @@ def source_key(site: EmployerBoard) -> str:
 def descriptor_for(site: EmployerBoard) -> ConnectorDescriptor:
     key = source_key(site)
     return ConnectorDescriptor(
+        provider_family="lever",
         source_key=key,
         display_name=f"{site.company} (Lever)",
         kind=SourceKind.LIVE,

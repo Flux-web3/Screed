@@ -137,6 +137,9 @@ class ConnectorDescriptor:
     min_run_interval_seconds: int = 0
     #: Whether the connector has the credentials it needs (never the values).
     credentials_configured: bool = True
+    #: Provider family ("fixture", "greenhouse", "lever", "adzuna", "jobicy"): selects
+    #: the documented readiness requirements in ``ingestion/readiness.py``.
+    provider_family: str = "unknown"
 
     def __post_init__(self) -> None:
         if not self.source_key or len(self.source_key) > 80:

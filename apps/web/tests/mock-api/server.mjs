@@ -15,6 +15,7 @@ function reset() {
     tokens: new Map(), // token -> email
     lastInitData: null,
     lastForwardedFor: null,
+    coverageMeasurable: false,
     seq: 0,
   };
 }
@@ -84,6 +85,47 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { value: state.lastForwardedFor });
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = true), send(res, 204));
+
+  if (path === "/__mock/coverage-measurable")
+    return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
+
+  // --- admin (bearer ADMIN_API_TOKEN, as the real API) ------------------------
+  if (path.startsWith("/v1/admin/")) {
+    if (req.headers.authorization !== `Bearer ${F.ADMIN_TOKEN}`) {
+      return error(res, 401, "Admin authentication required");
+    }
+    if (method === "GET" && path === "/v1/admin/sources/readiness") {
+      let rows = F.READINESS;
+      const st = url.searchParams.get("state");
+      if (st) rows = rows.filter((r) => r.readiness_state === st);
+      const kind = url.searchParams.get("kind");
+      if (kind) rows = rows.filter((r) => r.source_kind === kind);
+      const limit = Number(url.searchParams.get("limit") || 50);
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const byState = {};
+      for (const r of rows) byState[r.readiness_state] = (byState[r.readiness_state] || 0) + 1;
+      return send(res, 200, {
+        total: rows.length,
+        limit,
+        offset,
+        by_state: byState,
+        items: rows.slice(offset, offset + limit),
+      });
+    }
+    if (method === "GET" && path === "/v1/admin/coverage") {
+      return send(res, 200, state.coverageMeasurable ? F.COVERAGE : F.COVERAGE_NOT_MEASURABLE);
+    }
+    if (method === "GET" && path === "/v1/admin/coverage/quality") return send(res, 200, F.QUALITY);
+    if (method === "GET" && path === "/v1/admin/runs") {
+      let runs = F.RUNS;
+      const st = url.searchParams.get("status");
+      if (st) runs = runs.filter((r) => r.status === st);
+      const limit = Number(url.searchParams.get("limit") || 50);
+      const offset = Number(url.searchParams.get("offset") || 0);
+      return send(res, 200, runs.slice(offset, offset + limit));
+    }
+    return error(res, 404, "Not Found");
+  }
 
   // --- public catalogue ------------------------------------------------------
   if (path.startsWith("/v1/jobs") || path.startsWith("/v1/companies")) {

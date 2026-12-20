@@ -14,6 +14,7 @@ const PRIVATE = [
   "/login",
   "/register",
   "/auth/",
+  "/admin",
 ];
 
 export default function robots(): MetadataRoute.Robots {

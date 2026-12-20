@@ -80,6 +80,7 @@ def source_key(board: EmployerBoard) -> str:
 def descriptor_for(board: EmployerBoard) -> ConnectorDescriptor:
     key = source_key(board)
     return ConnectorDescriptor(
+        provider_family="greenhouse",
         source_key=key,
         display_name=f"{board.company} (Greenhouse)",
         kind=SourceKind.LIVE,

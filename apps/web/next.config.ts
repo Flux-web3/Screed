@@ -12,6 +12,8 @@ const PRIVATE_PATHS = [
   "/register",
   "/auth/:path*",
   "/api/:path*",
+  "/admin",
+  "/admin/:path*",
 ];
 
 // Telegram's web client embeds Mini Apps in an iframe; every other framing is refused.

@@ -144,7 +144,11 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
 
 ## Coverage assessment
-**No coverage is claimed.** No live source has run, so there are no measured volumes, overlap, freshness, salary or employment-type rates. What the documentation supports:
+**No coverage is claimed.** No live source has run, so there are no measured volumes, overlap, freshness, salary or employment-type rates.
+
+Since Batch 9, measured coverage and per-source readiness are reported by `GET /v1/admin/coverage`, `/v1/admin/coverage/quality` and `/v1/admin/sources/readiness`, and shown in the operator console. The counting rules, readiness states and how to read them are in `docs/SOURCE_COVERAGE.md`. With only fixture data stored, the report says "not yet measurable".
+
+What the documentation supports:
 
 | Dimension | Greenhouse | Lever | Adzuna | Jobicy |
 |---|---|---|---|---|
@@ -169,8 +173,8 @@ For any live source, in order — each step is the owner's or an operator's, not
    - Adzuna: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (secret store only), `ADZUNA_COUNTRIES=["za"]`
    - Jobicy: optional `JOBICY_GEO=["emea"]` (empty = all regions, source key `jobicy`)
 4. **Adzuna only**: add the per-advert "Adzuna" label to search and match cards before enabling.
-5. **Deploy**, confirm in `GET /v1/admin/sources` that the source shows `authorization_status=approved`, `credentials_configured=true` and `not_runnable_reason=source_disabled`.
-6. **Enable** with `POST /v1/admin/sources/{source_key}/status {"enabled": true}`, watch the first run in `/v1/admin/runs` and its rejections, and disable with a reason if anything is wrong.
+5. **Deploy**, confirm in `GET /v1/admin/sources/readiness` that the source is `approved_disabled` with no remaining `activation_requirement` or `credentials_missing` blockers, and in `GET /v1/admin/sources` that the source shows `authorization_status=approved`, `credentials_configured=true` and `not_runnable_reason=source_disabled`.
+6. **Enable** with `POST /v1/admin/sources/{source_key}/status {"enabled": true}`, watch the first run in `/v1/admin/runs` and its rejections, and disable with a reason if anything is wrong. After the first successful run, review `GET /v1/admin/coverage?source_key=<key>` as described in `docs/SOURCE_COVERAGE.md`.
 
 To withdraw a source: disable it with a reason (immediate), then remove it from `APPROVED_SOURCES`. Listings already ingested are kept with provenance; deleting them (e.g. Adzuna on licence termination) is a destructive database operation that needs owner approval.
 
