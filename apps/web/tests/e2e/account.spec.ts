@@ -225,12 +225,15 @@ test("alert settings require Telegram, then save, pause, resume and show history
   await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
   await page.getByLabel("Send me job alerts on Telegram").check();
   await page.getByLabel("How often").selectOption("daily");
+  await expect(page.getByLabel(/Remind me on Telegram about application/)).toBeChecked();
+  await page.getByLabel(/Remind me on Telegram about application/).uncheck();
   await page.getByLabel("Minimum match score").fill("70");
   await page.getByRole("button", { name: "Save alert settings" }).click();
   await expect(page.getByRole("status").first()).toContainText(/saved/i);
   await page.reload();
   await expect(page.getByLabel("Minimum match score")).toHaveValue("70");
   await expect(page.getByLabel("How often")).toHaveValue("daily");
+  await expect(page.getByLabel(/Remind me on Telegram about application/)).not.toBeChecked();
 
   await page.getByRole("button", { name: "Pause for 1 week" }).click();
   await expect(page.getByText(/Alerts are paused until/)).toBeVisible();

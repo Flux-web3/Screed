@@ -56,6 +56,7 @@ export function AlertSettingsForm({
     }
     const body = {
       enabled: data.get("enabled") === "on",
+      reminders_enabled: data.get("reminders_enabled") === "on",
       frequency: String(data.get("frequency")),
       min_score: Number(data.get("min_score")),
       max_per_day: Number(data.get("max_per_day")),
@@ -83,6 +84,15 @@ export function AlertSettingsForm({
         <label className="checks" style={{ marginBottom: 16 }}>
           <input type="checkbox" name="enabled" defaultChecked={settings.enabled} />
           Send me job alerts on Telegram
+        </label>
+        <label className="checks" style={{ marginBottom: 16 }}>
+          <input
+            type="checkbox"
+            name="reminders_enabled"
+            defaultChecked={settings.reminders_enabled ?? true}
+          />
+          Remind me on Telegram about application follow-ups and interviews (quiet hours and pause
+          apply)
         </label>
         <div className="grid-2">
           <div className="field">
