@@ -148,7 +148,8 @@ $0 is required and delay is acceptable. Not implemented; owner decision.
 | Duplicate accounts | Email is trimmed and case-folded. A unique identity constraint, with the race handled by `IntegrityError` → same 202. | `normalize_email`; `service.register` |
 | Automated sign-up and brute force | Per-client auth budget (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10) is shared by register, login, reset and verification. It is PostgreSQL-backed, so all instances share it, and visitors relayed by the website get their own budget. | `test_auth_endpoints_are_rate_limited`; `test_auth_limit_is_shared_by_every_api_instance`; `test_visitors_relayed_by_the_web_server_get_their_own_auth_budget` |
 | Password guessing per account | Lockout after `AUTH_MAX_FAILED_LOGINS` (10) for `AUTH_LOCKOUT_MINUTES` (15), audited. | `test_lockout_after_repeated_failures_then_recovers` |
-| Weak passwords | Minimum 12, maximum length, non-blank, must not contain the email; argon2id hashing. | `test_registration_validation`; `auth/passwords.py` |
+| Weak passwords | Minimum 12, maximum length, non-blank, must not contain the email; offline common/breached-password denylist (46,862 entries, [PASSWORD_DENYLIST.md](PASSWORD_DENYLIST.md)) on register, reset and change; argon2id hashing. | `test_registration_validation`; `test_password_denylist_unit.py`; `auth/passwords.py` |
+| Mass registration from one client | Dedicated budget `AUTH_REGISTER_LIMIT_PER_HOUR` (5 per client IP per rolling hour) on the shared PostgreSQL limiter, in addition to the per-minute auth budget. Client IP comes only from the authenticated relay header or a trusted proxy; spoofed `X-Forwarded-For`/`Forwarded` are ignored. Production refuses 0. | `test_registration_abuse_postgres.py` |
 | General API abuse | Global `/v1` limit (`API_RATE_LIMIT_PER_MINUTE`, 120) and a per-statement database timeout (`API_STATEMENT_TIMEOUT_MS`, 5 s). | `test_public_api_limit_is_shared` |
 | Session abuse | Max 20 sessions per user; absolute and idle expiry; revoke all. | `test_users_cannot_revoke_each_others_sessions` |
 | Cross-user data access | Every user resource is scoped to the session's user. | `test_preferences_are_isolated_between_users`, `test_saved_jobs_are_isolated_between_users`, `test_matches_are_isolated_between_users` |
@@ -156,16 +157,16 @@ $0 is required and delay is acceptable. Not implemented; owner decision.
 | Mini App sign-in | Signed init data, linked accounts only, never creates accounts; hourly budget. | `test_telegram_sign_in_has_an_hourly_budget`; `test_miniapp_auth_*` |
 | Cross-site form posting | The website's BFF refuses non-same-origin POSTs. | `forbiddenUnlessSameOrigin` in `app/api/auth/register/route.ts` |
 
-**Residual risks and recommended controls.** None of these adds friction for legitimate users. **None is implemented**; each needs owner approval.
+**Residual risks and recommended controls.** None of these adds friction for legitimate users. **Status:** A-1 and A-6 are implemented (owner-approved, tested locally; see the table above). A-2 is **deferred** by owner decision. A-3 to A-5 are not implemented. Registration remains publicly open.
 
 | # | Residual risk | Recommendation | Friction |
 |---|---|---|---|
-| A-1 | The per-minute auth budget allows up to ~14,400 registrations per IP per day. | Add a separate hourly **registration** budget per client (e.g. 5/hour), like the existing Telegram hourly budget. | None for real users |
-| A-2 | Distributed sign-up from many IPs is not detected. | Add a registrations-per-hour count to `/v1/admin/health` with a threshold reason code, so the hourly monitor alerts. | None |
+| A-1 | ~~The per-minute auth budget allows up to ~14,400 registrations per IP per day.~~ **Implemented:** 5 per client IP per rolling hour (≤120/IP/day). | Separate hourly registration budget per client. | None for real users |
+| A-2 | Distributed sign-up from many IPs is not detected. **Deferred** (owner decision). | Add a registrations-per-hour count to `/v1/admin/health` with a threshold reason code, so the hourly monitor alerts. | None |
 | A-3 | Bots that stay under the limits. | Keep a CAPTCHA (e.g. Cloudflare Turnstile, free) as an **escalation** behind a flag, enabled only if A-1/A-2 show abuse. | Low; off by default |
 | A-4 | Without verified email, someone can register an address they don't own; the real owner then sees "account exists" and has no reset path. | Accept until G-2 is solved. Then add verification and reset, and let a verified owner reclaim an unverified account. Operators can disable an account on request. | None now |
 | A-5 | Account lockout can be triggered by someone else (targeted denial of service for 15 min). | Accept. It is bounded by the per-IP budget. Revisit with progressive delays if it is observed. | None |
-| A-6 | Common passwords that meet the length rule are accepted. | Reject a bundled offline list of the top ~10k breached passwords (no external call). | Minimal |
+| A-6 | ~~Common passwords that meet the length rule are accepted.~~ **Implemented:** bundled offline denylist, no external call. Residual: it cannot catch passwords breached after the list was built or outside it. | Bundled offline denylist. | Minimal |
 
 ## 5. Domain, DNS and TLS
 
@@ -211,12 +212,12 @@ procedures are already in `PRODUCTION_LAUNCH.md` (deploy failure) and `RECOVERY.
 | 10 | HTTPS / cookies / proxy verified live | No | Static review only | 9 | Runbook §10 | — |
 | 11 | Backup taken and restore verified on Neon | No | CI drill only | 8 | Runbook §11 | **Yes** (storage location) |
 | 12 | Monitoring live | No | Workflow inert | 7, 9 | Set `SCREED_MONITOR_ENABLED=true` | **Yes** |
-| 13 | Email delivery (G-2) | **Blocked on free Render** (SMTP ports blocked) | Render free docs | Owner decision | **Recommended:** add an HTTPS-API email backend (provider free tier, e.g. Resend or Brevo) behind the existing `Mailer` interface. Alternative: paid Render instance ($7/month) with SMTP. | **Yes** |
+| 13 | Email delivery (G-2) | **Out of scope (owner, 2026-12-20).** Telegram is the only notification channel. No email provider is integrated; `EMAIL_BACKEND=none` in production. | API reports email as unavailable (`email_delivery_available=false`) | Future decision only | None now | No |
 | 14 | Worker hosting | Not available free on Render | Render pricing | Owner decision | **Recommended:** Render cron job running `screed-worker once` (≥$1/month); GitHub Actions schedule if strictly $0 (§3). Needed only for R5. | **Yes** |
-| 15 | Registration policy | **Accepted:** public registration (owner decision) | §4a; 78 protection tests passed | — | Optional anti-abuse A-1/A-2/A-6 (§4a) | Yes, per control |
-| 16 | Least-privilege DB roles (G-4) | Not done | Single owner role | Owner decision | **Recommended:** `screed_owner` for migrations (direct URL, GitHub only); `screed_app` with `SELECT/INSERT/UPDATE/DELETE` on the schema and default privileges for future tables (pooled URL, Render). Created in Neon at provisioning time; no code change. Rehearse on a branch. | Yes |
+| 15 | Registration policy | **Accepted:** public registration (owner decision) | §4a; 78 protection tests passed | — | A-1, A-6 implemented; A-2 deferred (§4a) | Yes, per control |
+| 16 | Least-privilege DB roles (G-4) | **Implemented, not verified on Neon:** `python -m screed_api.db.roles grants` prints the grants for a runtime role (rows only, no DDL, default privileges for future migrations) | `test_db_roles_postgres.py` (account flow works as the runtime role; CREATE/ALTER/DROP/TRUNCATE/INDEX refused; future tables granted) | 3 | Runbook §2 (create `screed_app`, run grants); verify in §10 | **Yes** (with step 2) |
 | 19 | Named operator identity (G-5) | Shared `ADMIN_API_TOKEN` | `deps.require_admin` | Owner decision | **Recommended now:** one operator, so keep the token, store it only in a password manager, rotate on any doubt. Before adding a second operator: per-operator tokens (hashed in the database, named, revocable, recorded in the audit log). | Yes |
-| 20 | Pooled connection health (G-6) | `pool_pre_ping=False`, `pool_recycle=300` | `db/session.py` | Measurement | **Recommended:** in R4, idle the API for more than 5 minutes so Neon suspends, then request; if any `SSL connection has been closed` error appears, set `pool_pre_ping=True` (Neon's documented setting, about one extra round trip per checkout). | No (engineering) |
+| 20 | Pooled connection health (G-6) | **Implemented, not verified on Neon:** `pool_pre_ping=True` (checked on checkout only, no idle traffic), `pool_recycle=300`, `connect_timeout=15` | `test_db_recovery_postgres.py` (server-terminated pooled connection is replaced transparently; statement timeout enforced) | 9 | Runbook §10: idle the API past Neon's 5-minute suspend, then request | — |
 | 21 | Backup destination and retention | Not chosen | §6 | Owner decision | **Recommended:** encrypted (`age`) `pg_dump -Fc` files in the owner's private cloud storage, outside GitHub. Keep 4 weekly during staging, and 7 daily + 4 weekly once real users exist. | **Yes** |
 | 22 | Monitoring alert recipients | Not chosen | `monitor.yml` emails watchers | Owner decision | **Recommended:** the owner's GitHub account watching the repository ("All activity" or Actions failures); a second person when there is one. | **Yes** |
 | 17 | Custom domain | None | — | Owner choice | **Recommended:** `onrender.com` URLs for private staging ($0). Before public launch, buy a domain and use `app.` and `api.` CNAMEs (§5). Domain registration is the only cost (~$10–15/year, varies by TLD). | **Yes** |
@@ -226,9 +227,9 @@ procedures are already in `PRODUCTION_LAUNCH.md` (deploy failure) and `RECOVERY.
 ## 8. Gaps found in R2
 
 - **G-1** *(fixed in the G-1 PR, pending merge)* `render.yaml` used the deprecated `autoDeploy`; now `autoDeployTrigger: "off"`. Must be merged before the Blueprint is applied (R3).
-- **G-2** Free Render blocks outbound SMTP; SCREED's only real email backend is SMTP. Email (password reset, verification) is unavailable on free hosting until an HTTPS email backend exists or the API runs on a paid instance. Blocks R5 email; does not block staging (`EMAIL_BACKEND=none`, verification not required).
+- **G-2** *(out of scope; owner decision 2026-12-20)* Telegram is the only notification channel and no email provider is integrated (an earlier Resend/Brevo adapter was removed from PR #18). Production runs `EMAIL_BACKEND=none`. **Email-dependent workflows that cannot operate until future email infrastructure exists:** self-service password reset (the request is accepted with the same neutral response, but no email is sent; operators reset on request), email verification (`AUTH_REQUIRE_VERIFIED_EMAIL` must stay false), and A-4 account reclaim. Login, registration and all Telegram-linked features are unaffected.
 - **G-3** *(accepted product decision, not a blocker)* Registration is public by owner decision. Abuse controls in place and recommended additions: §4a.
-- **G-4** Runtime and migrations share one database owner role.
+- **G-4** *(implemented; Neon verification pending)* The runtime role `screed_app` has row access only, and migrations run as the owner over the direct URL. See runbook §2.
 - **G-5** Admin access is one shared token without per-operator audit identity.
-- **G-6** `pool_pre_ping=False` on the runtime engine (Neon recommends `True`); low risk given `pool_recycle=300`. Verify behaviour after Neon suspension in R4 before changing.
+- **G-6** *(implemented; Neon verification pending)* `pool_pre_ping=True`, `connect_timeout=15`; locally tested against server-terminated connections.
 - **G-7** *(decided)* Render `frankfurt` (now in `render.yaml`) and Neon `aws-eu-central-1`. Both regions are permanent once created.

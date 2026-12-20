@@ -22,6 +22,7 @@ from screed_api.api.notifications_api import router as notifications_router
 from screed_api.api.preferences_api import router as preferences_router
 from screed_api.api.ratelimit import RateLimitMiddleware
 from screed_api.api.saved_jobs import router as saved_jobs_router
+from screed_api.api.saved_searches import router as saved_searches_router
 from screed_api.api.telegram_webhook import router as telegram_webhook_router
 from screed_api.auth.errors import AuthError
 from screed_api.auth.mailer import build_mailer
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(preferences_router)
     application.include_router(matches_router)
     application.include_router(saved_jobs_router)
+    application.include_router(saved_searches_router)
     application.include_router(notifications_router)
     application.include_router(telegram_webhook_router)
 

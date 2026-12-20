@@ -96,7 +96,7 @@ export function RegisterForm({ minLength }: { minLength: number }) {
     return (
       <div className="stack">
         <Status message={done} />
-        <Link className="button" href="/login">
+        <Link className="button" href="/login?next=%2Ftelegram">
           Continue to sign in
         </Link>
       </div>
@@ -191,7 +191,7 @@ export function ResetConfirmForm({ token, minLength }: { token: string; minLengt
     return (
       <div className="stack">
         <Status message="Your password was changed and every session was signed out." />
-        <Link className="button" href="/login">
+        <Link className="button" href="/login?next=%2Ftelegram">
           Sign in
         </Link>
       </div>

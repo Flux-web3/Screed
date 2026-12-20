@@ -24,6 +24,7 @@ import type {
   RecommendationPage,
   SavedJobPage,
   TelegramStatus,
+  SavedSearchOut,
 } from "./types";
 
 type Options = {
@@ -156,4 +157,5 @@ export const me = {
   notifications: (query: URLSearchParams) =>
     authed<NotificationPage>(`/v1/me/notifications?${query.toString()}`),
   telegram: () => authed<TelegramStatus>("/v1/me/telegram"),
+  savedSearches: () => authed<SavedSearchOut[]>("/v1/me/saved-searches"),
 };

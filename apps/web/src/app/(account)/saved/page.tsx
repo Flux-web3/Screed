@@ -4,13 +4,13 @@ import { Pagination } from "@/components/Pagination";
 import { SavedJobsList } from "@/components/SavedJobsList";
 import { EmptyState } from "@/components/States";
 import { me } from "@/lib/api/server";
-import { requireAccount } from "@/lib/guard";
+import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Saved jobs" };
 
 export default async function SavedPage({ searchParams }: { searchParams: Promise<RawParams> }) {
-  await requireAccount("/saved");
+  await requireLinkedAccount("/saved");
   const raw = await searchParams;
   const query = new URLSearchParams({ limit: "100" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);

@@ -46,6 +46,7 @@ REVISIONS = (
     "0006_job_update_alerts",
     "0007_source_kill_switch",
     "0008_shared_rate_limits",
+    "0009_saved_searches_job_reports",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

@@ -5,6 +5,7 @@ import { cache } from "react";
 
 import { JobFacts } from "@/components/JobFacts";
 import { MatchPanel } from "@/components/MatchPanel";
+import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
 import { SyntheticBadge } from "@/components/SyntheticBadge";
 import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
@@ -110,7 +111,10 @@ export default async function JobPage({ params }: Props) {
           </a>
         ) : null}
         {signedIn ? (
-          <SaveJobButton jobId={job.id} initiallySaved={saved} />
+          <span className="row">
+            <SaveJobButton jobId={job.id} initiallySaved={saved} />
+            <ReportJobButton jobId={job.id} />
+          </span>
         ) : (
           <Link href={`/login?next=/jobs/${job.id}`}>Sign in to save this job</Link>
         )}

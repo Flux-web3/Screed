@@ -26,13 +26,16 @@ from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
     Company,
     Job,
+    JobReport,
     JobSource,
     Notification,
+    RateLimitCounter,
     ScheduledTask,
     Source,
     SourceRun,
     SourceRunRejection,
     TaskRun,
+    User,
     WorkerHeartbeat,
 )
 from screed_api.notifications.maintenance import queue_health
@@ -468,6 +471,102 @@ def admin_set_account_status(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     commit(db, settings)
     return {"user_id": str(user_id), "status": body.status}
+
+
+# --- abuse signals and job reports -------------------------------------------------------
+
+
+@router.get("/abuse", summary="Registration volume, rate-limit pressure and open job reports")
+def admin_abuse(db: DbDep, settings: SettingsDep, now: NowDep) -> dict[str, Any]:
+    """Counts only: no addresses, emails or client identifiers (rate-limit keys
+    are HMACs). A registration spike from many addresses shows here even though
+    no per-IP limit is hit (A-2 alerting is deferred; this is the read-only view)."""
+
+    def registrations(since: timedelta) -> int:
+        return int(
+            db.scalar(select(func.count()).select_from(User).where(User.created_at >= now - since))
+            or 0
+        )
+
+    pressure = db.execute(
+        select(RateLimitCounter.scope, func.count(), func.max(RateLimitCounter.current_count))
+        .where(RateLimitCounter.expires_at > now)
+        .group_by(RateLimitCounter.scope)
+        .order_by(RateLimitCounter.scope)
+    ).all()
+    reports = db.execute(
+        select(JobReport.reason, func.count())
+        .where(JobReport.status == "open")
+        .group_by(JobReport.reason)
+        .order_by(JobReport.reason)
+    ).all()
+    return {
+        "registrations": {
+            "last_hour": registrations(timedelta(hours=1)),
+            "last_24h": registrations(timedelta(hours=24)),
+            "last_7d": registrations(timedelta(days=7)),
+        },
+        "accounts": dict(db.execute(select(User.status, func.count()).group_by(User.status)).all()),
+        "registration_limit_per_hour": settings.auth_register_limit_per_hour,
+        "rate_limit_scopes": [
+            {"scope": scope, "active_clients": count, "max_count": top}
+            for scope, count, top in pressure
+        ],
+        "open_job_reports": dict(reports),
+    }
+
+
+@router.get("/reports", summary="Open job reports, most-reported jobs first")
+def admin_reports(
+    db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[dict[str, Any]]:
+    rows = db.execute(
+        select(
+            Job.id,
+            Job.title,
+            Job.status,
+            func.count(JobReport.id).label("reports"),
+            func.array_agg(func.distinct(JobReport.reason)).label("reasons"),
+            func.max(JobReport.created_at).label("last_reported_at"),
+        )
+        .join(JobReport, JobReport.job_id == Job.id)
+        .where(JobReport.status == "open")
+        .group_by(Job.id)
+        .order_by(func.count(JobReport.id).desc(), func.max(JobReport.created_at).desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "job_id": str(row.id),
+            "title": row.title,
+            "job_status": row.status,
+            "reports": row.reports,
+            "reasons": sorted(row.reasons),
+            "last_reported_at": row.last_reported_at.isoformat(),
+        }
+        for row in rows
+    ]
+
+
+class ReportResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["resolved", "dismissed"]
+
+
+@router.post("/reports/{job_id}/resolve", summary="Resolve or dismiss every open report on a job")
+def admin_resolve_reports(
+    job_id: UUID, body: ReportResolution, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    reports = list(
+        db.scalars(select(JobReport).where(JobReport.job_id == job_id, JobReport.status == "open"))
+    )
+    if not reports:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No open reports for this job")
+    for report in reports:
+        report.status = body.status
+        report.resolved_at = now
+    commit(db, settings)
+    return {"job_id": str(job_id), "status": body.status, "reports": len(reports)}
 
 
 # --- notifications (Batch 4) --------------------------------------------------------------

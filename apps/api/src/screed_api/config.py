@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     auth_lockout_minutes: int = Field(default=15, ge=1)
     #: Per-client budget for register/login/reset/verification endpoints.
     auth_rate_limit_per_minute: int = Field(default=10, ge=0)  # 0 disables
+    # Registration attempts per client IP per rolling hour (A-1); 0 disables (not in production).
+    auth_register_limit_per_hour: int = Field(default=5, ge=0)
     auth_max_sessions_per_user: int = Field(default=20, ge=1)
     security_audit_retention_days: int = Field(default=365, ge=30)
 
@@ -327,6 +329,8 @@ class Settings(BaseSettings):
             problems.append("API_CLIENT_IP_RELAY_SECRET must be at least 32 characters when set")
         if self.api_rate_limit_per_minute == 0 or self.auth_rate_limit_per_minute == 0:
             problems.append("API_RATE_LIMIT_PER_MINUTE and AUTH_RATE_LIMIT_PER_MINUTE must be > 0")
+        if self.auth_register_limit_per_hour == 0:
+            problems.append("AUTH_REGISTER_LIMIT_PER_HOUR must be > 0")
         if self.email_backend in ("memory", "file"):
             problems.append("EMAIL_BACKEND must be smtp or none in production")
         problems.extend(self.email_problems())

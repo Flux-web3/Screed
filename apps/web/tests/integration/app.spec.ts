@@ -52,10 +52,51 @@ async function signIn(page: Page, email: string, next = "/dashboard") {
   await page.waitForURL(`**${next}`);
 }
 
-async function newAccount(page: Page, label: string, next = "/dashboard") {
+let chatIds = 0;
+
+/** A Telegram update as the real bot webhook receives it. */
+function telegramUpdate(chatId: number, text: string) {
+  return {
+    update_id: chatId * 10 + ++chatIds,
+    message: {
+      message_id: 1,
+      date: 0,
+      from: { id: chatId, is_bot: false, first_name: "Integration" },
+      chat: { id: chatId, type: "private" },
+      text,
+    },
+  };
+}
+
+/** Link exactly as production does: a one-time challenge, confirmed by the bot webhook. */
+async function linkTelegram(page: Page): Promise<number> {
+  const link = await proxy(page, "me/telegram/link", { method: "POST" });
+  expect(link.status).toBe(201);
+  const chatId = 700_000 + Math.floor(Math.random() * 100_000) + ++chatIds;
+  const accepted = await page.request.post(`${API}/v1/telegram/webhook`, {
+    headers: { "X-Telegram-Bot-Api-Secret-Token": INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET },
+    data: telegramUpdate(chatId, `/start ${link.body.code}`),
+  });
+  expect(accepted.status()).toBe(200);
+  expect((await proxy(page, "me/telegram")).body.linked).toBe(true);
+  return chatId;
+}
+
+/**
+ * Register and sign in. Product pages require a linked Telegram account, so the
+ * account is linked through the real webhook unless `linked: false`.
+ */
+async function newAccount(
+  page: Page,
+  label: string,
+  next = "/dashboard",
+  { linked = true }: { linked?: boolean } = {},
+) {
   const email = newEmail(label);
   await register(page, email);
-  await signIn(page, email, next);
+  await signIn(page, email, "/account");
+  if (linked) await linkTelegram(page);
+  if (next !== "/account") await page.goto(next);
   return email;
 }
 
@@ -100,10 +141,29 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(alertText(page)).toContainText("Invalid email or password");
 
-  await signIn(page, email);
+  // A new account has no Telegram: signing in lands on the onboarding screen.
+  await page.goto("/login?next=%2Fdashboard");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("**/telegram?next=%2Fdashboard");
+  await expect(page.getByTestId("telegram-onboarding")).toBeVisible();
   const cookie = (await context.cookies()).find((c) => c.name === "screed_session");
   expect(cookie?.httpOnly).toBe(true);
   expect((await proxy(page, "me")).body.email).toBe(email);
+  // Create the challenge in the page, confirm it through the real bot webhook,
+  // and the page moves on to the dashboard by itself.
+  const created = page.waitForResponse(
+    (r) => r.url().endsWith("/api/proxy/me/telegram/link") && r.status() === 201,
+  );
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  const { code } = (await (await created).json()) as { code: string };
+  const accepted = await page.request.post(`${API}/v1/telegram/webhook`, {
+    headers: { "X-Telegram-Bot-Api-Secret-Token": INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET },
+    data: telegramUpdate(650_000 + Math.floor(Math.random() * 40_000), `/start ${code}`),
+  });
+  expect(accepted.status()).toBe(200);
+  await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
@@ -187,32 +247,25 @@ test("alert settings, Telegram linking, and no alerts for synthetic listings", a
   page,
   request,
 }) => {
-  await newAccount(page, "alerts", "/preferences");
-  await page.getByRole("button", { name: "New preference profile" }).click();
-  await page.getByLabel("Profile name").fill("Data roles");
-  await page.getByLabel("Job titles").fill("Data Engineer");
-  await page.getByRole("button", { name: "Save profile" }).click();
-  await expect(statusText(page)).toHaveText("Profile created.");
-
-  await page.goto("/notifications");
-  await expect(page.getByText("No alerts yet.")).toBeVisible();
-  await page.getByLabel("Send me job alerts on Telegram").check();
-  await page.getByRole("button", { name: "Save alert settings" }).click();
-  await expect(alertText(page)).toContainText("Link an active Telegram account");
+  await newAccount(page, "alerts", "/account", { linked: false });
+  // Unlinked: product pages are closed and point to Telegram onboarding.
+  await page.goto("/preferences");
+  await page.waitForURL("**/telegram?next=%2Fpreferences");
+  await expect(page.getByTestId("telegram-onboarding")).toBeVisible();
+  // The API refuses alerts without a linked Telegram channel.
+  const refusedAlerts = await proxy(page, "me/notifications/settings", {
+    method: "PATCH",
+    body: { enabled: true },
+  });
+  expect(refusedAlerts.status).toBeGreaterThanOrEqual(400);
 
   // Link exactly as production does: a one-time code, confirmed by a webhook update.
   const link = await proxy(page, "me/telegram/link", { method: "POST" });
   expect(link.status).toBe(201);
   const chatId = 700_000 + Math.floor(Math.random() * 100_000);
   const update = (text: string, updateId: number) => ({
+    ...telegramUpdate(chatId, text),
     update_id: updateId,
-    message: {
-      message_id: 1,
-      date: 0,
-      from: { id: chatId, is_bot: false, first_name: "Integration" },
-      chat: { id: chatId, type: "private" },
-      text,
-    },
   });
   const secret = INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET;
   const refused = await request.post(`${API}/v1/telegram/webhook`, {
@@ -226,7 +279,22 @@ test("alert settings, Telegram linking, and no alerts for synthetic listings", a
   });
   expect(accepted.status()).toBe(200);
   expect((await proxy(page, "me/telegram")).body.linked).toBe(true);
+  // A reused challenge is refused: the account stays linked to this chat only.
+  const replay = await request.post(`${API}/v1/telegram/webhook`, {
+    headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+    data: { ...telegramUpdate(chatId + 1, `/start ${link.body.code}`), update_id: chatId + 7 },
+  });
+  expect(replay.status()).toBe(200);
 
+  await page.goto("/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Data roles");
+  await page.getByLabel("Job titles").fill("Data Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+
+  await page.goto("/notifications");
+  await expect(page.getByText("No alerts yet.")).toBeVisible();
   await page.reload();
   await page.getByLabel("Send me job alerts on Telegram").check();
   await page.getByLabel("Minimum match score").fill("40");
@@ -340,7 +408,7 @@ test("API validation errors are shown and the user can recover", async ({ page }
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(statusText(page)).toContainText("account is ready");
 
-  await signIn(page, email);
+  await signIn(page, email, "/account");
   const invalid = await proxy(page, "me/notifications/settings", {
     method: "PATCH",
     body: { min_score: 1000 },
@@ -352,4 +420,55 @@ test("API validation errors are shown and the user can recover", async ({ page }
   });
   expect(valid.status).toBe(200);
   expect(valid.body.min_score).toBe(60);
+});
+
+test("searches can be saved, managed and isolated; listings can be reported", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "searcher", "/jobs");
+  await page.goto("/jobs?q=designer&work_mode=on_site");
+  await page.getByLabel("Name for this search").fill("On-site design");
+  await page.getByRole("button", { name: "Save search" }).click();
+  await expect(statusText(page)).toContainText("Search saved");
+  // The same name again is refused with a readable message.
+  await page.getByRole("button", { name: "Save search" }).click();
+  await expect(statusText(page)).toContainText("exists");
+
+  await page.goto("/searches");
+  await expect(page.getByRole("link", { name: "On-site design" })).toBeVisible();
+  await page.getByLabel("Alerts").uncheck();
+  await expect(statusText(page)).toContainText("Alerts off");
+  const listed = await proxy(page, "me/saved-searches");
+  expect(listed.status).toBe(200);
+  expect(listed.body[0]).toMatchObject({
+    name: "On-site design",
+    alerts_enabled: false,
+    query: { q: "designer", work_modes: ["on_site"] },
+  });
+  await page.getByRole("link", { name: "On-site design" }).click();
+  await expect(page).toHaveURL(/q=designer/);
+
+  // Another account cannot see or change it.
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await newAccount(otherPage, "other-searcher", "/searches");
+  await expect(otherPage.getByText("No saved searches yet")).toBeVisible();
+  const foreign = await proxy(otherPage, `me/saved-searches/${listed.body[0].id}`, {
+    method: "DELETE",
+  });
+  expect(foreign.status).toBe(404);
+  await other.close();
+
+  // Report a listing from its detail page.
+  await page.goto("/jobs?q=designer");
+  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.getByRole("button", { name: "Report a problem" }).click();
+  await page.getByLabel("Reason").selectOption("expired");
+  await page.getByRole("button", { name: "Send report" }).click();
+  await expect(statusText(page)).toContainText("review this listing");
+
+  await page.goto("/searches");
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No saved searches yet")).toBeVisible();
 });

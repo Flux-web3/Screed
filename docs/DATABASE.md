@@ -5,7 +5,7 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0008_shared_rate_limits`)
+## Implemented schema (Alembic head: `0009_saved_searches_job_reports`)
 
 | Revision | Tables / changes |
 |---|---|
@@ -17,6 +17,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0006_job_update_alerts` (Batch 4 follow-up, additive) | `notifications.job_facts` (JSONB, nullable: the material facts shown to the user, captured at claim; NULL for older rows), kind check now allows `job_updated`, partial unique index `uq_notifications_one_inflight_update` on `(user_id, job_id)` for queued/processing `job_updated` rows. Existing notifications are untouched; the downgrade deletes only `job_updated` rows (verified in CI, `scripts/migration_probe_0006.py`). |
 | `0007_source_kill_switch` (Batch 6, additive) | `sources.disabled_reason` (TEXT, nullable, check `ck_sources_disabled_reason_length` ≤ 500 characters) and `sources.enabled_changed_at` (timestamptz, nullable): why and when an operator last switched a source. Existing rows keep their `is_enabled` value and get NULLs (no invented reason). The downgrade drops both columns and keeps every source row (verified in CI, `scripts/migration_probe_0007.py`). |
 | `0008_shared_rate_limits` (Batch 7, additive) | New table `rate_limit_counters`. Columns: `key_hash` (64-char HMAC-SHA-256, primary key), `scope`, `period_seconds`, `window_start`, `current_count`, `previous_count`, `expires_at`. Checks `ck_rate_limit_counters_nonnegative_counts` and `ck_rate_limit_counters_positive_period`; index `ix_rate_limit_counters_expires_at` for pruning. Holds shared rate-limit state across API instances (D-047). No raw IP addresses or emails, only keyed hashes. Rows expire after two windows and are pruned by the worker. Existing data is untouched; the downgrade drops only this table (verified in CI, `scripts/migration_probe_0008.py`). |
+| `0009_saved_searches_job_reports` (additive) | New table `saved_searches` (`user_id` → users ON DELETE CASCADE, `name` unique per user, `query` JSON of `GET /v1/jobs` filters, `alerts_enabled`, `checked_through` alert watermark; partial index `ix_saved_searches_alerts`). New table `job_reports` (one per user and job, `reason` ∈ expired/spam/inaccurate/duplicate/other, `status` open/resolved/dismissed). Notification kind `saved_search` added to `ck_notifications_valid_kind`. The downgrade deletes saved-search notifications and drops both tables. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 

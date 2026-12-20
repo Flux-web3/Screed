@@ -3,12 +3,13 @@ import Link from "next/link";
 
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
+import { SaveSearchButton } from "@/components/SaveSearchButton";
 import { SearchFilters } from "@/components/SearchFilters";
 import { EmptyState, ErrorState } from "@/components/States";
 import { searchJobs } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobPage } from "@/lib/api/types";
-import { hasFilters, jobQuery, pageHref, type RawParams } from "@/lib/search";
+import { hasFilters, jobQuery, pageHref, savedSearchQuery, type RawParams } from "@/lib/search";
 
 type Props = { searchParams: Promise<RawParams> };
 
@@ -48,6 +49,12 @@ export default async function JobsPage({ searchParams }: Props) {
           <h2 id="results-title" className="visually-hidden">
             Results
           </h2>
+          {filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
+            <SaveSearchButton
+              query={savedSearchQuery(query)}
+              suggestedName={query.get("q") || "My search"}
+            />
+          ) : null}
           {error ? <ErrorState message={error} /> : null}
           {page && page.items.length === 0 ? (
             <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>

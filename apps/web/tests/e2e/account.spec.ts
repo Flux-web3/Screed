@@ -23,7 +23,17 @@ test("register, sign in, sign out", async ({ page, context }) => {
 
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL("**/dashboard");
+  // A new account has no Telegram yet: it lands on the onboarding screen.
+  await page.waitForURL("**/telegram");
+  await expect(page.getByRole("heading", { name: "Connect Telegram to continue" })).toBeVisible();
+  // Product pages stay closed until Telegram is linked.
+  await page.goto("/dashboard");
+  await page.waitForURL("**/telegram?next=%2Fdashboard");
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  // The bot confirms the link; the page notices by itself and moves on.
+  await mock("link-telegram", { email: "new@example.com" });
+  await page.waitForURL("**/dashboard", { timeout: 15_000 });
 
   const cookie = (await context.cookies()).find((c) => c.name === "screed_session");
   expect(cookie?.httpOnly).toBe(true);
@@ -206,15 +216,13 @@ test("signed-out save sends you to sign in", async ({ page }) => {
 test("alert settings require Telegram, then save, pause, resume and show history", async ({
   page,
 }) => {
-  await signIn(page, "ada@example.com", "/notifications");
-  await expect(page.getByText("Link your Telegram account")).toBeVisible();
-  await page.getByLabel("Send me job alerts on Telegram").check();
-  await page.getByRole("button", { name: "Save alert settings" }).click();
-  await expect(alert(page)).toContainText("Link Telegram");
-  await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
-
+  // Unlinked: alert settings are behind the Telegram onboarding screen.
+  await signIn(page, "ada@example.com", "/notifications", { linked: false });
+  await expect(page.getByTestId("telegram-onboarding")).toBeVisible();
+  await page.getByRole("button", { name: "Create linking link" }).click();
   await mock("link-telegram", { email: "ada@example.com" });
-  await page.reload();
+  await page.waitForURL("**/notifications", { timeout: 15_000 });
+  await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
   await page.getByLabel("Send me job alerts on Telegram").check();
   await page.getByLabel("How often").selectOption("daily");
   await page.getByLabel("Minimum match score").fill("70");
@@ -235,11 +243,12 @@ test("alert settings require Telegram, then save, pause, resume and show history
 });
 
 test("telegram linking journey and unlink", async ({ page }) => {
-  await signIn(page, "ada@example.com", "/telegram");
+  await signIn(page, "ada@example.com", "/telegram", { linked: false });
   await page.getByRole("button", { name: /Create (a )?link/i }).click();
   await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
   await mock("link-telegram", { email: "ada@example.com" });
-  await page.getByRole("button", { name: /refresh status/ }).click();
+  await page.waitForURL("**/dashboard", { timeout: 15_000 });
+  await page.goto("/telegram");
   await expect(page.getByRole("heading", { name: "Linked" })).toBeVisible();
   await page
     .getByRole("button", { name: /Unlink/ })
@@ -250,6 +259,9 @@ test("telegram linking journey and unlink", async ({ page }) => {
     .getByRole("button", { name: /Unlink/ })
     .click();
   await expect(page.getByRole("heading", { name: "Link your Telegram account" })).toBeVisible();
+  // Unlinked again: product pages send the user back to onboarding.
+  await page.goto("/saved");
+  await page.waitForURL("**/telegram?next=%2Fsaved");
 });
 
 test("account export and deletion with password confirmation", async ({ page }) => {
@@ -268,4 +280,57 @@ test("account export and deletion with password confirmation", async ({ page }) 
   await dialog.getByRole("button", { name: /Delete/ }).click();
   await expect(page).toHaveURL(/\/$|\/\?deleted/);
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
+test("expired link: clear message, replacement link, then linking returns to the intended page", async ({
+  page,
+}) => {
+  await mock("link-ttl", { ms: 3_000 });
+  await signIn(page, "ada@example.com", "/searches", { linked: false });
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  // The challenge expires before the bot confirms it.
+  await expect(page.getByText(/linking link expired/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/telegram\?next=%2Fsearches/);
+  // Request a replacement and complete linking with it.
+  await mock("link-ttl", { ms: 10 * 60_000 });
+  await page.getByRole("button", { name: "Create linking link" }).click();
+  await expect(page.getByText(/linking link expired/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Open Telegram/ })).toBeVisible();
+  await mock("link-telegram", { email: "ada@example.com" });
+  await page.waitForURL("**/searches", { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("without bot configuration, unlinked users are held at an explained gate", async ({
+  page,
+}) => {
+  await mock("telegram-configured", { configured: false });
+  await signIn(page, "ada@example.com", "/dashboard", { linked: false });
+  await expect(
+    page.getByRole("heading", { name: "Telegram is temporarily unavailable" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("telegram-unavailable")).toContainText("not configured");
+  for (const path of ["/saved", "/searches", "/preferences", "/notifications"]) {
+    await page.goto(path);
+    await page.waitForURL(`**/telegram?next=${encodeURIComponent(path)}`);
+  }
+  // Account management stays available: export and sign out.
+  await page.getByRole("link", { name: "manage your account" }).click();
+  await page.waitForURL("**/account");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export my data" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.json$/);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
+test("without bot configuration, already-linked users keep full access", async ({ page }) => {
+  await mock("telegram-configured", { configured: false });
+  await signIn(page, "ada@example.com", "/dashboard");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/searches");
+  await expect(page).toHaveURL(/\/searches$/);
 });

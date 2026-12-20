@@ -60,6 +60,7 @@ from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
 from screed_api.notifications import facts, schedule
+from screed_api.notifications import saved_searches as searches
 from screed_api.notifications.render import TEMPLATE_VERSION
 from screed_api.notifications.service import log_transitions
 
@@ -291,6 +292,45 @@ def generate_batch(
         values += _update_values(
             session, settings, list(by_user), now, limit - len(rows), result, row_values
         )
+
+    def search_row(search: Any, job: Any) -> dict[str, Any]:
+        eff = schedule.effective(by_user[search.user_id], settings)
+        scheduled_at = schedule.delivery_time(now, eff)
+        return {
+            "user_id": search.user_id,
+            "job_id": job.id,
+            "preference_id": None,
+            "match_id": None,
+            "channel": "telegram",
+            "kind": "saved_search",
+            "episode_key": "first",
+            "eligibility": {
+                "saved_search_id": str(search.id),
+                "saved_search_name": search.name,
+                "reasons": [f"Matches your saved search “{search.name}”"],
+                "frequency": eff.frequency,
+                "settings_version": by_user[search.user_id].version,
+            },
+            "score": 0,
+            "template_version": TEMPLATE_VERSION,
+            "status": "scheduled" if scheduled_at > now else "pending",
+            "status_reason": "saved_search",
+            "created_at": now,
+            "scheduled_at": scheduled_at,
+            "expires_at": schedule.expiry_time(scheduled_at, now, eff, settings),
+            "attempt_count": 0,
+            "updated_at": now,
+        }
+
+    checked_searches: list[UUID] = []
+    if not result.truncated:
+        search_values, checked_searches, truncated = searches.saved_search_values(
+            session, settings, list(by_user), now, limit - len(values), search_row
+        )
+        result.candidates += len(search_values)
+        values += search_values
+        if truncated:
+            result.truncated = True
     if values:
         # Untargeted: both the episode constraint and the one-in-flight-update
         # index make a concurrent duplicate a no-op.
@@ -318,6 +358,7 @@ def generate_batch(
                 for row in inserted
             ],
         )
+    searches.advance(session, checked_searches, now)
     if not result.truncated:
         # Advance watermarks; a concurrent settings change (version bump) wins.
         for row in users:

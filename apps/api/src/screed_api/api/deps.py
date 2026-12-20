@@ -129,6 +129,20 @@ def auth_throttle(request: Request, settings: SettingsDep) -> None:
 AuthThrottle = Depends(auth_throttle)
 
 
+def register_throttle(request: Request, settings: SettingsDep) -> None:
+    """A-1: registration attempts per client IP per rolling hour (shared limiter)."""
+    throttle(
+        request,
+        "register",
+        client_ip(request, settings.api_trust_proxy_headers, settings.relay_secret()),
+        settings.auth_register_limit_per_hour,
+        3600.0,
+    )
+
+
+RegisterThrottle = Depends(register_throttle)
+
+
 def require_admin(
     settings: SettingsDep, authorization: Annotated[str | None, Header()] = None
 ) -> None:

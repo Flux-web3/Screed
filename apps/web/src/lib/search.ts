@@ -102,3 +102,52 @@ export function pageHref(basePath: string, query: URLSearchParams, cursor: strin
 export function hasFilters(query: URLSearchParams): boolean {
   return [...query.keys()].some((k) => k !== "limit" && k !== "cursor" && k !== "sort");
 }
+
+/** The URL filters of /jobs as a saved-search query (`POST /v1/me/saved-searches`). */
+export function savedSearchQuery(query: URLSearchParams): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const q = query.get("q");
+  if (q) out.q = q;
+  const location = query.get("location");
+  if (location) out.location = location;
+  const lists: Record<string, string> = {
+    country: "countries",
+    work_mode: "work_modes",
+    seniority: "seniorities",
+    employment_type: "employment_types",
+    job_function: "job_functions",
+    skill: "skills",
+  };
+  for (const [param, field] of Object.entries(lists)) {
+    const items = query.getAll(param);
+    if (items.length) out[field] = items;
+  }
+  const salary = query.get("salary_min");
+  const currency = query.get("currency");
+  if (salary && currency) {
+    out.salary_min = Number(salary);
+    out.currency = currency;
+  }
+  return out;
+}
+
+/** A saved-search query back as /jobs URL parameters. */
+export function searchHref(saved: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  const lists: Record<string, string> = {
+    countries: "country",
+    work_modes: "work_mode",
+    seniorities: "seniority",
+    employment_types: "employment_type",
+    job_functions: "job_function",
+    skills: "skill",
+  };
+  for (const [key, value] of Object.entries(saved)) {
+    if (Array.isArray(value))
+      for (const item of value) params.append(lists[key] ?? key, String(item));
+    else if (value !== null && value !== undefined && key !== "skills_match")
+      params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `/jobs?${text}` : "/jobs";
+}

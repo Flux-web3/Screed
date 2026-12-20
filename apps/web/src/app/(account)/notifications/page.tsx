@@ -4,7 +4,7 @@ import { AlertSettingsForm } from "@/components/AlertSettingsForm";
 import { Pagination } from "@/components/Pagination";
 import { me } from "@/lib/api/server";
 import { formatDateTime, humanize } from "@/lib/format";
-import { requireAccount } from "@/lib/guard";
+import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Alerts" };
@@ -20,7 +20,7 @@ export default async function NotificationsPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireAccount("/notifications");
+  await requireLinkedAccount("/notifications");
   const raw = await searchParams;
   const query = new URLSearchParams({ limit: "20" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);

@@ -28,12 +28,20 @@ def build_engine(url: str, **overrides: Any) -> Engine:
     """Build an engine without connecting; PostgreSQL pool defaults are conservative.
 
     SQLite is supported for isolated unit tests only. Runtime configuration should
-    use PostgreSQL. No pre-ping or application keepalive is configured because
-    either would create avoidable database activity.
+    use PostgreSQL.
+
+    Connection recovery (G-6): ``pool_pre_ping`` tests a pooled connection only
+    when it is checked out for a request, never on a timer, so it adds no
+    activity while idle and does not keep a scale-to-zero database (Neon) awake.
+    It replaces a connection that the server closed (compute suspended, PgBouncer
+    restart, network reset) before the request uses it. ``pool_recycle`` (300 s,
+    Neon's suspend delay) retires idle connections, and ``connect_timeout``
+    bounds a cold start or an unreachable host instead of hanging the request.
+    No application keepalive is configured.
     """
     normalized_url = normalize_postgres_url(url)
     parsed_url = make_url(normalized_url)
-    options: dict[str, Any] = {"pool_pre_ping": False, "future": True}
+    options: dict[str, Any] = {"pool_pre_ping": True, "future": True}
 
     if parsed_url.get_backend_name() == "postgresql":
         options.update(
@@ -41,7 +49,7 @@ def build_engine(url: str, **overrides: Any) -> Engine:
             max_overflow=0,
             pool_timeout=10,
             pool_recycle=300,
-            connect_args={"prepare_threshold": None},
+            connect_args={"prepare_threshold": None, "connect_timeout": 15},
         )
 
     options.update(overrides)

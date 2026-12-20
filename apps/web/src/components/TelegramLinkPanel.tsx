@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { TelegramLink, TelegramStatus } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
@@ -10,15 +10,56 @@ import { telegramWebApp } from "@/lib/telegram";
 
 import { Status } from "./States";
 
-export function TelegramLinkPanel({ status }: { status: TelegramStatus }) {
+const POLL_MS = 2500;
+
+export function TelegramLinkPanel({
+  status,
+  next = "/dashboard",
+}: {
+  status: TelegramStatus;
+  next?: string;
+}) {
   const router = useRouter();
   const [link, setLink] = useState<TelegramLink | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
+  // Once a link exists, poll the account's Telegram status: the bot confirms the
+  // link server-side, and the page moves on without a manual refresh.
+  useEffect(() => {
+    if (!link || status.linked) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      if (Date.parse(link.expires_at) <= Date.now()) {
+        setExpired(true);
+        setLink(null);
+        return;
+      }
+      try {
+        const current = await api<TelegramStatus>("me/telegram");
+        if (!stopped && current.linked) {
+          window.clearInterval(timer);
+          setMessage({ text: "Telegram linked. Taking you on…", tone: "success" });
+          window.location.assign(next);
+        }
+      } catch {
+        // Transient errors: keep polling until the link expires.
+      }
+    }, POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [link, status.linked, next]);
+
   if (!status.configured) {
-    return <p className="notice">Telegram is not available on this server yet.</p>;
+    return (
+      <p className="notice">
+        Telegram is not available on this server yet, so alerts cannot be delivered.
+      </p>
+    );
   }
   const open = (url: string) => {
     const app = telegramWebApp();
@@ -58,13 +99,19 @@ export function TelegramLinkPanel({ status }: { status: TelegramStatus }) {
             <li>Open it: Telegram starts a chat with the SCREED bot.</li>
             <li>Press Start. Your account is linked; alerts stay off until you enable them.</li>
           </ol>
+          {expired && !link ? (
+            <p className="notice notice--warning" role="status">
+              That linking link expired before Telegram confirmed it. Create a new one.
+            </p>
+          ) : null}
           {link ? (
             <div className="stack">
               <button type="button" className="button" onClick={() => open(link.deep_link)}>
                 Open Telegram to finish linking
               </button>
               <p className="small muted">
-                This link expires {formatDateTime(link.expires_at)} and works once.{" "}
+                This link expires {formatDateTime(link.expires_at)} and works once. Waiting for
+                Telegram to confirm…{" "}
                 <button type="button" className="linklike" onClick={() => router.refresh()}>
                   I’ve pressed Start — refresh status
                 </button>
@@ -78,6 +125,7 @@ export function TelegramLinkPanel({ status }: { status: TelegramStatus }) {
               onClick={async () => {
                 setBusy(true);
                 setMessage(null);
+                setExpired(false);
                 try {
                   setLink(await api<TelegramLink>("me/telegram/link", { method: "POST" }));
                 } catch (caught) {
