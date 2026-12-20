@@ -295,7 +295,7 @@ jobs:
           first = json.load(open("worker-first.json"))["ran"]
           second = json.load(open("worker-second.json"))["ran"]
           print([(r["task_key"], r["status"]) for r in first])
-          assert len(first) == 8 and {r["status"] for r in first} == {"succeeded"}
+          assert len(first) == 9 and {r["status"] for r in first} == {"succeeded"}
           assert second == []
           status = json.load(open("worker-status.json"))
           assert all(s["consecutive_failures"] == 0 for s in status["schedules"])
