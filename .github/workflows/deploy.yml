@@ -40,6 +40,9 @@ concurrency:
 jobs:
   deploy:
     name: Gate, migrate, deploy and verify
+    # Dispatch only from main: a workflow file edited on a branch or in a pull
+    # request can never reach the production environment.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
@@ -125,6 +128,10 @@ jobs:
           # 2 = migrations pending; anything else stops the deploy.
           [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || exit 1
           state=$(jq -r '.state' <<<"$out")
+          # Schema compatibility: the API and the scheduled worker both run this
+          # commit's code. "ok"/"pending" are migrated forward below; "ahead" is
+          # an additive rollback both accept; anything else stops here.
+          case "$state" in ok|pending|not_migrated|ahead) ;; *) echo "::error::unexpected schema state $state"; exit 1;; esac
           echo "state=$state" >> "$GITHUB_OUTPUT"
 
       - name: Apply migrations (after the named restore point)
@@ -186,5 +193,6 @@ jobs:
             echo "- Before migration: no production change was made."
             echo "- After migration: the schema is additive; the previous release keeps working."
             echo "- To roll back code, run this workflow with the previous commit."
+            echo "- The scheduled worker refuses a schema behind its code and resumes after a successful migration."
             echo "- Data restore from the named restore point is destructive and needs owner approval (docs/RECOVERY.md)."
           } >> "$GITHUB_STEP_SUMMARY"

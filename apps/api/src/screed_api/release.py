@@ -349,12 +349,49 @@ def monitor(
     api: str,
     token: str | None,
     *,
+    web: str | None = None,
     wait: float = 120,
     client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
-    api = api.rstrip("/")
+    """API liveness and admin health, plus website availability when ``web`` is given."""
     http = client or httpx.Client(timeout=30)
+    code, summary = _monitor_api(api.rstrip("/"), token, http, wait, sleep)
+    if web:
+        site = _wait_ok(http, f"{web.rstrip('/')}/healthz", wait, sleep)
+        if site is None or site.status_code != 200:
+            summary = {
+                **summary,
+                "status": "failing"
+                if summary["status"] in ("ok", "degraded")
+                else summary["status"],
+                "reasons": [*summary.get("reasons", []), "web_unreachable"],
+            }
+            code = FAILED
+    return code, summary
+
+
+def _wait_ok(
+    http: httpx.Client, url: str, wait: float, sleep: Callable[[float], None]
+) -> httpx.Response | None:
+    """GET until 200 or ``wait`` seconds pass (a free service may be cold-starting)."""
+    deadline = time.monotonic() + wait
+    while True:
+        response = _get(http, url)
+        if response is not None and response.status_code == 200:
+            return response
+        if time.monotonic() >= deadline:
+            return response
+        sleep(10)
+
+
+def _monitor_api(
+    api: str,
+    token: str | None,
+    http: httpx.Client,
+    wait: float,
+    sleep: Callable[[float], None],
+) -> tuple[int, dict[str, Any]]:
     live = _wait_live(http, api, wait, sleep)
     if live is None or live.status_code != 200:
         return FAILED, {"status": "down", "reasons": ["api_unreachable"], "live": _status(live)}
@@ -401,6 +438,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     mon.add_argument("--api", required=True)
     mon.add_argument("--fail-on-degraded", action="store_true")
     mon.add_argument("--wait", type=float, default=120)
+    mon.add_argument("--web", help="website base URL; checks /healthz")
+    mon.add_argument(
+        "--alert-state",
+        help="JSON state file: send deduplicated Telegram alerts (TELEGRAM_OPS_CHAT_ID)",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "check-config":
@@ -421,7 +463,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         _emit({"ok": report.ok, "checks": report.checks})
         return OK if report.ok else FAILED
-    code, summary = monitor(args.api, os.environ.get("SCREED_ADMIN_TOKEN"), wait=args.wait)
+    code, summary = monitor(
+        args.api, os.environ.get("SCREED_ADMIN_TOKEN"), web=args.web, wait=args.wait
+    )
+    if args.alert_state:
+        from screed_api.ops_alert import notify
+
+        try:
+            decision = notify(
+                str(summary.get("status")), list(summary.get("reasons", [])), Path(args.alert_state)
+            )
+            summary = {**summary, "alert": decision.kind}
+        except Exception as error:  # noqa: BLE001 - alerting must not hide the health result
+            summary = {**summary, "alert": f"send_failed:{type(error).__name__}"}
     _emit(summary)
     if code == DEGRADED and not args.fail_on_degraded:
         return OK

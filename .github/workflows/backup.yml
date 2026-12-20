@@ -1,0 +1,106 @@
+# Encrypted backup and isolated restore drill (free).
+#
+# Off until the owner sets the repository variable SCREED_BACKUP_ENABLED=true
+# and creates the GitHub environment "production-backup" (deployment branch:
+# main only, no required reviewers) with:
+#   secrets   DATABASE_DIRECT_URL     Neon *direct* URL (pg_dump needs a direct,
+#                                     non-pooled connection; read-only use)
+#             NEON_API_KEY            Neon API key (creates and deletes the drill
+#                                     branch; nothing else)
+#   variables NEON_PROJECT_ID         the Neon project id
+#             BACKUP_AGE_RECIPIENTS   owner's age public key(s), space separated
+#             SCREED_BACKUP_KEEP      backups to keep (default 14)
+#
+# Each run: dump (read-only) -> integrity check (pg_restore --list, checksum,
+# manifest tables) -> restore into a NEW Neon branch created for this run, into
+# an empty "restore_check" database, refusing any production host -> verify row
+# counts, checksums and migration head -> delete the branch (also on failure)
+# -> encrypt with age -> delete the plaintext -> upload only the encrypted file
+# and the manifest (counts/checksums, no row data) -> enforce retention.
+# Production is never a restore target. The owner holds the only private key.
+name: Backup and restore drill
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # retention: delete old backup artifacts
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup, drill and retention
+    if: vars.SCREED_BACKUP_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production-backup
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 client and age
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-client-16 age
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the API's locked dependencies
+        working-directory: apps/api
+        run: |
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+
+      - name: Backup with integrity check and isolated restore drill
+        working-directory: apps/api
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python -m screed_api.backup_drill backup "$RUNNER_TEMP/backup" --drill | tee "$RUNNER_TEMP/result.json"
+          # Nothing but the encrypted dump and its manifest may be uploaded.
+          ls "$RUNNER_TEMP/backup"
+          ! ls "$RUNNER_TEMP"/backup/*.dump 2>/dev/null
+
+      - name: Upload the encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: screed-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/backup/*.age
+            ${{ runner.temp }}/backup/*.manifest.json
+          if-no-files-found: error
+          retention-days: 35
+
+      - name: Enforce retention
+        working-directory: apps/api
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KEEP: ${{ vars.SCREED_BACKUP_KEEP || '14' }}
+        run: python -m screed_api.backup_drill prune --keep "$KEEP" --max-age-days 35
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          {
+            echo "## Backup or drill failed"
+            echo "- Production was not modified (the dump is read-only; drills use a new branch)."
+            echo "- A leftover restore-drill-* branch is deleted at the start of the next run."
+            echo "- Runbook: docs/RECOVERY.md."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,7 @@
     screed-worker run      # long-running process (Render background worker)
     screed-worker once     # sync schedules, run everything due now, exit
     screed-worker status   # print schedules and worker heartbeats as JSON
+    screed-worker batch --max-seconds 600   # bounded run for a scheduler (GitHub Actions)
 
 The worker needs only ``DATABASE_URL``; it never calls the API over HTTP.
 """
@@ -22,6 +23,7 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
+from screed_api.worker.batch import UNSAFE_ROLE, run_batch, write_step_summary
 from screed_api.worker.runner import SchemaNotReady, Worker
 
 
@@ -59,9 +61,37 @@ def _status() -> dict[str, object]:
         }
 
 
+def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: object) -> int:
+    if not restricted and getattr(settings, "is_production", False):
+        print(json.dumps({"error": "owner_role_refused_in_production"}), file=sys.stderr)
+        return UNSAFE_ROLE
+
+    def handle_signal(signum: int, _frame: object) -> None:
+        worker.stop()
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+    result = run_batch(worker, max_seconds=max_seconds, require_restricted=restricted)
+    summary = {"worker_id": worker.worker_id, **result.summary()}
+    print(json.dumps(summary, indent=2))
+    write_step_summary(summary)
+    return result.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="screed-worker", description=__doc__)
-    parser.add_argument("command", choices=("run", "once", "status"))
+    parser.add_argument("command", choices=("run", "once", "status", "batch"))
+    parser.add_argument(
+        "--max-seconds",
+        type=float,
+        default=600.0,
+        help="batch: stop claiming new tasks after this many seconds",
+    )
+    parser.add_argument(
+        "--allow-owner-role",
+        action="store_true",
+        help="batch: local development only; production refuses owner credentials",
+    )
     args = parser.parse_args(argv)
     settings = get_settings()
     configure_logging(settings)
@@ -79,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             release_connections=dispose_engine,
             require_current_schema=True,
         )
+        if args.command == "batch":
+            return _batch(worker, args.max_seconds, not args.allow_owner_role, settings)
         if args.command == "once":
             worker.start()
             try:

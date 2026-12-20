@@ -213,7 +213,7 @@ def test_deploy_is_manual_gated_and_ordered() -> None:
     assert '"deploy production"' in steps["Confirmation and configuration are present"]["run"]
 
 
-@pytest.mark.parametrize("name", ["deploy.yml", "monitor.yml"])
+@pytest.mark.parametrize("name", ["deploy.yml", "monitor.yml", "worker.yml", "backup.yml"])
 def test_workflow_inputs_and_secrets_never_reach_a_script_directly(name: str) -> None:
     # Inputs, variables and secrets go through env, so a crafted input cannot
     # inject shell and a secret never appears in a command line.
@@ -226,10 +226,11 @@ def test_monitor_is_free_and_off_until_the_owner_enables_it() -> None:
     monitor = workflow("monitor.yml")
     assert set(monitor["on"]) == {"schedule", "workflow_dispatch"}
     (job,) = monitor["jobs"].values()
-    assert job["if"] == "vars.SCREED_MONITOR_ENABLED == 'true'"
+    assert job["if"] == "vars.SCREED_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'"
     run = " ".join(step.get("run", "") for step in job["steps"])
     assert "screed_api.release monitor" in run and "--fail-on-degraded" in run
-    assert "SCREED_ADMIN_TOKEN" in str(job["steps"][-1]["env"])
+    check = next(step for step in job["steps"] if step.get("name") == "Check production health")
+    assert "SCREED_ADMIN_TOKEN" in str(check["env"]) and "--alert-state" in check["run"]
     # The deploy environment has required reviewers; the hourly monitor must not
     # share it, or every scheduled run waits for a manual approval.
     assert job["environment"] == "production-monitor"
