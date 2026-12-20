@@ -35,7 +35,12 @@ public repository). Paid items appear only as alternatives and are labelled.
 
 ### 2. Neon database 🔒
 - **Owner action:** create project `screed-production` (Postgres 16, region **AWS Europe (Frankfurt) `aws-eu-central-1`**). Keep the default database or create `screed`.
-- **Technical:** from *Connect*, copy two strings: **pooled** (host contains `-pooler`) → `DATABASE_URL`; **direct** → `DATABASE_DIRECT_URL`. Keep `sslmode=require&channel_binding=require`. Store them only in a password manager.
+- **Least-privilege runtime role (G-4):** in *Roles*, create `screed_app` (Neon generates the password). Then run the output of `python -m screed_api.db.roles grants --app-role screed_app --owner-role neondb_owner` in the SQL editor, connected as `neondb_owner`. Default privileges cover the tables that migrations create later, so this runs once, before step 6.
+- **Technical:** from *Connect*, copy two strings:
+  - **pooled** (host contains `-pooler`), **as `screed_app`** → `DATABASE_URL` (Render API service);
+  - **direct**, **as `neondb_owner`** → `DATABASE_DIRECT_URL` (GitHub `production` environment only, used for migrations and backups).
+  
+  Keep `sslmode=require&channel_binding=require`. Store both strings only in a password manager.
 - **Depends on:** 1. **Expected:** project with branch `main`, compute that scales to zero after 5 min (fixed on Free).
 - **Verify (trusted machine):** `DATABASE_DIRECT_URL=… python -m screed_api.release preflight` → exit 2, state `not_migrated`. This is read-only.
 - **Failure/rollback:** delete the project (no data yet). **Cost:** $0 (100 CU-h, 1 GB, 5 GB egress per month).
