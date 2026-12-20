@@ -43,7 +43,7 @@ limits change, so confirm them again before launch.
 - **Pre-deploy commands** are a paid feature. Migrations are run as a separate step instead (below).
 - **No background workers and no cron jobs** on the free plan.
 - **Outbound SMTP is blocked** on free instances (ports 25, 465 and 587; confirmed 2026-12-20). The API's only real email backend is SMTP, so email delivery needs either a paid instance or a new HTTPS-API email backend (gap G-2 in `INFRASTRUCTURE_READINESS.md`).
-- `render.yaml` uses `autoDeploy: false`, which Render now documents as **deprecated** in favour of `autoDeployTrigger` (`off`). Replace it before applying the Blueprint (gap G-1); a new service with neither field auto-deploys on every commit.
+- Auto-deploy is disabled with `autoDeployTrigger: "off"` on both services (gap G-1, fixed). Render documents the older `autoDeploy` field as deprecated, and a new service with neither field auto-deploys on every commit. The value is quoted because an unquoted YAML `off` is a boolean; `test_deploy_config_unit.py` asserts the string.
 - No persistent disk. SCREED keeps no state on disk; `EMAIL_BACKEND=file` is refused in production.
 
 **Neon free plan**
@@ -164,7 +164,7 @@ A downgrade is a destructive operation and needs owner approval.
 
 ## Deploy procedure (when authorized)
 1. Neon: create the project and the production branch. Record the pooled and direct URLs in a password manager, not in the repository.
-2. Render: apply the Blueprint from the repository and enter the `sync: false` values when prompted. `autoDeploy` is off, so deploys happen only when triggered.
+2. Render: apply the Blueprint from the repository and enter the `sync: false` values when prompted. `autoDeployTrigger` is `off`, so deploys happen only when triggered.
 3. Run the migration procedure above.
 4. Deploy `screed-api`, then `screed-web`.
 5. Run the smoke tests below. If any fails, roll back.

@@ -28,7 +28,7 @@ services:
     # would keep Neon's compute awake (free-tier compute hours). /health/ready
     # (database + migration head) is checked once after each deploy instead.
     healthCheckPath: /health/live
-    autoDeploy: false
+    autoDeployTrigger: "off"
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"
@@ -70,7 +70,7 @@ services:
     startCommand: npx next start -p $PORT
     # Liveness without an API call (see src/app/healthz/route.ts).
     healthCheckPath: /healthz
-    autoDeploy: false
+    autoDeployTrigger: "off"
     envVars:
       - key: NODE_VERSION
         value: "22"
