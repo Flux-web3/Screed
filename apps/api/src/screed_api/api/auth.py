@@ -27,6 +27,7 @@ from screed_api.api.deps import (
     MailerDep,
     NowDep,
     PrincipalDep,
+    RegisterThrottle,
     SettingsDep,
     client_ip,
     commit,
@@ -77,7 +78,7 @@ def miniapp_throttle(request: Request, settings: SettingsDep) -> None:
     "/register",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=Accepted,
-    dependencies=[AuthThrottle],
+    dependencies=[AuthThrottle, RegisterThrottle],
     summary="Create an account (enumeration-safe)",
 )
 def register(
