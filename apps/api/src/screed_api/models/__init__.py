@@ -44,6 +44,15 @@ from screed_api.models.personal import (
     SavedJob,
     SavedSearch,
 )
+from screed_api.models.prep import (
+    PracticeResponse,
+    PracticeSession,
+    PrepEvent,
+    PrepPlan,
+    PrepQuestion,
+    PrepTask,
+    StarAnswer,
+)
 from screed_api.models.ratelimit import RateLimitCounter
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
@@ -73,7 +82,14 @@ __all__ = [
     "Notification",
     "NotificationChannel",
     "NotificationTransition",
+    "PracticeResponse",
+    "PracticeSession",
     "PreferenceProfile",
+    "PrepEvent",
+    "PrepPlan",
+    "PrepQuestion",
+    "PrepTask",
+    "StarAnswer",
     "RateLimitCounter",
     "SavedJob",
     "SavedSearch",

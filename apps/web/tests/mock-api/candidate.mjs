@@ -500,3 +500,14 @@ export function handleCandidate(u, method, path, url, body, rawBody, headers, se
   }
   return false;
 }
+
+/** For the prep mock: a skill's status and the user's experience records. */
+export function candidateView(u) {
+  const c = state(u);
+  return {
+    status: (name) => status(c, name),
+    experience: c.records.experience,
+    projects: c.records.projects,
+    skills: c.skills,
+  };
+}

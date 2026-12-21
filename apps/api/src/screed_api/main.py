@@ -22,6 +22,7 @@ from screed_api.api.matches import router as matches_router
 from screed_api.api.me import router as me_router
 from screed_api.api.notifications_api import router as notifications_router
 from screed_api.api.preferences_api import router as preferences_router
+from screed_api.api.prep import router as prep_router
 from screed_api.api.ratelimit import RateLimitMiddleware
 from screed_api.api.saved_jobs import router as saved_jobs_router
 from screed_api.api.saved_searches import router as saved_searches_router
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_router)
     application.include_router(auth_router)
     application.include_router(candidate_router)
+    application.include_router(prep_router)
     application.include_router(me_router)
     application.include_router(preferences_router)
     application.include_router(matches_router)

@@ -413,3 +413,21 @@ admin view. Other users' records answer 404.
   pending items and change log (field names only). Account deletion cascades to
   all of it; a resume can be deleted alone, optionally with the records it
   added. Telegram `/profile` shows completeness counts only.
+
+## Interview preparation
+
+- API: `/v1/me/prep` (plans, checklist, questions, STAR answers, practice). Tables from
+  migration `0013_interview_prep`; all rows are owned by one user and cascade on account deletion.
+- Questions and coaching are deterministic rules (`prep/questions.py` `prep-rules-1`,
+  `prep/coach.py` `coach-rules-1`), not AI. A future provider plugs in through
+  `QuestionProvider` in `prep/questions.py`; none is configured and no key is needed.
+- Practice scores are the user's own ratings against the fixed rubric (`GET /v1/me/prep/rubric`).
+  The system never scores answers.
+- Reminders: no new scheduler. Interview reminders (existing `application_reminders` flow) add the
+  linked plan's checklist count and a link to the plan; quiet hours, time zones and Telegram
+  linking apply as before.
+- Telegram: `/prep` lists plan titles, interview times and counts only, with Mini App buttons
+  (`start=prep_<id>`, `prep`). It never sends answers, notes or resume content.
+- Audit: `prep_events` records action, entity and field names, never content.
+- Staging activation: run the bot's `configure-menu` step again so `/prep` appears in the menu;
+  Mini App buttons need `PUBLIC_WEB_URL` on HTTPS and the Mini App domain set in BotFather.

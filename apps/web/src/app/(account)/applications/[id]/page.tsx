@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { ApplicationDetailView } from "@/components/ApplicationDetailView";
 import { ApplicationMaterials } from "@/components/ApplicationMaterials";
+import { ApplicationPrep } from "@/components/ApplicationPrep";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -19,10 +20,14 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
     throw error;
   });
   if (!app) notFound();
-  const resumes = await me.resumes().catch(() => []);
+  const [resumes, plans] = await Promise.all([
+    me.resumes().catch(() => []),
+    me.prepPlansFor(id).catch(() => []),
+  ]);
   return (
     <div className="stack">
       <ApplicationDetailView app={app} />
+      <ApplicationPrep app={app} plans={plans} />
       <ApplicationMaterials app={app} resumes={resumes} />
     </div>
   );

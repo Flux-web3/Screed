@@ -69,6 +69,7 @@ HELP = (
     "/followups — follow-ups due\n"
     "/workspace — open the application workspace\n"
     "/profile — profile completeness and resume import\n"
+    "/prep — interview preparation plans\n"
     "/unlink — disconnect this Telegram account"
 )
 
@@ -680,6 +681,68 @@ def _cmd_profile(ctx: _Ctx, _: str) -> None:
     ctx.say("\n".join(lines), _workspace_markup(ctx.settings, "/profile", "Open profile"))
 
 
+def _miniapp_button(settings: Settings, start: str, label: str) -> dict[str, Any] | None:
+    """Opens the Mini App on a page chosen by ``start`` (an allow-listed page
+    name on the web side; it grants nothing)."""
+    if not settings.public_web_url:
+        return None
+    url = settings.public_web_url.rstrip("/") + f"/miniapp?start={start}"
+    return {"text": label[:60], "web_app": {"url": url}}
+
+
+def _cmd_prep(ctx: _Ctx, _: str) -> None:
+    """Plan titles, interview times and progress counts only: never answers,
+    notes, questions or profile content."""
+    from screed_api.prep import service as prep
+
+    assert ctx.user is not None
+    eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
+    plans = prep.list_plans(ctx.session, ctx.user.id)[:LIST_LIMIT]
+    upcoming = prep.upcoming(ctx.session, ctx.user.id, ctx.now)[:LIST_LIMIT]
+    if not plans and not upcoming:
+        button = _miniapp_button(ctx.settings, "prep", "Open preparation")
+        ctx.say(
+            "No preparation plans yet. Open a job or an application in SCREED and choose"
+            " <b>Prepare for interview</b>.",
+            {"inline_keyboard": [[button]]} if button else None,
+        )
+        return
+    lines: list[str] = []
+    if upcoming:
+        lines.append("<b>Upcoming interviews</b>")
+        for item in upcoming:
+            when = item["scheduled_at"].astimezone(eff.tz).strftime("%a %d %b, %H:%M")
+            prog = item["progress"]
+            status = (
+                f"{prog['tasks_done']}/{prog['tasks_total']} tasks done"
+                if prog
+                else "no preparation plan yet"
+            )
+            lines.append(
+                f"• {esc(when)} — {esc(item['job_title'][:80])} · {esc(item['company_name'][:60])}"
+                f" · {status}"
+            )
+        lines.append(f"Times in {esc(eff.timezone)}.")
+    counts = prep.progress(ctx.session, [p.id for p in plans])
+    if plans:
+        lines.append("\n<b>Preparation plans</b>")
+        for plan in plans:
+            c = counts[plan.id]
+            lines.append(
+                f"• {esc(plan.title[:100])} · {c['tasks_done']}/{c['tasks_total']} tasks"
+                f" · {c['answered']}/{c['questions']} questions answered"
+            )
+    rows = []
+    for plan in plans[:3]:
+        button = _miniapp_button(ctx.settings, f"prep_{plan.id}", plan.title)
+        if button:
+            rows.append([button])
+    overview = _miniapp_button(ctx.settings, "prep", "All preparation")
+    if overview:
+        rows.append([overview])
+    ctx.say("\n".join(lines), {"inline_keyboard": rows} if rows else None)
+
+
 #: Shown in Telegram's command menu (``screed-telegram configure-menu``).
 MENU_COMMANDS = (
     ("recommendations", "Latest job matches"),
@@ -694,6 +757,7 @@ MENU_COMMANDS = (
     ("followups", "Follow-ups due"),
     ("workspace", "Open the application workspace"),
     ("profile", "Profile completeness and resume import"),
+    ("prep", "Interview preparation"),
     ("help", "All commands"),
 )
 
@@ -718,6 +782,7 @@ COMMANDS = {
     "/followups": _cmd_followups,
     "/workspace": _cmd_workspace,
     "/profile": _cmd_profile,
+    "/prep": _cmd_prep,
     "/unlink": _cmd_unlink,
 }
 

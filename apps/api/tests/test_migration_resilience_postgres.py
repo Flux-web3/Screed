@@ -50,6 +50,7 @@ REVISIONS = (
     "0010_duplicate_review",
     "0011_applications",
     "0012_candidate_profile",
+    "0013_interview_prep",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

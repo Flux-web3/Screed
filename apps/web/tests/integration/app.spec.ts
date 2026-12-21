@@ -581,3 +581,56 @@ test("resume import against the real API: parse, review, profile, export, deleti
   expect(removed.status).toBe(204);
   expect((await proxy(page, "me/profile/experience")).body).toEqual([]);
 });
+
+test("interview preparation against the real API: plan, STAR answer, practice, isolation", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "prep", "/jobs");
+  await page.locator(".job-list > li").first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Prepare for interview" }).click();
+  await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
+  const planUrl = page.url();
+  const planId = planUrl.split("/").pop() as string;
+  await expect(page.getByText(/not by AI/)).toBeVisible();
+
+  const plan = (await proxy(page, `me/prep/plans/${planId}`)).body;
+  expect(plan.generator).toBe("prep-rules-1");
+  expect(plan.questions.length).toBeGreaterThan(0);
+  for (const q of plan.questions) expect(q.rationale).toBeTruthy();
+
+  // A STAR draft with coaching notes, then linked to a question.
+  const answer = await proxy(page, "me/prep/answers", {
+    method: "POST",
+    body: { title: "Integration draft", situation: "A legacy service failed weekly." },
+  });
+  expect(answer.status).toBe(201);
+  expect(answer.body.feedback.some((n: { status: string }) => n.status === "improve")).toBe(true);
+  const linked = await proxy(page, `me/prep/questions/${plan.questions[0].id}/answer`, {
+    method: "PUT",
+    body: { answer_id: answer.body.id },
+  });
+  expect(linked.status).toBe(200);
+
+  // Practice from the plan page.
+  await page.reload();
+  await page.getByRole("button", { name: "Start practice" }).click();
+  await expect(page).toHaveURL(/\/prep\/practice\/[0-9a-f-]{36}$/);
+  await page.getByLabel("Your answer").fill("I rebuilt the deployment pipeline and cut failures.");
+  await page.getByRole("button", { name: /Save and next|^Save$/ }).click();
+  await expect(page.getByText("Response saved.")).toBeVisible();
+
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.interview_preparation.plans).toHaveLength(1);
+  expect(exported.body.interview_preparation.answers).toHaveLength(1);
+
+  // Another user cannot see any of it.
+  const other = await browser.newPage();
+  await newAccount(other, "prep-other", "/prep");
+  expect((await proxy(other, `me/prep/plans/${planId}`)).status).toBe(404);
+  expect((await proxy(other, `me/prep/answers/${answer.body.id}`)).status).toBe(404);
+  expect((await other.goto(planUrl))?.status()).toBe(404);
+  await other.close();
+});
