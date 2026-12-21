@@ -25,6 +25,7 @@ from screed_api.api.account_schemas import (
 from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
+from screed_api.candidate import records
 from screed_api.models import (
     Application,
     ApplicationEvent,
@@ -184,6 +185,10 @@ def _profile_out(profile: UserProfile) -> ProfileOut:
         industries=list(profile.industries or []),
         education_level=profile.education_level,
         profile_urls=list(profile.profile_urls or []),
+        availability=profile.availability,
+        available_from=profile.available_from,
+        work_authorization_countries=list(profile.work_authorization_countries or []),
+        version=profile.version or 1,
         updated_at=profile.updated_at,
     )
 
@@ -209,9 +214,22 @@ def update_profile(
 ) -> ProfileOut:
     profile = _get_or_create_profile(db, principal.user_id)
     changes = body.model_dump(exclude_unset=True)
-    list_fields = {"preferred_locations", "skills", "industries", "profile_urls"}
+    list_fields = {
+        "preferred_locations",
+        "skills",
+        "industries",
+        "profile_urls",
+        "work_authorization_countries",
+    }
+    skills = changes.pop("skills", ...)
     for name, value in changes.items():
         setattr(profile, name, [] if value is None and name in list_fields else value)
+    if skills is not ...:
+        # The flat list is a view of structured skills: apply the write there.
+        records.adopt_legacy_skills(db, principal.user_id, now)
+        records.replace_skill_names(db, principal.user_id, skills or [], now)
+    elif changes:
+        records.audit(db, principal.user_id, "update", "profile", None, list(changes), now)
     profile.updated_at = now
     commit(db, settings)
     db.refresh(profile)
@@ -351,6 +369,7 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
             )
         ],
         "applications": _export_applications(db, user_id),
+        "candidate_profile": _export_candidate(db, user_id),
     }
 
 
@@ -376,6 +395,79 @@ _APPLICATION_COLUMNS = (
     "created_at",
     "updated_at",
 )
+
+
+def _export_candidate(db: DbDep, user_id: UUID) -> dict[str, Any]:
+    """Structured profile, skills with evidence, imported-resume metadata and
+    any extracted items still awaiting review (the files are never stored)."""
+    from screed_api.models import ProfileChangeEvent, ResumeDocument, ResumeExtraction
+
+    def row(obj: Any, names: list[str]) -> dict[str, Any]:
+        return {name: _iso(getattr(obj, name)) for name in names}
+
+    out: dict[str, Any] = {}
+    for kind, (_, schema) in records.KINDS.items():
+        out[kind] = [
+            {"id": str(r.id), "source": r.source, **row(r, list(schema.model_fields))}
+            for r in records.list_records(db, user_id, kind)
+        ]
+    out["skills"] = [
+        {
+            "id": str(s.id),
+            "source": s.source,
+            "evidence": list(s.evidence or []),
+            "aliases": list(s.aliases or []),
+            **row(s, ["name", "proficiency", "years_experience", "last_used_on", "verification"]),
+        }
+        for s in records.list_skills(db, user_id)
+    ]
+    documents = db.scalars(
+        select(ResumeDocument)
+        .where(ResumeDocument.user_id == user_id)
+        .order_by(ResumeDocument.created_at)
+    ).all()
+    out["resumes"] = [
+        {
+            "id": str(d.id),
+            **row(
+                d,
+                [
+                    "filename",
+                    "file_type",
+                    "size_bytes",
+                    "page_count",
+                    "status",
+                    "error_code",
+                    "label",
+                    "created_at",
+                    "reviewed_at",
+                ],
+            ),
+            "pending_items": [
+                {"section": i.section, "payload": i.payload, "confidence": i.confidence}
+                for i in db.scalars(
+                    select(ResumeExtraction)
+                    .where(ResumeExtraction.resume_id == d.id)
+                    .order_by(ResumeExtraction.position)
+                )
+            ],
+        }
+        for d in documents
+    ]
+    out["change_log"] = [
+        {
+            "action": e.action,
+            "entity": e.entity,
+            "fields": e.fields,
+            "created_at": _iso(e.created_at),
+        }
+        for e in db.scalars(
+            select(ProfileChangeEvent)
+            .where(ProfileChangeEvent.user_id == user_id)
+            .order_by(ProfileChangeEvent.created_at, ProfileChangeEvent.id)
+        )
+    ]
+    return out
 
 
 def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None]:

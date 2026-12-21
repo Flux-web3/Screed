@@ -7,6 +7,7 @@ const TABS = [
   { href: "/dashboard", label: "Recommendations" },
   { href: "/saved", label: "Saved jobs" },
   { href: "/applications", label: "Applications" },
+  { href: "/profile", label: "Profile" },
   { href: "/searches", label: "Saved searches" },
   { href: "/preferences", label: "Preferences" },
   { href: "/notifications", label: "Alerts" },

@@ -8,12 +8,13 @@ are Argon2id hashes, session and one-time tokens are SHA-256 digests of
 high-entropy random values.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -222,6 +223,11 @@ class UserProfile(Base):
             "('secondary', 'vocational', 'associate', 'bachelor', 'master', 'doctorate', 'other')",
             name="valid_education_level",
         ),
+        CheckConstraint(
+            "availability IS NULL OR availability IN "
+            "('immediately', 'two_weeks', 'one_month', 'three_months', 'not_looking')",
+            name="valid_availability",
+        ),
     )
 
     user_id: Mapped[UUID] = mapped_column(
@@ -244,6 +250,16 @@ class UserProfile(Base):
     education_level: Mapped[str | None] = mapped_column(String(16))
     profile_urls: Mapped[list[str]] = mapped_column(
         JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    #: Voluntary: when the candidate could start, and where they may work.
+    availability: Mapped[str | None] = mapped_column(String(16))
+    available_from: Mapped[date | None] = mapped_column(Date)
+    work_authorization_countries: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    #: Bumped on each structured-profile change; applications record it.
+    version: Mapped[int] = mapped_column(
+        Integer, default=1, server_default=text("1"), nullable=False
     )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(

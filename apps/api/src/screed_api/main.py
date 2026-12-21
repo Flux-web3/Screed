@@ -14,6 +14,7 @@ from screed_api import __version__
 from screed_api.api.admin import router as admin_router
 from screed_api.api.applications import router as applications_router
 from screed_api.api.auth import router as auth_router
+from screed_api.api.candidate import router as candidate_router
 from screed_api.api.catalogue import router as catalogue_router
 from screed_api.api.health import router as health_router
 from screed_api.api.jobs import router as jobs_router
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(catalogue_router)
     application.include_router(admin_router)
     application.include_router(auth_router)
+    application.include_router(candidate_router)
     application.include_router(me_router)
     application.include_router(preferences_router)
     application.include_router(matches_router)

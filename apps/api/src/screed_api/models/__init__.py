@@ -16,6 +16,17 @@ from screed_api.models.application import (
     ApplicationInterview,
     ApplicationReminder,
 )
+from screed_api.models.candidate import (
+    CandidateSkill,
+    ProfileCertification,
+    ProfileChangeEvent,
+    ProfileEducation,
+    ProfileExperience,
+    ProfileLanguage,
+    ProfileProject,
+    ResumeDocument,
+    ResumeExtraction,
+)
 from screed_api.models.company import Company
 from screed_api.models.job import Job, JobDuplicateCandidate, JobSource
 from screed_api.models.notification import (
@@ -38,11 +49,20 @@ from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
 
 __all__ = [
+    "ResumeExtraction",
+    "ResumeDocument",
+    "ProfileProject",
+    "ProfileLanguage",
+    "ProfileExperience",
+    "ProfileEducation",
+    "ProfileChangeEvent",
+    "ProfileCertification",
     "Application",
     "ApplicationEvent",
     "ApplicationInterview",
     "ApplicationReminder",
     "AuthSession",
+    "CandidateSkill",
     "AuthToken",
     "Base",
     "Company",

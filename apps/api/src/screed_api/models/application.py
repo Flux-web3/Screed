@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -50,6 +51,7 @@ EVENT_KINDS = (
     "interview_cancelled",
     "reminder_added",
     "reminder_cancelled",
+    "materials_updated",
 )
 REMINDER_KINDS = ("follow_up", "interview", "custom")
 REMINDER_STATUSES = (
@@ -96,6 +98,11 @@ class Application(Base):
             postgresql_where=text("job_id IS NOT NULL"),
         ),
         Index("ix_applications_user_updated", "user_id", "updated_at", "id"),
+        Index(
+            "ix_applications_resume_document",
+            "resume_document_id",
+            postgresql_where=text("resume_document_id IS NOT NULL"),
+        ),
         Index("ix_applications_user_status", "user_id", "status"),
         Index("ix_applications_user_applied", "user_id", "applied_on"),
         Index(
@@ -135,6 +142,11 @@ class Application(Base):
     contact_phone: Mapped[str | None] = mapped_column(String(50))
     recruiter_name: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
+    #: Which resume and profile version the candidate used (optional).
+    resume_document_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("resume_documents.id", ondelete="SET NULL")
+    )
+    profile_version: Mapped[int | None] = mapped_column(Integer)
     next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     follow_up_note: Mapped[str | None] = mapped_column(String(500))
     dedupe_key: Mapped[str] = mapped_column(String(520), nullable=False)

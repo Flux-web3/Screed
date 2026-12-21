@@ -214,6 +214,10 @@ class Settings(BaseSettings):
     # Application reminders are delivered only when this is on AND Telegram is
     # configured. Keep off until production delivery is verified.
     application_reminders_enabled: bool = False
+    #: Resume import: largest accepted upload, and uploads per user per hour.
+    #: Files are parsed in-process and discarded; nothing is sent elsewhere.
+    resume_max_bytes: int = Field(default=2 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
+    resume_uploads_per_hour: int = Field(default=20, ge=0)
     notify_generate_interval_minutes: int = Field(default=15, ge=1)
     #: Update alerts (D-033): at most one per user and job per cooldown; only
     #: for jobs alerted within the lookback window.

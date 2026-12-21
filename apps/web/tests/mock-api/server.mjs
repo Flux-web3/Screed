@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 
 import { handleApplications } from "./applications.mjs";
+import { handleCandidate } from "./candidate.mjs";
 import * as F from "./fixtures.mjs";
 
 const PORT = Number(process.env.MOCK_API_PORT || 4010);
@@ -48,7 +49,10 @@ const error = (res, status, detail, code) =>
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  const text = Buffer.concat(chunks).toString("utf8");
+  const raw = Buffer.concat(chunks);
+  const type = String(req.headers["content-type"] ?? "");
+  if (raw.length && !type.includes("json")) return { raw };
+  const text = raw.toString("utf8");
   return text ? JSON.parse(text) : undefined;
 }
 
@@ -367,6 +371,20 @@ const server = createServer(async (req, res) => {
       matching: pref.matching,
     });
   }
+  if (
+    handleCandidate(
+      u,
+      method,
+      path,
+      url,
+      body?.raw ? undefined : body,
+      body?.raw,
+      req.headers,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    ) !== false
+  )
+    return;
   if (
     handleApplications(
       u,

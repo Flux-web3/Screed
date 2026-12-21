@@ -49,3 +49,11 @@ export type InterviewOut = S["InterviewOut"];
 export type ApplicationEventOut = S["EventOut"];
 export type ApplicationReminderOut = S["ReminderOut"];
 export type JobApplicationStatus = S["JobApplicationStatus"];
+
+export type ProfileRecord = S["RecordOut"];
+export type ProfileSkill = S["SkillOut"];
+export type SkillEvidence = S["EvidenceOut"];
+export type ResumeOut = S["ResumeOut"];
+export type ResumeDetail = S["ResumeDetailOut"];
+export type ResumeItem = S["ExtractionOut"];
+export type ProfileOverview = S["OverviewOut"];

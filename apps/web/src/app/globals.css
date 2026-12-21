@@ -465,6 +465,13 @@ input[type="radio"] {
   padding: 2px 10px;
   font-size: 0.85rem;
 }
+/* Navigation chips are links: give them a 24px minimum target (WCAG 2.5.8). */
+.tag--nav {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 12px;
+}
 .badge {
   display: inline-block;
   border-radius: 999px;
