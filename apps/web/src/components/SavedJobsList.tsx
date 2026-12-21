@@ -2,14 +2,23 @@
 
 import { useMemo, useState } from "react";
 
-import type { SavedJobOut } from "@/lib/api/types";
+import type { JobApplicationStatus, SavedJobOut } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 
 import { JobCardClient } from "./JobCardClient";
 import { SaveJobButton } from "./SaveJobButton";
+import { TrackApplicationButton } from "./TrackApplicationButton";
 
 /** Saved jobs, including closed ones (kept as history), filterable in place. */
-export function SavedJobsList({ items, now }: { items: SavedJobOut[]; now: string }) {
+export function SavedJobsList({
+  items,
+  now,
+  applications = {},
+}: {
+  items: SavedJobOut[];
+  now: string;
+  applications?: Record<string, JobApplicationStatus>;
+}) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<"all" | "open" | "closed">("all");
   const visible = useMemo(() => {
@@ -60,7 +69,14 @@ export function SavedJobsList({ items, now }: { items: SavedJobOut[]; now: strin
               <p className="small muted" style={{ marginTop: 8 }}>
                 Saved {formatDate(item.saved_at)}
               </p>
-              <SaveJobButton jobId={item.job.id} initiallySaved />
+              <span className="row">
+                <SaveJobButton jobId={item.job.id} initiallySaved />
+                <TrackApplicationButton
+                  jobId={item.job.id}
+                  fromSaved
+                  existing={applications[item.job.id] ?? null}
+                />
+              </span>
             </JobCardClient>
           </li>
         ))}

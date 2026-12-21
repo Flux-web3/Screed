@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
 from screed_api.catalogue import duplicates
 from screed_api.catalogue.lifecycle import refresh_lifecycle
@@ -274,6 +275,41 @@ def notifications_maintenance(ctx: TaskContext, params: dict[str, Any]) -> dict[
         return run_maintenance(session, ctx.settings, ctx.now())
 
 
+def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Send due application reminders (follow-ups, interviews) through Telegram."""
+    client = (
+        ctx.telegram_factory()
+        if ctx.telegram_factory
+        else TelegramClient.from_settings(ctx.settings)
+    )
+    if client is None:
+        raise TaskSkipped("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+    throttle = SendThrottle(
+        ctx.settings.telegram_global_messages_per_second,
+        ctx.settings.telegram_per_chat_interval_seconds,
+        monotonic=ctx.monotonic,
+        sleep=ctx.sleep,
+    )
+    started = ctx.monotonic()
+    budget = float(
+        params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
+    )
+    try:
+        result = application_reminders.deliver(
+            ctx.session_factory,
+            ctx.settings,
+            client,
+            clock=ctx.now,
+            worker_id=ctx.worker_id,
+            throttle=throttle,
+            remaining=lambda: budget - (ctx.monotonic() - started),
+        )
+    finally:
+        if ctx.telegram_factory is None:
+            client.close()
+    return result.as_dict()
+
+
 HANDLERS: dict[str, Handler] = {
     "ingest": ingest,
     "lifecycle": lifecycle,
@@ -285,6 +321,7 @@ HANDLERS: dict[str, Handler] = {
     "notifications_generate": notifications_generate,
     "notifications_deliver": notifications_deliver,
     "notifications_maintenance": notifications_maintenance,
+    "application_reminders": application_reminders_deliver,
 }
 
 
@@ -354,4 +391,14 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
                 {},
             ),
         ]
+        if settings.application_reminders_enabled:
+            # Off by default: switched on once production Telegram delivery is live.
+            specs.append(
+                TaskSpec(
+                    "applications:reminders",
+                    "application_reminders",
+                    settings.notify_delivery_interval_minutes * 60,
+                    {},
+                )
+            )
     return specs

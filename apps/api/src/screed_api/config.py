@@ -211,6 +211,9 @@ class Settings(BaseSettings):
     notify_generate_max_per_run: int = Field(default=5000, ge=1)
     notify_generate_user_batch: int = Field(default=200, ge=1, le=5000)
     notify_delivery_interval_minutes: int = Field(default=5, ge=1)
+    # Application reminders are delivered only when this is on AND Telegram is
+    # configured. Keep off until production delivery is verified.
+    application_reminders_enabled: bool = False
     notify_generate_interval_minutes: int = Field(default=15, ge=1)
     #: Update alerts (D-033): at most one per user and job per cooldown; only
     #: for jobs alerted within the lookback window.

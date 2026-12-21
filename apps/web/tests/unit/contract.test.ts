@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import * as F from "../mock-api/fixtures.mjs";
+import { STATUSES as APPLICATION_STATUSES } from "@/lib/applications";
 import { payloadFromForm, emptyForm } from "@/lib/preferences";
 import { EMPLOYMENT_TYPES, JOB_FUNCTIONS, SENIORITIES, SORTS, WORK_MODES } from "@/lib/search";
 
@@ -17,6 +18,10 @@ describe("frontend constants match the API contract", () => {
     expect([...values]).toEqual(enumOf("/v1/jobs", "get", param));
   });
 
+  it("application statuses match the API", () => {
+    expect([...APPLICATION_STATUSES]).toEqual(enumOf("/v1/me/applications", "get", "status"));
+  });
+
   it("every endpoint the web app calls exists with that method", () => {
     const calls: [string, string][] = [
       ["/v1/jobs", "get"],
@@ -28,6 +33,18 @@ describe("frontend constants match the API contract", () => {
       ["/v1/auth/telegram/miniapp", "post"],
       ["/v1/auth/password-reset/request", "post"],
       ["/v1/auth/password-reset/confirm", "post"],
+      ["/v1/me/applications", "get"],
+      ["/v1/me/applications", "post"],
+      ["/v1/me/applications/overview", "get"],
+      ["/v1/me/applications/analytics", "get"],
+      ["/v1/me/applications/by-job", "get"],
+      ["/v1/me/applications/{application_id}", "get"],
+      ["/v1/me/applications/{application_id}", "patch"],
+      ["/v1/me/applications/{application_id}", "delete"],
+      ["/v1/me/applications/{application_id}/interviews", "post"],
+      ["/v1/me/applications/{application_id}/interviews/{interview_id}", "patch"],
+      ["/v1/me/applications/{application_id}/reminders", "post"],
+      ["/v1/me/applications/{application_id}/reminders/{reminder_id}", "delete"],
       ["/v1/auth/email-verification/request", "post"],
       ["/v1/auth/email-verification/confirm", "post"],
       ["/v1/me", "get"],

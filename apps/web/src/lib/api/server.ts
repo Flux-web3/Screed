@@ -13,6 +13,11 @@ import { SESSION_COOKIE } from "../session";
 import { ApiError, errorFromBody } from "./errors";
 import type {
   AccountOut,
+  ApplicationAnalytics,
+  ApplicationDetail,
+  ApplicationOverview,
+  ApplicationPage,
+  JobApplicationStatus,
   AlertSettingsOut,
   CompanySummary,
   JobDetail,
@@ -158,4 +163,17 @@ export const me = {
     authed<NotificationPage>(`/v1/me/notifications?${query.toString()}`),
   telegram: () => authed<TelegramStatus>("/v1/me/telegram"),
   savedSearches: () => authed<SavedSearchOut[]>("/v1/me/saved-searches"),
+  applications: (query: URLSearchParams) =>
+    authed<ApplicationPage>(`/v1/me/applications?${query.toString()}`),
+  application: (id: string) =>
+    authed<ApplicationDetail>(`/v1/me/applications/${encodeURIComponent(id)}`),
+  applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
+  applicationAnalytics: (query: URLSearchParams) =>
+    authed<ApplicationAnalytics>(`/v1/me/applications/analytics?${query.toString()}`),
+  applicationsForJobs: (jobIds: string[]) => {
+    if (jobIds.length === 0) return Promise.resolve([] as JobApplicationStatus[]);
+    const query = new URLSearchParams();
+    for (const id of jobIds.slice(0, 100)) query.append("job_id", id);
+    return authed<JobApplicationStatus[]>(`/v1/me/applications/by-job?${query.toString()}`);
+  },
 };

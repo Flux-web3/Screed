@@ -48,6 +48,7 @@ REVISIONS = (
     "0008_shared_rate_limits",
     "0009_saved_searches_job_reports",
     "0010_duplicate_review",
+    "0011_applications",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

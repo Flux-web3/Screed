@@ -1,0 +1,86 @@
+/** Shared labels and helpers for the application workspace. */
+export const STATUSES = [
+  "applied",
+  "assessment",
+  "interview",
+  "offer",
+  "rejected",
+  "withdrawn",
+] as const;
+export type ApplicationStatus = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  applied: "Applied",
+  assessment: "Assessment",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+export const INTERVIEW_KINDS = [
+  "phone",
+  "video",
+  "onsite",
+  "technical",
+  "assessment",
+  "other",
+] as const;
+export const INTERVIEW_KIND_LABELS: Record<string, string> = {
+  phone: "Phone",
+  video: "Video",
+  onsite: "On-site",
+  technical: "Technical",
+  assessment: "Assessment",
+  other: "Other",
+};
+
+export const EVENT_LABELS: Record<string, string> = {
+  created: "Application tracked",
+  status_changed: "Status changed",
+  details_updated: "Details updated",
+  note_updated: "Notes updated",
+  follow_up_set: "Follow-up scheduled",
+  follow_up_cleared: "Follow-up cleared",
+  interview_scheduled: "Interview scheduled",
+  interview_updated: "Interview updated",
+  interview_completed: "Interview completed",
+  interview_cancelled: "Interview cancelled",
+  reminder_added: "Reminder added",
+  reminder_cancelled: "Reminder cancelled",
+};
+
+export const JOB_STATE_LABELS: Record<string, string> = {
+  active: "Listing active",
+  expired: "Listing expired",
+  removed: "Listing removed",
+  merged: "Listing merged into another",
+};
+
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status as ApplicationStatus] ?? status;
+}
+
+/** `datetime-local` input value (local wall time) → ISO string with offset. */
+export function localInputToIso(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** ISO string → `datetime-local` input value in the browser's time zone. */
+export function isoToLocalInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+/** A rate the API may withhold on small samples; never shows a misleading %. */
+export function rateText(rate: { value: number | null; reason: string | null }): string {
+  if (rate.value === null) return `Not enough data (${rate.reason ?? "too few applications"})`;
+  return `${(rate.value * 100).toFixed(1)}%`;
+}

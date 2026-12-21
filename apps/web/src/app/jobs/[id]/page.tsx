@@ -7,10 +7,11 @@ import { JobFacts } from "@/components/JobFacts";
 import { MatchPanel } from "@/components/MatchPanel";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
+import { TrackApplicationButton } from "@/components/TrackApplicationButton";
 import { SyntheticBadge } from "@/components/SyntheticBadge";
 import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
-import type { JobDetail, MatchDetail } from "@/lib/api/types";
+import type { JobApplicationStatus, JobDetail, MatchDetail } from "@/lib/api/types";
 import { siteUrl } from "@/lib/config";
 import { JOB_FUNCTION_LABELS, formatDate, freshness, label } from "@/lib/format";
 import { jobPostingJsonLd, jsonLdScript } from "@/lib/jsonld";
@@ -44,25 +45,29 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-async function savedState(
-  jobId: string,
-): Promise<{ signedIn: boolean; saved: boolean; match: MatchDetail | null }> {
+async function savedState(jobId: string): Promise<{
+  signedIn: boolean;
+  saved: boolean;
+  match: MatchDetail | null;
+  application: JobApplicationStatus | null;
+}> {
   const token = await sessionToken();
-  if (!token) return { signedIn: false, saved: false, match: null };
-  const [saved, match] = await Promise.all([
+  if (!token) return { signedIn: false, saved: false, match: null, application: null };
+  const [saved, match, applications] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
     me.match(jobId).catch(() => null),
+    me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
   ]);
-  return { signedIn: true, saved, match };
+  return { signedIn: true, saved, match, application: applications[0] ?? null };
 }
 
 export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, match } = await savedState(job.id);
+  const { signedIn, saved, match, application } = await savedState(job.id);
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
@@ -113,6 +118,7 @@ export default async function JobPage({ params }: Props) {
         {signedIn ? (
           <span className="row">
             <SaveJobButton jobId={job.id} initiallySaved={saved} />
+            <TrackApplicationButton jobId={job.id} existing={application} />
             <ReportJobButton jobId={job.id} />
           </span>
         ) : (

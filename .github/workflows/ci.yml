@@ -161,6 +161,8 @@ jobs:
           tests/recovery_support.py tests/test_recovery_postgres.py
           tests/test_migration_resilience_postgres.py tests/test_worker_resilience_postgres.py tests/test_source_coverage_postgres.py
           src/screed_api/release.py tests/test_release_unit.py tests/test_release_postgres.py
+          src/screed_api/applications src/screed_api/api/applications.py src/screed_api/models/application.py
+          migrations/versions/0011_applications.py tests/test_applications_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

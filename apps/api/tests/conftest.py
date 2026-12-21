@@ -23,6 +23,10 @@ from screed_api.observability import response_stats
 
 API_ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_TABLES = (
+    "application_reminders",
+    "application_interviews",
+    "application_events",
+    "applications",
     # Notifications (Batch 4) and personal data (Batch 3) first: saved_jobs
     # references jobs with RESTRICT.
     "notification_transitions",

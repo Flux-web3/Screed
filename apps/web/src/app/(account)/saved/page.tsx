@@ -15,6 +15,9 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   const query = new URLSearchParams({ limit: "100" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);
   const page = await me.saved(query);
+  const applications = await me
+    .applicationsForJobs(page.items.map((item) => item.job.id))
+    .catch(() => []);
   return (
     <>
       <h1>Saved jobs</h1>
@@ -30,7 +33,11 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
         </EmptyState>
       ) : (
         <>
-          <SavedJobsList items={page.items} now={new Date().toISOString()} />
+          <SavedJobsList
+            items={page.items}
+            now={new Date().toISOString()}
+            applications={Object.fromEntries(applications.map((a) => [a.job_id, a]))}
+          />
           <Pagination
             isFirst={!query.has("cursor")}
             firstHref="/saved"

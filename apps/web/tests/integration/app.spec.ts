@@ -472,3 +472,39 @@ test("searches can be saved, managed and isolated; listings can be reported", as
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No saved searches yet")).toBeVisible();
 });
+
+test("application workspace against the real API: track, history, ownership", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "apps", "/jobs");
+  await page.locator(".job-list > li").first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  const title = await page.getByRole("heading", { level: 1 }).innerText();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  const appUrl = page.url();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+  await page.getByLabel("Current status").selectOption("interview");
+  await expect(page.getByRole("list", { name: "Application history" })).toContainText(
+    "Applied → Interview",
+  );
+  const id = appUrl.split("/").pop() as string;
+  const again = await proxy(page, "me/applications", {
+    method: "POST",
+    body: { job_id: (await proxy(page, `me/applications/${id}`)).body.job_id },
+  });
+  expect(again.status).toBe(409);
+  expect(again.body.existing_application_id).toBe(id);
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.applications).toHaveLength(1);
+
+  // Another user cannot open it.
+  const other = await browser.newPage();
+  await newAccount(other, "apps-other", "/applications");
+  expect((await proxy(other, `me/applications/${id}`)).status).toBe(404);
+  const response = await other.goto(appUrl);
+  expect(response?.status()).toBe(404);
+  await other.close();
+});

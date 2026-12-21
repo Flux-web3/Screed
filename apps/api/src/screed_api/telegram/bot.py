@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,8 @@ from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
 from screed_api.models import (
+    Application,
+    ApplicationInterview,
     Job,
     JobMatch,
     Notification,
@@ -34,7 +36,9 @@ from screed_api.models import (
     SavedJob,
     SavedSearch,
     User,
+    UserNotificationSettings,
 )
+from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import esc, explanation_text, job_detail, salary_text
@@ -60,6 +64,10 @@ HELP = (
     "/quiet 22:00-07:00 | off\n"
     "/timezone Europe/Berlin\n"
     "/history — recent alerts\n"
+    "/applications — your application pipeline\n"
+    "/interviews — upcoming interviews\n"
+    "/followups — follow-ups due\n"
+    "/workspace — open the application workspace\n"
     "/unlink — disconnect this Telegram account"
 )
 
@@ -486,6 +494,110 @@ def _cmd_saved(ctx: _Ctx, _: str) -> None:
     )
 
 
+def _workspace_markup(settings: Settings, path: str = "/applications") -> dict[str, Any] | None:
+    if not settings.public_web_url:
+        return None
+    url = settings.public_web_url.rstrip("/") + path
+    return {"inline_keyboard": [[{"text": "Open workspace", "url": url}]]}
+
+
+def _cmd_applications(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    counts = dict(
+        ctx.session.execute(
+            select(Application.status, func.count())
+            .where(Application.user_id == ctx.user.id)
+            .group_by(Application.status)
+        ).all()
+    )
+    if not counts:
+        ctx.say(
+            "You are not tracking any applications yet. Use <b>Track application</b> on a job"
+            " in SCREED, or add one manually in the workspace.",
+            _workspace_markup(ctx.settings),
+        )
+        return
+    lines = [f"<b>Applications</b> ({sum(counts.values())})"]
+    for name in APPLICATION_STATUSES:
+        if counts.get(name):
+            lines.append(f"• {name.capitalize()}: {counts[name]}")
+    recent = ctx.session.scalars(
+        select(Application)
+        .where(Application.user_id == ctx.user.id)
+        .order_by(Application.updated_at.desc(), Application.id.desc())
+        .limit(LIST_LIMIT)
+    ).all()
+    lines.append("\n<b>Recently updated</b>")
+    for app in recent:
+        lines.append(
+            f"• {esc(app.job_title[:80])} · {esc(app.company_name[:60])} — {esc(app.status)}"
+        )
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
+
+
+def _cmd_interviews(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
+    rows = ctx.session.execute(
+        select(ApplicationInterview, Application.company_name, Application.job_title)
+        .join(Application, Application.id == ApplicationInterview.application_id)
+        .where(
+            ApplicationInterview.user_id == ctx.user.id,
+            ApplicationInterview.status == "scheduled",
+            ApplicationInterview.scheduled_at >= ctx.now,
+        )
+        .order_by(ApplicationInterview.scheduled_at)
+        .limit(LIST_LIMIT)
+    ).all()
+    if not rows:
+        ctx.say("No upcoming interviews.", _workspace_markup(ctx.settings))
+        return
+    lines = ["<b>Upcoming interviews</b>"]
+    for interview, company, title in rows:
+        when = interview.scheduled_at.astimezone(eff.tz).strftime("%a %d %b, %H:%M")
+        lines.append(
+            f"• {esc(when)} — {esc(title[:80])} · {esc(company[:60])} ({esc(interview.kind)})"
+        )
+    lines.append(f"Times in {esc(eff.timezone)}.")
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
+
+
+def _cmd_followups(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
+    rows = ctx.session.scalars(
+        select(Application)
+        .where(
+            Application.user_id == ctx.user.id,
+            Application.next_follow_up_at.is_not(None),
+            Application.next_follow_up_at < ctx.now + timedelta(days=7),
+            Application.status.not_in(CLOSED_STATUSES),
+        )
+        .order_by(Application.next_follow_up_at)
+        .limit(LIST_LIMIT)
+    ).all()
+    if not rows:
+        ctx.say("No follow-ups due in the next 7 days.", _workspace_markup(ctx.settings))
+        return
+    lines = ["<b>Follow-ups</b>"]
+    for app in rows:
+        assert app.next_follow_up_at is not None
+        overdue = " ⚠️ overdue" if app.next_follow_up_at < ctx.now else ""
+        when = app.next_follow_up_at.astimezone(eff.tz).strftime("%a %d %b, %H:%M")
+        lines.append(
+            f"• {esc(when)}{overdue} — {esc(app.job_title[:80])} · {esc(app.company_name[:60])}"
+        )
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
+
+
+def _cmd_workspace(ctx: _Ctx, _: str) -> None:
+    markup = _workspace_markup(ctx.settings)
+    if markup is None:
+        ctx.say("Open <b>Applications</b> in SCREED to manage your applications.")
+        return
+    ctx.say("Your application workspace:", markup)
+
+
 STATUS_LABELS = {
     "pending": "queued",
     "scheduled": "scheduled",
@@ -556,6 +668,10 @@ MENU_COMMANDS = (
     ("settings", "Account and alert settings"),
     ("alerts", "Turn job alerts on or off"),
     ("history", "Recent alerts"),
+    ("applications", "Your applications"),
+    ("interviews", "Upcoming interviews"),
+    ("followups", "Follow-ups due"),
+    ("workspace", "Open the application workspace"),
     ("help", "All commands"),
 )
 
@@ -575,6 +691,10 @@ COMMANDS = {
     "/saved": _cmd_saved,
     "/searches": _cmd_searches,
     "/history": _cmd_history,
+    "/applications": _cmd_applications,
+    "/interviews": _cmd_interviews,
+    "/followups": _cmd_followups,
+    "/workspace": _cmd_workspace,
     "/unlink": _cmd_unlink,
 }
 

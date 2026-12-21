@@ -1,0 +1,66 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { ApiError } from "@/lib/api/errors";
+import type { ApplicationDetail } from "@/lib/api/types";
+import { statusLabel } from "@/lib/applications";
+import { api, errorMessage } from "@/lib/client";
+
+/** Track a catalogue job as an application, or show its current status. */
+export function TrackApplicationButton({
+  jobId,
+  fromSaved = false,
+  existing,
+}: {
+  jobId: string;
+  fromSaved?: boolean;
+  existing: { application_id: string; status: string } | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (existing) {
+    return (
+      <Link
+        className="button button--small button--secondary"
+        href={`/applications/${existing.application_id}`}
+      >
+        Application: {statusLabel(existing.status)}
+      </Link>
+    );
+  }
+  return (
+    <span className="row">
+      <button
+        type="button"
+        className="button button--small"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const created = await api<ApplicationDetail>("me/applications", {
+              method: "POST",
+              body: { job_id: jobId, from_saved: fromSaved || undefined },
+            });
+            router.push(`/applications/${created.id}`);
+          } catch (caught) {
+            const id = caught instanceof ApiError ? caught.extra.existing_application_id : null;
+            if (typeof id === "string" && id) router.push(`/applications/${id}`);
+            else setError(errorMessage(caught));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {fromSaved ? "Mark as applied" : "Track application"}
+      </button>
+      <span aria-live="polite" className="small">
+        {error ? <span style={{ color: "var(--color-danger)" }}>{error}</span> : null}
+      </span>
+    </span>
+  );
+}

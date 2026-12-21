@@ -225,6 +225,7 @@ export function alertSettings(overrides = {}) {
     timezone: "UTC",
     paused_until: null,
     digest_time: "09:00",
+    reminders_enabled: true,
     defaults: ["frequency", "min_score", "max_per_day", "timezone"],
     ...overrides,
   };
