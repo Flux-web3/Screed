@@ -25,6 +25,8 @@ from screed_api.models import (
     ApplicationInterview,
     ApplicationReminder,
     Job,
+    ResumeDocument,
+    UserProfile,
 )
 from screed_api.models.application import (
     APPLICATION_STATUSES,
@@ -153,6 +155,10 @@ class ApplicationOut(BaseModel):
     updated_at: datetime
     job_state: JobState | None = None
     next_interview_at: datetime | None = None
+    #: Which imported resume and profile version were used (optional).
+    resume_document_id: UUID | None = None
+    resume_name: str | None = None
+    profile_version: int | None = None
 
 
 class InterviewOut(BaseModel):
@@ -296,12 +302,27 @@ def _outs(db: DbDep, apps: list[Application], now: datetime) -> list[Application
         if apps
         else {}
     )
+    resume_ids = [a.resume_document_id for a in apps if a.resume_document_id]
+    resume_names = (
+        {
+            rid: label or filename
+            for rid, label, filename in db.execute(
+                select(ResumeDocument.id, ResumeDocument.label, ResumeDocument.filename).where(
+                    ResumeDocument.id.in_(resume_ids)
+                )
+            )
+        }
+        if resume_ids
+        else {}
+    )
     out = []
     for a in apps:
         item = ApplicationOut.model_validate(a)
         if a.job_id and a.job_id in states:
             item.job_state = JobState(**states[a.job_id])
         item.next_interview_at = nexts.get(a.id)
+        if a.resume_document_id and a.resume_document_id in resume_names:
+            item.resume_name = resume_names[a.resume_document_id]
         out.append(item)
     return out
 
@@ -519,6 +540,52 @@ def update_application(
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
     service.update_application(db, settings, app, values, now, actor=principal.user_id)
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+class MaterialsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resume_document_id: UUID | None = None
+    #: Record the profile version current now (false clears it).
+    record_profile_version: bool = True
+
+
+@router.put(
+    "/{application_id}/materials",
+    response_model=ApplicationDetail,
+    summary="Record which resume and profile version were used for this application",
+)
+def set_materials(
+    application_id: UUID,
+    body: MaterialsIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    if body.resume_document_id is not None:
+        document = db.get(ResumeDocument, body.resume_document_id)
+        if document is None or document.user_id != principal.user_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Resume not found")
+    profile = db.get(UserProfile, principal.user_id)
+    version = (profile.version if profile else 1) if body.record_profile_version else None
+    if (app.resume_document_id, app.profile_version) != (body.resume_document_id, version):
+        app.resume_document_id = body.resume_document_id
+        app.profile_version = version
+        app.updated_at = now
+        service.event(
+            db,
+            app,
+            "materials_updated",
+            now,
+            actor=principal.user_id,
+            via="web",
+            resume=body.resume_document_id is not None,
+            profile_version=version,
+        )
     commit(db, settings)
     return _detail(db, settings, app, now)
 

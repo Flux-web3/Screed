@@ -6,9 +6,10 @@ import { Pagination } from "@/components/Pagination";
 import { SaveSearchButton } from "@/components/SaveSearchButton";
 import { SearchFilters } from "@/components/SearchFilters";
 import { EmptyState, ErrorState } from "@/components/States";
-import { searchJobs } from "@/lib/api/server";
+import { me, searchJobs, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobPage } from "@/lib/api/types";
+import type { FitCounts } from "@/lib/profile";
 import { hasFilters, jobQuery, pageHref, savedSearchQuery, type RawParams } from "@/lib/search";
 
 type Props = { searchParams: Promise<RawParams> };
@@ -22,6 +23,16 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     // Filtered and paginated result pages are not indexed separately.
     robots: hasFilters(query) || query.has("cursor") ? { index: false, follow: true } : undefined,
   };
+}
+
+function FitLine({ counts }: { counts?: FitCounts[string] }) {
+  if (!counts || counts.total === 0 || counts.confirmed + counts.unconfirmed === 0) return null;
+  return (
+    <p className="small muted" style={{ margin: "4px 0 0" }}>
+      Your profile shows {counts.confirmed} of {counts.total} listed skills
+      {counts.unconfirmed ? ` (+${counts.unconfirmed} unconfirmed)` : ""}
+    </p>
+  );
 }
 
 export default async function JobsPage({ searchParams }: Props) {
@@ -38,6 +49,12 @@ export default async function JobsPage({ searchParams }: Props) {
   }
   const now = new Date();
   const filtered = hasFilters(query);
+  // Signed-in visitors see how many of each job's listed skills their
+  // profile shows (read-only; the order of results is unchanged).
+  const fits: FitCounts =
+    page && page.items.length && (await sessionToken())
+      ? await me.fitCounts(page.items.map((j) => j.id)).catch(() => ({}) as FitCounts)
+      : {};
   return (
     <>
       <h1>Find jobs</h1>
@@ -75,7 +92,9 @@ export default async function JobsPage({ searchParams }: Props) {
               <ul className="list-plain job-list">
                 {page.items.map((job) => (
                   <li key={job.id}>
-                    <JobCard job={job} now={now} />
+                    <JobCard job={job} now={now}>
+                      <FitLine counts={fits[job.id]} />
+                    </JobCard>
                   </li>
                 ))}
               </ul>

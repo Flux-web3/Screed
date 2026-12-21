@@ -68,6 +68,7 @@ HELP = (
     "/interviews — upcoming interviews\n"
     "/followups — follow-ups due\n"
     "/workspace — open the application workspace\n"
+    "/profile — profile completeness and resume import\n"
     "/unlink — disconnect this Telegram account"
 )
 
@@ -494,11 +495,13 @@ def _cmd_saved(ctx: _Ctx, _: str) -> None:
     )
 
 
-def _workspace_markup(settings: Settings, path: str = "/applications") -> dict[str, Any] | None:
+def _workspace_markup(
+    settings: Settings, path: str = "/applications", label: str = "Open workspace"
+) -> dict[str, Any] | None:
     if not settings.public_web_url:
         return None
     url = settings.public_web_url.rstrip("/") + path
-    return {"inline_keyboard": [[{"text": "Open workspace", "url": url}]]}
+    return {"inline_keyboard": [[{"text": label, "url": url}]]}
 
 
 def _cmd_applications(ctx: _Ctx, _: str) -> None:
@@ -659,6 +662,24 @@ def _cmd_searches(ctx: _Ctx, _: str) -> None:
     ctx.say("\n".join(lines))
 
 
+def _cmd_profile(ctx: _Ctx, _: str) -> None:
+    """Completeness only (counts and section names): no profile content is
+    sent to the chat."""
+    from screed_api.candidate import insights
+
+    assert ctx.user is not None
+    report = insights.completeness(ctx.session, ctx.user.id)
+    lines = [f"<b>Profile completeness</b>: {report['score']}/100"]
+    if report["pending_review_items"]:
+        lines.append(f"• {report['pending_review_items']} resume item(s) waiting for your review")
+    if report["unconfirmed_skills"]:
+        lines.append(f"• {report['unconfirmed_skills']} skill(s) not confirmed yet")
+    for step in report["improvements"][:3]:
+        lines.append(f"• {esc(step['label'])}: {esc(step['detail'])}")
+    lines.append("\n<i>This measures completeness, not suitability for a job.</i>")
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings, "/profile", "Open profile"))
+
+
 #: Shown in Telegram's command menu (``screed-telegram configure-menu``).
 MENU_COMMANDS = (
     ("recommendations", "Latest job matches"),
@@ -672,6 +693,7 @@ MENU_COMMANDS = (
     ("interviews", "Upcoming interviews"),
     ("followups", "Follow-ups due"),
     ("workspace", "Open the application workspace"),
+    ("profile", "Profile completeness and resume import"),
     ("help", "All commands"),
 )
 
@@ -695,6 +717,7 @@ COMMANDS = {
     "/interviews": _cmd_interviews,
     "/followups": _cmd_followups,
     "/workspace": _cmd_workspace,
+    "/profile": _cmd_profile,
     "/unlink": _cmd_unlink,
 }
 

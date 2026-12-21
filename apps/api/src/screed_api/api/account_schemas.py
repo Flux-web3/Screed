@@ -3,8 +3,8 @@ matches. Database models are never returned directly."""
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -130,6 +130,10 @@ class ProfileOut(BaseModel):
     industries: list[str]
     education_level: str | None
     profile_urls: list[str]
+    availability: str | None = None
+    available_from: date | None = None
+    work_authorization_countries: list[str] = []
+    version: int = 1
     updated_at: datetime
 
 
@@ -146,6 +150,19 @@ class ProfileUpdate(_Strict):
     industries: list[str] | None = Field(default=None, max_length=20)
     education_level: EducationLevel | None = None
     profile_urls: list[str] | None = Field(default=None, max_length=5)
+    #: Voluntary: when the candidate could start and where they may work.
+    availability: (
+        Literal["immediately", "two_weeks", "one_month", "three_months", "not_looking"] | None
+    ) = None
+    available_from: date | None = None
+    work_authorization_countries: list[Annotated[str, Field(pattern=r"^[A-Za-z]{2}$")]] | None = (
+        Field(default=None, max_length=30)
+    )
+
+    @field_validator("work_authorization_countries")
+    @classmethod
+    def _countries(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else list(dict.fromkeys(v.upper() for v in value))
 
     @field_validator("display_name", "headline", "summary")
     @classmethod

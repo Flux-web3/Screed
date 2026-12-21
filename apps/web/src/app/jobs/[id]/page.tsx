@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { JobFacts } from "@/components/JobFacts";
+import { CareerFitPanel } from "@/components/CareerFitPanel";
+import type { CareerFit } from "@/lib/profile";
 import { MatchPanel } from "@/components/MatchPanel";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
@@ -50,24 +52,26 @@ async function savedState(jobId: string): Promise<{
   saved: boolean;
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
+  fit: CareerFit | null;
 }> {
   const token = await sessionToken();
-  if (!token) return { signedIn: false, saved: false, match: null, application: null };
-  const [saved, match, applications] = await Promise.all([
+  if (!token) return { signedIn: false, saved: false, match: null, application: null, fit: null };
+  const [saved, match, applications, fit] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
+    me.careerFit(jobId).catch(() => null),
   ]);
-  return { signedIn: true, saved, match, application: applications[0] ?? null };
+  return { signedIn: true, saved, match, application: applications[0] ?? null, fit };
 }
 
 export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, match, application } = await savedState(job.id);
+  const { signedIn, saved, match, application, fit } = await savedState(job.id);
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
@@ -155,6 +159,7 @@ export default async function JobPage({ params }: Props) {
         </div>
         <aside className="stack" aria-label="Job summary">
           {match ? <MatchPanel match={match} /> : null}
+          {fit ? <CareerFitPanel fit={fit} /> : null}
           <section className="card">
             <h2>Details</h2>
             <dl>

@@ -379,3 +379,37 @@ alerts. There is no second scheduler.
 - Messages contain the job title, company, time and the user's short reminder
   note, never private application notes. Application notes are not shown in any
   admin view or log.
+
+## Candidate profile and resume import
+
+The candidate profile (`/v1/me/profile/*`, `/v1/me/skills`, `/v1/me/resumes`,
+web `/profile`) is private to its owner: no public profile, no recruiter or
+admin view. Other users' records answer 404.
+
+- **Processing.** PDF (pypdf) and DOCX (zip + XML, DTD/entities refused,
+  8 MB uncompressed and 100:1 ratio caps) are parsed in the API process by
+  deterministic rules (`resume-rules-1`). Nothing is sent to an external AI or
+  parsing service. Type is checked by magic bytes, size against
+  `RESUME_MAX_BYTES` (2 MiB), pages ≤ 12, text ≤ 60k characters; uploads are
+  throttled per user (`RESUME_UPLOADS_PER_HOUR`). The web BFF route
+  `/api/resume` enforces the same size cap and same-origin check.
+- **Retention.** The file and its full text are never stored. A
+  `resume_documents` row keeps file name, type, size, hashes (duplicate
+  detection), page count and status. Detected fields wait in
+  `resume_extractions` (with confidence, rule and a ≤300-character excerpt)
+  until the user accepts, edits or rejects them; finishing the review deletes
+  all remaining extractions. Email addresses and phone numbers are never
+  extracted.
+- **Limits.** Scanned (image-only) PDFs have no text and are rejected
+  (`no_text`); OCR is not offered. Unusual layouts (columns, tables, text in
+  images) reduce detection. Proficiency and years are never inferred from the
+  document; only the candidate sets them. Every detected item is shown for
+  review before it enters the profile.
+- **Career fit.** `/v1/me/career-fit*` and `/v1/me/skill-gaps` are a read-only
+  layer over the unchanged matching engine. A missing skill means the profile
+  does not show it, not that the candidate is unqualified; market gaps under 10
+  comparable jobs are reported as insufficient data.
+- **Privacy.** `/v1/me/export` includes the profile, skills, resume metadata,
+  pending items and change log (field names only). Account deletion cascades to
+  all of it; a resume can be deleted alone, optionally with the records it
+  added. Telegram `/profile` shows completeness counts only.

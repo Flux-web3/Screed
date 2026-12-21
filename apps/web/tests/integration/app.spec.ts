@@ -508,3 +508,76 @@ test("application workspace against the real API: track, history, ownership", as
   expect(response?.status()).toBe(404);
   await other.close();
 });
+
+test("resume import against the real API: parse, review, profile, export, deletion", async ({
+  page,
+  browser,
+}) => {
+  // A synthetic resume built by the API's own test fixture (no real personal data).
+  const pdf = Buffer.from(
+    python([
+      "-c",
+      "import sys,base64; sys.path.insert(0,'tests'); from resume_fixtures import SAMPLE_RESUME, make_pdf; print(base64.b64encode(make_pdf(SAMPLE_RESUME)).decode())",
+    ]).trim(),
+    "base64",
+  );
+  await newAccount(page, "resume", "/profile/resume");
+  const upload = async () => {
+    await page.getByLabel(/Resume file/).setInputFiles({
+      name: "alex-cv.pdf",
+      mimeType: "application/pdf",
+      buffer: pdf,
+    });
+    await page.getByRole("button", { name: "Import resume" }).click();
+  };
+  await upload();
+  await expect(page).toHaveURL(/\/profile\/resume\/[0-9a-f-]{36}$/);
+  const resumeId = page.url().split("/").pop()!;
+
+  // Contact details are never extracted; detected items wait for review.
+  const detail = await proxy(page, `me/resumes/${resumeId}`);
+  expect(detail.status).toBe(200);
+  expect(JSON.stringify(detail.body)).not.toContain("alex@example.invalid");
+  expect(JSON.stringify(detail.body)).not.toContain("7946");
+  expect(detail.body.items.every((i: { decision: string }) => i.decision === "pending")).toBe(true);
+  const before = await proxy(page, "me/profile/experience");
+  expect(before.body).toEqual([]);
+
+  const role = page.getByRole("listitem", { name: /Experience: Senior Backend Engineer/ });
+  await role.getByRole("button", { name: "Accept" }).click();
+  await expect(role).toContainText("Added to your profile");
+  const python_ = page.getByRole("listitem", { name: "Skill: python" });
+  await python_.getByRole("button", { name: "Accept" }).click();
+  await expect(python_).toContainText("Added to your profile");
+
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Finish review" }).click();
+  await expect(page.getByText("Review finished")).toBeVisible();
+
+  const experience = await proxy(page, "me/profile/experience");
+  expect(experience.body).toHaveLength(1);
+  expect(experience.body[0].source).toBe("resume");
+  const skills = await proxy(page, "me/profile/skills");
+  expect(skills.body.map((s: { skill_key: string }) => s.skill_key)).toContain("python");
+
+  // The same file is recognised as a duplicate.
+  await page.goto("/profile/resume");
+  await upload();
+  await expect(alertText(page)).toContainText("already imported");
+
+  // Other users cannot see it.
+  const other = await browser.newPage();
+  await newAccount(other, "resume-other", "/profile");
+  expect((await proxy(other, `me/resumes/${resumeId}`)).status).toBe(404);
+  await other.close();
+
+  // Export carries the profile; deleting the resume can remove what it added.
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.candidate_profile.resumes).toHaveLength(1);
+  expect(JSON.stringify(exported.body)).not.toContain("alex@example.invalid");
+  const removed = await proxy(page, `me/resumes/${resumeId}?remove_records=true`, {
+    method: "DELETE",
+  });
+  expect(removed.status).toBe(204);
+  expect((await proxy(page, "me/profile/experience")).body).toEqual([]);
+});

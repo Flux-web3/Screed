@@ -830,6 +830,23 @@ export interface paths {
         patch: operations["update_interview_v1_me_applications__application_id__interviews__interview_id__patch"];
         trace?: never;
     };
+    "/v1/me/applications/{application_id}/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record which resume and profile version were used for this application */
+        put: operations["set_materials_v1_me_applications__application_id__materials_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}/reminders": {
         parameters: {
             query?: never;
@@ -859,6 +876,40 @@ export interface paths {
         post?: never;
         /** Cancel a pending reminder */
         delete: operations["cancel_reminder_v1_me_applications__application_id__reminders__reminder_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/career-fit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skill evidence counts for several jobs (search results) */
+        get: operations["career_fit_counts_v1_me_career_fit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/career-fit/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your profile lines up with one job */
+        get: operations["career_fit_v1_me_career_fit_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1162,6 +1213,132 @@ export interface paths {
         patch: operations["update_profile_v1_me_profile_patch"];
         trace?: never;
     };
+    "/v1/me/profile/completeness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How complete the profile is, and why */
+        get: operations["get_completeness_v1_me_profile_completeness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profile overview */
+        get: operations["overview_v1_me_profile_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skills with evidence */
+        get: operations["list_skills_v1_me_profile_skills_get"];
+        put?: never;
+        /** Add a skill (merges into an existing one with the same canonical name) */
+        post: operations["add_skill_v1_me_profile_skills_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile/skills/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge duplicate skills */
+        post: operations["merge_skills_v1_me_profile_skills_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile/skills/{skill_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a skill */
+        delete: operations["delete_skill_v1_me_profile_skills__skill_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update a skill */
+        patch: operations["update_skill_v1_me_profile_skills__skill_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/profile/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List profile records */
+        get: operations["list_records_v1_me_profile__kind__get"];
+        put?: never;
+        /**
+         * Add a profile record
+         * @description Body: the record's fields (see ExperienceIn, EducationIn, CertificationIn, ProjectIn, LanguageIn).
+         */
+        post: operations["create_record_v1_me_profile__kind__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile/{kind}/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a record */
+        put: operations["update_record_v1_me_profile__kind___record_id__put"];
+        post?: never;
+        /** Delete a record */
+        delete: operations["delete_record_v1_me_profile__kind___record_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/recommendations": {
         parameters: {
             query?: never;
@@ -1173,6 +1350,80 @@ export interface paths {
         get: operations["recommendations_v1_me_recommendations_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Imported resumes */
+        get: operations["list_resumes_v1_me_resumes_get"];
+        put?: never;
+        /**
+         * Import a resume (PDF or DOCX, raw request body)
+         * @description Send the file's bytes as the request body (application/pdf or application/vnd.openxmlformats-officedocument.wordprocessingml.document) and its name in X-Filename. The file is parsed on the server and discarded; extracted items wait for your review and nothing enters the profile until you accept it.
+         */
+        post: operations["import_resume_v1_me_resumes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resumes/{resume_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A resume and its items */
+        get: operations["get_resume_v1_me_resumes__resume_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete an imported resume and its extracted items */
+        delete: operations["delete_resume_v1_me_resumes__resume_id__delete"];
+        options?: never;
+        head?: never;
+        /** Name a resume version */
+        patch: operations["label_resume_v1_me_resumes__resume_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/resumes/{resume_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish the review: discard every remaining extracted item */
+        post: operations["finish_review_v1_me_resumes__resume_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resumes/{resume_id}/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept (optionally edited) or reject an extracted item */
+        post: operations["decide_item_v1_me_resumes__resume_id__items__item_id__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1280,6 +1531,23 @@ export interface paths {
         post?: never;
         /** Revoke one session */
         delete: operations["revoke_session_v1_me_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/skill-gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skills in demand for your target roles, and your evidence */
+        get: operations["skill_gaps_v1_me_skill_gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1572,12 +1840,18 @@ export interface components {
             next_interview_at?: string | null;
             /** Notes */
             notes: string | null;
+            /** Profile Version */
+            profile_version?: number | null;
             /** Recruiter Name */
             recruiter_name: string | null;
             /** Reminders */
             reminders: components["schemas"]["ReminderOut"][];
             /** Reminders Active */
             reminders_active: boolean;
+            /** Resume Document Id */
+            resume_document_id?: string | null;
+            /** Resume Name */
+            resume_name?: string | null;
             /** Source */
             source: string | null;
             /** Status */
@@ -1637,8 +1911,14 @@ export interface components {
             next_interview_at?: string | null;
             /** Notes */
             notes: string | null;
+            /** Profile Version */
+            profile_version?: number | null;
             /** Recruiter Name */
             recruiter_name: string | null;
+            /** Resume Document Id */
+            resume_document_id?: string | null;
+            /** Resume Name */
+            resume_name?: string | null;
             /** Source */
             source: string | null;
             /** Status */
@@ -1771,6 +2051,23 @@ export interface components {
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
         };
+        /** Decision */
+        Decision: {
+            /**
+             * Confirm
+             * @default true
+             */
+            confirm: boolean;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+            /** Edits */
+            edits?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** DuplicateDecision */
         DuplicateDecision: {
             /** Canonical Job Id */
@@ -1819,6 +2116,60 @@ export interface components {
             to_status: string | null;
             /** Via */
             via: string;
+        };
+        /** EvidenceLink */
+        EvidenceLink: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "experience" | "education" | "project" | "certification";
+        };
+        /** EvidenceOut */
+        EvidenceOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /**
+             * Linked By
+             * @enum {string}
+             */
+            linked_by: "user" | "detected";
+        };
+        /** ExtractionOut */
+        ExtractionOut: {
+            /** Applied Record Id */
+            applied_record_id: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "pending" | "accepted" | "rejected";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Rule */
+            rule: string;
+            /** Section */
+            section: string;
+            /** Source Excerpt */
+            source_excerpt: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2201,6 +2552,26 @@ export interface components {
              */
             status: "current" | "stale" | "never_calculated" | "inactive";
         };
+        /** MaterialsIn */
+        MaterialsIn: {
+            /**
+             * Record Profile Version
+             * @default true
+             */
+            record_profile_version: boolean;
+            /** Resume Document Id */
+            resume_document_id?: string | null;
+        };
+        /** MergeIn */
+        MergeIn: {
+            /**
+             * Keep Id
+             * Format: uuid
+             */
+            keep_id: string;
+            /** Merge Ids */
+            merge_ids: string[];
+        };
         /** MiniAppLoginRequest */
         MiniAppLoginRequest: {
             /** Init Data */
@@ -2363,6 +2734,21 @@ export interface components {
             /** Upcoming Interviews */
             upcoming_interviews: components["schemas"]["UpcomingInterview"][];
         };
+        /** OverviewOut */
+        OverviewOut: {
+            /** Completeness */
+            completeness: {
+                [key: string]: unknown;
+            };
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Profile Version */
+            profile_version: number;
+            /** Resumes Pending Review */
+            resumes_pending_review: number;
+        };
         /** PasswordChange */
         PasswordChange: {
             /** Current Password */
@@ -2456,6 +2842,10 @@ export interface components {
         };
         /** ProfileOut */
         ProfileOut: {
+            /** Availability */
+            availability?: string | null;
+            /** Available From */
+            available_from?: string | null;
             /** Country Code */
             country_code: string | null;
             /** Display Name */
@@ -2479,6 +2869,16 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /**
+             * Work Authorization Countries
+             * @default []
+             */
+            work_authorization_countries: string[];
             /** Years Experience */
             years_experience: number | null;
         };
@@ -2487,6 +2887,10 @@ export interface components {
          * @description Partial update: omitted fields are unchanged; ``null`` clears a field.
          */
         ProfileUpdate: {
+            /** Availability */
+            availability?: ("immediately" | "two_weeks" | "one_month" | "three_months" | "not_looking") | null;
+            /** Available From */
+            available_from?: string | null;
             /** Country Code */
             country_code?: string | null;
             /** Display Name */
@@ -2505,6 +2909,8 @@ export interface components {
             skills?: string[] | null;
             /** Summary */
             summary?: string | null;
+            /** Work Authorization Countries */
+            work_authorization_countries?: string[] | null;
             /** Years Experience */
             years_experience?: number | null;
         };
@@ -2570,6 +2976,40 @@ export interface components {
             /** Sort */
             sort: string;
         };
+        /**
+         * RecordOut
+         * @description One profile record; fields depend on ``kind``.
+         */
+        RecordOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Resume Id */
+            resume_id: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "manual" | "resume";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** RegisterRequest */
         RegisterRequest: {
             /** Display Name */
@@ -2629,6 +3069,97 @@ export interface components {
              * @enum {string}
              */
             status: "resolved" | "dismissed";
+        };
+        /** ResumeDetailOut */
+        ResumeDetailOut: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /** File Type */
+            file_type: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Items */
+            items: components["schemas"]["ExtractionOut"][];
+            /** Label */
+            label: string | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Parser Version */
+            parser_version: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "parsed" | "failed" | "reviewed";
+            /** Warnings */
+            warnings: string[];
+        };
+        /** ResumeLabel */
+        ResumeLabel: {
+            /** Label */
+            label?: string | null;
+        };
+        /** ResumeOut */
+        ResumeOut: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /** File Type */
+            file_type: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Parser Version */
+            parser_version: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "parsed" | "failed" | "reviewed";
+            /** Warnings */
+            warnings: string[];
         };
         /**
          * Salary
@@ -2811,6 +3342,82 @@ export interface components {
              * @constant
              */
             token_type: "bearer";
+        };
+        /** SkillIn */
+        SkillIn: {
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceLink"][];
+            /** Last Used On */
+            last_used_on?: string | null;
+            /** Name */
+            name: string;
+            /** Proficiency */
+            proficiency?: ("beginner" | "intermediate" | "advanced" | "expert") | null;
+            /**
+             * Verification
+             * @default confirmed
+             * @enum {string}
+             */
+            verification: "confirmed" | "unconfirmed";
+            /** Years Experience */
+            years_experience?: number | null;
+        };
+        /** SkillOut */
+        SkillOut: {
+            /** Aliases */
+            aliases: string[];
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Known Skill */
+            known_skill: boolean;
+            /** Last Used On */
+            last_used_on: string | null;
+            /** Name */
+            name: string;
+            /** Proficiency */
+            proficiency: string | null;
+            /** Skill Key */
+            skill_key: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "manual" | "resume";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Verification
+             * @enum {string}
+             */
+            verification: "confirmed" | "unconfirmed";
+            /** Years Experience */
+            years_experience: number | null;
+        };
+        /**
+         * SkillUpdate
+         * @description PATCH: omitted fields unchanged, ``null`` clears.
+         */
+        SkillUpdate: {
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceLink"][] | null;
+            /** Last Used On */
+            last_used_on?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Proficiency */
+            proficiency?: ("beginner" | "intermediate" | "advanced" | "expert") | null;
+            /** Verification */
+            verification?: ("confirmed" | "unconfirmed") | null;
+            /** Years Experience */
+            years_experience?: number | null;
         };
         /** SourceStatusChange */
         SourceStatusChange: {
@@ -4709,6 +5316,43 @@ export interface operations {
             };
         };
     };
+    set_materials_v1_me_applications__application_id__materials_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_reminder_v1_me_applications__application_id__reminders_post: {
         parameters: {
             query?: never;
@@ -4767,6 +5411,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    career_fit_counts_v1_me_career_fit_get: {
+        parameters: {
+            query: {
+                job_ids: string[];
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: {
+                            [key: string]: number;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    career_fit_v1_me_career_fit_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5511,6 +6227,383 @@ export interface operations {
             };
         };
     };
+    get_completeness_v1_me_profile_completeness_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_v1_me_profile_overview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_skills_v1_me_profile_skills_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_skill_v1_me_profile_skills_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_skills_v1_me_profile_skills_merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_skill_v1_me_profile_skills__skill_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_skill_v1_me_profile_skills__skill_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_records_v1_me_profile__kind__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                kind: "experience" | "education" | "certifications" | "projects" | "languages";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_record_v1_me_profile__kind__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                kind: "experience" | "education" | "certifications" | "projects" | "languages";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_record_v1_me_profile__kind___record_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                kind: "experience" | "education" | "certifications" | "projects" | "languages";
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_record_v1_me_profile__kind___record_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                kind: "experience" | "education" | "certifications" | "projects" | "languages";
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recommendations_v1_me_recommendations_get: {
         parameters: {
             query?: {
@@ -5536,6 +6629,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecommendationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_resumes_v1_me_resumes_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_resume_v1_me_resumes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-filename"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeDetailOut"];
+                };
+            };
+            /** @description Duplicate */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_resume_v1_me_resumes__resume_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_resume_v1_me_resumes__resume_id__delete: {
+        parameters: {
+            query?: {
+                /** @description Also delete profile records accepted from this resume. */
+                remove_records?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_resume_v1_me_resumes__resume_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeLabel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_review_v1_me_resumes__resume_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_item_v1_me_resumes__resume_id__items__item_id__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                resume_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtractionOut"];
                 };
             };
             /** @description Validation Error */
@@ -5864,6 +7209,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skill_gaps_v1_me_skill_gaps_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Validation Error */
             422: {

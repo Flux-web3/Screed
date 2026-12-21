@@ -41,7 +41,7 @@ function out(app) {
   return { ...rest, job_state: jobState(app), next_interview_at: next ?? null };
 }
 
-function detail(app) {
+export function detail(app) {
   return {
     ...out(app),
     interviews: app.interviews,

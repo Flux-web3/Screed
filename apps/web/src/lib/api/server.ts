@@ -26,15 +26,23 @@ import type {
   NotificationPage,
   PreferenceOut,
   ProfileOut,
+  ProfileOverview,
+  ProfileRecord,
+  ProfileSkill,
   RecommendationPage,
+  ResumeDetail,
+  ResumeOut,
   SavedJobPage,
   TelegramStatus,
   SavedSearchOut,
 } from "./types";
+import type { CareerFit, Completeness, FitCounts, SkillGaps } from "../profile";
 
 type Options = {
   method?: string;
   body?: unknown;
+  /** Raw bytes sent as-is (resume upload); ``headers`` should set Content-Type. */
+  rawBody?: ArrayBuffer;
   token?: string | null;
   revalidate?: number;
   headers?: Record<string, string>;
@@ -71,7 +79,12 @@ export async function apiRequest(path: string, options: Options = {}): Promise<R
   const init: RequestInit & { next?: { revalidate: number } } = {
     method: options.method ?? "GET",
     headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body:
+      options.rawBody !== undefined
+        ? options.rawBody
+        : options.body === undefined
+          ? undefined
+          : JSON.stringify(options.body),
   };
   if (options.token || options.revalidate === undefined || init.method !== "GET") {
     init.cache = "no-store";
@@ -170,6 +183,22 @@ export const me = {
   applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
   applicationAnalytics: (query: URLSearchParams) =>
     authed<ApplicationAnalytics>(`/v1/me/applications/analytics?${query.toString()}`),
+  profileOverview: () => authed<ProfileOverview>("/v1/me/profile/overview"),
+  profileRecords: (kind: string) =>
+    authed<ProfileRecord[]>(`/v1/me/profile/${encodeURIComponent(kind)}`),
+  skills: () => authed<ProfileSkill[]>("/v1/me/profile/skills"),
+  resumes: () => authed<ResumeOut[]>("/v1/me/resumes"),
+  resume: (id: string) => authed<ResumeDetail>(`/v1/me/resumes/${encodeURIComponent(id)}`),
+  skillGaps: () => authed<SkillGaps>("/v1/me/skill-gaps"),
+  careerFit: (jobId: string) =>
+    authed<CareerFit>(`/v1/me/career-fit/jobs/${encodeURIComponent(jobId)}`),
+  fitCounts: (jobIds: string[]) => {
+    if (jobIds.length === 0) return Promise.resolve({} as FitCounts);
+    const query = new URLSearchParams();
+    for (const id of jobIds.slice(0, 50)) query.append("job_ids", id);
+    return authed<FitCounts>(`/v1/me/career-fit?${query.toString()}`);
+  },
+  completeness: () => authed<Completeness>("/v1/me/profile/completeness"),
   applicationsForJobs: (jobIds: string[]) => {
     if (jobIds.length === 0) return Promise.resolve([] as JobApplicationStatus[]);
     const query = new URLSearchParams();
