@@ -342,11 +342,12 @@ def schedules(factory) -> dict[str, ScheduledTask]:  # noqa: ANN001
 def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None:
     clock = MutableClock(T0)
     worker = make_worker(pg_session_factory, clock)
-    assert worker.start() == {"desired": 8, "disabled": 0, "registered_sources": 3}
+    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 3}
     tick = worker.run_due()
     assert sorted(r["task_key"] for r in tick.ran) == [
         "ingest:fixture_board_a",
         "ingest:fixture_board_b",
+        "maintenance:duplicates",
         "maintenance:lifecycle",
         "maintenance:matching",
         "maintenance:prune",
@@ -363,8 +364,8 @@ def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None
     with pg_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(Job)) == 12
         beat = session.get(WorkerHeartbeat, "w-test")
-        assert (beat.tasks_succeeded, beat.tasks_failed, beat.current_task) == (8, 0, None)
-        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 8
+        assert (beat.tasks_succeeded, beat.tasks_failed, beat.current_task) == (9, 0, None)
+        assert session.scalar(select(func.count()).where(TaskRun.status == "succeeded")) == 9
 
     clock.advance(minutes=62)
     again = {r["task_key"] for r in worker.run_due().ran}
@@ -526,9 +527,9 @@ def test_schedules_follow_source_authorization_and_environment(pg_session_factor
         sync_schedules(session, plan_schedules(registry, settings()), T0)
     with pg_session_factory() as session, session.begin():
         result = sync_schedules(session, plan_schedules(registry, production), T0)
-    assert result == {"desired": 6, "disabled": 2}
+    assert result == {"desired": 7, "disabled": 2}
     tasks = schedules(pg_session_factory)
-    assert len(tasks) == 8 and not tasks["ingest:fixture_board_a"].enabled
+    assert len(tasks) == 9 and not tasks["ingest:fixture_board_a"].enabled
 
 
 def test_recover_runs_and_prune_tasks(pg_session_factory) -> None:

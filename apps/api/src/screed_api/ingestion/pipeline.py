@@ -79,6 +79,7 @@ class RunReport:
     unchanged: int = 0
     duplicates: int = 0
     retries: int = 0
+    requests: int = 0
     rate_limit_wait_seconds: float = 0.0
     recovered_stale_runs: int = 0
     missing_marked: int = 0
@@ -192,6 +193,10 @@ class IngestionPipeline:
             max_items_per_page=self.settings.ingestion_max_items_per_page,
         )
         limiter = RateLimiter(rate_limit, self.clock)
+        request_budget = min(
+            self.settings.ingestion_max_requests_per_run,
+            descriptor.max_requests_per_run or self.settings.ingestion_max_requests_per_run,
+        )
         rejection_budget = self.settings.ingestion_max_rejections_recorded
         cursor: str | None = None
         seen_cursors: set[str] = set()
@@ -216,6 +221,14 @@ class IngestionPipeline:
                     return connector.fetch_page(page_cursor, fetch_context)
 
                 def before_attempt() -> None:
+                    if report.requests >= request_budget:
+                        raise ConnectorError(
+                            "request_budget_exhausted",
+                            f"stopped after {report.requests} fetch attempts "
+                            f"(budget {request_budget}); more pages may remain at the source",
+                            retryable=False,
+                        )
+                    report.requests += 1
                     limiter.acquire()
 
                 try:

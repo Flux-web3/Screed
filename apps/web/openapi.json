@@ -556,6 +556,55 @@
         "title": "Criteria",
         "type": "object"
       },
+      "DuplicateDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "canonical_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Job Id"
+          },
+          "decision": {
+            "enum": [
+              "merge",
+              "distinct"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "operator": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "operator"
+        ],
+        "title": "DuplicateDecision",
+        "type": "object"
+      },
       "EmailRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3720,6 +3769,156 @@
         ]
       }
     },
+    "/v1/admin/duplicates": {
+      "get": {
+        "operationId": "admin_duplicates_v1_admin_duplicates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "merged",
+                "distinct",
+                "superseded"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Duplicates V1 Admin Duplicates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suspected cross-provider duplicates with evidence",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/duplicates/{candidate_id}/decision": {
+      "post": {
+        "operationId": "admin_decide_duplicate_v1_admin_duplicates__candidate_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Decide Duplicate V1 Admin Duplicates  Candidate Id  Decision Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge a suspected duplicate into its canonical job, or mark the pair distinct",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/health": {
       "get": {
         "description": "``ok`` / ``degraded`` / ``failing`` with machine-readable reasons.\n\nCounts and ages only: no user data, tokens, URLs or error messages.",
@@ -4623,6 +4822,66 @@
           }
         },
         "summary": "Kill switch: enable or disable a source (enabling needs an approved source)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/tasks/{task_key}/run-now": {
+      "post": {
+        "operationId": "admin_run_task_now_v1_admin_tasks__task_key__run_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_key",
+            "required": true,
+            "schema": {
+              "title": "Task Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Run Task Now V1 Admin Tasks  Task Key  Run Now Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring an idempotent scheduled task forward (reprocess, dedupe, ingest)",
         "tags": [
           "admin"
         ]

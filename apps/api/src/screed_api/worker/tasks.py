@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.auth.service import prune_auth_records
+from screed_api.catalogue import duplicates
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -99,6 +100,22 @@ def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         if updated == 0:
             break
     return {"reclassified": total, "batches": batches}
+
+
+def detect_duplicates(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Queue suspected cross-provider duplicates for review (never merges)."""
+    now = ctx.now()
+    lookback = params.get("lookback_minutes")
+    since = None if lookback is None else now - timedelta(minutes=int(lookback))
+    with ctx.session_factory() as session, session.begin():
+        result = duplicates.detect(
+            session,
+            now=now,
+            changed_since=since,
+            company_limit=int(params.get("company_limit", 200)),
+        )
+        superseded = duplicates.supersede_stale(session, now)
+    return result.as_dict() | {"superseded": superseded}
 
 
 def recover_runs(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
@@ -261,6 +278,7 @@ HANDLERS: dict[str, Handler] = {
     "ingest": ingest,
     "lifecycle": lifecycle,
     "reclassify": reclassify,
+    "detect_duplicates": detect_duplicates,
     "recover_runs": recover_runs,
     "prune": prune,
     "matching": matching,
@@ -297,6 +315,12 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
             "reclassify",
             settings.worker_reclassify_interval_minutes * 60,
             {"batch_size": 500, "max_batches": 20},
+        ),
+        TaskSpec(
+            "maintenance:duplicates",
+            "detect_duplicates",
+            settings.worker_duplicates_interval_minutes * 60,
+            {"lookback_minutes": settings.worker_duplicates_interval_minutes * 2},
         ),
         TaskSpec(
             "maintenance:recover_runs",

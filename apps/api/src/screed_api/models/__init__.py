@@ -11,7 +11,7 @@ from screed_api.models.account import (
     UserProfile,
 )
 from screed_api.models.company import Company
-from screed_api.models.job import Job, JobSource
+from screed_api.models.job import Job, JobDuplicateCandidate, JobSource
 from screed_api.models.notification import (
     Notification,
     NotificationChannel,
@@ -37,6 +37,7 @@ __all__ = [
     "Base",
     "Company",
     "Job",
+    "JobDuplicateCandidate",
     "JobMatch",
     "JobSource",
     "Notification",

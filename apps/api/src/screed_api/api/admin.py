@@ -15,6 +15,7 @@ from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, ge
 from screed_api.api.health import database_checks
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
+from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.db.migration_state import database_migration_state
@@ -26,6 +27,7 @@ from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.models import (
     Company,
     Job,
+    JobDuplicateCandidate,
     JobReport,
     JobSource,
     Notification,
@@ -863,3 +865,181 @@ def admin_retry_notification(
     n.expires_at = max(n.expires_at, now + timedelta(hours=settings.notify_expiry_hours))
     commit(db, settings)
     return {"id": str(n.id), "status": n.status}
+
+
+# --- cross-provider duplicate review ------------------------------------------------------
+
+_DUP_JOB_FIELDS = (
+    "id",
+    "title",
+    "company_id",
+    "country_code",
+    "city",
+    "work_mode",
+    "employment_type",
+    "seniority",
+    "status",
+    "closed_reason",
+    "quality_score",
+    "published_at",
+    "first_seen_at",
+    "is_synthetic",
+)
+
+
+@router.get("/duplicates", summary="Suspected cross-provider duplicates with evidence")
+def admin_duplicates(
+    db: DbDep,
+    status_filter: Annotated[
+        Literal["pending", "merged", "distinct", "superseded"], Query(alias="status")
+    ] = "pending",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict[str, Any]:
+    candidates = list(
+        db.scalars(
+            select(JobDuplicateCandidate)
+            .where(JobDuplicateCandidate.status == status_filter)
+            .order_by(
+                JobDuplicateCandidate.confidence.desc(),
+                JobDuplicateCandidate.detected_at,
+                JobDuplicateCandidate.id,
+            )
+            .limit(limit)
+        )
+    )
+    ids = {c.job_a_id for c in candidates} | {c.job_b_id for c in candidates}
+    jobs = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_(ids)))} if ids else {}
+    sources: dict[UUID, list[str]] = {}
+    company_names: dict[UUID, str] = {}
+    if ids:
+        for job_id, key in db.execute(
+            select(JobSource.job_id, Source.source_key)
+            .join(Source, Source.id == JobSource.source_id)
+            .where(JobSource.job_id.in_(ids))
+            .order_by(Source.source_key)
+        ):
+            sources.setdefault(job_id, []).append(key)
+        company_ids = {j.company_id for j in jobs.values() if j.company_id}
+        company_names = dict(
+            db.execute(select(Company.id, Company.name).where(Company.id.in_(company_ids))).all()
+        )
+
+    def job_view(job_id: UUID) -> dict[str, Any] | None:
+        job = jobs.get(job_id)
+        if job is None:
+            return None
+        return _row(job, _DUP_JOB_FIELDS) | {
+            "company_name": company_names.get(job.company_id) if job.company_id else None,
+            "sources": sources.get(job_id, []),
+        }
+
+    return {
+        "status": status_filter,
+        "pending_total": db.scalar(
+            select(func.count()).where(JobDuplicateCandidate.status == "pending")
+        ),
+        "items": [
+            {
+                "id": c.id,
+                "confidence": c.confidence,
+                "evidence": c.evidence,
+                "detector_version": c.detector_version,
+                "status": c.status,
+                "detected_at": c.detected_at,
+                "canonical_job_id": c.canonical_job_id,
+                "decided_by": c.decided_by,
+                "decided_at": c.decided_at,
+                "decision_note": c.decision_note,
+                "job_a": job_view(c.job_a_id),
+                "job_b": job_view(c.job_b_id),
+            }
+            for c in candidates
+        ],
+    }
+
+
+class DuplicateDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["merge", "distinct"]
+    #: For ``merge``: which job survives; defaults to the detector's suggestion.
+    canonical_job_id: UUID | None = None
+    #: Who decided (free text; the admin token carries no identity).
+    operator: str = Field(min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post(
+    "/duplicates/{candidate_id}/decision",
+    summary="Merge a suspected duplicate into its canonical job, or mark the pair distinct",
+)
+def admin_decide_duplicate(
+    candidate_id: UUID, body: DuplicateDecision, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    try:
+        candidate = dup.decide(
+            db,
+            candidate_id,
+            decision=body.decision,
+            actor=f"admin:{' '.join(body.operator.split())}",
+            now=now,
+            canonical_job_id=body.canonical_job_id,
+            note=" ".join(body.note.split()) if body.note else None,
+        )
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Candidate not found") from None
+    except dup.ReviewError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+    result = {
+        "id": candidate.id,
+        "status": candidate.status,
+        "canonical_job_id": candidate.canonical_job_id,
+        "decided_by": candidate.decided_by,
+        "decided_at": candidate.decided_at,
+    }
+    commit(db, settings)
+    logger.warning(
+        "duplicate decision",
+        extra={"candidate_id": str(candidate_id), "decision": body.decision},
+    )
+    return result
+
+
+# --- safe reprocessing --------------------------------------------------------------------
+
+#: Scheduled tasks an operator may bring forward. Every one is idempotent;
+#: ingestion still checks approval and the kill switch when it runs.
+_RUNNABLE_PREFIXES = (
+    "ingest:",
+    "maintenance:reclassify",
+    "maintenance:duplicates",
+    "maintenance:lifecycle",
+    "maintenance:matching",
+)
+
+
+@router.post(
+    "/tasks/{task_key}/run-now",
+    summary="Bring an idempotent scheduled task forward (reprocess, dedupe, ingest)",
+)
+def admin_run_task_now(
+    task_key: str, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    if not task_key.startswith(_RUNNABLE_PREFIXES):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This task cannot be run on demand")
+    task = db.scalar(
+        select(ScheduledTask).where(ScheduledTask.task_key == task_key).with_for_update()
+    )
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not scheduled")
+    if not task.enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Task is disabled")
+    if task.task_key.startswith("ingest:"):
+        source = db.scalar(select(Source).where(Source.source_key == task.task_key[7:]))
+        if source is None or not source.is_enabled:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Source is not enabled")
+    task.next_run_at = min(task.next_run_at, now)
+    task.updated_at = now
+    commit(db, settings)
+    return {"task_key": task.task_key, "next_run_at": task.next_run_at}

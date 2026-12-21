@@ -16,6 +16,7 @@ function reset() {
     lastInitData: null,
     lastForwardedFor: null,
     coverageMeasurable: false,
+    duplicates: [structuredClone(F.DUPLICATE)],
     telegramConfigured: true,
     linkTtlMs: 10 * 60_000,
     seq: 0,
@@ -121,6 +122,27 @@ const server = createServer(async (req, res) => {
       return send(res, 200, state.coverageMeasurable ? F.COVERAGE : F.COVERAGE_NOT_MEASURABLE);
     }
     if (method === "GET" && path === "/v1/admin/coverage/quality") return send(res, 200, F.QUALITY);
+    if (method === "GET" && path === "/v1/admin/duplicates") {
+      const st = url.searchParams.get("status") || "pending";
+      return send(res, 200, {
+        status: st,
+        pending_total: state.duplicates.filter((d) => d.status === "pending").length,
+        items: state.duplicates.filter((d) => d.status === st),
+      });
+    }
+    const decision = path.match(/^\/v1\/admin\/duplicates\/([^/]+)\/decision$/);
+    if (method === "POST" && decision) {
+      const item = state.duplicates.find((d) => d.id === decision[1]);
+      if (!item) return error(res, 404, "Candidate not found");
+      if (item.status !== "pending") return error(res, 409, `candidate already ${item.status}`);
+      if (!body?.operator) return error(res, 422, "operator required");
+      item.status = body.decision === "merge" ? "merged" : "distinct";
+      item.canonical_job_id = body.canonical_job_id ?? null;
+      item.decided_by = `admin:${body.operator}`;
+      item.decided_at = "2026-12-19T09:30:00Z";
+      item.decision_note = body.note ?? null;
+      return send(res, 200, { id: item.id, status: item.status });
+    }
     if (method === "GET" && path === "/v1/admin/runs") {
       let runs = F.RUNS;
       const st = url.searchParams.get("status");

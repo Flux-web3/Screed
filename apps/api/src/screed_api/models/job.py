@@ -55,7 +55,8 @@ class Job(Base):
         Index("ix_jobs_canonical_url", "canonical_url"),
         # Build 3 (Batch 2): search, lifecycle and intelligence.
         CheckConstraint(
-            "closed_reason IS NULL OR closed_reason IN ('expired', 'delisted', 'unverified')",
+            "closed_reason IS NULL OR closed_reason IN "
+            "('expired', 'delisted', 'unverified', 'duplicate')",
             name="valid_closed_reason",
         ),
         CheckConstraint(
@@ -167,6 +168,11 @@ class Job(Base):
     )
     #: Last time a closed job was listed again (Batch 4): a new alert episode.
     reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Set when an operator confirmed this vacancy duplicates another; the job is
+    #: then closed with ``closed_reason='duplicate'`` and its listings moved.
+    duplicate_of_job_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("jobs.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -231,3 +237,43 @@ class JobSource(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class JobDuplicateCandidate(Base):
+    """A suspected cross-provider duplicate awaiting (or after) operator review.
+
+    Fuzzy evidence never merges vacancies on its own: a pair is only merged by
+    an operator decision, recorded here with who decided, when and why.
+    ``job_a_id`` is always the smaller UUID, so a pair is stored once.
+    """
+
+    __tablename__ = "job_duplicate_candidates"
+    __table_args__ = (
+        UniqueConstraint("job_a_id", "job_b_id", name="uq_job_duplicate_candidates_pair"),
+        CheckConstraint("job_a_id < job_b_id", name="ordered_pair"),
+        CheckConstraint(
+            "status IN ('pending', 'merged', 'distinct', 'superseded')", name="valid_status"
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 100", name="valid_confidence"),
+        Index("ix_job_duplicate_candidates_status", "status", "confidence"),
+        Index("ix_job_duplicate_candidates_job_b", "job_b_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
+    )
+    job_a_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    job_b_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    confidence: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False)
+    detector_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    canonical_job_id: Mapped[UUID | None] = mapped_column(Uuid)
+    decided_by: Mapped[str | None] = mapped_column(String(200))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(String(500))
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

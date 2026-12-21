@@ -47,6 +47,7 @@ REVISIONS = (
     "0007_source_kill_switch",
     "0008_shared_rate_limits",
     "0009_saved_searches_job_reports",
+    "0010_duplicate_review",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -332,7 +333,7 @@ def test_worker_refuses_a_database_that_is_behind_the_code() -> None:
         alembic(url, "upgrade", "head")
         ran = worker_cli(url)
         assert ran.returncode == 0, ran.stderr
-        assert len(json.loads(ran.stdout)["ran"]) == 8
+        assert len(json.loads(ran.stdout)["ran"]) == 9
 
 
 def test_database_ahead_of_the_code_is_reported_and_tolerated() -> None:
@@ -353,7 +354,7 @@ def test_database_ahead_of_the_code_is_reported_and_tolerated() -> None:
                 factory, settings, build_default_registry(), require_current_schema=True
             )
             assert worker.check_schema()["state"] == "ahead"
-            assert worker.start()["desired"] == 8  # additive migrations: older code still runs
+            assert worker.start()["desired"] == 9  # additive migrations: older code still runs
 
             execute(url, "DELETE FROM alembic_version")
             with pytest.raises(SchemaNotReady):

@@ -109,6 +109,10 @@ CANDIDATES = text(
             AND n.episode_key = CASE WHEN j.reopened_at IS NULL THEN 'first'
                  ELSE 'reopen:' || to_char(j.reopened_at AT TIME ZONE 'UTC',
                                            'YYYYMMDD"T"HH24MISS.US') END)
+      -- A merged duplicate already alerted this user about the same vacancy.
+      AND (j.reopened_at IS NOT NULL OR NOT EXISTS (
+          SELECT 1 FROM notifications d JOIN jobs dj ON dj.id = d.job_id
+          WHERE d.user_id = m.user_id AND dj.duplicate_of_job_id = m.job_id))
     ORDER BY m.user_id, m.job_id, m.score DESC, m.computed_at DESC
     LIMIT :limit
     """

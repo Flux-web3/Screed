@@ -19,7 +19,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import exists, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from screed_api.api.saved_searches import to_params
 from screed_api.api.search import build_search
@@ -60,11 +60,18 @@ def saved_search_values(
             checked.append(search.id)  # an invalid stored query alerts on nothing
             continue
         statement, _, _ = build_search(params, now)
+        duplicate = aliased(Job)
         statement = statement.where(
             Job.listed_at > search.checked_through,
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),
             ~exists().where(Notification.user_id == search.user_id, Notification.job_id == Job.id),
+            # Nor about a vacancy the user was alerted to under a merged duplicate.
+            ~exists().where(
+                Notification.user_id == search.user_id,
+                Notification.job_id == duplicate.id,
+                duplicate.duplicate_of_job_id == Job.id,
+            ),
         )
         rows = session.execute(statement).all()
         if len(rows) > params.limit:

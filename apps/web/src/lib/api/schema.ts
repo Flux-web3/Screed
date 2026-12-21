@@ -114,6 +114,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suspected cross-provider duplicates with evidence */
+        get: operations["admin_duplicates_v1_admin_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/duplicates/{candidate_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge a suspected duplicate into its canonical job, or mark the pair distinct */
+        post: operations["admin_decide_duplicate_v1_admin_duplicates__candidate_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/health": {
         parameters: {
             query?: never;
@@ -344,6 +378,23 @@ export interface paths {
         put?: never;
         /** Kill switch: enable or disable a source (enabling needs an approved source) */
         post: operations["admin_set_source_status_v1_admin_sources__source_key__status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tasks/{task_key}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an idempotent scheduled task forward (reprocess, dedupe, ingest) */
+        post: operations["admin_run_task_now_v1_admin_tasks__task_key__run_now_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1303,6 +1354,20 @@ export interface components {
             willing_to_relocate: boolean;
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
+        };
+        /** DuplicateDecision */
+        DuplicateDecision: {
+            /** Canonical Job Id */
+            canonical_job_id?: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "distinct";
+            /** Note */
+            note?: string | null;
+            /** Operator */
+            operator: string;
         };
         /** EmailRequest */
         EmailRequest: {
@@ -2394,6 +2459,81 @@ export interface operations {
             };
         };
     };
+    admin_duplicates_v1_admin_duplicates_get: {
+        parameters: {
+            query?: {
+                status?: "pending" | "merged" | "distinct" | "superseded";
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_decide_duplicate_v1_admin_duplicates__candidate_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_health_v1_admin_health_get: {
         parameters: {
             query?: never;
@@ -2832,6 +2972,41 @@ export interface operations {
                 "application/json": components["schemas"]["SourceStatusChange"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_run_task_now_v1_admin_tasks__task_key__run_now_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                task_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

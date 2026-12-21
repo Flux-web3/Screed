@@ -433,6 +433,17 @@ export const COVERAGE = {
       marked_missing: 0,
     },
   },
+  markets: {
+    jobs: 24,
+    nigeria: { count: 6, share: 0.25 },
+    africa: { count: 12, share: 0.5 },
+    africa_remote: { count: 3, share: 0.125 },
+    global_remote: { count: 0, share: 0 },
+    remote_any: { count: 5, share: 0.2083 },
+    salary_disclosed: { count: 9, share: 0.375 },
+    possibly_stale: { count: 1, share: 0.0417 },
+    gaps: ["no live global remote jobs in scope"],
+  },
   completeness: [
     {
       source_key: "greenhouse-examplecorp",
@@ -493,3 +504,42 @@ export const RUNS = Array.from({ length: 30 }, (_, i) => ({
   error_code: i % 10 === 0 ? "upstream_error" : null,
   error_summary: i % 10 === 0 ? "HTTP 500 from provider" : null,
 }));
+
+const dupJob = (id, source, extra = {}) => ({
+  id,
+  title: "Data Analyst",
+  company_id: "00000000-0000-4000-c000-000000000001",
+  company_name: "Acme Analytics",
+  country_code: "NG",
+  city: "Lagos",
+  work_mode: "on_site",
+  employment_type: "full_time",
+  seniority: "mid",
+  status: "open",
+  closed_reason: null,
+  quality_score: 72,
+  published_at: "2026-12-10T09:00:00Z",
+  first_seen_at: "2026-12-10T10:00:00Z",
+  is_synthetic: false,
+  sources: [source],
+  ...extra,
+});
+
+export const DUPLICATE = {
+  id: "00000000-0000-4000-e000-000000000001",
+  confidence: 95,
+  evidence: {
+    title_key: "data analyst",
+    signals: ["same_country", "same_city", "published_within_7_days"],
+    description_similarity: 0.91,
+    suggested_canonical_job_id: "00000000-0000-4000-a000-0000000000d1",
+  },
+  status: "pending",
+  detected_at: "2026-12-19T08:00:00Z",
+  canonical_job_id: null,
+  decided_by: null,
+  decided_at: null,
+  decision_note: null,
+  job_a: dupJob("00000000-0000-4000-a000-0000000000d1", "greenhouse-acme"),
+  job_b: dupJob("00000000-0000-4000-a000-0000000000d2", "adzuna-ng", { quality_score: 55 }),
+};
