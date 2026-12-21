@@ -36,6 +36,8 @@ export async function signIn(
 
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */
 export async function expectAccessible(page: Page) {
+  // Next.js streams metadata after the body, so wait for the title before axe looks.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page: page as never })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
