@@ -431,3 +431,20 @@ admin view. Other users' records answer 404.
 - Audit: `prep_events` records action, entity and field names, never content.
 - Staging activation: run the bot's `configure-menu` step again so `/prep` appears in the menu;
   Mini App buttons need `PUBLIC_WEB_URL` on HTTPS and the Mini App domain set in BotFather.
+
+## Career documents
+
+- API: `/v1/me/documents` (resumes and cover letters, immutable versions, job comparison,
+  PDF/DOCX export, submitted version per application). Tables from migration
+  `0014_career_documents`; owned by one user, removed on account deletion, included in the
+  account export.
+- Builders are deterministic rules (`documents/builder.py`, `documents-rules-1`), not AI. Every
+  generated line carries its profile source; user edits and new lines are labelled; new figures,
+  skills not in the profile and unfilled placeholders are flagged before export.
+- The job comparison reuses the career-fit and matching functions unchanged.
+- Export uses only the standard library (no paid service). PDF uses the built-in Helvetica font,
+  so characters outside Latin-1 print as "?"; DOCX keeps them.
+- Telegram: `/documents` sends counts only, plus a Mini App button (`start=documents`,
+  `doc_<id>`). Document content is never sent through Telegram.
+- Audit: `document_events` records action, entity and export format, never content.
+- Staging activation: run `configure-menu` again so `/documents` appears in the menu.

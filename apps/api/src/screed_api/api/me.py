@@ -26,6 +26,7 @@ from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, Settings
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
 from screed_api.candidate import records
+from screed_api.documents import service as documents_service
 from screed_api.models import (
     Application,
     ApplicationEvent,
@@ -371,6 +372,7 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
         "applications": _export_applications(db, user_id),
         "candidate_profile": _export_candidate(db, user_id),
         "interview_preparation": _export_prep(db, user_id),
+        "career_documents": documents_service.export_rows(db, user_id),
     }
 
 

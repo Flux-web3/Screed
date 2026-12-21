@@ -28,6 +28,12 @@ from screed_api.models.candidate import (
     ResumeExtraction,
 )
 from screed_api.models.company import Company
+from screed_api.models.documents import (
+    ApplicationDocument,
+    CareerDocument,
+    DocumentEvent,
+    DocumentVersion,
+)
 from screed_api.models.job import Job, JobDuplicateCandidate, JobSource
 from screed_api.models.notification import (
     Notification,
@@ -86,6 +92,10 @@ __all__ = [
     "PracticeSession",
     "PreferenceProfile",
     "PrepEvent",
+    "ApplicationDocument",
+    "CareerDocument",
+    "DocumentEvent",
+    "DocumentVersion",
     "PrepPlan",
     "PrepQuestion",
     "PrepTask",

@@ -23,6 +23,10 @@ from screed_api.observability import response_stats
 
 API_ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_TABLES = (
+    "application_documents",
+    "document_versions",
+    "career_documents",
+    "document_events",
     "practice_responses",
     "practice_sessions",
     "prep_questions",

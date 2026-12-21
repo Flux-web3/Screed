@@ -69,6 +69,10 @@ export function routeForStartParam(param: string | null | undefined): string {
     const id = param.slice(5);
     return UUID.test(id) ? `/prep/${id.toLowerCase()}` : "/prep";
   }
+  if (param.startsWith("doc_")) {
+    const id = param.slice(4);
+    return UUID.test(id) ? `/documents/${id.toLowerCase()}` : "/documents";
+  }
   if (param.startsWith("job_")) {
     const id = param.slice(4);
     return UUID.test(id) ? `/jobs/${id.toLowerCase()}` : "/dashboard";
@@ -84,6 +88,7 @@ export function routeForStartParam(param: string | null | undefined): string {
     insights: "/profile/insights",
     prep: "/prep",
     practice: "/prep/practice",
+    documents: "/documents",
     alerts: "/notifications",
     preferences: "/preferences",
     telegram: "/telegram",

@@ -634,3 +634,80 @@ test("interview preparation against the real API: plan, STAR answer, practice, i
   expect((await other.goto(planUrl))?.status()).toBe(404);
   await other.close();
 });
+
+test("career documents against the real API: build, edit, version, download, submit, isolation", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "docs", "/jobs");
+  const experience = await proxy(page, "me/profile/experience", {
+    method: "POST",
+    body: {
+      title: "Software Engineer",
+      company: "Example Ltd",
+      achievements: ["Built the billing API"],
+    },
+  });
+  expect(experience.status).toBe(201);
+  await page.locator(".job-list > li").first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  const appId = page.url().split("/").pop() as string;
+
+  await page.getByRole("button", { name: "Create tailored resume" }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
+  const docId = page.url().split("/").pop() as string;
+  const doc = (await proxy(page, `me/documents/${docId}`)).body;
+  expect(doc.application_id).toBe(appId);
+  const lines = doc.current.content.sections
+    .flatMap((s: { entries: { lines: { text: string; source: unknown }[] }[] }) => s.entries)
+    .flatMap((e: { lines: { text: string; source: unknown }[] }) => e.lines);
+  const built = lines.find((l: { text: string }) => l.text === "Built the billing API");
+  expect(built?.source).toBeTruthy();
+
+  // Edit in the browser: a new version; the first stays as it was.
+  await page
+    .getByRole("textbox", { name: /Experience, .*line 1/ })
+    .first()
+    .fill("Built and ran the billing API");
+  await page.getByRole("button", { name: "Save as new version" }).click();
+  await expect(page.getByRole("status")).toContainText("Saved as a new version.");
+  const after = (await proxy(page, `me/documents/${docId}`)).body;
+  expect(after.versions).toHaveLength(2);
+
+  // Downloads are real files with no private notes.
+  const pdf = await page.request.get(
+    `/api/proxy/me/documents/${docId}/versions/${after.current.id}/export?format=pdf`,
+  );
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  const docx = await page.request.get(
+    `/api/proxy/me/documents/${docId}/versions/${after.current.id}/export?format=docx`,
+  );
+  expect(docx.status()).toBe(200);
+  expect((await docx.body()).subarray(0, 2).toString()).toBe("PK");
+
+  // Record the submitted version against the application.
+  const selected = await proxy(page, `me/documents/applications/${appId}/resume`, {
+    method: "PUT",
+    body: { version_id: after.current.id },
+  });
+  expect(selected.status).toBe(200);
+  expect((await proxy(page, `me/documents/${docId}`, { method: "DELETE" })).status).toBe(409);
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.career_documents.documents).toHaveLength(1);
+
+  // Another user cannot see or download any of it.
+  const other = await browser.newPage();
+  await newAccount(other, "docs-other", "/documents");
+  expect((await proxy(other, `me/documents/${docId}`)).status).toBe(404);
+  const stolen = await other.request.get(
+    `/api/proxy/me/documents/${docId}/versions/${after.current.id}/export?format=pdf`,
+  );
+  expect(stolen.status()).toBe(404);
+  expect((await proxy(other, `me/documents/applications/${appId}`)).status).toBe(404);
+  await other.close();
+});

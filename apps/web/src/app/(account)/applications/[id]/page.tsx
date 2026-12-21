@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { ApplicationDocuments } from "@/components/ApplicationDocuments";
 import { ApplicationDetailView } from "@/components/ApplicationDetailView";
 import { ApplicationMaterials } from "@/components/ApplicationMaterials";
 import { ApplicationPrep } from "@/components/ApplicationPrep";
@@ -20,14 +21,23 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
     throw error;
   });
   if (!app) notFound();
-  const [resumes, plans] = await Promise.all([
+  const [resumes, plans, documents, allDocuments, selection] = await Promise.all([
     me.resumes().catch(() => []),
     me.prepPlansFor(id).catch(() => []),
+    me.documents(id).catch(() => []),
+    me.documents().catch(() => []),
+    me.applicationDocuments(id).catch(() => []),
   ]);
   return (
     <div className="stack">
       <ApplicationDetailView app={app} />
       <ApplicationPrep app={app} plans={plans} />
+      <ApplicationDocuments
+        app={app}
+        documents={documents}
+        allDocuments={allDocuments}
+        selection={selection}
+      />
       <ApplicationMaterials app={app} resumes={resumes} />
     </div>
   );

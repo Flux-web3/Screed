@@ -70,6 +70,7 @@ HELP = (
     "/workspace — open the application workspace\n"
     "/profile — profile completeness and resume import\n"
     "/prep — interview preparation plans\n"
+    "/documents — resumes and cover letters (opens the app)\n"
     "/unlink — disconnect this Telegram account"
 )
 
@@ -743,6 +744,29 @@ def _cmd_prep(ctx: _Ctx, _: str) -> None:
     ctx.say("\n".join(lines), {"inline_keyboard": rows} if rows else None)
 
 
+def _cmd_documents(ctx: _Ctx, _: str) -> None:
+    """Counts and a Mini App link only. Document titles, text and files never
+    go through Telegram: editing and downloads stay in the signed-in app."""
+    from screed_api.documents import service as documents
+
+    assert ctx.user is not None
+    rows = documents.list_documents(ctx.session, ctx.user.id)
+    resumes = sum(1 for d in rows if d.kind == "resume")
+    letters = len(rows) - resumes
+    button = _miniapp_button(ctx.settings, "documents", "Open documents")
+    if not rows:
+        text = (
+            "No documents yet. Open an application in SCREED and create a tailored"
+            " <b>resume</b> or <b>cover letter</b> from your profile."
+        )
+    else:
+        text = (
+            f"You have {resumes} resume(s) and {letters} cover letter(s) in SCREED."
+            " Open the app to edit or download them; they are never sent in chat."
+        )
+    ctx.say(text, {"inline_keyboard": [[button]]} if button else None)
+
+
 #: Shown in Telegram's command menu (``screed-telegram configure-menu``).
 MENU_COMMANDS = (
     ("recommendations", "Latest job matches"),
@@ -758,6 +782,7 @@ MENU_COMMANDS = (
     ("workspace", "Open the application workspace"),
     ("profile", "Profile completeness and resume import"),
     ("prep", "Interview preparation"),
+    ("documents", "Resumes and cover letters"),
     ("help", "All commands"),
 )
 
@@ -783,6 +808,7 @@ COMMANDS = {
     "/workspace": _cmd_workspace,
     "/profile": _cmd_profile,
     "/prep": _cmd_prep,
+    "/documents": _cmd_documents,
     "/unlink": _cmd_unlink,
 }
 
