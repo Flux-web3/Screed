@@ -297,6 +297,9 @@ Recommended in Batch 10, pending the owner (gate G5). The free plan cannot run t
 ### D-066 — Host the API and website on Vercel; Render removed
 Accepted by the owner on 2026-12-22. The owner's single free Render workspace was suspended after another project used its 5 GB monthly bandwidth, and Render refuses a second workspace without a card; Koyeb's pricing page lists no free plan. Both apps now run as Vercel Hobby projects in `fra1`: the API as one Python function (`apps/api/index.py`), the website as Next.js. Git never deploys production; the gated workflow uploads the exact commit with a pinned Vercel CLI and labels it with `SCREED_RELEASE_COMMIT`. Trade-offs: Hobby is non-commercial (Pro needed once SCREED earns money), and the API has no always-on process (none was needed; the worker stays on GitHub Actions). `render.yaml` was deleted; older documents that describe Render are historical.
 
+### D-067 — Telegram is the identity foundation; the website is a companion
+The bot and the Mini App create or find the account from the verified Telegram user id (`ensure_account`). The website signs in with a bot-approved, single-use, 5-minute request (confirm word, approver-bound, hashes only). Email registration stays open as a secondary path and still links Telegram before the account area is used. A Telegram-only account with no data is released when its identity is linked to another account; one with data is never merged silently. See docs/TELEGRAM_FIRST.md.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

@@ -40,6 +40,7 @@ from screed_api.models.notification import (
     NotificationChannel,
     NotificationTransition,
     TelegramLinkChallenge,
+    TelegramLoginRequest,
     TelegramUpdate,
     UserNotificationSettings,
 )
@@ -111,6 +112,7 @@ __all__ = [
     "SourceRunRejection",
     "TaskRun",
     "TelegramLinkChallenge",
+    "TelegramLoginRequest",
     "TelegramUpdate",
     "User",
     "UserCredential",

@@ -6,6 +6,7 @@ test.beforeEach(() => mock("reset"));
 
 test("register, sign in, sign out", async ({ page, context }) => {
   await page.goto("/register");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill("new@example.com");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill("something else entirely");
@@ -15,6 +16,7 @@ test("register, sign in, sign out", async ({ page, context }) => {
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("status")).toContainText("check your inbox");
   await page.getByRole("link", { name: "Continue to sign in" }).click();
+  await page.locator("details.auth__alt > summary").click();
 
   await page.getByLabel("Email").fill("new@example.com");
   await page.getByLabel("Password").fill("wrong password!");
@@ -43,7 +45,7 @@ test("register, sign in, sign out", async ({ page, context }) => {
   );
 
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
 });
 
@@ -282,7 +284,7 @@ test("account export and deletion with password confirmation", async ({ page }) 
   await dialog.getByLabel("Password").fill(PASSWORD);
   await dialog.getByRole("button", { name: /Delete/ }).click();
   await expect(page).toHaveURL(/\/$|\/\?deleted/);
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });
 
 test("expired link: clear message, replacement link, then linking returns to the intended page", async ({
@@ -327,7 +329,7 @@ test("without bot configuration, unlinked users are held at an explained gate", 
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
   await expectAccessible(page);
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });
 
 test("without bot configuration, already-linked users keep full access", async ({ page }) => {

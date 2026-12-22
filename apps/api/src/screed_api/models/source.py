@@ -62,8 +62,12 @@ class Source(Base):
     source_key: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(180), nullable=False)
     base_url: Mapped[str | None] = mapped_column(String(2048))
-    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
-    rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    rate_limit_per_minute: Mapped[int] = mapped_column(
+        Integer, default=30, server_default=text("30"), nullable=False
+    )
     # Build 2: authorization, policy and health. Unknown sources default to
     # "live" + "pending_review" so nothing is runnable without an explicit review.
     source_kind: Mapped[str] = mapped_column(
@@ -94,9 +98,7 @@ class Source(Base):
     # Batch 6: operator kill switch audit (why and when enabled/disabled).
     disabled_reason: Mapped[str | None] = mapped_column(Text)
     enabled_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -142,14 +144,22 @@ class SourceRun(Base):
     source_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="RESTRICT"), nullable=False
     )
-    status: Mapped[str] = mapped_column(String(20), default="running", server_default=text("'running'"), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="running", server_default=text("'running'"), nullable=False
+    )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fetched_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    accepted_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    rejected_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    fetched_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    accepted_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    rejected_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     error_summary: Mapped[str | None] = mapped_column(Text)
     # Build 2 run telemetry.
     trigger: Mapped[str] = mapped_column(
@@ -158,15 +168,33 @@ class SourceRun(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(String(64))
     last_cursor: Mapped[str | None] = mapped_column(Text)
-    inserted_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    updated_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    unchanged_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    merged_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    duplicate_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    pages_fetched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    rate_limit_wait_ms: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    missing_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    inserted_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    updated_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    unchanged_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    merged_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    duplicate_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    pages_fetched: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    rate_limit_wait_ms: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    missing_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
 
 
 class SourceRunRejection(Base):

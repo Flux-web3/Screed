@@ -40,7 +40,10 @@ class ScheduledTask(Base):
     )
 
     id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     task_key: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
     task_type: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -84,12 +87,17 @@ class TaskRun(Base):
     )
 
     id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     task_key: Mapped[str] = mapped_column(String(120), nullable=False)
     task_type: Mapped[str] = mapped_column(String(40), nullable=False)
     worker_id: Mapped[str] = mapped_column(String(120), nullable=False)
-    attempt: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"), nullable=False)
+    attempt: Mapped[int] = mapped_column(
+        Integer, default=1, server_default=text("1"), nullable=False
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

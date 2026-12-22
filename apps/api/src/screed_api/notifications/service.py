@@ -411,12 +411,17 @@ def consume_link(
         challenge.status, challenge.resolved_at = "refused", now
         audit(session, "telegram_link_refused", user_id, now, reason="account_inactive")
         return LinkOutcome(False, "account_inactive")
-    owner = user_for_telegram(session, telegram_user_id)
-    if owner is not None and owner.id != user_id:
-        return refuse("linked_elsewhere")
+    # Refuse before releasing anything: a refused link must change no account.
     existing = telegram_identity(session, user_id)
     if existing is not None and existing.provider_subject != str(telegram_user_id):
         return refuse("account_has_other")
+    owner = user_for_telegram(session, telegram_user_id)
+    if owner is not None and owner.id != user_id:
+        from screed_api.telegram.identity import is_disposable, release_disposable
+
+        if not is_disposable(session, owner.id):
+            return refuse("linked_elsewhere")
+        release_disposable(session, owner.id, now, to=user_id)
     try:
         identity = link_identity(
             session,

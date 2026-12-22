@@ -10,7 +10,7 @@ export function SiteFooter() {
               <Link href="/jobs">Find jobs</Link>
             </li>
             <li>
-              <Link href="/register">Create account</Link>
+              <Link href="/login">Sign in with Telegram</Link>
             </li>
             <li>
               <Link href="/miniapp">Telegram Mini App</Link>

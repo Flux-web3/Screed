@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { MiniAppTabBar } from "@/components/MiniAppTabBar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { TelegramBridge } from "@/components/TelegramBridge";
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: { default: "SCREED — job discovery", template: "%s · SCREED" },
   description:
-    "Search verified job listings, get matches explained against your preferences, and receive alerts on Telegram.",
+    "SCREED is a Telegram-first job discovery and career platform: search verified jobs, get matches explained, and manage applications in Telegram.",
   applicationName: "SCREED",
   openGraph: { siteName: "SCREED", type: "website" },
 };
@@ -38,6 +39,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <div className="container">{children}</div>
         </main>
         <SiteFooter />
+        {signedIn ? <MiniAppTabBar /> : null}
       </body>
     </html>
   );

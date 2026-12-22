@@ -3,38 +3,35 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const TABS = [
-  { href: "/dashboard", label: "Recommendations" },
-  { href: "/saved", label: "Saved jobs" },
-  { href: "/applications", label: "Applications" },
-  { href: "/prep", label: "Interview prep" },
-  { href: "/documents", label: "Documents" },
-  { href: "/profile", label: "Profile" },
-  { href: "/searches", label: "Saved searches" },
-  { href: "/preferences", label: "Preferences" },
-  { href: "/notifications", label: "Alerts" },
-  { href: "/telegram", label: "Telegram" },
-  { href: "/account", label: "Account" },
-];
+import { ACCOUNT_GROUPS } from "@/lib/account-nav";
+
+function current(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined;
+}
 
 export function AccountTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Your account">
-      <ul className="tabs">
-        {TABS.map((tab) => (
-          <li key={tab.href}>
-            <Link
-              href={tab.href}
-              aria-current={
-                pathname === tab.href || pathname.startsWith(`${tab.href}/`) ? "page" : undefined
-              }
-            >
-              {tab.label}
-            </Link>
-          </li>
+    <nav aria-label="Your account" className="account-nav">
+      <div className="account-nav__groups">
+        {ACCOUNT_GROUPS.map((group) => (
+          <div
+            key={group.label}
+            className="account-nav__group"
+            role="group"
+            aria-label={group.label}
+          >
+            <span className="account-nav__label" aria-hidden="true">
+              {group.label}
+            </span>
+            {group.items.map((item) => (
+              <Link key={item.href} href={item.href} aria-current={current(pathname, item.href)}>
+                {item.label}
+              </Link>
+            ))}
+          </div>
         ))}
-      </ul>
+      </div>
     </nav>
   );
 }

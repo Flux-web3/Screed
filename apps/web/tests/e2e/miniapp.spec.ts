@@ -63,18 +63,13 @@ test("linked Telegram user is signed in and routed by the start parameter @mobil
   expect(background).toBe("#17212b");
 });
 
-test("unlinked Telegram user sees how to link, and nothing is signed in", async ({
+test("if the API cannot set up the Telegram account, nothing is signed in", async ({
   page,
   context,
 }) => {
   await openInTelegram(page, "auth_date=1766134800&signed=unlinked&hash=" + "b".repeat(64));
-  await expect(
-    page.getByText("Your Telegram account is not linked to a SCREED account yet."),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in" }).last()).toHaveAttribute(
-    "href",
-    "/login?next=/telegram",
-  );
+  await expect(page.getByText(/could not set up your account from Telegram/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /register|create account/i })).toHaveCount(0);
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   await expectAccessible(page);
 });
@@ -115,4 +110,24 @@ test("the normal website loads no Telegram code", async ({ page }) => {
   await page.goto("/jobs");
   await page.goto("/");
   expect(telegram).toEqual([]);
+});
+
+test("Mini App shell: tab bar and the More hub @mobile", async ({ page }) => {
+  const raw =
+    "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" +
+    "a".repeat(64);
+  await openInTelegram(page, raw, "home");
+  await page.waitForURL("**/dashboard");
+  const tabs = page.getByRole("navigation", { name: "SCREED" });
+  await expect(tabs).toBeVisible();
+  await expect(page.locator(".site-header")).toBeHidden();
+  await tabs.getByRole("link", { name: "More" }).click();
+  await page.waitForURL("**/more");
+  for (const area of ["Discover", "Career", "Settings"]) {
+    await expect(page.getByRole("heading", { name: area })).toBeVisible();
+  }
+  await expect(tabs.getByRole("link", { name: "More" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: /Interview prep/ }).click();
+  await page.waitForURL("**/prep");
+  await expectAccessible(page);
 });

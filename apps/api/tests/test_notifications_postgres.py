@@ -39,6 +39,7 @@ from screed_api.models import (
     SecurityAuditEvent,
     TelegramLinkChallenge,
     TelegramUpdate,
+    User,
     UserIdentity,
 )
 from screed_api.notifications import delivery
@@ -308,7 +309,7 @@ def test_one_telegram_account_cannot_link_two_users_and_attempts_are_limited(
     code = env.link_code(bob)
     for _ in range(3):
         env.message(f"/start {code}", tg=77)
-        assert "different SCREED account" in env.telegram.texts(77)[-1]
+        assert "its own SCREED account" in env.telegram.texts(77)[-1]
     env.message(f"/start {code}", tg=77)
     assert "already used or replaced" in env.telegram.texts(77)[-1]  # refused after 3 failures
     with env.factory() as session:
@@ -365,9 +366,11 @@ def test_unlink_keeps_account_and_data_and_cancels_queued_alerts(env: NotifyEnv)
     assert len(env.client.get("/v1/me/notifications", headers=headers).json()["items"]) == 6
     with env.factory() as session:
         assert session.scalar(select(NotificationChannel.status)) == "revoked"
-    # The bot no longer recognises the Telegram account; it can link again.
+    # Telegram-first: messaging the bot again starts a fresh, empty Telegram
+    # account; the original account and its data are untouched, and relinking
+    # moves the Telegram identity back (the empty account is released).
     env.message("/settings")
-    assert "not linked" in env.telegram.texts(1001)[-1]
+    assert "Account" in env.telegram.texts(1001)[-1]
     env.link(headers)
     with env.factory() as session:
         assert (
@@ -425,15 +428,23 @@ def test_unknown_update_types_and_bot_senders_are_ignored(env: NotifyEnv) -> Non
 # --- bot --------------------------------------------------------------------------------------
 
 
-def test_bot_for_unlinked_users(env: NotifyEnv) -> None:
+def test_bot_creates_a_telegram_first_account(env: NotifyEnv) -> None:
     env.message("/start")
-    assert "Welcome to SCREED" in env.telegram.texts()[-1]
+    assert "Your account is ready" in env.telegram.texts()[-1]
+    with env.factory() as session:
+        identities = session.scalars(select(UserIdentity)).all()
+        assert [(i.provider, i.provider_subject) for i in identities] == [("telegram", "1001")]
+        assert session.scalar(select(NotificationChannel.address)) == "1001"
+    env.message("/start")
+    assert "Welcome back" in env.telegram.texts()[-1]
+    with env.factory() as session:
+        assert len(session.scalars(select(User)).all()) == 1  # no duplicate account
     env.message("/help")
     assert "/recommendations" in env.telegram.texts()[-1]
     env.message("/recommendations")
-    assert "not linked" in env.telegram.texts()[-1]
+    assert "No current recommendations" in env.telegram.texts()[-1]
     env.callback("save:00000000-0000-0000-0000-000000000001")
-    assert env.telegram.answers[-1][1] == "Link your SCREED account first."
+    assert env.telegram.answers[-1][1] == "This job is no longer available."
 
 
 def test_bot_settings_commands_are_validated_server_side(env: NotifyEnv) -> None:
@@ -1422,3 +1433,49 @@ def test_export_includes_alert_settings_channels_and_history(env: NotifyEnv) -> 
     text = str(export)
     for internal in ("lease_owner", "provider_message_id", "last_error", "episode_key"):
         assert internal not in text
+
+
+def test_bot_discovery_works_inside_telegram(env: NotifyEnv) -> None:
+    """Search, results with actions, and the menu work in the chat itself;
+    links into the Mini App are offered alongside, not instead."""
+    env.message("/start")
+    start_markup = str(env.telegram.sent[-1]["reply_markup"])
+    assert "web_app" in start_markup and "/miniapp?start=home" in start_markup
+    assert "menu:jobs" in start_markup and "menu:saved" in start_markup
+
+    env.message("/menu")
+    assert "menu:applications" in str(env.telegram.sent[-1]["reply_markup"])
+
+    env.message("/jobs")
+    assert "Type what you are looking for" in env.telegram.texts()[-1]
+
+    env.message("/jobs data analyst")
+    reply = env.telegram.texts()[-1]
+    assert "Data Analyst" in reply and "Senior Backend Engineer" not in reply
+    assert "job:" in str(env.telegram.sent[-1]["reply_markup"])  # numbered result buttons
+
+    env.message("/search designer")
+    assert "Product Designer" in env.telegram.texts()[-1]
+
+    env.message("backend engineer")  # plain text is a search
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+
+    env.message("zzqx nonexistent role")
+    assert "No open jobs match" in env.telegram.texts()[-1]
+
+    env.message("backend engineer")
+    first = env.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    env.callback(first)  # job details in the chat
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+    save = next(
+        b["callback_data"]
+        for row in env.telegram.sent[-1]["reply_markup"]["inline_keyboard"]
+        for b in row
+        if b.get("callback_data", "").startswith("save:")
+    )
+    env.callback(save)
+    env.message("/saved")
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+
+    env.callback("menu:jobs")
+    assert "Type what you are looking for" in env.telegram.texts()[-1]

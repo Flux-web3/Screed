@@ -8,8 +8,12 @@ already has an account; login failures are always the same 401.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import Response
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 
 from screed_api.api.account_schemas import (
     Accepted,
@@ -34,7 +38,9 @@ from screed_api.api.deps import (
     throttle,
 )
 from screed_api.auth import service
+from screed_api.auth.errors import TelegramNotConfigured
 from screed_api.auth.mailer import Mailer, delivery_mode, dispatch
+from screed_api.telegram import identity
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -129,10 +135,10 @@ def login(body: LoginRequest, db: DbDep, settings: SettingsDep, now: NowDep) -> 
     "/telegram/miniapp",
     response_model=SessionToken,
     dependencies=[AuthThrottle, Depends(miniapp_throttle)],
-    summary="Exchange signed Telegram Mini App init data for a session (linked accounts only)",
+    summary="Exchange signed Telegram Mini App init data for a session",
     responses={
         401: {"description": "Init data invalid, tampered or expired"},
-        403: {"description": "Telegram not linked to an account, or the account is disabled"},
+        403: {"description": "The account is disabled"},
         503: {"description": "Telegram is not configured on this server"},
     },
 )
@@ -150,6 +156,73 @@ def telegram_miniapp_login(
         session_id=issued.session.id,
         expires_at=issued.session.expires_at,
     )
+
+
+class TelegramLoginStart(BaseModel):
+    deep_link: str
+    poll_token: str
+    confirm_word: str
+    expires_at: datetime
+
+
+class TelegramLoginPoll(BaseModel):
+    poll_token: str = Field(min_length=1, max_length=128)
+
+
+class TelegramLoginPending(BaseModel):
+    status: Literal["pending"] = "pending"
+
+
+@router.post(
+    "/telegram/login",
+    response_model=TelegramLoginStart,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[AuthThrottle],
+    summary="Start a website sign-in that the user approves in the Telegram bot",
+    responses={503: {"description": "Telegram is not configured on this server"}},
+)
+def telegram_login_start(db: DbDep, settings: SettingsDep, now: NowDep) -> TelegramLoginStart:
+    bot = identity.bot_username(settings)
+    if bot is None or not settings.telegram_enabled:
+        raise TelegramNotConfigured()
+    request = identity.create_login_request(db, now=now)
+    commit(db, settings)
+    return TelegramLoginStart(
+        deep_link=f"https://t.me/{bot}?start={request.code}",
+        poll_token=request.poll_token,
+        confirm_word=request.confirm_word,
+        expires_at=request.expires_at,
+    )
+
+
+@router.post(
+    "/telegram/login/poll",
+    response_model=SessionToken,
+    responses={
+        202: {"model": TelegramLoginPending, "description": "Not approved yet"},
+        403: {"description": "Refused in Telegram, or the account is disabled"},
+        410: {"description": "Expired or already used"},
+    },
+    summary="Exchange an approved Telegram sign-in for a session",
+)
+def telegram_login_poll(
+    body: TelegramLoginPoll, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Any:
+    result = identity.poll_login(db, poll_token=body.poll_token, now=now)
+    if result.status == "pending":
+        return JSONResponse(status_code=202, content={"status": "pending"})
+    if result.status == "approved" and result.user_id is not None:
+        issued = service.issue_session(db, settings, result.user_id, now, "telegram-web")
+        commit(db, settings)
+        return SessionToken(
+            access_token=issued.token,
+            session_id=issued.session.id,
+            expires_at=issued.session.expires_at,
+        )
+    commit(db, settings)
+    if result.status == "refused":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-in was declined in Telegram.")
+    raise HTTPException(status.HTTP_410_GONE, "This sign-in request expired. Start again.")
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Revoke this session")

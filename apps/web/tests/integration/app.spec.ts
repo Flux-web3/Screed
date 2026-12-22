@@ -37,6 +37,7 @@ const alertText = (page: Page) =>
 
 async function register(page: Page, email: string) {
   await page.goto("/register");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
@@ -46,6 +47,7 @@ async function register(page: Page, email: string) {
 
 async function signIn(page: Page, email: string, next = "/dashboard") {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -136,6 +138,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await expect(statusText(page)).toContainText("no email was sent");
 
   await page.goto("/login");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("not the right password");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -143,6 +146,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
 
   // A new account has no Telegram: signing in lands on the onboarding screen.
   await page.goto("/login?next=%2Fdashboard");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -166,7 +170,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   expect((await proxy(page, "me")).status).toBe(401);
 });
@@ -183,7 +187,7 @@ test("search lists real API results, filters, paginates and opens details", asyn
 
   await page.goto("/jobs");
   await page.getByLabel("Keywords").fill("platform engineer");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=platform/);
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);
@@ -357,9 +361,10 @@ test("account export contains the account's data; deletion needs the password", 
   await expect(dialog.getByRole("alert")).toContainText("Password is incorrect");
   await dialog.getByLabel("Password").fill(PASSWORD);
   await dialog.getByRole("button", { name: /Delete/ }).click();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 
   await page.goto("/login");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -394,6 +399,7 @@ test("expired sessions and other users' data are refused", async ({ page, browse
 
 test("API validation errors are shown and the user can recover", async ({ page }) => {
   await page.goto("/register");
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill("not-an-email@");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
