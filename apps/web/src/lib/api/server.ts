@@ -41,6 +41,9 @@ import type {
   SavedJobPage,
   TelegramStatus,
   SavedSearchOut,
+  ApplicationDocument,
+  CareerDocument,
+  CareerDocumentDetail,
 } from "./types";
 import type { CareerFit, Completeness, FitCounts, SkillGaps } from "../profile";
 
@@ -214,6 +217,20 @@ export const me = {
       `/v1/me/prep/answers${planId ? `?plan_id=${encodeURIComponent(planId)}` : ""}`,
     ),
   starAnswer: (id: string) => authed<StarAnswer>(`/v1/me/prep/answers/${encodeURIComponent(id)}`),
+  documents: (applicationId?: string) =>
+    authed<CareerDocument[]>(
+      `/v1/me/documents${applicationId ? `?application_id=${encodeURIComponent(applicationId)}` : ""}`,
+    ),
+  document: (id: string) =>
+    authed<CareerDocumentDetail>(`/v1/me/documents/${encodeURIComponent(id)}`),
+  documentVersion: (id: string, versionId: string) =>
+    authed<CareerDocumentDetail>(
+      `/v1/me/documents/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`,
+    ),
+  applicationDocuments: (applicationId: string) =>
+    authed<ApplicationDocument[]>(
+      `/v1/me/documents/applications/${encodeURIComponent(applicationId)}`,
+    ),
   practiceSessions: () => authed<PracticeSession[]>("/v1/me/prep/practice"),
   practiceSession: (id: string) =>
     authed<PracticeSessionDetail>(`/v1/me/prep/practice/${encodeURIComponent(id)}`),

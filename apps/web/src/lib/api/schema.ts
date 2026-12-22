@@ -915,6 +915,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your resumes and cover letters */
+        get: operations["list_documents_v1_me_documents_get"];
+        put?: never;
+        /** Create a resume or cover letter from your profile (or copy one) */
+        post: operations["create_document_v1_me_documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/applications/{application_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The document versions recorded as submitted with an application */
+        get: operations["application_documents_v1_me_documents_applications__application_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/applications/{application_id}/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record which version was submitted with an application */
+        put: operations["select_version_v1_me_documents_applications__application_id___kind__put"];
+        post?: never;
+        /** Clear the recorded version */
+        delete: operations["clear_selection_v1_me_documents_applications__application_id___kind__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A document with its latest version, checks and suggestions */
+        get: operations["get_document_v1_me_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete a document and all its versions */
+        delete: operations["delete_document_v1_me_documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename or archive */
+        patch: operations["update_document_v1_me_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the latest version covers the job's requirements */
+        get: operations["get_analysis_v1_me_documents__document_id__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild from your current profile as a new version */
+        post: operations["regenerate_v1_me_documents__document_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save your edits as a new version (earlier versions are kept) */
+        post: operations["save_version_v1_me_documents__document_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An earlier version, read-only */
+        get: operations["get_version_v1_me_documents__document_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions/{version_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a version as PDF or DOCX */
+        get: operations["export_version_v1_me_documents__document_id__versions__version_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/export": {
         parameters: {
             query?: never;
@@ -2187,6 +2344,43 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ApplicationDocumentIn */
+        ApplicationDocumentIn: {
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ApplicationDocumentOut */
+        ApplicationDocumentOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Profile Version */
+            profile_version: number;
+            /**
+             * Selected At
+             * Format: date-time
+             */
+            selected_at: string;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Version Number */
+            version_number: number;
+        };
         /** ApplicationOut */
         ApplicationOut: {
             /** Application Url */
@@ -2296,6 +2490,136 @@ export interface components {
             /** Status */
             status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
         };
+        /** CareerDocumentDetailOut */
+        CareerDocumentDetailOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Based On Id */
+            based_on_id: string | null;
+            /** Claims */
+            claims: components["schemas"]["DocClaim"][];
+            /** Company Name */
+            company_name: string | null;
+            comparison: components["schemas"]["DocComparison"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            current: components["schemas"]["DocVersionOut"];
+            /** Generator */
+            generator: string;
+            /** Generator Note */
+            generator_note: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Latest Version */
+            latest_version: number;
+            /**
+             * Latest Version Id
+             * Format: uuid
+             */
+            latest_version_id: string;
+            /** Profile Version Now */
+            profile_version_now: number;
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Suggestions */
+            suggestions: components["schemas"]["DocSuggestion"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Versions */
+            versions: components["schemas"]["DocVersionSummary"][];
+        };
+        /** CareerDocumentIn */
+        CareerDocumentIn: {
+            /** Application Id */
+            application_id?: string | null;
+            /** Based On Id */
+            based_on_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Kind
+             * @default resume
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Title */
+            title?: string | null;
+        };
+        /** CareerDocumentOut */
+        CareerDocumentOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Based On Id */
+            based_on_id: string | null;
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Latest Version */
+            latest_version: number;
+            /**
+             * Latest Version Id
+             * Format: uuid
+             */
+            latest_version_id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** CareerDocumentUpdate */
+        CareerDocumentUpdate: {
+            /** Status */
+            status?: ("active" | "archived") | null;
+            /** Title */
+            title?: string | null;
+        };
         /** CompanyPage */
         CompanyPage: {
             /** Items */
@@ -2387,6 +2711,297 @@ export interface components {
             edits?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** DocAnalysisOut */
+        DocAnalysisOut: {
+            /** Available */
+            available: boolean;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Experience To Strengthen */
+            experience_to_strengthen: {
+                [key: string]: unknown;
+            }[];
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Message */
+            message: string | null;
+            /** Note */
+            note: string;
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            }[];
+            /** Sections To Review */
+            sections_to_review: {
+                [key: string]: unknown;
+            }[];
+            /** Skills */
+            skills: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** DocClaim */
+        DocClaim: {
+            /** Kind */
+            kind: string;
+            /** Line Id */
+            line_id: string;
+            /** Message */
+            message: string;
+            /** Section */
+            section: string;
+        };
+        /** DocComparison */
+        DocComparison: {
+            /** Added */
+            added: {
+                [key: string]: unknown;
+            }[];
+            /** Edited */
+            edited: {
+                [key: string]: unknown;
+            }[];
+            /** Excluded */
+            excluded: {
+                [key: string]: unknown;
+            }[];
+            /** First Order */
+            first_order: string[];
+            /** Hidden Sections */
+            hidden_sections: string[];
+            /** Order */
+            order: string[];
+            /** Removed */
+            removed: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** DocContent */
+        DocContent: {
+            header: components["schemas"]["DocHeader"];
+            /** Kind */
+            kind: string;
+            /** Recipient */
+            recipient?: {
+                [key: string]: unknown;
+            } | null;
+            /** Sections */
+            sections: components["schemas"]["DocSection"][];
+        };
+        /** DocContentIn */
+        DocContentIn: {
+            header: components["schemas"]["DocHeaderIn"];
+            /** Sections */
+            sections: components["schemas"]["DocSectionIn"][];
+        };
+        /** DocEntry */
+        DocEntry: {
+            /** Heading */
+            heading?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["DocLine"][];
+            /** Meta */
+            meta?: string | null;
+            source?: components["schemas"]["DocSource"] | null;
+        };
+        /** DocEntryIn */
+        DocEntryIn: {
+            /** Heading */
+            heading?: string | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["DocLineIn"][];
+            /** Meta */
+            meta?: string | null;
+        };
+        /** DocHeader */
+        DocHeader: {
+            /** Headline */
+            headline?: string | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: string[];
+            /** Name */
+            name?: string | null;
+        };
+        /** DocHeaderIn */
+        DocHeaderIn: {
+            /** Headline */
+            headline?: string | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: string[];
+            /** Name */
+            name?: string | null;
+        };
+        /** DocLine */
+        DocLine: {
+            /** Id */
+            id: string;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Original */
+            original?: string | null;
+            /**
+             * Placeholder
+             * @default false
+             */
+            placeholder: boolean;
+            source?: components["schemas"]["DocSource"] | null;
+            /** Text */
+            text: string;
+        };
+        /** DocLineIn */
+        DocLineIn: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Text */
+            text: string;
+        };
+        /** DocSection */
+        DocSection: {
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["DocEntry"][];
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DocSectionIn */
+        DocSectionIn: {
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["DocEntryIn"][];
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DocSource */
+        DocSource: {
+            /** Field */
+            field?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Kind */
+            kind: string;
+        };
+        /** DocSuggestion */
+        DocSuggestion: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Ref */
+            ref: string | null;
+            /** Section */
+            section: string | null;
+            /** Source */
+            source: string;
+        };
+        /** DocVersionIn */
+        DocVersionIn: {
+            content: components["schemas"]["DocContentIn"];
+            /** Note */
+            note?: string | null;
+        };
+        /** DocVersionOut */
+        DocVersionOut: {
+            content: components["schemas"]["DocContent"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Number */
+            number: number;
+            /** Origin */
+            origin: string;
+            /** Profile Version */
+            profile_version: number;
+            /** Submitted */
+            submitted: boolean;
+        };
+        /** DocVersionSummary */
+        DocVersionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Number */
+            number: number;
+            /** Origin */
+            origin: string;
+            /** Profile Version */
+            profile_version: number;
+            /** Submitted */
+            submitted: boolean;
         };
         /** DuplicateDecision */
         DuplicateDecision: {
@@ -6286,6 +6901,459 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_v1_me_documents_get: {
+        parameters: {
+            query?: {
+                kind?: ("resume" | "cover_letter") | null;
+                application_id?: string | null;
+                include_archived?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_document_v1_me_documents_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CareerDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    application_documents_v1_me_documents_applications__application_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    select_version_v1_me_documents_applications__application_id___kind__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                kind: "resume" | "cover_letter";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_selection_v1_me_documents_applications__application_id___kind__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                kind: "resume" | "cover_letter";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_v1_me_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_document_v1_me_documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_document_v1_me_documents__document_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CareerDocumentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_v1_me_documents__document_id__analysis_get: {
+        parameters: {
+            query?: {
+                version_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocAnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_v1_me_documents__document_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_version_v1_me_documents__document_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_version_v1_me_documents__document_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_version_v1_me_documents__document_id__versions__version_id__export_get: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "docx";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/pdf": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
                 };
             };
             /** @description Validation Error */
