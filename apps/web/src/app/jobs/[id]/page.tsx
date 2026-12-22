@@ -137,7 +137,7 @@ export default async function JobPage({ params }: Props) {
         )}
       </div>
 
-      <div className="layout-sidebar" style={{ gridTemplateColumns: "1fr 320px" }}>
+      <div className="layout-sidebar layout-sidebar--end">
         <div className="stack">
           {job.description ? (
             <section aria-labelledby="desc">

@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { ACCOUNT_GROUPS } from "@/components/AccountTabs";
+import { ACCOUNT_GROUPS } from "@/lib/account-nav";
 import { requireAccount } from "@/lib/guard";
 
 export const metadata = { title: "More" };

@@ -111,3 +111,23 @@ test("the normal website loads no Telegram code", async ({ page }) => {
   await page.goto("/");
   expect(telegram).toEqual([]);
 });
+
+test("Mini App shell: tab bar and the More hub @mobile", async ({ page }) => {
+  const raw =
+    "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" +
+    "a".repeat(64);
+  await openInTelegram(page, raw, "home");
+  await page.waitForURL("**/dashboard");
+  const tabs = page.getByRole("navigation", { name: "SCREED" });
+  await expect(tabs).toBeVisible();
+  await expect(page.locator(".site-header")).toBeHidden();
+  await tabs.getByRole("link", { name: "More" }).click();
+  await page.waitForURL("**/more");
+  for (const area of ["Discover", "Career", "Settings"]) {
+    await expect(page.getByRole("heading", { name: area })).toBeVisible();
+  }
+  await expect(tabs.getByRole("link", { name: "More" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: /Interview prep/ }).click();
+  await page.waitForURL("**/prep");
+  await expectAccessible(page);
+});
