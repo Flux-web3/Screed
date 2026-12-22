@@ -241,3 +241,39 @@ def test_claims_flag_new_figures_and_unknown_skills_only() -> None:
     assert ("b", "figure") in found
     assert ("c", "skill") in found
     assert ("d", "skill") not in found
+
+
+def _pdf_text(text: str) -> str:
+    content = {"header": {"name": text}, "sections": []}
+    reader = PdfReader(io.BytesIO(render.render_pdf(content, "Resume")))
+    return reader.pages[0].extract_text()
+
+
+def test_pdf_keeps_latin1_and_cp1252_punctuation_exactly() -> None:
+    sample = "José Müller — “Senior” Engineer • €5k … Ærø"
+    assert sample in _pdf_text(sample)
+
+
+def test_pdf_transliterates_accented_names_instead_of_printing_question_marks() -> None:
+    text = _pdf_text("Łukasz Wałęsa, Dvořák, Şahin, Nguyễn, ﬁnance, 10 − 2, a\u00a0b")
+    assert "?" not in text
+    for expected in ("Lukasz Walesa", "Dvorák", "Sahin", "Nguyen", "finance", "10 - 2"):
+        assert expected in text, expected
+
+
+def test_pdf_falls_back_to_question_mark_only_for_scripts_without_latin_form() -> None:
+    assert render._encode("Иван 李") == b"???? ?"
+
+
+def test_wide_winansi_characters_wrap_within_the_line() -> None:
+    lines = render._wrap("—" * 200, 10, False, 200)
+    assert all(render._width(line, 10, False) <= 200 for line in lines)
+
+
+def test_docx_still_keeps_every_character() -> None:
+    import zipfile
+
+    name = "Łukasz Иван 李 Nguyễn"
+    docx = render.render_docx({"header": {"name": name}, "sections": []}, "Resume")
+    with zipfile.ZipFile(io.BytesIO(docx)) as z:
+        assert name in z.read("word/document.xml").decode()

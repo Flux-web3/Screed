@@ -127,13 +127,129 @@ _STYLE = {
 }
 
 
+#: Characters outside WinAnsi (cp1252) that have a faithful plain equivalent.
+#: Everything else is first decomposed (NFKD: "ő" -> "o" + accent, "ﬁ" -> "fi",
+#: full-width forms -> ASCII) and only then, if nothing remains, shown as "?".
+_FALLBACK = {
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2015": "\u2014",
+    "\u2212": "-",
+    "\u00a0": " ",
+    "\u2007": " ",
+    "\u2009": " ",
+    "\u200a": " ",
+    "\u202f": " ",
+    "\u200b": "",
+    "\u200c": "",
+    "\u200d": "",
+    "\ufeff": "",
+    "\u00ad": "",
+    "\u2032": "'",
+    "\u2033": '"',
+    "\u2035": "'",
+    "\u201b": "'",
+    "\u201f": '"',
+    "\u2043": "-",
+    "\u25cf": "\u2022",
+    "\u25aa": "\u2022",
+    "\u25e6": "\u2022",
+    "\u2192": "->",
+    "\u2190": "<-",
+    "\u2194": "<->",
+    "\u2264": "<=",
+    "\u2265": ">=",
+    "\u2248": "~",
+    "\u2260": "!=",
+    "\u2713": "v",
+    "\u2714": "v",
+    "\u0141": "L",
+    "\u0142": "l",
+    "\u0110": "D",
+    "\u0111": "d",
+    "\u0131": "i",
+    "\u0126": "H",
+    "\u0127": "h",
+    "\u0166": "T",
+    "\u0167": "t",
+    "\u014a": "N",
+    "\u014b": "n",
+}
+
+
+def _char(ch: str) -> bytes:
+    try:
+        return ch.encode("cp1252")
+    except UnicodeEncodeError:
+        pass
+    if ch in _FALLBACK:
+        return _FALLBACK[ch].encode("cp1252")
+    decomposed = unicodedata.normalize("NFKD", ch)
+    kept = bytearray()
+    for part in decomposed:
+        if unicodedata.combining(part):
+            continue
+        try:
+            kept += part.encode("cp1252")
+        except UnicodeEncodeError:
+            kept = bytearray()
+            break
+    return bytes(kept) if kept else b"?"
+
+
 def _encode(text: str) -> bytes:
-    return text.encode("cp1252", "replace")
+    """Text in the PDF fonts' WinAnsi encoding, transliterating what it lacks.
+
+    Characters the standard fonts can draw (all of Latin-1 plus the cp1252
+    punctuation, such as curly quotes, dashes, bullets and the euro sign) are
+    kept as they are; the rest get their closest plain form, so Polish, Czech,
+    Turkish or Vietnamese names lose only their accents, and "?" is left only
+    for scripts with no Latin form (DOCX keeps every character).
+    """
+    try:
+        return text.encode("cp1252")
+    except UnicodeEncodeError:
+        return b"".join(_char(ch) for ch in text)
+
+
+#: Widths (1/1000 em) of the wide WinAnsi characters above 126; others use the
+#: width of their base letter ("é" as "e"), or 556 when they have none.
+_WIDE = {
+    "\u2014": 1000,
+    "\u2026": 1000,
+    "\u2030": 1000,
+    "\u2122": 1000,
+    "\u00c6": 1000,
+    "\u0152": 1000,
+    "\u00e6": 889,
+    "\u0153": 944,
+    "\u00a9": 737,
+    "\u00ae": 737,
+    "\u2022": 350,
+    "\u2018": 222,
+    "\u2019": 222,
+    "\u201a": 222,
+    "\u201c": 333,
+    "\u201d": 333,
+    "\u201e": 333,
+    "\u00a0": 278,
+}
+
+
+def _byte_width(c: int, table: list[int]) -> int:
+    if 32 <= c <= 126:
+        return table[c - 32]
+    ch = bytes([c]).decode("cp1252", "replace")
+    if ch in _WIDE:
+        return _WIDE[ch]
+    base = unicodedata.normalize("NFKD", ch)[:1]
+    return table[ord(base) - 32] if base and 32 <= ord(base) <= 126 else 556
 
 
 def _width(text: bytes, size: float, bold: bool) -> float:
     table = _BOLD if bold else _HELV
-    return sum(table[c - 32] if 32 <= c <= 126 else 556 for c in text) * size / 1000
+    return sum(_byte_width(c, table) for c in text) * size / 1000
 
 
 def _wrap(text: str, size: float, bold: bool, width: float) -> list[bytes]:
