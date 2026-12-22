@@ -1,5 +1,5 @@
 # Scheduled worker (free): `screed-worker batch` from GitHub Actions instead of a
-# paid Render background worker (DEPLOYMENT.md "Worker options", option C).
+# paid always-on background worker (DEPLOYMENT.md "Worker options", option C).
 #
 # Off until the owner sets the repository variable SCREED_WORKER_ENABLED=true and
 # creates the GitHub environment "production-worker" (deployment branch: main
@@ -7,7 +7,7 @@
 #   secrets   WORKER_DATABASE_URL     Neon *pooled* URL for the restricted role
 #                                     screed_app (never neondb_owner; the batch
 #                                     refuses owner-level credentials)
-#             RATE_LIMIT_HASH_SECRET  same value as on the Render API service
+#             RATE_LIMIT_HASH_SECRET  same value as on the Vercel API project
 #             TELEGRAM_BOT_TOKEN      only once Telegram is activated
 #   variables SCREED_WEB_URL          https URL of the website (alert links)
 #

@@ -106,7 +106,7 @@ Pipeline stages are separate: match detection (Batch 3 matching) → eligibility
 - The website names the visitor to the API through an authenticated relay header when a second proxy sits between them (D-051).
 
 ### Hosting
-Render is the proposed initial hosting platform. The prepared Blueprint is `render.yaml`; nothing is deployed (`docs/DEPLOYMENT.md`):
+Hosting is Vercel (D-066): the API as one Python function (`apps/api/vercel.json`, `index.py`) and the website as Next.js, both in Frankfurt; nothing is deployed yet (`docs/PRODUCTION_LAUNCH.md`). The notes below predate the move:
 - API and website as two free web services. The website calls the API's public https URL on the free plan, because free services cannot receive private-network traffic.
 - A separate background worker. Not in the Blueprint, because Render workers are paid; the hosting option is an owner decision.
 - Shared external PostgreSQL database (Neon).

@@ -6,7 +6,7 @@ instances. ``TokenBucketLimiter`` below is the per-process fallback
 (``RATE_LIMIT_BACKEND=memory``) for local single-instance development.
 Client IPs are taken from ``X-Forwarded-For`` only when
 ``API_TRUST_PROXY_HEADERS`` is set (i.e. behind exactly one trusted proxy such
-as Render). The *rightmost* entry is used: it is the address the trusted proxy
+as Vercel). The *rightmost* entry is used: it is the address the trusted proxy
 saw, whereas earlier entries are supplied by the client and trivially spoofed.
 
 Batch 7: when the website's server calls the API through a public URL there is

@@ -1,5 +1,9 @@
 # Infrastructure readiness (R2)
 
+> **Hosting update (2026-12-22, D-066):** Render has been replaced by Vercel and
+> `render.yaml` removed. Render-specific steps below are historical; the current
+> procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
+
 Status: **assessment only.** No Neon or Render resource exists, nothing is deployed, no
 secret has been generated, and no backup has been taken on real infrastructure. Every
 statement about the repository below was checked against `main` at `4e16c63`; every

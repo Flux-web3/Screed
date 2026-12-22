@@ -206,3 +206,49 @@ def test_response_stats_reset_clears_every_count() -> None:
     snapshot = stats.snapshot()
     assert snapshot["requests"] == snapshot["server_errors"] == 0
     assert snapshot["requests_since_start"] == snapshot["server_errors_since_start"] == 0
+
+
+def _server_header_check(headers: dict[str, str]) -> dict:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health/live":
+            return httpx.Response(
+                200,
+                json={"status": "ok", "commit": COMMIT},
+                headers={"x-request-id": "abc12345", **headers},
+            )
+        return healthy(request)
+
+    report = verify(API, WEB, client=client(handler), wait=0)
+    (check,) = [c for c in report.checks if c["check"] == "api_no_server_header"]
+    return check
+
+
+def test_server_header_absent_passes() -> None:
+    assert _server_header_check({})["ok"]
+
+
+def test_server_header_accepts_only_the_vercel_platform_name() -> None:
+    for value in ("Vercel", "vercel", "VERCEL", " Vercel "):
+        assert _server_header_check({"Server": value})["ok"], value
+    assert _server_header_check({"sErVeR": "Vercel"})["ok"]
+
+
+def test_server_header_rejects_software_versions_and_unexpected_values() -> None:
+    for value in (
+        "uvicorn",
+        "Uvicorn/0.58.0",
+        "Python/3.12 aiohttp/3.9",
+        "Werkzeug/3.0 Python/3.12",
+        "Vercel uvicorn",
+        "vercel/1.0",
+        "nginx",
+        "",
+    ):
+        check = _server_header_check({"Server": value})
+        assert not check["ok"], value
+
+
+def test_x_powered_by_is_rejected_even_behind_vercel() -> None:
+    check = _server_header_check({"Server": "Vercel", "X-Powered-By": "FastAPI"})
+    assert not check["ok"]
+    assert not _server_header_check({"x-powered-by": "Next.js"})["ok"]

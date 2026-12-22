@@ -63,11 +63,11 @@ _COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 
 
 def deployed_commit() -> str | None:
-    """The commit this process runs, when the host says (Render sets
-    ``RENDER_GIT_COMMIT``; ``SCREED_RELEASE_COMMIT`` elsewhere). Lets a deploy
+    """The commit this process runs: ``SCREED_RELEASE_COMMIT``, which the gated
+    deploy workflow sets, else Vercel's ``VERCEL_GIT_COMMIT_SHA``. Lets a deploy
     confirm the new release is the one serving. The repository is public, so
     the commit id is not sensitive."""
-    value = os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("SCREED_RELEASE_COMMIT") or ""
+    value = os.environ.get("SCREED_RELEASE_COMMIT") or os.environ.get("VERCEL_GIT_COMMIT_SHA") or ""
     return value.lower() if _COMMIT.fullmatch(value) else None
 
 
