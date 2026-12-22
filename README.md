@@ -4,7 +4,7 @@ Automated job discovery with a searchable website, Telegram bot and Telegram Min
 
 SCREED collects vacancies from supported public and authorized sources, normalizes and deduplicates listings, lets candidates search and save opportunities, and delivers preference-based alerts through Telegram.
 
-> Repository status: Builds 0–1 and Batches 1–10 (API, ingestion, job intelligence and search, accounts and matching, notifications and Telegram bot, website and Mini App, live-source connectors, production hardening, recovery tooling, source-coverage readiness and the release candidate) are **merged to `main`** in merge commit [`4e16c63`](https://github.com/Flux-web3/Screed/commit/4e16c6320965cd1586f0d2356c6245ba42146015) (PR #14), with all required CI checks passing. **Nothing is deployed**: no Neon or Render infrastructure exists yet. No live job source is approved (`APPROVED_SOURCES` is empty) and production refuses synthetic fixture sources, so a production deployment would currently have **no real job catalogue**. No real Telegram bot, email delivery, worker hosting or billing is configured. Synthetic fixture jobs exist only in local development and tests, labelled as such. This repository is public by owner choice.
+> Repository status: Builds 0–1 and Batches 1–10 (API, ingestion, job intelligence and search, accounts and matching, notifications and Telegram bot, website and Mini App, live-source connectors, production hardening, recovery tooling, source-coverage readiness and the release candidate) are **merged to `main`** in merge commit [`4e16c63`](https://github.com/Flux-web3/Screed/commit/4e16c6320965cd1586f0d2356c6245ba42146015) (PR #14), with all required CI checks passing. **Nothing is deployed**: the hosting is being set up (Neon created; Vercel replaces Render, D-066). No live job source is approved (`APPROVED_SOURCES` is empty) and production refuses synthetic fixture sources, so a production deployment would currently have **no real job catalogue**. No real Telegram bot, email delivery, worker hosting or billing is configured. Synthetic fixture jobs exist only in local development and tests, labelled as such. This repository is public by owner choice.
 
 ## Product surfaces
 - Website: Full responsive job-search platform.
@@ -17,7 +17,7 @@ SCREED collects vacancies from supported public and authorized sources, normaliz
 - API: Python + FastAPI.
 - Ingestion and notifications: Separate Python worker.
 - Database: PostgreSQL, initially targeting Neon.
-- Hosting: Render is the proposed initial platform.
+- Hosting: Vercel (website and API, Frankfurt) and Neon PostgreSQL (D-066).
 - Search: PostgreSQL full-text search and indexed filters.
 - Automation: SCREED-owned application code and scheduled jobs; no n8n/Zapier dependency.
 
@@ -41,7 +41,7 @@ The production database plan must be selected from measured workload, capacity a
 - [Source integration policy](docs/SOURCES.md)
 - [Security requirements](docs/SECURITY.md)
 - [Operations and observability](docs/OPERATIONS.md)
-- [Deployment (Render + Neon, prepared, not applied)](docs/DEPLOYMENT.md)
+- [Deployment (historical Render notes; current steps in PRODUCTION_LAUNCH.md)](docs/DEPLOYMENT.md)
 - [Production launch procedure](docs/PRODUCTION_LAUNCH.md)
 - [Recovery](docs/RECOVERY.md)
 - [Infrastructure readiness (R2)](docs/INFRASTRUCTURE_READINESS.md)

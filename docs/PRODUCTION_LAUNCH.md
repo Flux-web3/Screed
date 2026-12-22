@@ -1,7 +1,7 @@
 # Production launch runbook (Batch 10 release candidate)
 
 Status: **release candidate, not deployed.** Nothing here has been run against
-Neon, Render, Telegram or a real domain. No production resource exists. Every
+Neon, Vercel, Telegram or a real domain. No production resource exists. Every
 step that creates a resource, spends money, changes production data, registers
 a webhook or enables a source is an **owner approval gate** (marked 🔒) and must
 not be done without the owner's explicit, written go-ahead.
@@ -35,120 +35,92 @@ release), [`LAUNCH_READINESS.md`](LAUNCH_READINESS.md) (item-by-item status),
 
 ## 1. Infrastructure prerequisites
 
+Hosting changed from Render to **Vercel** in December 2026 (D-066). The
+owner's only Render workspace was suspended by another project's bandwidth use,
+a second free workspace needs a card, and Koyeb no longer offers a free plan.
+
 | Need | Lowest-cost choice prepared | Who | Notes |
 |---|---|---|---|
-| PostgreSQL | Neon free project, one production branch | 🔒 owner account | Pooled URL for the API and worker, direct URL for migrations and backups. Free plan: compute sleeps when idle, 6 h of history. |
-| API host | Render free web service `screed-api` (`render.yaml`) | 🔒 owner account | Sleeps after ~15 min idle; first request waits for a cold start (up to about a minute). |
-| Website and Mini App host | Render free web service `screed-web` | 🔒 owner account | Same sleep behaviour. Health check is `/healthz`, which never calls the API, so it does not keep the API or Neon awake. |
-| Background worker | **None on the free plan** | 🔒 owner decision | See [section 5](#5-worker-deployment-procedure). Without a worker nothing ingests, no alerts are sent, no stuck task is reclaimed. |
-| Domain and HTTPS | Render's `*.onrender.com` names work; a custom domain is optional | 🔒 owner decision | The Telegram Mini App and webhook need https URLs; Render provides certificates. |
-| Telegram bot | Not created | 🔒 owner | Only needed when Telegram is launched. |
-| Email provider | None (`EMAIL_BACKEND=none`) | 🔒 owner decision | The product tells users email is unavailable. Password reset by email does not work until a provider is configured. |
-| Monitoring | GitHub Actions `Production monitor` workflow (free) | 🔒 owner enables | Off until `SCREED_MONITOR_ENABLED=true`. |
-| Deploy automation | GitHub Actions `Deploy to production (manual)` workflow (free) | 🔒 owner configures | Does nothing until the `production` environment, its secrets and variables exist. |
+| PostgreSQL | Neon free project `screed-production` (Frankfurt, PG 16), branch `production` | owner account (created) | Pooled `screed_app` URL for the API and worker, direct `screed_owner` URL for migrations and backups. |
+| API host | Vercel Hobby project **`screed-api`**, Root Directory `apps/api` (`apps/api/vercel.json`, `index.py`) | 🔒 owner account | One Python function in `fra1`. Starts per request (about 1–3 s when cold); there is no always-on process. Git never deploys it. |
+| Website and Mini App host | Vercel Hobby project **`screed`**, Root Directory `apps/web` (`apps/web/vercel.json`) | 🔒 owner account | Next.js in `fra1`. Pull requests get previews; `main` never deploys by itself. `/healthz` never calls the API. |
+| Background worker | GitHub Actions `worker.yml` (free, every 15 min, off until `SCREED_WORKER_ENABLED=true`) | 🔒 owner enables | Unchanged by the hosting move. |
+| Domain and HTTPS | `*.vercel.app` names work; a custom domain is optional | 🔒 owner decision | Vercel provides certificates. **Deployment Protection must be off for production** on both projects, or visitors and Telegram get a Vercel login page. |
+| Telegram bot | Created by the owner | owner | Webhook `https://<api>/v1/telegram/webhook`, registered only with approval. |
+| Email provider | None (`EMAIL_BACKEND=none`) | 🔒 owner decision | Unchanged. |
+| Monitoring | GitHub Actions `Production monitor` (free) | 🔒 owner enables | Off until `SCREED_MONITOR_ENABLED=true`. |
+| Deploy automation | GitHub Actions `Deploy to production (manual)` (free) | 🔒 owner configures | Deploys this exact commit with the Vercel CLI. |
 
-**Render free plan: what it means for reliability.** It is suitable for a soft
-launch with low traffic and no promised alert timeliness. It is **not**
-suitable for:
-- a background worker: none is available on the free plan;
-- reliable Telegram webhooks: a cold start can exceed Telegram's patience. Telegram retries, and duplicate updates are dropped, so the effect is delay, not loss;
-- an SLA. Free instance hours are capped per workspace, so both services must be allowed to sleep.
-
-Each of these limits is lifted by a paid instance, which is an owner decision
-(about US$7 a month per always-on service at the time of writing; check
-Render's pricing page).
+**Vercel Hobby: what it means.** It is free and suitable for a soft launch,
+with three limits:
+- **Non-commercial use only.** Once SCREED earns money, the projects need Vercel Pro (about US$20 a month per member at the time of writing) or another host.
+- No long-running process: the API is a function with a 60 s limit per request. Nothing in the API runs in the background; the worker is the scheduled GitHub workflow.
+- Usage caps (function invocations, CPU time, bandwidth) per month; check the Vercel usage page after launch.
 
 ## 2. Required environment variables
 
-Names only. Values go into Render's environment settings or GitHub environment
-secrets, never into the repository. `.env.example` documents every variable,
-and CI checks that `render.yaml` and `.env.example` agree with the code
-(`apps/api/tests/test_deploy_config_unit.py`). `python -m screed_api.release
-check-config`, run with the production values, names any variable the
-production guard refuses, never its value. The API, worker and CLIs refuse to
-start in production with unsafe values.
+Names only. Values go into each Vercel project's **Settings → Environment
+Variables** (scope: Production) or GitHub environment secrets, never into the
+repository. `.env.example` documents every variable, and CI checks that the
+lists below and `.env.example` agree with the code
+(`apps/api/tests/test_deploy_config_unit.py`). The API, worker and CLIs refuse
+to start in production with unsafe values.
 
-**API (`screed-api`)**
+**API (Vercel project `screed-api`)**
 
 | Variable | Kind | Value |
 |---|---|---|
 | `ENVIRONMENT` | fixed | `production` |
-| `DATABASE_URL` | secret | Neon **pooled** URL, `sslmode=require` |
+| `LOG_FORMAT` | fixed | `json` |
+| `DATABASE_URL` | secret | Neon **pooled** `screed_app` URL, `sslmode=require` |
 | `APP_BASE_URL` | secret | Public https URL of the website |
 | `CORS_ALLOWED_ORIGINS` | fixed | `[]`: the browser never calls the API directly |
-| `API_TRUST_PROXY_HEADERS` | fixed | `true` (behind Render's proxy) |
+| `API_TRUST_PROXY_HEADERS` | fixed | `true` (Vercel sets `X-Forwarded-For` itself) |
 | `API_CLIENT_IP_RELAY_SECRET` | secret | Random, 32+ characters; same value as the website's `SCREED_CLIENT_IP_RELAY_SECRET` |
-| `RATE_LIMIT_BACKEND` / `RATE_LIMIT_HASH_SECRET` | fixed / generated | `postgres` / generated by Render |
-| `ADMIN_API_TOKEN` | secret | Random, 32+ characters. Operators and the monitor use it. |
-| `EMAIL_BACKEND` | fixed | `none` until a provider is approved |
-| `INGESTION_ALLOW_FIXTURE_SOURCES`, `WORKER_SCHEDULE_FIXTURE_SOURCES` | fixed | `false`: fixture data never enters production |
-| `APPROVED_SOURCES` | **code constant, not an environment variable** | `frozenset()` in `ingestion/approvals.py`. Changing it is a reviewed code change and a source-activation decision (🔒). |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `PUBLIC_WEB_URL` | secret / fixed | Only when Telegram is launched. The webhook secret must be 32+ characters. |
-| `OPS_DATABASE_SIZE_WARN_MB`, `OPS_API_ERROR_THRESHOLD` | optional | Monitoring thresholds (defaults 400 MB and 10 server errors in 15 minutes). |
+| `RATE_LIMIT_BACKEND` | fixed | `postgres` |
+| `RATE_LIMIT_HASH_SECRET` | secret | Random, 32+ characters; same value as the worker's GitHub secret |
+| `ADMIN_API_TOKEN` | secret | Random, 32+ characters; same value as the monitor's `SCREED_ADMIN_TOKEN` |
+| `EMAIL_BACKEND` | fixed | `none` |
+| `INGESTION_ALLOW_FIXTURE_SOURCES`, `WORKER_SCHEDULE_FIXTURE_SOURCES`, `AUTH_REQUIRE_VERIFIED_EMAIL` | fixed | `false` |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `PUBLIC_WEB_URL` | secret / fixed | The webhook secret must be 32+ characters (letters, digits, `-`, `_`). |
+| `APPROVED_SOURCES` | **code constant** | Changing it is a reviewed code change (🔒). |
 
-**Website (`screed-web`)**: `NEXT_PUBLIC_SITE_URL` (https site URL),
-`SCREED_API_URL` (https API URL), `SCREED_CLIENT_IP_RELAY_SECRET`,
-`SCREED_COOKIE_SECURE=true`, `SCREED_TRUST_PROXY_HEADERS=true`,
-`SCREED_PASSWORD_MIN_LENGTH=12`. `SCREED_ADMIN_UI_ENABLED` stays unset (console
-off) unless the owner enables the operator console.
+**Website (Vercel project `screed`)**: `NEXT_PUBLIC_SITE_URL`,
+`SCREED_API_URL`, `SCREED_CLIENT_IP_RELAY_SECRET`, `SCREED_COOKIE_SECURE=true`,
+`SCREED_TRUST_PROXY_HEADERS=true`, `SCREED_PASSWORD_MIN_LENGTH=12`.
+`SCREED_ADMIN_UI_ENABLED` stays unset unless the owner enables the console.
 
-**GitHub environment `production`** (deploy workflow; `production-monitor` for the monitor, see below):
+`SCREED_RELEASE_COMMIT` is set by the deploy workflow on each deploy; do not
+set it by hand.
 
-| Name | Kind | Used by |
-|---|---|---|
-| `DATABASE_DIRECT_URL` | secret | Deploy: preflight and migration |
-| `RENDER_DEPLOY_HOOK_API`, `RENDER_DEPLOY_HOOK_WEB` | secret | Deploy: triggers Render (deploy hooks are free) |
-| `SCREED_API_URL`, `SCREED_WEB_URL` | variable | Deploy |
-| `SCREED_ADMIN_UI_ENABLED` | variable | Deploy: verify the console is on (`true`) or off |
-| `SCREED_MONITOR_ENABLED` | repository variable | Monitor: `true` turns the hourly check on |
-
-Give the environment **required reviewers** (the owner) so no deploy runs without
-an approval click.
-
-**GitHub environment `production-monitor`** (monitor workflow only, **no** required
-reviewers, or every hourly run would wait for an approval). It holds only:
+**GitHub environment `production`** (deploy workflow, required reviewer: owner):
 
 | Name | Kind | Used by |
 |---|---|---|
-| `SCREED_ADMIN_TOKEN` | secret | Monitor: same value as the API's `ADMIN_API_TOKEN` |
-| `SCREED_API_URL` | variable | Monitor |
+| `DATABASE_DIRECT_URL` | secret | Preflight and migration |
+| `VERCEL_TOKEN` | secret | Vercel CLI (create at vercel.com → Account Settings → Tokens, scoped to the team, with an expiry) |
+| `VERCEL_ORG_ID` | variable | Vercel team id (`team_…`) |
+| `VERCEL_PROJECT_ID_API`, `VERCEL_PROJECT_ID_WEB` | variable | Project ids (`prj_…`), from each project's Settings → General |
+| `SCREED_API_URL`, `SCREED_WEB_URL` | variable | Health polling and verification |
+| `SCREED_ADMIN_UI_ENABLED` | variable | `false` unless the console is on |
 
-Restrict both environments to the `main` branch (deployment branch rule).
+`production-worker`, `production-backup` and `production-monitor` are
+unchanged (see the workflow headers). Restrict all four environments to `main`.
 
-**Changing an environment variable safely.** Change it in Render and redeploy
-that service (Render restarts it). Then run `release verify` (section 8). A
-variable that changes behaviour across the API and worker (for example the
-Telegram variables) must change on both together; `APPROVED_SOURCES` is code, so
-both pick it up from the same deployed commit. Rotating `ADMIN_API_TOKEN`
-also requires updating the GitHub secret `SCREED_ADMIN_TOKEN`, or the monitor
-reports `admin_health_unavailable`. Rotating the relay secret requires changing
-both services; until both match, every visitor shares one rate-limit budget
-(fails safe, not open).
+**Changing an environment variable safely.** Change it in the Vercel project,
+then re-run the deploy workflow for the current commit (Vercel applies
+variables only to new deployments). Rotating `ADMIN_API_TOKEN` or
+`RATE_LIMIT_HASH_SECRET` also means updating the matching GitHub secret.
 
 ## 3. Deployment sequence
 
-Every step is 🔒 until the owner authorizes the launch.
-
-1. **Choose the commit.** It must be on `main` and green in CI (all five jobs). The release candidate branches (PRs #2–#13) must be merged first (🔒).
-2. **Create the infrastructure** (🔒): the Neon project, then the Render Blueprint from `render.yaml`. Enter the secret values when Render asks. `autoDeployTrigger` is `off`, so nothing deploys on push.
-3. **Configure GitHub:** the `production` environment with required reviewers, its secrets and variables (section 2). Copy each service's deploy hook URL from Render into the secrets.
-4. **Take a restore point** (section 4, step 1). Name it, for example `pre-deploy-<short sha>`.
-5. **Run the workflow** *Deploy to production (manual)* with the commit SHA, the restore point name and the text `deploy production`. Approve it in the `production` environment. It runs, in order, stopping at the first failure:
-   1. confirmation text, SHA format, restore point and required configuration present;
-   2. the commit is on `main` **and** each of the five CI jobs concluded `success` on it;
-   3. `release preflight`: the database is reachable and its migration state is known;
-   4. `release migrate --restore-point …`: applies migrations, then re-checks that the state is `ok`;
-   5. triggers the API deploy and waits until `/health/live` reports this commit;
-   6. triggers the website deploy and waits until `/healthz` reports this commit;
-   7. `release verify --expect-commit …` (section 8).
-
-   The workflow cannot skip a failing CI job or a failing migration: there is no `continue-on-error`, the CI gate checks every job by name, and a test in CI enforces both (`test_deploy_is_manual_gated_and_ordered`).
-6. **Manual smoke tests** that need a browser (section 8, part B).
-7. **Turn on monitoring:** set `SCREED_MONITOR_ENABLED=true` (section 11).
-
-The same sequence works without GitHub Actions. Run the commands in section 4
-and section 8 from a trusted machine, and trigger the deploys in Render's
-dashboard.
+1. **Choose the commit.** On `main`, green in CI.
+2. **Create the Vercel projects** (🔒): keep the existing `screed` project for the website (Root Directory `apps/web`); import the repository again as `screed-api` (Root Directory `apps/api`, framework preset FastAPI or Other). Set the variables above. Turn **Deployment Protection off** for production.
+3. **Configure GitHub** (section 2).
+4. **Take a restore point** (section 4, step 1).
+5. **Run** *Deploy to production (manual)* with the SHA, the restore point and `deploy production`, and approve it. In order, stopping at the first failure: configuration present; commit on `main` with every CI job green; `release preflight`; `release migrate --restore-point …`; `vercel deploy --prod` of the API from this checkout, then wait until `/health/live` reports the commit; the same for the website and `/healthz`; `release verify --expect-commit …`.
+6. **Manual smoke tests** (section 8, part B).
+7. **Turn on monitoring** (section 11).
 
 ## 4. Database migration procedure
 

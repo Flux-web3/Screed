@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 #: Source checkout (editable install, tests) first, then the working directory:
-#: a non-editable install (``pip install .`` on Render) puts this module in
+#: a non-editable install (``pip install .``) puts this module in
 #: site-packages, while the service still starts from ``apps/api``.
 CANDIDATE_DIRS = (
     Path(__file__).resolve().parents[3] / "migrations",

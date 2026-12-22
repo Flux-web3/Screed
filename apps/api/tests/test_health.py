@@ -4,7 +4,7 @@ from screed_api.main import create_app
 
 
 def test_liveness_is_stateless_and_returns_service_identity(monkeypatch) -> None:
-    monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+    monkeypatch.delenv("VERCEL_GIT_COMMIT_SHA", raising=False)
     monkeypatch.delenv("SCREED_RELEASE_COMMIT", raising=False)
     client = TestClient(create_app())
 
@@ -18,11 +18,16 @@ def test_liveness_reports_only_a_well_formed_deployed_commit(monkeypatch) -> Non
     # Batch 10: the deploy confirms the new release is serving by its commit.
     client = TestClient(create_app())
     sha = "0123456789abcdef0123456789abcdef01234567"
-    monkeypatch.setenv("RENDER_GIT_COMMIT", sha.upper())
+    monkeypatch.delenv("SCREED_RELEASE_COMMIT", raising=False)
+    monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", sha.upper())
     assert client.get("/health/live").json()["commit"] == sha
     for junk in ("main", "abc", "<script>", sha + "0", "postgresql://user:pw@host/db"):
-        monkeypatch.setenv("RENDER_GIT_COMMIT", junk)
+        monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", junk)
         assert client.get("/health/live").json()["commit"] is None
+    # The deploy workflow's own value wins over the host's.
+    other = "f" * 40
+    monkeypatch.setenv("SCREED_RELEASE_COMMIT", other)
+    assert client.get("/health/live").json()["commit"] == other
 
 
 def test_root_returns_service_metadata() -> None:

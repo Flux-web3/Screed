@@ -8,7 +8,7 @@
 #   2. the commit is on main and every required CI job passed on it;
 #   3. the database is reachable and its migration state is known;
 #   4. migrations are applied, naming the restore point taken beforehand;
-#   5. the API is deployed (Render deploy hook) and serves this commit;
+#   5. the API is deployed (Vercel CLI, from this exact commit) and serves it;
 #   6. the website is deployed and serves this commit;
 #   7. post-deploy verification of both passes.
 # A failure stops the deploy; nothing is rolled back automatically. Rollback is
@@ -57,8 +57,10 @@ jobs:
       - name: Confirmation and configuration are present
         env:
           HAS_DB: ${{ secrets.DATABASE_DIRECT_URL != '' }}
-          HAS_API_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API != '' }}
-          HAS_WEB_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB != '' }}
+          HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID_API: ${{ vars.VERCEL_PROJECT_ID_API }}
+          VERCEL_PROJECT_ID_WEB: ${{ vars.VERCEL_PROJECT_ID_WEB }}
         run: |
           set -euo pipefail
           [ "$CONFIRM" = "deploy production" ] || { echo "::error::confirmation text does not match"; exit 1; }
@@ -66,8 +68,10 @@ jobs:
           [ "${#RESTORE_POINT}" -ge 3 ] || { echo "::error::a restore point name is required"; exit 1; }
           missing=()
           [ "$HAS_DB" = "true" ] || missing+=(DATABASE_DIRECT_URL)
-          [ "$HAS_API_HOOK" = "true" ] || missing+=(RENDER_DEPLOY_HOOK_API)
-          [ "$HAS_WEB_HOOK" = "true" ] || missing+=(RENDER_DEPLOY_HOOK_WEB)
+          [ "$HAS_VERCEL_TOKEN" = "true" ] || missing+=(VERCEL_TOKEN)
+          [[ "$VERCEL_ORG_ID" =~ ^team_[A-Za-z0-9]+$ ]] || missing+=(vars.VERCEL_ORG_ID)
+          [[ "$VERCEL_PROJECT_ID_API" =~ ^prj_[A-Za-z0-9]+$ ]] || missing+=(vars.VERCEL_PROJECT_ID_API)
+          [[ "$VERCEL_PROJECT_ID_WEB" =~ ^prj_[A-Za-z0-9]+$ ]] || missing+=(vars.VERCEL_PROJECT_ID_WEB)
           [[ "$API_URL" == https://* ]] || missing+=(vars.SCREED_API_URL)
           [[ "$WEB_URL" == https://* ]] || missing+=(vars.SCREED_WEB_URL)
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -144,33 +148,43 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_DIRECT_URL }}
         run: python -m screed_api.release migrate --restore-point "$RESTORE_POINT"
 
+      - name: Install the Vercel CLI (pinned)
+        run: npm install --global --no-audit --no-fund vercel@69.7.0
+
       - name: Deploy the API and wait until it serves this commit
         env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_API }}
         run: |
           set -euo pipefail
-          # A Render deploy hook URL already carries ?key=...; ref pins the commit.
-          curl -fsS -X POST -o /dev/null "${HOOK}&ref=${COMMIT}"
-          for _ in $(seq 1 90); do
+          # Uploads this exact checkout (the project's Root Directory is apps/api)
+          # and labels the release so /health/live reports this commit.
+          vercel deploy --prod --yes \
+            --env SCREED_RELEASE_COMMIT="$COMMIT" --build-env SCREED_RELEASE_COMMIT="$COMMIT" >/dev/null
+          for _ in $(seq 1 45); do
             serving=$(curl -fsS --max-time 30 "$API_URL/health/live" | jq -r '.commit // ""' || true)
             [ "$serving" = "$COMMIT" ] && { echo "API serves $COMMIT"; exit 0; }
             sleep 20
           done
-          echo "::error::the API did not start serving $COMMIT within 30 minutes"; exit 1
+          echo "::error::the API did not start serving $COMMIT within 15 minutes"; exit 1
 
       - name: Deploy the website and wait until it serves this commit
         env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_WEB }}
         run: |
           set -euo pipefail
-          # A Render deploy hook URL already carries ?key=...; ref pins the commit.
-          curl -fsS -X POST -o /dev/null "${HOOK}&ref=${COMMIT}"
-          for _ in $(seq 1 90); do
+          # Root Directory apps/web; the commit label is read by /healthz.
+          vercel deploy --prod --yes \
+            --env SCREED_RELEASE_COMMIT="$COMMIT" --build-env SCREED_RELEASE_COMMIT="$COMMIT" >/dev/null
+          for _ in $(seq 1 45); do
             serving=$(curl -fsS --max-time 30 "$WEB_URL/healthz" | jq -r '.commit // ""' || true)
             [ "$serving" = "$COMMIT" ] && { echo "website serves $COMMIT"; exit 0; }
             sleep 20
           done
-          echo "::error::the website did not start serving $COMMIT within 30 minutes"; exit 1
+          echo "::error::the website did not start serving $COMMIT within 15 minutes"; exit 1
 
       - name: Post-deploy verification
         working-directory: apps/api
