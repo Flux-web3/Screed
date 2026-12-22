@@ -26,7 +26,13 @@ import type {
   NotificationPage,
   PreferenceOut,
   ProfileOut,
+  PracticeSession,
+  PracticeSessionDetail,
+  PrepOverview,
+  PrepPlan,
+  PrepPlanDetail,
   ProfileOverview,
+  StarAnswer,
   ProfileRecord,
   ProfileSkill,
   RecommendationPage,
@@ -199,6 +205,18 @@ export const me = {
     return authed<FitCounts>(`/v1/me/career-fit?${query.toString()}`);
   },
   completeness: () => authed<Completeness>("/v1/me/profile/completeness"),
+  prep: () => authed<PrepOverview>("/v1/me/prep"),
+  prepPlan: (id: string) => authed<PrepPlanDetail>(`/v1/me/prep/plans/${encodeURIComponent(id)}`),
+  prepPlansFor: (applicationId: string) =>
+    authed<PrepPlan[]>(`/v1/me/prep/plans?application_id=${encodeURIComponent(applicationId)}`),
+  starAnswers: (planId?: string) =>
+    authed<StarAnswer[]>(
+      `/v1/me/prep/answers${planId ? `?plan_id=${encodeURIComponent(planId)}` : ""}`,
+    ),
+  starAnswer: (id: string) => authed<StarAnswer>(`/v1/me/prep/answers/${encodeURIComponent(id)}`),
+  practiceSessions: () => authed<PracticeSession[]>("/v1/me/prep/practice"),
+  practiceSession: (id: string) =>
+    authed<PracticeSessionDetail>(`/v1/me/prep/practice/${encodeURIComponent(id)}`),
   applicationsForJobs: (jobIds: string[]) => {
     if (jobIds.length === 0) return Promise.resolve([] as JobApplicationStatus[]);
     const query = new URLSearchParams();

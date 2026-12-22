@@ -65,6 +65,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function routeForStartParam(param: string | null | undefined): string {
   if (!param) return "/dashboard";
+  if (param.startsWith("prep_")) {
+    const id = param.slice(5);
+    return UUID.test(id) ? `/prep/${id.toLowerCase()}` : "/prep";
+  }
   if (param.startsWith("job_")) {
     const id = param.slice(4);
     return UUID.test(id) ? `/jobs/${id.toLowerCase()}` : "/dashboard";
@@ -78,6 +82,8 @@ export function routeForStartParam(param: string | null | undefined): string {
     profile: "/profile",
     resume: "/profile/resume",
     insights: "/profile/insights",
+    prep: "/prep",
+    practice: "/prep/practice",
     alerts: "/notifications",
     preferences: "/preferences",
     telegram: "/telegram",

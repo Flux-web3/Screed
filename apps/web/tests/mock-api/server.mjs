@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 
 import { handleApplications } from "./applications.mjs";
 import { handleCandidate } from "./candidate.mjs";
+import { handlePrep } from "./prep.mjs";
 import * as F from "./fixtures.mjs";
 
 const PORT = Number(process.env.MOCK_API_PORT || 4010);
@@ -371,6 +372,18 @@ const server = createServer(async (req, res) => {
       matching: pref.matching,
     });
   }
+  if (
+    handlePrep(
+      u,
+      method,
+      path,
+      url,
+      body,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    ) !== false
+  )
+    return;
   if (
     handleCandidate(
       u,
