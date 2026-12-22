@@ -119,7 +119,7 @@ export default function PrivacyPage() {
       <section>
         <h2>Hosting and transfers</h2>
         <Pending>
-          hosting providers and regions (planned: Render and Neon) and any cross-border transfer
+          hosting providers and regions (planned: Vercel and Neon) and any cross-border transfer
           safeguards.
         </Pending>
       </section>

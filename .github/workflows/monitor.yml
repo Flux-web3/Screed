@@ -16,8 +16,8 @@
 # and provides SCREED_API_URL (variable) and SCREED_ADMIN_TOKEN (secret) in the
 # "production-monitor" environment. It is deliberately NOT the "production"
 # environment: that one has required reviewers, which would hold every hourly
-# run for a manual approval (docs/PRODUCTION_LAUNCH.md section 2). Note: each hourly check wakes a sleeping free Render
-# service; that is intended (it measures availability) but uses free-plan hours.
+# run for a manual approval (docs/PRODUCTION_LAUNCH.md section 2). Note: each hourly check wakes the API function
+# and Neon; that is intended (it measures availability) but uses free-plan compute.
 name: Production monitor
 
 on:

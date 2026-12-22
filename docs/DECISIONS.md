@@ -294,10 +294,12 @@ Accepted in Batch 10. No paid monitoring service. `/v1/admin/health` detects the
 ### D-065 — No worker in production until a live source is approved
 Recommended in Batch 10, pending the owner (gate G5). The free plan cannot run the worker, and while `APPROVED_SOURCES` is empty a worker has nothing to ingest and no real job to alert on. Before alerts are offered, a continuously running worker (option A, paid) is recommended. The scheduled-Actions option (C) was not implemented: it would put the production database URL and bot token into Actions secrets for a less reliable schedule.
 
+### D-066 — Host the API and website on Vercel; Render removed
+Accepted by the owner on 2026-12-22. The owner's single free Render workspace was suspended after another project used its 5 GB monthly bandwidth, and Render refuses a second workspace without a card; Koyeb's pricing page lists no free plan. Both apps now run as Vercel Hobby projects in `fra1`: the API as one Python function (`apps/api/index.py`), the website as Next.js. Git never deploys production; the gated workflow uploads the exact commit with a pinned Vercel CLI and labels it with `SCREED_RELEASE_COMMIT`. Trade-offs: Hobby is non-commercial (Pro needed once SCREED earns money), and the API has no always-on process (none was needed; the worker stays on GitHub Actions). `render.yaml` was deleted; older documents that describe Render are historical.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
-- Render hosting.
 - Which live sources to activate (Greenhouse/Lever employers, Adzuna licence, Jobicy) — connectors implemented and disabled; see `docs/SOURCES.md`.
 - 30–60 minute initial ingestion cadence for development/beta.
 

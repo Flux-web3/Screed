@@ -63,7 +63,7 @@ export default defineConfig({
     {
       command:
         `${PYTHON} scripts/integration_seed.py && ` +
-        // Same flags as the production start command (render.yaml).
+        // Same flags as a production start.
         `exec ${PYTHON} -m uvicorn screed_api.main:app --host 127.0.0.1 --port ${API_PORT} --no-server-header`,
       cwd: "../api",
       url: `http://127.0.0.1:${API_PORT}/health/ready`,

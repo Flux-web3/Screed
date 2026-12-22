@@ -1,7 +1,7 @@
 """Bounded worker runs for a scheduler without a long-running process.
 
 ``screed-worker batch`` is what the GitHub Actions workflow runs on a schedule
-(the free alternative to a paid Render background worker). It reuses the same
+(the free alternative to a paid always-on background worker). It reuses the same
 ``Worker`` as ``run``/``once``: task leases make overlapping runs safe, failed
 tasks retry with backoff through the scheduler, and a run interrupted by a
 cancel or a crash leaves leases that expire and are claimed again.

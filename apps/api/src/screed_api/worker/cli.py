@@ -1,6 +1,6 @@
 """``screed-worker`` — the independently deployable background worker.
 
-    screed-worker run      # long-running process (Render background worker)
+    screed-worker run      # long-running process (always-on host)
     screed-worker once     # sync schedules, run everything due now, exit
     screed-worker status   # print schedules and worker heartbeats as JSON
     screed-worker batch --max-seconds 600   # bounded run for a scheduler (GitHub Actions)

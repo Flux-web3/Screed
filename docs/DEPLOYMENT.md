@@ -1,5 +1,9 @@
 # Deployment: Render + Neon (prepared, not applied)
 
+> **Hosting update (2026-12-22, D-066):** Render has been replaced by Vercel and
+> `render.yaml` removed. Render-specific steps below are historical; the current
+> procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
+
 Status: **prepared, not deployed.** Nothing in this document has been carried
 out. No Render service, Neon project, domain, webhook or secret exists for
 SCREED. Applying any of it needs the owner's explicit authorization. It creates
