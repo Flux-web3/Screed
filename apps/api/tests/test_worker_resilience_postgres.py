@@ -218,13 +218,17 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    assert len(ran) == 9 and set(ran.values()) == {1}
+    assert len(ran) == 10 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
         )
         assert per_task == dict.fromkeys(ran, 1)
-        assert session.scalar(select(func.count()).where(TaskRun.status != "succeeded")) == 0
+        # A real process sees the shipped approvals: Jobicy is approved but off, so skipped.
+        unfinished = session.execute(
+            select(TaskRun.task_key, TaskRun.status).where(TaskRun.status != "succeeded")
+        ).all()
+        assert [tuple(row) for row in unfinished] == [("ingest:jobicy", "skipped")]
         stopped = session.scalars(select(WorkerHeartbeat.stopped_at)).all()
         assert len(stopped) == 3 and all(stopped)  # every invocation recorded its stop
 

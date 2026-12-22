@@ -60,6 +60,25 @@ _PERIODS = {"year": "year", "yearly": "year", "annual": "year", "month": "month"
             "monthly": "month", "week": "week", "weekly": "week", "day": "day",
             "daily": "day", "hour": "hour", "hourly": "hour"}  # fmt: skip
 
+#: ``jobGeo`` labels that name exactly one country, as Jobicy writes them. Region
+#: labels (Europe, EMEA, LATAM, APAC, Anywhere) and lists of several countries
+#: are deliberately absent: they stay in ``location_text`` with no country code.
+_COUNTRIES = {
+    "argentina": "AR", "australia": "AU", "austria": "AT", "belgium": "BE",
+    "brazil": "BR", "bulgaria": "BG", "canada": "CA", "china": "CN",
+    "costa rica": "CR", "croatia": "HR", "cyprus": "CY", "czechia": "CZ",
+    "denmark": "DK", "estonia": "EE", "finland": "FI", "france": "FR",
+    "germany": "DE", "greece": "GR", "hong kong": "HK", "hungary": "HU",
+    "ireland": "IE", "israel": "IL", "italy": "IT", "japan": "JP",
+    "lithuania": "LT", "malaysia": "MY", "mexico": "MX", "netherlands": "NL",
+    "new zealand": "NZ", "nigeria": "NG", "norway": "NO", "philippines": "PH",
+    "poland": "PL", "portugal": "PT", "romania": "RO", "serbia": "RS",
+    "singapore": "SG", "slovakia": "SK", "slovenia": "SI", "south korea": "KR",
+    "spain": "ES", "sweden": "SE", "switzerland": "CH", "thailand": "TH",
+    "türkiye": "TR", "uae": "AE", "uk": "GB", "ukraine": "UA", "usa": "US",
+    "vietnam": "VN",
+}  # fmt: skip
+
 JOBICY_POLICY = SourcePolicy(
     provider="Jobicy Jobs API (free public tier)",
     access_method="Public JSON API, GET /api/jobs?count=100&cursor=..., no key",
@@ -68,7 +87,7 @@ JOBICY_POLICY = SourcePolicy(
     attribution_text="Jobicy",
     attribution_url="https://jobicy.com",
     retention_policy="'We don't impose specific data retention limits'; closed jobs must be marked.",
-    commercial_use="Permitted by the published terms, with credit to Jobicy (owner approval pending)",
+    commercial_use="Permitted by the published terms, with credit to Jobicy",
     geographic_coverage="Remote jobs worldwide; jobGeo gives the eligible region",
     rate_limit_notes="30 req/s per IP; at most one automated pass per hour (SCREED: every 2 h)",
     store_raw_payload=False,
@@ -146,6 +165,7 @@ class JobicyConnector(SourceConnector):
         period = job.get("salaryPeriod")
         period = _PERIODS.get(period.casefold()) if isinstance(period, str) and currency else None
         geo = single_line(job.get("jobGeo"), 500)
+        country = _COUNTRIES.get(geo.casefold()) if geo else None
         fields = {
             "external_id": "id",
             "title": "jobTitle",
@@ -160,6 +180,8 @@ class JobicyConnector(SourceConnector):
             fields["description"] = "jobDescription (HTML converted to text)"
         if geo:
             fields["location_text"] = "jobGeo (eligible region for remote candidates)"
+        if country:
+            fields["country_code"] = "jobGeo (only when it names exactly one country)"
         if etype:
             fields["employment_type"] = "jobType"
         if currency:
@@ -170,6 +192,7 @@ class JobicyConnector(SourceConnector):
             company_name=single_line(job.get("companyName"), 240),
             description=html_to_text(job.get("jobDescription")),
             location_text=geo,
+            country_code=country,
             work_mode=WorkMode.REMOTE,
             employment_type=etype,
             salary_min=salary_min if currency else None,

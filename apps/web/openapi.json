@@ -3859,6 +3859,16 @@
             "title": "Skills",
             "type": "array"
           },
+          "source_credit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCredit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -4192,6 +4202,16 @@
             },
             "title": "Skills",
             "type": "array"
+          },
+          "source_credit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCredit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -4737,6 +4757,16 @@
             ],
             "title": "Sent At"
           },
+          "source_credit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCredit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -4887,6 +4917,16 @@
               }
             ],
             "title": "Sent At"
+          },
+          "source_credit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCredit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -8337,6 +8377,31 @@
           }
         },
         "title": "SkillUpdate",
+        "type": "object"
+      },
+      "SourceCredit": {
+        "description": "Who supplied a job, for providers whose terms require a visible credit.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SourceCredit",
         "type": "object"
       },
       "SourceStatusChange": {

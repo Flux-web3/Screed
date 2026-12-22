@@ -698,6 +698,9 @@ def test_daily_cap_defers_extra_alerts(env: NotifyEnv) -> None:
     result = env.deliver()
     assert (result.sent, result.rescheduled) == (2, 4)
     assert env.statuses() == {"sent": 2, "scheduled": 4}
+    scores = [n.score for n in env.notifications()]  # best first
+    assert len(set(scores)) > 1
+    assert sorted((n.score for n in env.notifications(status="sent")), reverse=True) == scores[:2]
     assert {n.status_reason for n in env.notifications(status="scheduled")} == {"daily_cap"}
     env.clock.advance(hours=1)
     assert env.deliver().sent == 0  # still within the rolling 24 hours

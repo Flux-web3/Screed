@@ -3,7 +3,7 @@
 This document explains how SCREED measures what its job sources actually cover, how it reports what blocks each source, and how an owner should read those figures before approving a source.
 
 **Current state:**
-- No live source is approved (`APPROVED_SOURCES` is empty) and none is enabled or has run.
+- Only `jobicy` is approved (D-068). Approval does not enable it; check `GET /v1/admin/sources` for the current state.
 - Every coverage figure in a development or test database is therefore "not yet measurable", because only synthetic fixtures exist.
 - None of this is evidence about any market.
 

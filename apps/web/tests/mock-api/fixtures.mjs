@@ -75,6 +75,7 @@ const BASE = [
     work_mode: "remote",
     country_code: null,
     skills: ["React"],
+    source_credit: { name: "Example Board", url: "https://jobs.example.com" },
     published_at: "2026-12-18T08:00:00Z",
     listed_at: "2026-12-18T08:00:00Z",
   }),

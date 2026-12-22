@@ -32,7 +32,14 @@ test("search lists jobs, filters by keyword and paginates with the API cursor", 
   await expect(page.getByText(/\(later page\)/)).toBeVisible();
   await expect(page.getByText("End of results")).toBeVisible();
 
+  // A source whose terms require credit is credited, with a link, on the card.
   await page.goto("/jobs");
+  const credited = page.locator(".job-card", { hasText: "Frontend Engineer" });
+  await expect(credited.getByRole("link", { name: "Example Board" })).toHaveAttribute(
+    "href",
+    "https://jobs.example.com",
+  );
+
   await page.getByLabel("Keywords").fill("backend");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=backend/);

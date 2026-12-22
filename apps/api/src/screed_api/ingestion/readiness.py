@@ -178,7 +178,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
     ),
     "jobicy": ProviderReadiness(
         family="jobicy",
-        classification="Terms permit use; kept pending owner approval",
+        classification="Terms permit use",
         review_reference="docs/SOURCES.md, Jobicy Remote Jobs API",
         credential_settings=(),
         commercial_use=Requirement(
@@ -190,8 +190,8 @@ PROVIDERS: dict[str, ProviderReadiness] = {
             Known.YES, "Apply links must point to the original job pages on Jobicy."
         ),
         structured_data_allowed=Known.UNKNOWN,
-        geography="Remote jobs only; `jobGeo` names the eligible region (not a country).",
-        country_basis=None,
+        geography="Remote jobs only; `jobGeo` names the eligible countries or region.",
+        country_basis="`jobGeo`, only when it names exactly one country",
         rate_limits=(
             "At most one automated pass per hour; 30 requests/s per IP; SCREED: every 2 h."
         ),

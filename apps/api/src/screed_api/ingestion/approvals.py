@@ -6,7 +6,10 @@ a reviewed change that must cite the owner's written approval and the source
 review in ``docs/SOURCES.md``. Keys not listed here stay ``pending_review``;
 keys in :data:`REJECTED_SOURCES` are recorded as ``rejected``.
 
-As of Batch 6 no live source has owner approval, so both sets are empty.
+``jobicy`` (all regions): published terms permit commercial use, storage and
+redistribution with a linked credit and apply links to Jobicy (reviewed again
+2026-12-22, docs/SOURCES.md). The owner's merge of the change adding it is the
+approval. Greenhouse, Lever and Adzuna stay unapproved: none has permission.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 from screed_api.ingestion.contracts import AuthorizationStatus
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
-APPROVED_SOURCES: frozenset[str] = frozenset()
+APPROVED_SOURCES: frozenset[str] = frozenset({"jobicy"})
 
 #: Source keys the owner has decided must not be ingested.
 REJECTED_SOURCES: frozenset[str] = frozenset()

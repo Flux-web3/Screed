@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AlertSettingsForm } from "@/components/AlertSettingsForm";
 import { Pagination } from "@/components/Pagination";
+import { SourceCredit } from "@/components/SourceCredit";
 import { me } from "@/lib/api/server";
 import { formatDateTime, humanize } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -67,6 +68,11 @@ export default async function NotificationsPage({
                       <td>
                         <Link href={`/jobs/${item.job_id}`}>{item.job_title ?? "Job"}</Link>
                         {item.company ? <div className="small muted">{item.company}</div> : null}
+                        {item.source_credit ? (
+                          <div className="small muted">
+                            <SourceCredit credit={item.source_credit} />
+                          </div>
+                        ) : null}
                       </td>
                       <td>
                         {KINDS[item.kind] ?? humanize(item.kind)}

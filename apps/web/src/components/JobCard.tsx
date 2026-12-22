@@ -5,6 +5,7 @@ import type { JobSummary } from "@/lib/api/types";
 import { freshness } from "@/lib/format";
 
 import { JobFacts } from "./JobFacts";
+import { SourceCredit } from "./SourceCredit";
 import { SyntheticBadge } from "./SyntheticBadge";
 
 function monogram(name: string | undefined): string {
@@ -65,9 +66,13 @@ export function JobCard({
           ))}
         </ul>
       ) : null}
-      {posted || children ? (
+      {posted || children || job.source_credit ? (
         <div className="job-card__foot">
-          {posted ? <span className="small muted">{posted}</span> : <span />}
+          <span className="small muted">
+            {posted}
+            {posted && job.source_credit ? " · " : null}
+            <SourceCredit credit={job.source_credit} />
+          </span>
           {children ? <div className="row">{children}</div> : null}
         </div>
       ) : null}

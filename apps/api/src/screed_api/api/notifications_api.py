@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
+from screed_api.api.schemas import SourceCredit
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.models import Notification, NotificationTransition
 from screed_api.notifications import schedule, service
@@ -75,6 +76,7 @@ class NotificationOut(BaseModel):
     job_id: UUID
     job_title: str | None
     company: str | None
+    source_credit: SourceCredit | None = None
     kind: Literal["new_match", "job_reopened", "job_updated", "saved_search"]
     saved_search_name: str | None = None
     #: For ``job_updated``: the material facts that changed (D-033).
@@ -235,6 +237,9 @@ def _out(n: Notification, cards: dict[UUID, Any]) -> dict[str, Any]:
         "job_id": n.job_id,
         "job_title": card.title if card else None,
         "company": card.company if card else None,
+        "source_credit": SourceCredit(name=card.source_credit, url=card.source_credit_url)
+        if card and card.source_credit
+        else None,
         "kind": n.kind,
         "changes": list(n.eligibility.get("changes") or []) if n.kind == "job_updated" else [],
         "saved_search_name": n.eligibility.get("saved_search_name"),

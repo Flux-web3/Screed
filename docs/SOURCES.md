@@ -3,9 +3,9 @@
 ## Strategy
 Use modular connectors. Each connector owns retrieval from one source and maps the result into SCREED's canonical job format. Everything else — rate limiting, retries, run lifecycle, company resolution, deduplication and persistence — is shared pipeline code in `apps/api/src/screed_api/ingestion/`.
 
-## Current status (Batch 6)
-- **No live source is approved, enabled or running.** `APPROVED_SOURCES` in `ingestion/approvals.py` is empty.
-- Four live connectors are **implemented and tested against recorded, sanitized fixtures only** (never against the live APIs in CI): Greenhouse Job Board API, Lever Postings API, Adzuna API, Jobicy Remote Jobs API. Each is registered `pending_review` and disabled, and cannot run until the owner approves it (see [Activation procedure](#activation-procedure)).
+## Current status (Build 2, 2026-12-22)
+- **`jobicy` is the only approved live source** (`APPROVED_SOURCES` in `ingestion/approvals.py`; merging that change is the owner's approval, D-068). It stays disabled until an operator enables it.
+- Four live connectors are **implemented and tested against recorded, sanitized fixtures only** (never against the live APIs in CI): Greenhouse Job Board API, Lever Postings API, Adzuna API, Jobicy Remote Jobs API. Jobicy was also replayed offline from one real pass (1,590 jobs: 0 rejected, 0 duplicates on a second run). The other three are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
 
@@ -114,7 +114,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 12 | Caching, indexing, derived data, alerts | Per licence; `structured_data_allowed=False`. Salaries are **not** promoted to job salary fields: Adzuna does not state a currency or period, and `salary_is_predicted` marks estimates. They are kept in metadata as `salary_reported`. `created` is kept as `adzuna_created`, not as the employer's publication date. |
 | 13 | Unresolved | Licence terms and cost; supported countries; whether alerts/notifications are permitted; card-level attribution UI. |
 
-### Jobicy Remote Jobs API — Terms permit use (Approved for implementation on terms); kept pending owner approval · implemented, disabled
+### Jobicy Remote Jobs API — Terms permit use · approved (D-068), disabled until an operator enables it
 | # | Item | Finding |
 |---|---|---|
 | 1 | Documentation | https://jobicy.com/jobs-rss-feed (API and feed terms). Endpoint: `GET https://jobicy.com/api/jobs?count=100[&geo=…][&cursor=…]`; a live `count=1` request on 2026-12-19 confirmed the documented response shape (no data stored). The legacy `/api/v2/remote-jobs` carries a migration notice and is not used. |
@@ -122,14 +122,14 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 3 | Commercial use | "Our free Jobs API can be used in commercial projects … No separate commercial agreement or approval is required." |
 | 4 | Storage and normalization | "You can store, cache, process, and redistribute job data as needed, keeping Jobicy credited as the source." |
 | 5 | Redistribution and display | Permitted with credit. |
-| 6 | Attribution | Credit Jobicy as the source. SCREED shows "Jobicy" linked to https://jobicy.com on the job page. |
+| 6 | Attribution | Credit Jobicy as the source. SCREED shows "Jobicy" linked to https://jobicy.com on every job card, the job page, the notification history and in Telegram messages (`source_credit`). |
 | 7 | Application links | "keep apply links from the free API pointing to the original job pages on Jobicy" — the connector uses the Jobicy `url` and never the employer's direct link. |
 | 8 | Rate limits and pagination | "Start a new automated pass no more than once per hour"; 30 requests/s per IP; cursor pagination (`hasMore`/`nextCursor`, valid 24 h). Connector: minimum run interval 2 h, `Retry-After` honoured. |
-| 9 | Geography | Remote jobs only, with a `geo` region filter (e.g. `emea`, `anywhere`). Jobs open to Nigeria-based candidates appear only where the region label includes them; not measured. |
+| 9 | Geography | Remote jobs only, with a `geo` region filter (e.g. `emea`, `anywhere`). `country_code` is set only when `jobGeo` names exactly one country. Measured on one full pass, 2026-12-22: 1,590 jobs in 7 days; 826 list the USA; 49 (3%) carry a label that can include Nigeria (`Anywhere`, `EMEA`). |
 | 10 | Fields | `id`, `url`, `jobTitle`, `companyName`, `companyLogo`, `jobIndustry`, `jobType`, `jobGeo`, `jobLevel`, `jobExcerpt`, `jobDescription`, `pubDate`, `expiryDate`, `salaryMin`/`salaryMax`/`salaryCurrency`/`salaryPeriod`. |
 | 11 | Retention, deletion, updates | The feed covers a "seven-day publication window and a three-hour publication delay", and "its absence from the feed does not mean it has closed" — so `full_snapshot=False`: absence never marks a job missing; `expiryDate` becomes `closes_at`. |
 | 12 | Caching, indexing, derived data, alerts | Storage and processing permitted with credit. Structured-data submission to search engines is not explicitly addressed, so `structured_data_allowed=False` (conservative). |
-| 13 | Unresolved | Whether JobPosting structured data is acceptable; actual volume for African candidates. Owner approval is still required before activation (`APPROVED_SOURCES`). |
+| 13 | Unresolved | Whether JobPosting structured data is acceptable; retention of closed jobs (about 27 KB per job; at ~230 new jobs a day, Neon Free's 0.5 GB lasts roughly 2–3 months). |
 
 ### Assessed, not implemented
 | Source | Docs reviewed | Classification | Reason |
@@ -184,7 +184,7 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Greenhouse Job Board API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Lever Postings API | Conditionally suitable / Unclear | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
-| Jobicy API | Terms permit use | Yes (fixtures only) | `pending_review` | No | Owner approval |
+| Jobicy API | Terms permit use | Yes (fixtures; real pass replayed offline) | `approved` | No | Operator enables it after deploy |
 | Himalayas | Conditionally suitable | No | — | — | Owner priority decision |
 | Others above | Not suitable / Unclear | No | — | — | See table |
 

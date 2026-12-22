@@ -31,7 +31,7 @@ from screed_api.api.account_schemas import (
     StoredMatch,
 )
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
-from screed_api.api.jobs import summary_fields
+from screed_api.api.jobs import summary_fields, with_credits
 from screed_api.api.preferences_api import default_profile, matching_state, owned_profile
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
@@ -143,6 +143,7 @@ def recommendations(
         )
         for row in rows
     ]
+    with_credits(db, [item.job for item in items])
     return RecommendationPage(
         preference_id=profile.id,
         matching=state,
@@ -199,7 +200,7 @@ def match_detail(
             score_changed_at=stored_row.score_changed_at,
         )
     return MatchDetail(
-        job=JobSummary(**summary_fields(job, company_name)),
+        job=with_credits(db, [JobSummary(**summary_fields(job, company_name))])[0],
         preference_id=profile.id,
         evaluation=result.explanation(),
         stored=stored,
