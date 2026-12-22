@@ -1,5 +1,9 @@
 # Private staging runbook (R2 plan, R3/R4 execution)
 
+> **Hosting update (2026-12-22, D-066):** Render has been replaced by Vercel and
+> `render.yaml` removed. Render-specific steps below are historical; the current
+> procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
+
 Status: **plan only. Nothing in this runbook has been executed.** Each step marked 🔒 needs
 the owner's explicit authorization at the time it is run. Provider facts and gaps (G-1…G-7)
 are in `INFRASTRUCTURE_READINESS.md`; variable names in `PRODUCTION_LAUNCH.md` §2; deploy

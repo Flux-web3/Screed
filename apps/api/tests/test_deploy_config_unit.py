@@ -1,13 +1,15 @@
-"""Deployment configuration checks (Batch 7): render.yaml and .env.example.
+"""Deployment configuration checks: the Vercel project files and .env.example.
 
-These validate the prepared Blueprint without contacting Render: secrets are
-never committed, only free instance types are declared, every variable is one
-the code actually reads, and the declared production values pass the API's own
-startup guard once the secret placeholders are filled in.
+These validate the hosting configuration without contacting Vercel: no secret
+is committed, Git pushes never deploy production (only the gated workflow
+does), both projects run in Frankfurt next to Neon, every variable the
+operator sets is one the code actually reads, and the production values pass
+the API's own startup guard once the secret placeholders are filled in.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -21,15 +23,39 @@ from screed_api.config import Settings
 from screed_api.main import create_app
 
 REPO = Path(__file__).resolve().parents[3]
-BLUEPRINT = yaml.safe_load((REPO / "render.yaml").read_text())
-SERVICES = {service["name"]: service for service in BLUEPRINT["services"]}
+API_DIR = REPO / "apps" / "api"
+WEB_DIR = REPO / "apps" / "web"
+API_VERCEL = json.loads((API_DIR / "vercel.json").read_text())
+WEB_VERCEL = json.loads((WEB_DIR / "vercel.json").read_text())
+WEB_ROOT = WEB_DIR / "src"
 SECRET_NAME = re.compile(r"(TOKEN|SECRET|_PASSWORD$|DATABASE_URL|DATABASE_DIRECT_URL|_KEY$)")
-PLATFORM_VARS = {"PYTHON_VERSION", "NODE_VERSION", "NEXT_TELEMETRY_DISABLED", "PORT"}
-WEB_ROOT = REPO / "apps" / "web" / "src"
 
-
-def env_vars(name: str) -> list[dict[str, Any]]:
-    return SERVICES[name]["envVars"]
+#: What the operator sets on the Vercel API project (docs/PRODUCTION_LAUNCH.md).
+API_PRODUCTION_VARS = {
+    "ENVIRONMENT": "production",
+    "LOG_FORMAT": "json",
+    "DATABASE_URL": None,
+    "APP_BASE_URL": None,
+    "CORS_ALLOWED_ORIGINS": "[]",
+    "API_TRUST_PROXY_HEADERS": "true",
+    "API_CLIENT_IP_RELAY_SECRET": None,
+    "RATE_LIMIT_BACKEND": "postgres",
+    "RATE_LIMIT_HASH_SECRET": None,
+    "ADMIN_API_TOKEN": None,
+    "EMAIL_BACKEND": "none",
+    "INGESTION_ALLOW_FIXTURE_SOURCES": "false",
+    "WORKER_SCHEDULE_FIXTURE_SOURCES": "false",
+    "AUTH_REQUIRE_VERIFIED_EMAIL": "false",
+}
+#: What the operator sets on the Vercel website project.
+WEB_PRODUCTION_VARS = {
+    "NEXT_PUBLIC_SITE_URL",
+    "SCREED_API_URL",
+    "SCREED_CLIENT_IP_RELAY_SECRET",
+    "SCREED_COOKIE_SECURE",
+    "SCREED_TRUST_PROXY_HEADERS",
+    "SCREED_PASSWORD_MIN_LENGTH",
+}
 
 
 def env_example_keys() -> set[str]:
@@ -48,38 +74,44 @@ def web_env_names() -> set[str]:
     return names
 
 
-def test_blueprint_declares_only_free_web_services() -> None:
-    assert set(SERVICES) == {"screed-api", "screed-web"}
-    for service in SERVICES.values():
-        assert service["type"] == "web", "workers and cron jobs are paid on Render"
-        assert service["plan"] == "free"
-        # Only the gated deploy workflow deploys (G-1). Render documents
-        # `autoDeploy` as deprecated; `autoDeployTrigger` replaces it, and a new
-        # service with neither field auto-deploys on every commit. The value
-        # must be the string "off": an unquoted YAML `off` parses as a boolean.
-        assert service.get("autoDeployTrigger") == "off", "deploys must be triggered deliberately"
-        assert "autoDeploy" not in service, "use autoDeployTrigger, not the deprecated autoDeploy"
-        # Region is permanent once a service exists; omitted, Render uses oregon.
-        assert service.get("region") == "frankfurt", "owner-chosen region (G-7)"
-    assert "databases" not in BLUEPRINT, "PostgreSQL is Neon, not a Render database"
+def test_render_is_gone() -> None:
+    assert not (REPO / "render.yaml").exists()
 
 
-@pytest.mark.parametrize("name", ["screed-api", "screed-web"])
-def test_no_secret_value_is_committed(name: str) -> None:
-    for var in env_vars(name):
-        assert set(var) <= {"key", "value", "sync", "generateValue"}, var
-        if SECRET_NAME.search(var["key"]):
-            assert "value" not in var, f"{var['key']} must use sync: false or generateValue"
-            assert var.get("sync") is False or var.get("generateValue") is True
+@pytest.mark.parametrize("config", [API_VERCEL, WEB_VERCEL], ids=["api", "web"])
+def test_vercel_projects_run_in_frankfurt_and_never_deploy_from_git(config) -> None:
+    # Owner-chosen region (G-7), next to the Neon database in eu-central-1.
+    assert config["regions"] == ["fra1"]
+    # Only the gated deploy workflow ships production (G-1). The API never
+    # builds from Git; the website keeps pull-request previews but never
+    # deploys main by itself.
+    enabled = config["git"]["deploymentEnabled"]
+    assert enabled is False or enabled == {"main": False}
+
+
+def test_no_secret_value_is_committed() -> None:
+    for path in (API_DIR / "vercel.json", WEB_DIR / "vercel.json"):
+        data = json.loads(path.read_text())
+        assert "env" not in data and "build" not in data, f"{path}: set values in Vercel"
+        assert not SECRET_NAME.search(path.read_text()), path
+
+
+def test_api_entrypoint_serves_the_real_app() -> None:
+    function = API_VERCEL["functions"]["index.py"]
+    assert "tests/**" in function["excludeFiles"]
+    assert API_VERCEL["rewrites"] == [{"source": "/(.*)", "destination": "/index.py"}]
+    source = (API_DIR / "index.py").read_text()
+    assert "from screed_api.main import app" in source
+    assert "alembic" not in source, "migrations are a separate reviewed step"
+    client = TestClient(create_app(Settings(_env_file=None, database_url=None)))
+    assert client.get("/health/live").status_code == 200
+    assert client.get("/health/ready").status_code in (200, 503)  # the route exists
 
 
 def test_api_variables_exist_in_settings_and_env_example() -> None:
     fields = {name.upper() for name in Settings.model_fields}
     documented = env_example_keys()
-    for var in env_vars("screed-api"):
-        key = var["key"]
-        if key in PLATFORM_VARS:
-            continue
+    for key in API_PRODUCTION_VARS:
         assert key in fields, f"{key} is not a Settings field"
         assert key in documented, f"{key} is missing from .env.example"
 
@@ -87,10 +119,7 @@ def test_api_variables_exist_in_settings_and_env_example() -> None:
 def test_web_variables_are_read_by_the_web_app_and_documented() -> None:
     used = web_env_names()
     documented = env_example_keys()
-    for var in env_vars("screed-web"):
-        key = var["key"]
-        if key in PLATFORM_VARS:
-            continue
+    for key in WEB_PRODUCTION_VARS:
         assert key in used, f"{key} is not read by apps/web"
         assert key in documented, f"{key} is missing from .env.example"
 
@@ -109,55 +138,36 @@ def test_declared_production_values_pass_the_startup_guard(monkeypatch) -> None:
         "RATE_LIMIT_HASH_SECRET": "h" * 48,
         "API_CLIENT_IP_RELAY_SECRET": "r" * 48,
     }
-    values: dict[str, Any] = {}
-    for var in env_vars("screed-api"):
-        key = var["key"]
-        if key in PLATFORM_VARS:
-            continue
-        value = var.get("value", placeholders.get(key))
-        assert value is not None, f"no placeholder for {key}"
-        values[key] = value
+    values = {key: value or placeholders[key] for key, value in API_PRODUCTION_VARS.items()}
     for key in [k for k in os.environ if k.upper() in values]:
         monkeypatch.delenv(key)
     for key, value in values.items():
-        monkeypatch.setenv(key, str(value))  # parsed exactly as Render's environment is
+        monkeypatch.setenv(key, value)  # parsed exactly as Vercel's environment is
     config = Settings(_env_file=None)
     assert config.environment == "production"
     assert config.production_problems() == []
 
 
-def test_commands_and_health_paths_point_at_real_code() -> None:
-    api = SERVICES["screed-api"]
-    assert "screed_api.main:app" in api["startCommand"]
-    assert "$PORT" in api["startCommand"]
-    assert "alembic" not in api["startCommand"], "migrations are a separate reviewed step"
-    assert api["healthCheckPath"] == "/health/live"
-    client = TestClient(create_app(Settings(_env_file=None, database_url=None)))
-    assert client.get("/health/live").status_code == 200
-    assert client.get("/health/ready").status_code in (200, 503)  # the route exists
-    web = SERVICES["screed-web"]
-    assert "$PORT" in web["startCommand"] and "next start" in web["startCommand"]
-
-
 def test_web_health_check_never_calls_the_api() -> None:
-    """Render polls the health path continuously; a page that fetches from the API
-    (such as "/") would keep the API and Neon awake and fail when the API sleeps."""
-    web = SERVICES["screed-web"]
-    assert web["healthCheckPath"] == "/healthz"
-    route = (REPO / "apps/web/src/app/healthz/route.ts").read_text()
+    """The deploy polls /healthz; a page that fetches from the API (such as "/")
+    would keep the API and Neon awake and fail whenever the API does."""
+    route = (WEB_DIR / "src/app/healthz/route.ts").read_text()
     assert "fetch(" not in route and "@/lib/api" not in route
 
 
-def test_api_build_installs_exactly_the_locked_dependencies() -> None:
-    build = SERVICES["screed-api"]["buildCommand"]
-    assert "pip install -r requirements.lock" in build
-    assert "--no-deps ." in build and "pip check" in build
-    lock = (REPO / "apps/api/requirements.lock").read_text().splitlines()
-    pins = [line for line in lock if line and not line.startswith("#")]
-    assert pins and all("==" in line for line in pins), "every runtime dependency is pinned"
-    names = {line.split("==")[0].lower().replace("_", "-") for line in pins}
+def test_api_installs_exactly_the_locked_dependencies() -> None:
+    def pins(path: Path) -> list[str]:
+        lines = path.read_text().splitlines()
+        return [line for line in lines if line and not line.startswith("#")]
+
+    lock = pins(API_DIR / "requirements.lock")
+    assert lock and all("==" in line for line in lock), "every runtime dependency is pinned"
+    # Vercel installs from requirements.txt: it must be the lock, line for line.
+    assert pins(API_DIR / "requirements.txt") == lock
+    names = {line.split("==")[0].lower().replace("_", "-") for line in lock}
     for required in ("fastapi", "sqlalchemy", "alembic", "psycopg", "uvicorn", "httpx"):
         assert required in names
+    assert (API_DIR / ".python-version").read_text().strip() == "3.12"
 
 
 WORKFLOWS = REPO / ".github" / "workflows"

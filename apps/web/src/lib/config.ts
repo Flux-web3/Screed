@@ -23,7 +23,7 @@ export function secureCookies(): boolean {
 
 /**
  * Whether this server runs behind exactly one trusted reverse proxy that sets
- * X-Forwarded-For (as on Render). Then the visitor's address is passed on to
+ * X-Forwarded-For (as on Vercel). Then the visitor's address is passed on to
  * the API, which must set API_TRUST_PROXY_HEADERS and be reachable only via
  * trusted hops for the address to be meaningful.
  */
