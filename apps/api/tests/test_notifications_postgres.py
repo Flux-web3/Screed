@@ -1433,3 +1433,49 @@ def test_export_includes_alert_settings_channels_and_history(env: NotifyEnv) -> 
     text = str(export)
     for internal in ("lease_owner", "provider_message_id", "last_error", "episode_key"):
         assert internal not in text
+
+
+def test_bot_discovery_works_inside_telegram(env: NotifyEnv) -> None:
+    """Search, results with actions, and the menu work in the chat itself;
+    links into the Mini App are offered alongside, not instead."""
+    env.message("/start")
+    start_markup = str(env.telegram.sent[-1]["reply_markup"])
+    assert "web_app" in start_markup and "/miniapp?start=home" in start_markup
+    assert "menu:jobs" in start_markup and "menu:saved" in start_markup
+
+    env.message("/menu")
+    assert "menu:applications" in str(env.telegram.sent[-1]["reply_markup"])
+
+    env.message("/jobs")
+    assert "Type what you are looking for" in env.telegram.texts()[-1]
+
+    env.message("/jobs data analyst")
+    reply = env.telegram.texts()[-1]
+    assert "Data Analyst" in reply and "Senior Backend Engineer" not in reply
+    assert "job:" in str(env.telegram.sent[-1]["reply_markup"])  # numbered result buttons
+
+    env.message("/search designer")
+    assert "Product Designer" in env.telegram.texts()[-1]
+
+    env.message("backend engineer")  # plain text is a search
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+
+    env.message("zzqx nonexistent role")
+    assert "No open jobs match" in env.telegram.texts()[-1]
+
+    env.message("backend engineer")
+    first = env.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    env.callback(first)  # job details in the chat
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+    save = next(
+        b["callback_data"]
+        for row in env.telegram.sent[-1]["reply_markup"]["inline_keyboard"]
+        for b in row
+        if b.get("callback_data", "").startswith("save:")
+    )
+    env.callback(save)
+    env.message("/saved")
+    assert "Senior Backend Engineer" in env.telegram.texts()[-1]
+
+    env.callback("menu:jobs")
+    assert "Type what you are looking for" in env.telegram.texts()[-1]

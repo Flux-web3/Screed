@@ -35,6 +35,8 @@ from screed_api.notifications.service import active_channel, telegram_channel
 
 LOGIN_CODE_PREFIX = "login_"
 LOGIN_TTL = timedelta(minutes=5)
+#: How long after expiry an already-approved request can still be collected.
+LOGIN_POLL_GRACE = timedelta(minutes=1)
 #: Words shown on the website and in the bot so the user can tell they are
 #: approving their own browser. Short, distinct and easy to compare.
 _CONFIRM_WORDS = (
@@ -154,7 +156,14 @@ _NON_DATA_TABLES = frozenset(
 def is_disposable(session: Session, user_id: UUID) -> bool:
     """True for an account created from Telegram that holds no user data and
     has no other way to sign in, so its Telegram identity can move to the
-    account the user is linking without losing anything."""
+    account the user is linking without losing anything.
+
+    The user row is locked first. Every insert that references a user takes a
+    key-share lock on that row, so no record can be added to this account
+    between this check and ``release_disposable`` in the same transaction.
+    """
+    if session.get(User, user_id, with_for_update=True, populate_existing=True) is None:
+        return False
     for table in Base.metadata.sorted_tables:
         if table.name in _NON_DATA_TABLES or "user_id" not in table.c:
             continue
@@ -259,6 +268,9 @@ def poll_login(session: Session, *, poll_token: str, now: datetime) -> PollResul
         return PollResult("expired" if request.expires_at <= now else "pending")
     user = session.get(User, request.user_id) if request.user_id else None
     request.status, request.resolved_at = "consumed", now
+    if request.expires_at + LOGIN_POLL_GRACE <= now:
+        # Approved but never collected: the browser gave up, so the approval lapses.
+        return PollResult("expired")
     if user is None or user.status != "active":
         return PollResult("refused")
     return PollResult("approved", user.id)

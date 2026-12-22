@@ -4,14 +4,17 @@ website account (synthetic updates; no Telegram API is contacted)."""
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from test_notifications_postgres import NotifyEnv
 
-from screed_api.models import TelegramLoginRequest, User, UserIdentity
+from screed_api.models import PreferenceProfile, TelegramLoginRequest, User, UserIdentity
+from screed_api.telegram import identity
 
 
 @pytest.fixture()
@@ -127,3 +130,84 @@ def test_linking_never_discards_a_telegram_account_with_data(env: NotifyEnv) -> 
     assert "its own SCREED account" in env.telegram.texts(1001)[-1]
     with env.factory() as db:
         assert len(db.scalars(select(User)).all()) == 2
+
+
+def test_an_approved_sign_in_that_is_never_collected_lapses(env: NotifyEnv) -> None:
+    login = start_login(env)
+    env.message("/start " + login["deep_link"].split("start=", 1)[1], tg=555)
+    env.callback(approve_button(env, 555), tg=555)
+    env.clock.advance(minutes=7)  # past expiry and the collection grace
+    assert poll(env, login["poll_token"]).status_code == 410
+    assert poll(env, login["poll_token"]).status_code == 410  # and it stays spent
+
+
+def test_a_refused_link_releases_nothing(env: NotifyEnv) -> None:
+    """A stale code is superseded today; the service also refuses before releasing
+    anything (defence in depth), so either way Telegram 1001 keeps its account."""
+    headers = env.user("ada@example.com")
+    early_code = env.link_code(headers)  # taken before Ada linked another Telegram
+    env.link(headers, tg=2002)  # Ada now has Telegram 2002
+    env.message("/start", tg=1001)  # an empty Telegram-first account for 1001
+    env.message(f"/start {early_code}", tg=1001)  # must be refused without side effects
+    assert env.client.get("/v1/me/telegram", headers=headers).json()["linked"] is True
+    with env.factory() as db:
+        owner = db.scalar(select(UserIdentity).where(UserIdentity.provider_subject == "1001"))
+        assert owner is not None, "the refused link deleted Telegram 1001's account"
+        assert len(db.scalars(select(User)).all()) == 2
+
+
+def test_the_emptiness_check_blocks_new_records_until_release(
+    env: NotifyEnv, pg_session_factory: sessionmaker[Session]
+) -> None:
+    """No row can be added to an account between ``is_disposable`` and its release."""
+    env.message("/start", tg=1001)
+    with env.factory() as db:
+        user_id = db.scalar(
+            select(UserIdentity.user_id).where(UserIdentity.provider_subject == "1001")
+        )
+    assert user_id is not None
+    checker, writer = pg_session_factory(), pg_session_factory()
+    try:
+        assert identity.is_disposable(checker, user_id)  # holds the row lock
+        writer.execute(text("SET LOCAL lock_timeout = '300ms'"))
+        writer.add(
+            PreferenceProfile(
+                user_id=user_id, name="Raced",
+                criteria={},
+                notifications={},
+                fingerprint="raced", is_active=True, created_at=env.clock(),
+                updated_at=env.clock(),
+            )
+        )  # fmt: skip
+        with pytest.raises(OperationalError):
+            writer.flush()  # blocked by the lock, so it cannot slip in before the release
+    finally:
+        writer.rollback()
+        checker.rollback()
+        writer.close()
+        checker.close()
+
+
+def test_concurrent_first_contact_creates_one_account(
+    env: NotifyEnv, pg_session_factory: sessionmaker[Session]
+) -> None:
+    barrier = threading.Barrier(2)
+    ids: list[str] = []
+
+    def contact() -> None:
+        with pg_session_factory() as db:
+            barrier.wait()
+            account = identity.ensure_account(
+                db, telegram_user_id=4242, now=env.clock(), via="test"
+            )
+            db.commit()
+            ids.append(str(account.user.id))
+
+    threads = [threading.Thread(target=contact) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert len(ids) == 2 and len(set(ids)) == 1
+    with env.factory() as db:
+        assert len(db.scalars(select(User)).all()) == 1
