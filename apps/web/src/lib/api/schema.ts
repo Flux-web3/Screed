@@ -915,6 +915,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your resumes and cover letters */
+        get: operations["list_documents_v1_me_documents_get"];
+        put?: never;
+        /** Create a resume or cover letter from your profile (or copy one) */
+        post: operations["create_document_v1_me_documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/applications/{application_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The document versions recorded as submitted with an application */
+        get: operations["application_documents_v1_me_documents_applications__application_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/applications/{application_id}/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record which version was submitted with an application */
+        put: operations["select_version_v1_me_documents_applications__application_id___kind__put"];
+        post?: never;
+        /** Clear the recorded version */
+        delete: operations["clear_selection_v1_me_documents_applications__application_id___kind__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A document with its latest version, checks and suggestions */
+        get: operations["get_document_v1_me_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete a document and all its versions */
+        delete: operations["delete_document_v1_me_documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename or archive */
+        patch: operations["update_document_v1_me_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the latest version covers the job's requirements */
+        get: operations["get_analysis_v1_me_documents__document_id__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild from your current profile as a new version */
+        post: operations["regenerate_v1_me_documents__document_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save your edits as a new version (earlier versions are kept) */
+        post: operations["save_version_v1_me_documents__document_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An earlier version, read-only */
+        get: operations["get_version_v1_me_documents__document_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions/{version_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a version as PDF or DOCX */
+        get: operations["export_version_v1_me_documents__document_id__versions__version_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/export": {
         parameters: {
             query?: never;
@@ -1189,6 +1346,304 @@ export interface paths {
         put?: never;
         /** Clear criteria and notification settings */
         post: operations["reset_preference_v1_me_preferences__profile_id__reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans, upcoming interviews and counts */
+        get: operations["overview_v1_me_prep_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your STAR answer library */
+        get: operations["list_answers_v1_me_prep_answers_get"];
+        put?: never;
+        /** Save a STAR answer (drafts allowed) */
+        post: operations["create_answer_v1_me_prep_answers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/answers/{answer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One answer, with coaching notes */
+        get: operations["get_answer_v1_me_prep_answers__answer_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete an answer */
+        delete: operations["delete_answer_v1_me_prep_answers__answer_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit an answer */
+        patch: operations["update_answer_v1_me_prep_answers__answer_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/prep/answers/{answer_id}/adapt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a job-specific version for a plan */
+        post: operations["adapt_answer_v1_me_prep_answers__answer_id__adapt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preparation plans */
+        get: operations["list_plans_v1_me_prep_plans_get"];
+        put?: never;
+        /** Start a preparation plan */
+        post: operations["create_plan_v1_me_prep_plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A plan with its checklist and questions */
+        get: operations["get_plan_v1_me_prep_plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete a plan */
+        delete: operations["delete_plan_v1_me_prep_plans__plan_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename, add notes, archive or link an interview */
+        patch: operations["update_plan_v1_me_prep_plans__plan_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add your own question */
+        post: operations["add_question_v1_me_prep_plans__plan_id__questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild suggested questions from your current profile */
+        post: operations["refresh_plan_v1_me_prep_plans__plan_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a checklist task */
+        post: operations["add_task_v1_me_prep_plans__plan_id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a task */
+        delete: operations["delete_task_v1_me_prep_plans__plan_id__tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        /** Tick, untick or rename a task */
+        patch: operations["update_task_v1_me_prep_plans__plan_id__tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/prep/practice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Practice history */
+        get: operations["list_sessions_v1_me_prep_practice_get"];
+        put?: never;
+        /** Start a practice session */
+        post: operations["start_session_v1_me_prep_practice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/practice/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A practice session */
+        get: operations["get_session_v1_me_prep_practice__session_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete a practice session */
+        delete: operations["delete_session_v1_me_prep_practice__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/practice/{session_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a session */
+        post: operations["complete_session_v1_me_prep_practice__session_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/practice/{session_id}/responses/{position}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a response and self-assessment */
+        put: operations["save_response_v1_me_prep_practice__session_id__responses__position__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a question */
+        delete: operations["delete_question_v1_me_prep_questions__question_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/questions/{question_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Link a STAR answer to a question */
+        put: operations["link_answer_v1_me_prep_questions__question_id__answer_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/rubric": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The practice self-assessment rubric */
+        get: operations["rubric_v1_me_prep_rubric_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1743,6 +2198,28 @@ export interface components {
             /** Upcoming Interviews */
             upcoming_interviews: number;
         };
+        /** AnswerLinkIn */
+        AnswerLinkIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "experience" | "project" | "skill";
+        };
+        /** AnswerLinkOut */
+        AnswerLinkOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
         /** ApplicationCreate */
         ApplicationCreate: {
             /** Application Url */
@@ -1867,6 +2344,43 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ApplicationDocumentIn */
+        ApplicationDocumentIn: {
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ApplicationDocumentOut */
+        ApplicationDocumentOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Profile Version */
+            profile_version: number;
+            /**
+             * Selected At
+             * Format: date-time
+             */
+            selected_at: string;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Version Number */
+            version_number: number;
+        };
         /** ApplicationOut */
         ApplicationOut: {
             /** Application Url */
@@ -1976,6 +2490,136 @@ export interface components {
             /** Status */
             status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
         };
+        /** CareerDocumentDetailOut */
+        CareerDocumentDetailOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Based On Id */
+            based_on_id: string | null;
+            /** Claims */
+            claims: components["schemas"]["DocClaim"][];
+            /** Company Name */
+            company_name: string | null;
+            comparison: components["schemas"]["DocComparison"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            current: components["schemas"]["DocVersionOut"];
+            /** Generator */
+            generator: string;
+            /** Generator Note */
+            generator_note: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Latest Version */
+            latest_version: number;
+            /**
+             * Latest Version Id
+             * Format: uuid
+             */
+            latest_version_id: string;
+            /** Profile Version Now */
+            profile_version_now: number;
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Suggestions */
+            suggestions: components["schemas"]["DocSuggestion"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Versions */
+            versions: components["schemas"]["DocVersionSummary"][];
+        };
+        /** CareerDocumentIn */
+        CareerDocumentIn: {
+            /** Application Id */
+            application_id?: string | null;
+            /** Based On Id */
+            based_on_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Kind
+             * @default resume
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Title */
+            title?: string | null;
+        };
+        /** CareerDocumentOut */
+        CareerDocumentOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Based On Id */
+            based_on_id: string | null;
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "resume" | "cover_letter";
+            /** Latest Version */
+            latest_version: number;
+            /**
+             * Latest Version Id
+             * Format: uuid
+             */
+            latest_version_id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** CareerDocumentUpdate */
+        CareerDocumentUpdate: {
+            /** Status */
+            status?: ("active" | "archived") | null;
+            /** Title */
+            title?: string | null;
+        };
         /** CompanyPage */
         CompanyPage: {
             /** Items */
@@ -2067,6 +2711,297 @@ export interface components {
             edits?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** DocAnalysisOut */
+        DocAnalysisOut: {
+            /** Available */
+            available: boolean;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Experience To Strengthen */
+            experience_to_strengthen: {
+                [key: string]: unknown;
+            }[];
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Message */
+            message: string | null;
+            /** Note */
+            note: string;
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            }[];
+            /** Sections To Review */
+            sections_to_review: {
+                [key: string]: unknown;
+            }[];
+            /** Skills */
+            skills: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** DocClaim */
+        DocClaim: {
+            /** Kind */
+            kind: string;
+            /** Line Id */
+            line_id: string;
+            /** Message */
+            message: string;
+            /** Section */
+            section: string;
+        };
+        /** DocComparison */
+        DocComparison: {
+            /** Added */
+            added: {
+                [key: string]: unknown;
+            }[];
+            /** Edited */
+            edited: {
+                [key: string]: unknown;
+            }[];
+            /** Excluded */
+            excluded: {
+                [key: string]: unknown;
+            }[];
+            /** First Order */
+            first_order: string[];
+            /** Hidden Sections */
+            hidden_sections: string[];
+            /** Order */
+            order: string[];
+            /** Removed */
+            removed: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** DocContent */
+        DocContent: {
+            header: components["schemas"]["DocHeader"];
+            /** Kind */
+            kind: string;
+            /** Recipient */
+            recipient?: {
+                [key: string]: unknown;
+            } | null;
+            /** Sections */
+            sections: components["schemas"]["DocSection"][];
+        };
+        /** DocContentIn */
+        DocContentIn: {
+            header: components["schemas"]["DocHeaderIn"];
+            /** Sections */
+            sections: components["schemas"]["DocSectionIn"][];
+        };
+        /** DocEntry */
+        DocEntry: {
+            /** Heading */
+            heading?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["DocLine"][];
+            /** Meta */
+            meta?: string | null;
+            source?: components["schemas"]["DocSource"] | null;
+        };
+        /** DocEntryIn */
+        DocEntryIn: {
+            /** Heading */
+            heading?: string | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["DocLineIn"][];
+            /** Meta */
+            meta?: string | null;
+        };
+        /** DocHeader */
+        DocHeader: {
+            /** Headline */
+            headline?: string | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: string[];
+            /** Name */
+            name?: string | null;
+        };
+        /** DocHeaderIn */
+        DocHeaderIn: {
+            /** Headline */
+            headline?: string | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: string[];
+            /** Name */
+            name?: string | null;
+        };
+        /** DocLine */
+        DocLine: {
+            /** Id */
+            id: string;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Original */
+            original?: string | null;
+            /**
+             * Placeholder
+             * @default false
+             */
+            placeholder: boolean;
+            source?: components["schemas"]["DocSource"] | null;
+            /** Text */
+            text: string;
+        };
+        /** DocLineIn */
+        DocLineIn: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Text */
+            text: string;
+        };
+        /** DocSection */
+        DocSection: {
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["DocEntry"][];
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DocSectionIn */
+        DocSectionIn: {
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["DocEntryIn"][];
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DocSource */
+        DocSource: {
+            /** Field */
+            field?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Kind */
+            kind: string;
+        };
+        /** DocSuggestion */
+        DocSuggestion: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Ref */
+            ref: string | null;
+            /** Section */
+            section: string | null;
+            /** Source */
+            source: string;
+        };
+        /** DocVersionIn */
+        DocVersionIn: {
+            content: components["schemas"]["DocContentIn"];
+            /** Note */
+            note?: string | null;
+        };
+        /** DocVersionOut */
+        DocVersionOut: {
+            content: components["schemas"]["DocContent"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Number */
+            number: number;
+            /** Origin */
+            origin: string;
+            /** Profile Version */
+            profile_version: number;
+            /** Submitted */
+            submitted: boolean;
+        };
+        /** DocVersionSummary */
+        DocVersionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Number */
+            number: number;
+            /** Origin */
+            origin: string;
+            /** Profile Version */
+            profile_version: number;
+            /** Submitted */
+            submitted: boolean;
         };
         /** DuplicateDecision */
         DuplicateDecision: {
@@ -2776,6 +3711,126 @@ export interface components {
              */
             until: string;
         };
+        /** PracticeResponseIn */
+        PracticeResponseIn: {
+            /** Response */
+            response?: string | null;
+            /** Self Scores */
+            self_scores?: {
+                [key: string]: number;
+            } | null;
+        };
+        /** PracticeResponseOut */
+        PracticeResponseOut: {
+            /** Answered At */
+            answered_at: string | null;
+            /** Category */
+            category: string;
+            /** Competency */
+            competency: string;
+            /** Feedback */
+            feedback: {
+                [key: string]: unknown;
+            }[];
+            /** Position */
+            position: number;
+            /** Question Id */
+            question_id: string | null;
+            /** Question Text */
+            question_text: string;
+            /** Response */
+            response: string | null;
+            /** Self Scores */
+            self_scores: {
+                [key: string]: number;
+            };
+        };
+        /** PracticeSessionDetailOut */
+        PracticeSessionDetailOut: {
+            /** Answered */
+            answered: number;
+            /** Category */
+            category: string;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Plan Id */
+            plan_id: string | null;
+            /** Responses */
+            responses: components["schemas"]["PracticeResponseOut"][];
+            /** Rubric */
+            rubric: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "in_progress" | "completed";
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
+        /** PracticeSessionIn */
+        PracticeSessionIn: {
+            /**
+             * Category
+             * @default mixed
+             * @enum {string}
+             */
+            category: "mixed" | "behavioural" | "technical" | "situational" | "collaboration" | "experience";
+            /**
+             * Count
+             * @default 5
+             */
+            count: number;
+            /** Plan Id */
+            plan_id?: string | null;
+        };
+        /** PracticeSessionOut */
+        PracticeSessionOut: {
+            /** Answered */
+            answered: number;
+            /** Category */
+            category: string;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Plan Id */
+            plan_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "in_progress" | "completed";
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
         /** PreferenceCreate */
         PreferenceCreate: {
             criteria?: components["schemas"]["Criteria"];
@@ -2839,6 +3894,288 @@ export interface components {
             /** Name */
             name: string;
             notifications?: components["schemas"]["NotificationSettings"];
+        };
+        /** PrepEvidenceOut */
+        PrepEvidenceOut: {
+            /** Id */
+            id?: string | null;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
+        /** PrepInterviewRef */
+        PrepInterviewRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Scheduled At
+             * Format: date-time
+             */
+            scheduled_at: string;
+            /** Status */
+            status: string;
+        };
+        /** PrepOverviewOut */
+        PrepOverviewOut: {
+            /** Answers */
+            answers: number;
+            /** Plans */
+            plans: components["schemas"]["PrepPlanOut"][];
+            /** Practice Sessions */
+            practice_sessions: number;
+            /** Upcoming */
+            upcoming: components["schemas"]["PrepUpcomingOut"][];
+        };
+        /** PrepPlanDetailOut */
+        PrepPlanDetailOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Generator */
+            generator: string;
+            /** Generator Note */
+            generator_note: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            interview: components["schemas"]["PrepInterviewRef"] | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string;
+            /** Notes */
+            notes: string | null;
+            /** Profile Version */
+            profile_version: number | null;
+            progress: components["schemas"]["PrepProgress"];
+            /** Questions */
+            questions: components["schemas"]["PrepQuestionOut"][];
+            /** Related Experience */
+            related_experience: {
+                [key: string]: unknown;
+            }[];
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            };
+            /** Resume Document Id */
+            resume_document_id: string | null;
+            /** Skills */
+            skills: components["schemas"]["PrepSkillLine"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+            /** Tasks */
+            tasks: components["schemas"]["PrepTaskOut"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PrepPlanIn */
+        PrepPlanIn: {
+            /** Application Id */
+            application_id?: string | null;
+            /** Interview Id */
+            interview_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** PrepPlanOut */
+        PrepPlanOut: {
+            /** Application Id */
+            application_id: string | null;
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            interview: components["schemas"]["PrepInterviewRef"] | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string;
+            /** Profile Version */
+            profile_version: number | null;
+            progress: components["schemas"]["PrepProgress"];
+            /** Resume Document Id */
+            resume_document_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PrepPlanUpdate */
+        PrepPlanUpdate: {
+            /** Interview Id */
+            interview_id?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Status */
+            status?: ("active" | "archived") | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** PrepProgress */
+        PrepProgress: {
+            /** Answered */
+            answered: number;
+            /** Practice Sessions */
+            practice_sessions: number;
+            /** Questions */
+            questions: number;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Tasks Total */
+            tasks_total: number;
+        };
+        /** PrepQuestionIn */
+        PrepQuestionIn: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "behavioural" | "technical" | "situational" | "collaboration" | "experience";
+            /** Competency */
+            competency?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** PrepQuestionOut */
+        PrepQuestionOut: {
+            /** Answer Id */
+            answer_id: string | null;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "behavioural" | "technical" | "situational" | "collaboration" | "experience";
+            /** Competency */
+            competency: string;
+            /** Evidence */
+            evidence: components["schemas"]["PrepEvidenceOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Rationale */
+            rationale: string;
+            /** Rule */
+            rule: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "rules" | "user";
+            /** Text */
+            text: string;
+        };
+        /** PrepSkillLine */
+        PrepSkillLine: {
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            }[];
+            /** Skill */
+            skill: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "unconfirmed" | "missing";
+        };
+        /** PrepTaskIn */
+        PrepTaskIn: {
+            /** Label */
+            label: string;
+        };
+        /** PrepTaskOut */
+        PrepTaskOut: {
+            /** Done */
+            done: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "suggested" | "user";
+        };
+        /** PrepTaskUpdate */
+        PrepTaskUpdate: {
+            /** Done */
+            done?: boolean | null;
+            /** Label */
+            label?: string | null;
+        };
+        /** PrepUpcomingOut */
+        PrepUpcomingOut: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Company Name */
+            company_name: string;
+            /**
+             * Interview Id
+             * Format: uuid
+             */
+            interview_id: string;
+            /** Job Title */
+            job_title: string;
+            /** Kind */
+            kind: string;
+            /** Plan Id */
+            plan_id: string | null;
+            progress: components["schemas"]["PrepProgress"] | null;
+            /**
+             * Scheduled At
+             * Format: date-time
+             */
+            scheduled_at: string;
         };
         /** ProfileOut */
         ProfileOut: {
@@ -2924,6 +4261,11 @@ export interface components {
             kind: string;
             /** Source Key */
             source_key: string;
+        };
+        /** QuestionAnswerIn */
+        QuestionAnswerIn: {
+            /** Answer Id */
+            answer_id: string | null;
         };
         /** Rate */
         Rate: {
@@ -3425,6 +4767,82 @@ export interface components {
             enabled: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /** StarAnswerIn */
+        StarAnswerIn: {
+            /** Action */
+            action?: string | null;
+            /** Competencies */
+            competencies?: string[];
+            /** Links */
+            links?: components["schemas"]["AnswerLinkIn"][];
+            /** Plan Id */
+            plan_id?: string | null;
+            /** Result */
+            result?: string | null;
+            /** Situation */
+            situation?: string | null;
+            /** Task */
+            task?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** StarAnswerOut */
+        StarAnswerOut: {
+            /** Action */
+            action: string | null;
+            /** Base Answer Id */
+            base_answer_id: string | null;
+            /** Competencies */
+            competencies: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Feedback */
+            feedback: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Links */
+            links: components["schemas"]["AnswerLinkOut"][];
+            /** Plan Id */
+            plan_id: string | null;
+            /** Result */
+            result: string | null;
+            /** Situation */
+            situation: string | null;
+            /** Task */
+            task: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** StarAnswerUpdate */
+        StarAnswerUpdate: {
+            /** Action */
+            action?: string | null;
+            /** Competencies */
+            competencies?: string[] | null;
+            /** Links */
+            links?: components["schemas"]["AnswerLinkIn"][] | null;
+            /** Result */
+            result?: string | null;
+            /** Situation */
+            situation?: string | null;
+            /** Task */
+            task?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** StoredMatch */
         StoredMatch: {
@@ -5496,6 +6914,459 @@ export interface operations {
             };
         };
     };
+    list_documents_v1_me_documents_get: {
+        parameters: {
+            query?: {
+                kind?: ("resume" | "cover_letter") | null;
+                application_id?: string | null;
+                include_archived?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_document_v1_me_documents_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CareerDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    application_documents_v1_me_documents_applications__application_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    select_version_v1_me_documents_applications__application_id___kind__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                kind: "resume" | "cover_letter";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_selection_v1_me_documents_applications__application_id___kind__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                kind: "resume" | "cover_letter";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_v1_me_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_document_v1_me_documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_document_v1_me_documents__document_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CareerDocumentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_v1_me_documents__document_id__analysis_get: {
+        parameters: {
+            query?: {
+                version_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocAnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_v1_me_documents__document_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_version_v1_me_documents__document_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_version_v1_me_documents__document_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_version_v1_me_documents__document_id__versions__version_id__export_get: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "docx";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/pdf": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_data_v1_me_export_get: {
         parameters: {
             query?: never;
@@ -6157,6 +8028,881 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_v1_me_prep_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepOverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_answers_v1_me_prep_answers_get: {
+        parameters: {
+            query?: {
+                plan_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarAnswerOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_answer_v1_me_prep_answers_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarAnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_answer_v1_me_prep_answers__answer_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarAnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_answer_v1_me_prep_answers__answer_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_answer_v1_me_prep_answers__answer_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarAnswerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarAnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adapt_answer_v1_me_prep_answers__answer_id__adapt_post: {
+        parameters: {
+            query: {
+                plan_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarAnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_plans_v1_me_prep_plans_get: {
+        parameters: {
+            query?: {
+                application_id?: string | null;
+                include_archived?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_plan_v1_me_prep_plans_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepPlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plan_v1_me_prep_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_plan_v1_me_prep_plans__plan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_plan_v1_me_prep_plans__plan_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepPlanUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_question_v1_me_prep_plans__plan_id__questions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepQuestionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepQuestionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_plan_v1_me_prep_plans__plan_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_task_v1_me_prep_plans__plan_id__tasks_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepTaskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_task_v1_me_prep_plans__plan_id__tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_task_v1_me_prep_plans__plan_id__tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepTaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sessions_v1_me_prep_practice_get: {
+        parameters: {
+            query?: {
+                plan_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_session_v1_me_prep_practice_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeSessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_v1_me_prep_practice__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_v1_me_prep_practice__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_session_v1_me_prep_practice__session_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_response_v1_me_prep_practice__session_id__responses__position__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                position: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeResponseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_question_v1_me_prep_questions__question_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_answer_v1_me_prep_questions__question_id__answer_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepQuestionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rubric_v1_me_prep_rubric_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
         };

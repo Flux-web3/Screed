@@ -41,8 +41,12 @@ export function MiniAppEntry() {
       try {
         await authAction("telegram", { init_data: app.initData });
         if (cancelled) return;
-        // The start parameter only chooses a page; it grants nothing.
-        window.location.replace(routeForStartParam(app.initDataUnsafe?.start_param));
+        // The start parameter only chooses a page; it grants nothing. Bot buttons
+        // that open the Mini App directly pass it as ?start= instead.
+        const start =
+          app.initDataUnsafe?.start_param ??
+          new URLSearchParams(window.location.search).get("start");
+        window.location.replace(routeForStartParam(start));
       } catch (caught) {
         if (cancelled) return;
         const code = caught instanceof ApiError ? caught.code : "";

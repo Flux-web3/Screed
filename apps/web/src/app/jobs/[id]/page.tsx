@@ -9,6 +9,7 @@ import type { CareerFit } from "@/lib/profile";
 import { MatchPanel } from "@/components/MatchPanel";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
+import { PrepStartButton } from "@/components/PrepStartButton";
 import { TrackApplicationButton } from "@/components/TrackApplicationButton";
 import { SyntheticBadge } from "@/components/SyntheticBadge";
 import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
@@ -123,6 +124,12 @@ export default async function JobPage({ params }: Props) {
           <span className="row">
             <SaveJobButton jobId={job.id} initiallySaved={saved} />
             <TrackApplicationButton jobId={job.id} existing={application} />
+            <PrepStartButton
+              className="button button--secondary"
+              target={
+                application ? { application_id: application.application_id } : { job_id: job.id }
+              }
+            />
             <ReportJobButton jobId={job.id} />
           </span>
         ) : (

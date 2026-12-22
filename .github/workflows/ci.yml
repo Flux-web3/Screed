@@ -166,6 +166,10 @@ jobs:
           src/screed_api/candidate src/screed_api/resume src/screed_api/api/candidate.py
           src/screed_api/models/candidate.py migrations/versions/0012_candidate_profile.py
           tests/resume_fixtures.py tests/test_resume_unit.py tests/test_candidate_postgres.py
+          src/screed_api/prep src/screed_api/models/prep.py migrations/versions/0013_interview_prep.py
+          tests/test_prep_unit.py tests/test_prep_postgres.py
+          src/screed_api/documents src/screed_api/models/documents.py migrations/versions/0014_career_documents.py
+          tests/test_documents_unit.py tests/test_documents_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

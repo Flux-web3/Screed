@@ -93,9 +93,12 @@ def render(
     app: Application,
     interview: ApplicationInterview | None,
     eff: schedule.EffectiveSettings,
+    prep: tuple[UUID, int, int] | None = None,
 ) -> str:
     """Telegram HTML text. Private notes are never included, only the short
-    reminder note the user wrote for the reminder itself."""
+    reminder note the user wrote for the reminder itself. ``prep`` is the
+    interview's preparation plan as (id, tasks done, tasks total): counts only,
+    never answers or notes."""
     head = f"<b>{esc(app.job_title)}</b> · {esc(app.company_name)}"
     if reminder.kind == "interview" and interview is not None:
         lines = [
@@ -106,6 +109,8 @@ def render(
         ]
         if interview.location:
             lines.append(f"Where: {esc(interview.location)}")
+        if prep is not None:
+            lines.append(f"Preparation: {prep[1]} of {prep[2]} checklist tasks done")
     elif reminder.kind == "follow_up":
         lines = ["🔔 <b>Follow-up due</b>", head]
         if reminder.note:
@@ -116,7 +121,38 @@ def render(
             lines.append(esc(reminder.note))
     base = settings.public_web_url.rstrip("/")
     lines.append(f'<a href="{esc(base)}/applications/{app.id}">Open application</a>')
+    if prep is not None:
+        lines.append(f'<a href="{esc(base)}/prep/{prep[0]}">Open preparation plan</a>')
     return "\n".join(lines)
+
+
+def _prep_for(
+    session: Session, reminder: ApplicationReminder, interview: ApplicationInterview | None
+) -> tuple[UUID, int, int] | None:
+    """The active plan for this interview (or its application), as counts."""
+    if reminder.kind != "interview" or interview is None:
+        return None
+    from screed_api.models import PrepPlan
+    from screed_api.prep.service import progress
+
+    plan = session.scalar(
+        select(PrepPlan)
+        .where(
+            PrepPlan.user_id == reminder.user_id,
+            PrepPlan.status == "active",
+            (PrepPlan.interview_id == interview.id)
+            | (
+                (PrepPlan.application_id == interview.application_id)
+                & PrepPlan.interview_id.is_(None)
+            ),
+        )
+        .order_by(PrepPlan.interview_id.is_(None), PrepPlan.updated_at.desc())
+        .limit(1)
+    )
+    if plan is None:
+        return None
+    counts = progress(session, [plan.id])[plan.id]
+    return plan.id, counts["tasks_done"], counts["tasks_total"]
 
 
 def recover_leases(session: Session, now: datetime) -> int:
@@ -241,7 +277,12 @@ def claim(
         r.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
         result.claimed += 1
         batch.append(
-            Outbound(r.id, channel.id, channel.address, render(settings, r, app, interview, eff))
+            Outbound(
+                r.id,
+                channel.id,
+                channel.address,
+                render(settings, r, app, interview, eff, _prep_for(session, r, interview)),
+            )
         )
     return batch
 

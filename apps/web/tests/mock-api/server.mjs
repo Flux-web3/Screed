@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 
 import { handleApplications } from "./applications.mjs";
 import { handleCandidate } from "./candidate.mjs";
+import { handleDocuments } from "./documents.mjs";
+import { handlePrep } from "./prep.mjs";
 import * as F from "./fixtures.mjs";
 
 const PORT = Number(process.env.MOCK_API_PORT || 4010);
@@ -40,6 +42,13 @@ function user(email) {
 }
 
 function send(res, status, body) {
+  if (body && body.__raw !== undefined) {
+    res.writeHead(status, {
+      "Content-Type": body.__type,
+      "Content-Disposition": body.__disposition,
+    });
+    return res.end(body.__raw);
+  }
   res.writeHead(status, body === undefined ? {} : { "Content-Type": "application/json" });
   res.end(body === undefined ? undefined : JSON.stringify(body));
 }
@@ -371,6 +380,30 @@ const server = createServer(async (req, res) => {
       matching: pref.matching,
     });
   }
+  if (
+    handleDocuments(
+      u,
+      method,
+      path,
+      url,
+      body,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    ) !== false
+  )
+    return;
+  if (
+    handlePrep(
+      u,
+      method,
+      path,
+      url,
+      body,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    ) !== false
+  )
+    return;
   if (
     handleCandidate(
       u,

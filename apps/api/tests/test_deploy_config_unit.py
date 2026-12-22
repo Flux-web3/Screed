@@ -99,7 +99,9 @@ def test_no_secret_value_is_committed() -> None:
 def test_api_entrypoint_serves_the_real_app() -> None:
     function = API_VERCEL["functions"]["index.py"]
     assert "tests/**" in function["excludeFiles"]
-    assert API_VERCEL["rewrites"] == [{"source": "/(.*)", "destination": "/index.py"}]
+    # No rewrite: Vercel's FastAPI preset sends every path to the app as-is. A
+    # rewrite to /index.py made FastAPI see "/index.py" for every request (404).
+    assert "rewrites" not in API_VERCEL and "routes" not in API_VERCEL
     source = (API_DIR / "index.py").read_text()
     assert "from screed_api.main import app" in source
     assert "alembic" not in source, "migrations are a separate reviewed step"

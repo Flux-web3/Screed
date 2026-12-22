@@ -28,6 +28,12 @@ from screed_api.models.candidate import (
     ResumeExtraction,
 )
 from screed_api.models.company import Company
+from screed_api.models.documents import (
+    ApplicationDocument,
+    CareerDocument,
+    DocumentEvent,
+    DocumentVersion,
+)
 from screed_api.models.job import Job, JobDuplicateCandidate, JobSource
 from screed_api.models.notification import (
     Notification,
@@ -43,6 +49,15 @@ from screed_api.models.personal import (
     PreferenceProfile,
     SavedJob,
     SavedSearch,
+)
+from screed_api.models.prep import (
+    PracticeResponse,
+    PracticeSession,
+    PrepEvent,
+    PrepPlan,
+    PrepQuestion,
+    PrepTask,
+    StarAnswer,
 )
 from screed_api.models.ratelimit import RateLimitCounter
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
@@ -73,7 +88,18 @@ __all__ = [
     "Notification",
     "NotificationChannel",
     "NotificationTransition",
+    "PracticeResponse",
+    "PracticeSession",
     "PreferenceProfile",
+    "PrepEvent",
+    "ApplicationDocument",
+    "CareerDocument",
+    "DocumentEvent",
+    "DocumentVersion",
+    "PrepPlan",
+    "PrepQuestion",
+    "PrepTask",
+    "StarAnswer",
     "RateLimitCounter",
     "SavedJob",
     "SavedSearch",
