@@ -194,6 +194,14 @@ main {
   color: var(--color-text);
   text-decoration: none;
   font-size: 1.15rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.brand__mark {
+  width: 1.5rem;
+  height: 1.7rem;
+  flex: none;
 }
 .nav {
   margin-left: auto;

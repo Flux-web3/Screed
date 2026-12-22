@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="60" y1="60" x2="452" y2="452" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#18E0FF"/><stop offset="0.5" stop-color="#3A6BFF"/><stop offset="1" stop-color="#8B3DFF"/>
+    </linearGradient>
+    <mask id="m">
+      <polygon points="256,38 448,149 448,370 256,481 64,370 64,149" fill="#fff"/>
+      <g fill="none" stroke="#000" stroke-width="24" stroke-linejoin="miter">
+        <polyline points="318,150 246,112 128,180 128,340 40,391"/>
+        <polyline points="470,182 380,232 380,368 283,424 128,334"/>
+        <polyline points="200,232 290,284 380,232"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="512" height="512" fill="url(#g)" mask="url(#m)"/>
+</svg>
