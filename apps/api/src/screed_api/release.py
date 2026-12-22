@@ -208,6 +208,30 @@ def _wait_live(
         sleep(5)
 
 
+#: The only server-identification value accepted: the hosting platform's own
+#: edge (Vercel adds ``Server: Vercel`` to every response and the app cannot
+#: remove it). It names no software or version.
+ALLOWED_SERVER_HEADERS = frozenset({"vercel"})
+
+
+def server_identification_safe(headers: httpx.Headers) -> tuple[bool, str]:
+    """No response may identify the server software beyond the platform name.
+
+    ``Server`` must be absent or exactly ``Vercel`` (case-insensitive);
+    anything else, such as ``uvicorn`` or ``Python/3.12``, fails, as does any
+    ``X-Powered-By``. Header names are case-insensitive in ``httpx.Headers``.
+    """
+    server = headers.get("server")
+    if server is not None and server.strip().lower() not in ALLOWED_SERVER_HEADERS:
+        return False, f"unexpected Server header {server[:40]!r}"
+    powered = headers.get("x-powered-by")
+    if powered is not None:
+        return False, f"unexpected X-Powered-By header {powered[:40]!r}"
+    if server is None:
+        return True, "no Server header"
+    return True, "Server header is the platform name only"
+
+
 def verify(
     api: str,
     web: str,
@@ -242,7 +266,8 @@ def verify(
         )
     if live is not None:
         report.add("api_request_id", "x-request-id" in live.headers, "X-Request-ID echoed")
-        report.add("api_no_server_header", "server" not in live.headers, "no Server header")
+        ok, detail = server_identification_safe(live.headers)
+        report.add("api_no_server_header", ok, detail)
 
     ready = _get(http, f"{api}/health/ready")
     body = _json(ready)
