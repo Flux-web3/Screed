@@ -25,8 +25,10 @@ test("operator console reads real readiness and coverage; fixtures are not cover
   await signInOperator(page, TOKEN);
   await page.waitForURL("**/admin/sources");
   const jobicy = page.locator('[data-source="jobicy"]');
-  await expect(jobicy).toContainText("awaiting approval");
-  await expect(jobicy).toContainText("source_not_approved");
+  // Approved in code (D-068), but off until an operator enables it.
+  await expect(jobicy).toContainText("approved disabled");
+  await expect(jobicy).toContainText("not runnable");
+  await expect(jobicy).toContainText("source_disabled");
   await expect(page.locator('[data-source="fixture_board_a"]')).toContainText("synthetic fixture");
 
   await page.goto("/admin/coverage");
