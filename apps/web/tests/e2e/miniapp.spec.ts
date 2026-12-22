@@ -63,18 +63,13 @@ test("linked Telegram user is signed in and routed by the start parameter @mobil
   expect(background).toBe("#17212b");
 });
 
-test("unlinked Telegram user sees how to link, and nothing is signed in", async ({
+test("if the API cannot set up the Telegram account, nothing is signed in", async ({
   page,
   context,
 }) => {
   await openInTelegram(page, "auth_date=1766134800&signed=unlinked&hash=" + "b".repeat(64));
-  await expect(
-    page.getByText("Your Telegram account is not linked to a SCREED account yet."),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in" }).last()).toHaveAttribute(
-    "href",
-    "/login?next=/telegram",
-  );
+  await expect(page.getByText(/could not set up your account from Telegram/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /register|create account/i })).toHaveCount(0);
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   await expectAccessible(page);
 });

@@ -77,7 +77,7 @@ flowchart LR
 PostgreSQL. Neon is the initial hosting target. Keep provider-specific connection settings at the infrastructure boundary and migrations portable.
 
 ### Telegram
-Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend (`/miniapp` entry). Its initialization data is validated by the API using Telegram's official HMAC procedure, with freshness checks, before an already-linked account is signed in (Batch 5, D-039).
+Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend (`/miniapp` entry). Its initialization data is validated by the API using Telegram's official HMAC procedure, with freshness checks, and the account for that Telegram user is found or created (D-039, D-067; see TELEGRAM_FIRST.md).
 
 ### Notifications and Telegram bot (implemented, Batch 4; mocked Telegram only)
 - `screed_api.telegram.client` — a minimal client for the official Bot API over HTTPS (`httpx`), with timeouts, envelope validation, error classification (retryable, rate limited, blocked, invalid chat, invalid format, bad request, configuration) and no token in any error or log line. `SendThrottle` paces messages globally and per chat and honours `retry_after`.

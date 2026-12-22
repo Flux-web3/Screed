@@ -8780,6 +8780,62 @@
         "title": "TelegramLink",
         "type": "object"
       },
+      "TelegramLoginPending": {
+        "properties": {
+          "status": {
+            "const": "pending",
+            "default": "pending",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "TelegramLoginPending",
+        "type": "object"
+      },
+      "TelegramLoginPoll": {
+        "properties": {
+          "poll_token": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Poll Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "poll_token"
+        ],
+        "title": "TelegramLoginPoll",
+        "type": "object"
+      },
+      "TelegramLoginStart": {
+        "properties": {
+          "confirm_word": {
+            "title": "Confirm Word",
+            "type": "string"
+          },
+          "deep_link": {
+            "title": "Deep Link",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "poll_token": {
+            "title": "Poll Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deep_link",
+          "poll_token",
+          "confirm_word",
+          "expires_at"
+        ],
+        "title": "TelegramLoginStart",
+        "type": "object"
+      },
       "TelegramStatus": {
         "properties": {
           "channel_status": {
@@ -10966,6 +11022,87 @@
         ]
       }
     },
+    "/v1/auth/telegram/login": {
+      "post": {
+        "operationId": "telegram_login_start_v1_auth_telegram_login_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "Telegram is not configured on this server"
+          }
+        },
+        "summary": "Start a website sign-in that the user approves in the Telegram bot",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/telegram/login/poll": {
+      "post": {
+        "operationId": "telegram_login_poll_v1_auth_telegram_login_poll_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLoginPoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionToken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginPending"
+                }
+              }
+            },
+            "description": "Not approved yet"
+          },
+          "403": {
+            "description": "Refused in Telegram, or the account is disabled"
+          },
+          "410": {
+            "description": "Expired or already used"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exchange an approved Telegram sign-in for a session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/telegram/miniapp": {
       "post": {
         "operationId": "telegram_miniapp_login_v1_auth_telegram_miniapp_post",
@@ -10994,7 +11131,7 @@
             "description": "Init data invalid, tampered or expired"
           },
           "403": {
-            "description": "Telegram not linked to an account, or the account is disabled"
+            "description": "The account is disabled"
           },
           "422": {
             "content": {
@@ -11010,7 +11147,7 @@
             "description": "Telegram is not configured on this server"
           }
         },
-        "summary": "Exchange signed Telegram Mini App init data for a session (linked accounts only)",
+        "summary": "Exchange signed Telegram Mini App init data for a session",
         "tags": [
           "auth"
         ]

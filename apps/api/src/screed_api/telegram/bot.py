@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from screed_api.api.search import SearchParams, build_search
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
@@ -43,6 +45,7 @@ from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import esc, explanation_text, job_detail, salary_text
 from screed_api.preferences import AlertSettingsUpdate, load_criteria
+from screed_api.telegram import identity
 
 LIST_LIMIT = 5
 HIGH_MATCH_SCORE = 80
@@ -52,6 +55,8 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 HELP = (
     "<b>SCREED bot</b>\n"
+    "/menu — main menu\n"
+    "/jobs [keywords] — search jobs\n"
     "/recommendations — latest matches\n"
     "/top — your highest matches\n"
     "/saved — saved jobs\n"
@@ -185,21 +190,48 @@ def _on_message(
             result.outcome = "link_refused_not_private"
         return result
 
-    user = _active_user(session, tg_user)
+    if (
+        command == "/start"
+        and argument
+        and not argument.startswith((identity.LOGIN_CODE_PREFIX, "open_"))
+    ):
+        # Linking an existing website account: never create a Telegram account first.
+        ctx = _Ctx(session, settings, now, chat_id, _active_user(session, tg_user))
+        result.outcome = _start(ctx, argument, tg_user, username)
+        result.actions = ctx.actions
+        return result
+
+    account = identity.ensure_account(
+        session,
+        telegram_user_id=tg_user,
+        now=now,
+        via="bot",
+        chat_id=chat_id,
+        username=username,
+    )
+    user = account.user if account.user.status == "active" else None
     ctx = _Ctx(session, settings, now, chat_id, user)
-    if user is not None and service.reactivate_channel(
+    if user is None:
+        ctx.say("This SCREED account is disabled.")
+        result.outcome, result.actions = "account_disabled", ctx.actions
+        return result
+    if not account.created and service.reactivate_channel(
         session, user_id=user.id, chat_id=str(chat_id), now=now
     ):
         ctx.say("Welcome back — alert delivery to this chat is active again.")
 
     if command == "/start":
-        result.outcome = _start(ctx, argument, tg_user, username)
+        result.outcome = _start(ctx, argument, tg_user, username, created=account.created)
     elif command == "/help":
-        ctx.say(HELP)
+        ctx.say(HELP, _menu_markup(settings))
         result.outcome = "help"
-    elif user is None:
-        ctx.say("This Telegram account is not linked to SCREED yet.\n\n" + _link_hint(settings))
-        result.outcome = "not_linked"
+    elif command == "/menu":
+        _cmd_menu(ctx, "")
+        result.outcome = "menu"
+    elif not text.startswith("/"):
+        # Plain text is a job search: the most natural thing to type to a job bot.
+        _cmd_jobs(ctx, text.strip()[:120])
+        result.outcome = "search"
     else:
         handler = COMMANDS.get(command)
         if handler is None:
@@ -216,14 +248,22 @@ LINK_MESSAGES = {
     "invalid": "This link is not valid. Create a new one from your SCREED account settings.",
     "used": "This link was already used or replaced. Create a new one from your SCREED account settings.",
     "expired": "This link has expired. Create a new one from your SCREED account settings.",
-    "linked_elsewhere": "This Telegram account is already linked to a different SCREED account. Unlink it there first.",
+    "linked_elsewhere": "This Telegram account already has its own SCREED account. Sign in to the website with Telegram instead of creating a separate website account.",
     "account_has_other": "That SCREED account is already linked to a different Telegram account.",
     "account_inactive": "That SCREED account is not active.",
     "not_private": "For your privacy, link SCREED in a private chat with this bot.",
 }
 
 
-def _start(ctx: _Ctx, code: str, tg_user: int, username: str | None) -> str:
+def _start(
+    ctx: _Ctx, code: str, tg_user: int, username: str | None, *, created: bool = False
+) -> str:
+    if code.startswith(identity.LOGIN_CODE_PREFIX):
+        return _start_web_login(ctx, code)
+    if code and code.isalnum() is False and code.replace("_", "").replace("-", "").isalnum():
+        pass
+    if code.startswith("open_"):
+        code = ""
     if code:
         outcome = service.consume_link(
             ctx.session,
@@ -248,16 +288,41 @@ def _start(ctx: _Ctx, code: str, tg_user: int, username: str | None) -> str:
         lines.append("Send /help for everything this bot can do.")
         ctx.say("\n".join(lines))
         return "linked" if outcome.reason == "linked" else "link_already_linked"
-    if ctx.user is not None:
+    if created:
         ctx.say(
-            "👋 Welcome back to SCREED.\n\n" + _settings_text(ctx) + "\n\nSend /help for commands."
+            "👋 <b>Welcome to SCREED.</b>\n\n"
+            "Your account is ready — your Telegram account is your SCREED login, "
+            "no password needed.\n\n"
+            "• Type what you are looking for (for example <i>python remote</i>) to search jobs.\n"
+            "• Open the app for your profile, preferences, applications and documents.\n"
+            "• Matching jobs arrive here once you set your preferences.",
+            _menu_markup(ctx.settings),
         )
-        return "start_linked"
+        return "start_new_account"
+    ctx.say("👋 Welcome back to SCREED.\n\n" + _settings_text(ctx), _menu_markup(ctx.settings))
+    return "start_existing"
+
+
+def _start_web_login(ctx: _Ctx, code: str) -> str:
+    assert ctx.user is not None
+    request = identity.pending_login(ctx.session, code=code, now=ctx.now)
+    if request is None:
+        ctx.say("This sign-in link has expired or was already used. Start again on the website.")
+        return "web_login_invalid"
     ctx.say(
-        "👋 <b>Welcome to SCREED</b> — job matches from your SCREED preferences, delivered here.\n\n"
-        + _link_hint(ctx.settings)
+        "🔐 <b>Sign in to the SCREED website?</b>\n\n"
+        f"Only approve if the website shows the word <b>{esc(request.confirm_word)}</b> "
+        "and you started this sign-in yourself.",
+        {
+            "inline_keyboard": [
+                [
+                    {"text": "✅ Approve", "callback_data": f"weblogin:yes:{request.id}"},
+                    {"text": "✖ Decline", "callback_data": f"weblogin:no:{request.id}"},
+                ]
+            ]
+        },
     )
-    return "start_unlinked"
+    return "web_login_prompt"
 
 
 def _settings_text(ctx: _Ctx) -> str:
@@ -767,8 +832,62 @@ def _cmd_documents(ctx: _Ctx, _: str) -> None:
     ctx.say(text, {"inline_keyboard": [[button]]} if button else None)
 
 
+def _menu_markup(settings: Settings) -> dict[str, Any]:
+    rows: list[list[dict[str, Any]]] = []
+    app = _miniapp_button(settings, "home", "📱 Open SCREED")
+    if app is not None:
+        rows.append([app])
+    rows += [
+        [
+            {"text": "✨ For you", "callback_data": "menu:recommendations"},
+            {"text": "🔎 Search", "callback_data": "menu:jobs"},
+        ],
+        [
+            {"text": "⭐ Saved", "callback_data": "menu:saved"},
+            {"text": "📋 Applications", "callback_data": "menu:applications"},
+        ],
+        [
+            {"text": "🎯 Interview prep", "callback_data": "menu:prep"},
+            {"text": "📄 Documents", "callback_data": "menu:documents"},
+        ],
+        [
+            {"text": "🔔 Alerts", "callback_data": "menu:settings"},
+            {"text": "👤 Profile", "callback_data": "menu:profile"},
+        ],
+    ]
+    return {"inline_keyboard": rows}
+
+
+def _cmd_menu(ctx: _Ctx, _: str) -> None:
+    ctx.say("<b>SCREED</b> — what would you like to do?", _menu_markup(ctx.settings))
+
+
+def _cmd_jobs(ctx: _Ctx, argument: str) -> None:
+    """Keyword search over open jobs (the same search as the app and website)."""
+    query = argument.strip()
+    if not query:
+        ctx.say(
+            "🔎 <b>Search jobs</b>\n\nType what you are looking for, for example:\n"
+            "<i>python developer</i>, <i>remote designer</i>, <i>data analyst Berlin</i>."
+        )
+        return
+    params = SearchParams(
+        q=query, include_synthetic=ctx.settings.fixture_sources_allowed, limit=LIST_LIMIT
+    )
+    statement, _, _ = build_search(params, ctx.now)
+    rows = [SimpleNamespace(job_id=row.id) for row in ctx.session.execute(statement).all()]
+    _job_list(
+        ctx,
+        rows[:LIST_LIMIT],
+        f"Jobs for “{esc(query[:60])}”",
+        f"No open jobs match “{esc(query[:60])}” yet. Try fewer or broader words.",
+    )
+
+
 #: Shown in Telegram's command menu (``screed-telegram configure-menu``).
 MENU_COMMANDS = (
+    ("menu", "Main menu"),
+    ("jobs", "Search jobs"),
     ("recommendations", "Latest job matches"),
     ("top", "Your highest matches"),
     ("saved", "Saved jobs"),
@@ -788,6 +907,9 @@ MENU_COMMANDS = (
 
 
 COMMANDS = {
+    "/menu": _cmd_menu,
+    "/jobs": _cmd_jobs,
+    "/search": _cmd_jobs,
     "/settings": _cmd_settings,
     "/status": _cmd_settings,
     "/alerts": _cmd_alerts,
@@ -840,13 +962,42 @@ def _on_callback(
     if not isinstance(chat_id, int) or chat.get("type") != "private" or not isinstance(data, str):
         result.actions.append(CallbackAnswer(query_id))
         return result
-    user = _active_user(session, tg_user)
+    sender = query.get("from") or {}
+    account = identity.ensure_account(
+        session,
+        telegram_user_id=tg_user,
+        now=now,
+        via="bot",
+        chat_id=chat_id,
+        username=sender.get("username") if isinstance(sender.get("username"), str) else None,
+    )
+    user = account.user if account.user.status == "active" else None
     ctx = _Ctx(session, settings, now, chat_id, user)
     action, _, value = data.partition(":")
     answer: str | None = None
     if user is None:
-        answer = "Link your SCREED account first."
-        result.outcome = "not_linked"
+        answer = "This SCREED account is disabled."
+        result.outcome = "account_disabled"
+    elif action == "menu":
+        handler = COMMANDS.get(f"/{value}") if value != "menu" else _cmd_menu
+        if handler is None:
+            result.outcome = "unknown_callback"
+        else:
+            handler(ctx, "")
+            result.outcome = f"menu_{value}"
+    elif action == "weblogin":
+        decision, _, raw_id = value.partition(":")
+        changed = _UUID.match(raw_id) is not None and identity.resolve_login(
+            session, request_id=UUID(raw_id), user_id=user.id, approve=decision == "yes", now=now
+        )
+        if not changed:
+            answer, result.outcome = "This sign-in request has expired.", "web_login_expired"
+        elif decision == "yes":
+            ctx.say("✅ Approved. Your browser is signing in to SCREED now.")
+            answer, result.outcome = "Approved", "web_login_approved"
+        else:
+            ctx.say("Sign-in declined. Nothing was changed.")
+            answer, result.outcome = "Declined", "web_login_declined"
     elif action == "unlink":
         if value == "confirm":
             service.unlink(session, user_id=user.id, now=now, via="telegram")

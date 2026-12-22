@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { JobCard } from "@/components/JobCard";
-import { searchJobs } from "@/lib/api/server";
+import { capabilities, searchJobs } from "@/lib/api/server";
 import type { JobSummary } from "@/lib/api/types";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -15,19 +15,61 @@ async function latestJobs(): Promise<JobSummary[] | null> {
   }
 }
 
+const FEATURES = [
+  {
+    icon: "💬",
+    title: "Lives in Telegram",
+    body: "Search, save and track jobs right in the chat. Your Telegram account is your login.",
+  },
+  {
+    icon: "📱",
+    title: "A full app inside Telegram",
+    body: "The Mini App holds your matches, applications, interview prep and documents.",
+  },
+  {
+    icon: "🧭",
+    title: "Matches you can trust",
+    body: "Every match is explained against your preferences. Unknown salaries stay unknown.",
+  },
+  {
+    icon: "🔔",
+    title: "Alerts on your terms",
+    body: "Telegram alerts only — choose how often, set a minimum score and quiet hours.",
+  },
+];
+
 export default async function HomePage() {
-  const jobs = await latestJobs();
+  const [jobs, caps] = await Promise.all([latestJobs(), capabilities()]);
+  const bot = caps?.telegram_bot_username?.replace(/^@/, "");
   const now = new Date();
   return (
     <>
       <section className="hero" aria-labelledby="hero-title">
-        <h1 id="hero-title">Find work that fits — and know why it fits.</h1>
+        <span className="hero__eyebrow">Telegram-first job discovery</span>
+        <h1 id="hero-title">
+          Find work that fits. <em>Right in Telegram.</em>
+        </h1>
         <p>
-          SCREED gathers listings from approved sources, keeps only the facts each source states,
-          and explains how every job matches your preferences. Get alerts on Telegram when a strong
-          match appears.
+          SCREED finds verified jobs, explains why each one fits you, and keeps your applications,
+          interview prep and documents together — in a Telegram bot and Mini App.
         </p>
-        <form className="search-bar" method="get" action="/jobs" role="search">
+        <div className="hero__actions">
+          {bot ? (
+            <a className="button button--telegram" href={`https://t.me/${bot}`}>
+              Start in Telegram
+            </a>
+          ) : null}
+          <Link className="button button--secondary" href="/login">
+            Sign in on the web
+          </Link>
+        </div>
+        <form
+          className="search-bar row"
+          method="get"
+          action="/jobs"
+          role="search"
+          style={{ marginTop: 32 }}
+        >
           <label htmlFor="home-q" className="visually-hidden">
             Search jobs
           </label>
@@ -35,53 +77,50 @@ export default async function HomePage() {
             id="home-q"
             name="q"
             type="search"
-            placeholder="Job title, skill or company"
+            placeholder="Search jobs — title, skill or company"
             maxLength={200}
+            style={{ flex: 1 }}
           />
           <button className="button" type="submit">
             Search
           </button>
         </form>
-        <p className="row" style={{ marginTop: 16 }}>
-          <Link className="button button--secondary" href="/register">
-            Create a free account
-          </Link>
-          <Link href="/miniapp">Open in Telegram</Link>
-        </p>
       </section>
 
-      <section aria-labelledby="how" className="grid-2" style={{ marginBottom: 32 }}>
+      <section aria-labelledby="how">
         <h2 id="how" className="visually-hidden">
           How SCREED works
         </h2>
-        <div className="card">
-          <h3>Verified sources</h3>
-          <p>Listings link back to the original posting. Unknown salaries stay unknown.</p>
-        </div>
-        <div className="card">
-          <h3>Explained matches</h3>
-          <p>
-            Save up to five preference profiles and see what matched, what didn’t and what’s
-            missing.
-          </p>
-        </div>
-        <div className="card">
-          <h3>Alerts you control</h3>
-          <p>Opt in to Telegram alerts, choose how often, set a minimum score and quiet hours.</p>
+        <div className="features">
+          {FEATURES.map((feature) => (
+            <div key={feature.title} className="feature">
+              <div className="feature__icon" aria-hidden="true">
+                {feature.icon}
+              </div>
+              <h3>{feature.title}</h3>
+              <p>{feature.body}</p>
+            </div>
+          ))}
         </div>
       </section>
 
       <section aria-labelledby="latest">
-        <h2 id="latest">Latest jobs</h2>
+        <div className="section-head">
+          <h2 id="latest">Latest jobs</h2>
+          <Link href="/jobs">See all</Link>
+        </div>
         {jobs === null ? (
           <p className="notice notice--error" role="alert">
             Jobs could not be loaded right now. <Link href="/jobs">Try the job search</Link>.
           </p>
         ) : jobs.length === 0 ? (
-          <p className="card">
-            No jobs are listed yet. SCREED only shows listings from approved sources, and none are
-            live yet — check back soon.
-          </p>
+          <div className="empty-state">
+            <h3>No listings yet</h3>
+            <p className="muted">
+              SCREED only shows jobs from sources it is allowed to use, and none are live yet. Start
+              the bot to be ready when they arrive.
+            </p>
+          </div>
         ) : (
           <ul className="list-plain job-list">
             {jobs.map((job) => (

@@ -22,9 +22,7 @@ class Company(Base):
     name: Mapped[str] = mapped_column(String(240), nullable=False)
     normalized_name: Mapped[str] = mapped_column(String(240), nullable=False, unique=True)
     website_url: Mapped[str | None] = mapped_column(String(2048))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

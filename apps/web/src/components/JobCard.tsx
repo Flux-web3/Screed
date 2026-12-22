@@ -7,6 +7,16 @@ import { freshness } from "@/lib/format";
 import { JobFacts } from "./JobFacts";
 import { SyntheticBadge } from "./SyntheticBadge";
 
+function monogram(name: string | undefined): string {
+  const letters = (name ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "");
+  return letters.join("") || "•";
+}
+
+/** One job, built to be scanned: who, what, where, the stated facts, then actions. */
 export function JobCard({
   job,
   now,
@@ -22,15 +32,18 @@ export function JobCard({
   const posted = freshness(job.published_at, now);
   return (
     <article className="card job-card" aria-labelledby={`job-${job.id}`}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div className="job-card__head">
+        <span className="job-card__logo" aria-hidden="true">
+          {monogram(job.company?.name)}
+        </span>
         <div>
-          <Heading id={`job-${job.id}`} style={{ fontSize: "1.1rem" }}>
+          <Heading id={`job-${job.id}`} className="job-card__title">
             <Link href={`/jobs/${job.id}`}>{job.title}</Link>
           </Heading>
           {job.company ? (
-            <div>
+            <p className="job-card__company">
               <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
-            </div>
+            </p>
           ) : null}
         </div>
         <div className="row">
@@ -52,12 +65,12 @@ export function JobCard({
           ))}
         </ul>
       ) : null}
-      {posted ? (
-        <p className="small muted" style={{ marginTop: 8 }}>
-          {posted}
-        </p>
+      {posted || children ? (
+        <div className="job-card__foot">
+          {posted ? <span className="small muted">{posted}</span> : <span />}
+          {children ? <div className="row">{children}</div> : null}
+        </div>
       ) : null}
-      {children}
     </article>
   );
 }

@@ -46,6 +46,7 @@ CHANNELS = ("telegram",)
 CHANNEL_STATUSES = ("active", "blocked", "revoked")
 FREQUENCIES = ("immediate", "daily", "weekly")
 LINK_STATUSES = ("pending", "consumed", "superseded", "refused")
+LOGIN_STATUSES = ("pending", "approved", "consumed", "refused")
 
 
 def _uuid_pk() -> Mapped[UUID]:
@@ -182,6 +183,34 @@ class TelegramLinkChallenge(Base):
     failed_attempts: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=0, server_default=text("0")
     )
+
+
+class TelegramLoginRequest(Base):
+    """A website sign-in approved from the Telegram bot.
+
+    The website holds ``poll_token``; the bot deep link carries ``code``. Only
+    SHA-256 digests of both are stored. ``user_id`` is set when the Telegram
+    user approves the request in a private chat; the website then exchanges
+    the poll token once for a session.
+    """
+
+    __tablename__ = "telegram_login_requests"
+    __table_args__ = (
+        CheckConstraint(_in("status", LOGIN_STATUSES), name="valid_status"),
+        Index("ix_telegram_login_requests_expires_at", "expires_at"),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    poll_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    confirm_word: Mapped[str] = mapped_column(String(8), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Notification(Base):

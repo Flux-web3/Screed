@@ -3,38 +3,63 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const TABS = [
-  { href: "/dashboard", label: "Recommendations" },
-  { href: "/saved", label: "Saved jobs" },
-  { href: "/applications", label: "Applications" },
-  { href: "/prep", label: "Interview prep" },
-  { href: "/documents", label: "Documents" },
-  { href: "/profile", label: "Profile" },
-  { href: "/searches", label: "Saved searches" },
-  { href: "/preferences", label: "Preferences" },
-  { href: "/notifications", label: "Alerts" },
-  { href: "/telegram", label: "Telegram" },
-  { href: "/account", label: "Account" },
-];
+export const ACCOUNT_GROUPS = [
+  {
+    label: "Discover",
+    items: [
+      { href: "/dashboard", label: "For you", hint: "Your matches" },
+      { href: "/jobs", label: "Search", hint: "All open jobs" },
+      { href: "/saved", label: "Saved", hint: "Jobs you kept" },
+      { href: "/searches", label: "Searches", hint: "Saved searches and alerts" },
+    ],
+  },
+  {
+    label: "Career",
+    items: [
+      { href: "/applications", label: "Applications", hint: "Pipeline and follow-ups" },
+      { href: "/prep", label: "Interview prep", hint: "Plans and practice" },
+      { href: "/documents", label: "Documents", hint: "Resumes and cover letters" },
+      { href: "/profile", label: "Profile", hint: "Experience and skills" },
+    ],
+  },
+  {
+    label: "Settings",
+    items: [
+      { href: "/preferences", label: "Preferences", hint: "What you are looking for" },
+      { href: "/notifications", label: "Alerts", hint: "Telegram alert settings" },
+      { href: "/telegram", label: "Telegram", hint: "Connection status" },
+      { href: "/account", label: "Account", hint: "Export, delete, sign out" },
+    ],
+  },
+] as const;
+
+function current(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined;
+}
 
 export function AccountTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Your account">
-      <ul className="tabs">
-        {TABS.map((tab) => (
-          <li key={tab.href}>
-            <Link
-              href={tab.href}
-              aria-current={
-                pathname === tab.href || pathname.startsWith(`${tab.href}/`) ? "page" : undefined
-              }
-            >
-              {tab.label}
-            </Link>
-          </li>
+    <nav aria-label="Your account" className="account-nav">
+      <div className="account-nav__groups">
+        {ACCOUNT_GROUPS.map((group) => (
+          <div
+            key={group.label}
+            className="account-nav__group"
+            role="group"
+            aria-label={group.label}
+          >
+            <span className="account-nav__label" aria-hidden="true">
+              {group.label}
+            </span>
+            {group.items.map((item) => (
+              <Link key={item.href} href={item.href} aria-current={current(pathname, item.href)}>
+                {item.label}
+              </Link>
+            ))}
+          </div>
         ))}
-      </ul>
+      </div>
     </nav>
   );
 }

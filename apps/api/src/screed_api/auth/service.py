@@ -30,7 +30,6 @@ from screed_api.auth.errors import (
     InvalidInitData,
     InvalidToken,
     TelegramNotConfigured,
-    TelegramNotLinked,
     WrongPassword,
 )
 from screed_api.auth.mailer import OutboundEmail
@@ -315,10 +314,9 @@ def miniapp_login(
 ) -> IssuedSession:
     """Sign in from the Telegram Mini App with signed ``initData``.
 
-    Only a Telegram identity already linked to an active SCREED account is
-    accepted; nothing is created or linked from init data. The signature and
-    freshness are checked first (``telegram.initdata``); the Telegram user id
-    is taken only from the signed payload.
+    The signature and freshness are checked first (``telegram.initdata``); the
+    Telegram user id is taken only from the signed payload. A Telegram user
+    without an account gets one (Telegram is SCREED's identity foundation).
     """
     token = settings.telegram_bot_token
     if token is None:
@@ -333,21 +331,14 @@ def miniapp_login(
     except initdata.InitDataError as error:
         audit(session, "miniapp_login_failed", None, now, reason=error.reason)
         raise InvalidInitData() from None
-    identity = session.scalar(
-        select(UserIdentity).where(
-            UserIdentity.provider == "telegram",
-            UserIdentity.provider_subject == str(init.user.id),
-        )
-    )
-    if identity is None:
-        audit(session, "miniapp_login_failed", None, now, reason="not_linked")
-        raise TelegramNotLinked()
-    user = session.get(User, identity.user_id)
-    if user is None or user.status != "active":
-        audit(session, "miniapp_login_blocked", identity.user_id, now, reason="disabled")
+    # Telegram-first: a verified Telegram user who has no account yet gets one.
+    from screed_api.telegram.identity import ensure_account
+
+    user = ensure_account(session, telegram_user_id=init.user.id, now=now, via="miniapp").user
+    if user.status != "active":
+        audit(session, "miniapp_login_blocked", user.id, now, reason="disabled")
         raise AccountDisabled()
     user.last_login_at = now
-    identity.last_used_at = now
     issued = _create_session(session, settings, user.id, now, "telegram-miniapp")
     audit(
         session,
@@ -355,6 +346,26 @@ def miniapp_login(
         user.id,
         now,
         session_id=str(issued.session.id),
+    )
+    return issued
+
+
+def issue_session(
+    session: Session, settings: Settings, user_id: UUID, now: datetime, client_label: str
+) -> IssuedSession:
+    """Issue a session for an already-verified sign-in (e.g. approved in Telegram)."""
+    user = session.get(User, user_id)
+    if user is None or user.status != "active":
+        raise AccountDisabled()
+    user.last_login_at = now
+    issued = _create_session(session, settings, user_id, now, client_label)
+    audit(
+        session,
+        "login_succeeded",
+        user_id,
+        now,
+        session_id=str(issued.session.id),
+        via=client_label,
     )
     return issued
 

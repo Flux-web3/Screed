@@ -27,6 +27,7 @@ export async function signIn(
 ) {
   if (linked) await mock("link-telegram", { email });
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.locator("details.auth__alt > summary").click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();

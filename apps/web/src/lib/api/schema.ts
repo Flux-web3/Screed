@@ -571,6 +571,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/telegram/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a website sign-in that the user approves in the Telegram bot */
+        post: operations["telegram_login_start_v1_auth_telegram_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/telegram/login/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange an approved Telegram sign-in for a session */
+        post: operations["telegram_login_poll_v1_auth_telegram_login_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/telegram/miniapp": {
         parameters: {
             query?: never;
@@ -580,7 +614,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Exchange signed Telegram Mini App init data for a session (linked accounts only) */
+        /** Exchange signed Telegram Mini App init data for a session */
         post: operations["telegram_miniapp_login_v1_auth_telegram_miniapp_post"];
         delete?: never;
         options?: never;
@@ -4884,6 +4918,34 @@ export interface components {
              */
             expires_at: string;
         };
+        /** TelegramLoginPending */
+        TelegramLoginPending: {
+            /**
+             * Status
+             * @default pending
+             * @constant
+             */
+            status: "pending";
+        };
+        /** TelegramLoginPoll */
+        TelegramLoginPoll: {
+            /** Poll Token */
+            poll_token: string;
+        };
+        /** TelegramLoginStart */
+        TelegramLoginStart: {
+            /** Confirm Word */
+            confirm_word: string;
+            /** Deep Link */
+            deep_link: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Poll Token */
+            poll_token: string;
+        };
         /** TelegramStatus */
         TelegramStatus: {
             /** Channel Status */
@@ -6055,6 +6117,89 @@ export interface operations {
             };
         };
     };
+    telegram_login_start_v1_auth_telegram_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginStart"];
+                };
+            };
+            /** @description Telegram is not configured on this server */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    telegram_login_poll_v1_auth_telegram_login_poll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLoginPoll"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionToken"];
+                };
+            };
+            /** @description Not approved yet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginPending"];
+                };
+            };
+            /** @description Refused in Telegram, or the account is disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Expired or already used */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     telegram_miniapp_login_v1_auth_telegram_miniapp_post: {
         parameters: {
             query?: never;
@@ -6084,7 +6229,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Telegram not linked to an account, or the account is disabled */
+            /** @description The account is disabled */
             403: {
                 headers: {
                     [name: string]: unknown;

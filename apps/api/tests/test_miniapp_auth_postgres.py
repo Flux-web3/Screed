@@ -15,7 +15,13 @@ from test_accounts_postgres import Env
 from test_notifications_postgres import TOKEN, NotifyEnv
 
 from screed_api.auth.errors import InvalidInitData
-from screed_api.models import AuthSession, SecurityAuditEvent, User
+from screed_api.models import (
+    AuthSession,
+    NotificationChannel,
+    SecurityAuditEvent,
+    User,
+    UserIdentity,
+)
 from screed_api.telegram import initdata
 
 ENDPOINT = "/v1/auth/telegram/miniapp"
@@ -75,15 +81,22 @@ def test_linked_account_gets_a_working_session(env: NotifyEnv) -> None:
     assert "miniapp_login_succeeded" in env.audit_types("ada@example.com")
 
 
-def test_unlinked_identity_is_refused_and_nothing_is_created(env: NotifyEnv) -> None:
+def test_new_telegram_user_gets_an_account_once(env: NotifyEnv) -> None:
+    first = exchange(env, init_data(env, 4242))
+    assert first.status_code == 200, first.text
+    second = exchange(env, init_data(env, 4242))
+    assert second.status_code == 200
     with env.factory() as session:
-        users_before = session.scalar(select(User.id).limit(1))
-    response = exchange(env, init_data(env, 4242))
-    assert response.status_code == 403 and response.json()["code"] == "telegram_not_linked"
-    with env.factory() as session:
-        assert session.scalar(select(User.id).limit(1)) == users_before  # no account created
-        assert session.scalar(select(AuthSession.id).limit(1)) is None
-    assert audit_reasons(env, "miniapp_login_failed") == ["not_linked"]
+        users = session.scalars(select(User)).all()
+        assert len(users) == 1  # the same identity never creates a second account
+        identity = session.scalar(select(UserIdentity))
+        assert identity is not None and identity.provider_subject == "4242"
+        # No delivery channel yet: Telegram only allows messages after /start.
+        assert session.scalar(select(NotificationChannel.id)) is None
+    me = env.client.get(
+        "/v1/me", headers={"Authorization": f"Bearer {first.json()['access_token']}"}
+    )
+    assert me.status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -147,7 +160,10 @@ def test_unlinking_revokes_mini_app_sign_in(env: NotifyEnv) -> None:
     env.link(headers, 1001)
     assert exchange(env, init_data(env, 1001)).status_code == 200
     assert env.client.delete("/v1/me/telegram", headers=headers).status_code == 204
-    assert exchange(env, init_data(env, 1001)).status_code == 403
+    # The Telegram identity no longer opens the email account; it gets its own.
+    token = exchange(env, init_data(env, 1001)).json()["access_token"]
+    me = env.client.get("/v1/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me.get("email") != "ada@example.com"
 
 
 def test_not_configured_without_a_bot_token(pg_session_factory: sessionmaker[Session]) -> None:

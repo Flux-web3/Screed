@@ -115,17 +115,10 @@ export function MiniAppEntry() {
         </>
       ) : null}
       {state.kind === "not_linked" ? (
-        <>
-          <p>Your Telegram account is not linked to a SCREED account yet.</p>
-          <ol>
-            <li>
-              <Link href="/login?next=/telegram">Sign in</Link> or{" "}
-              <Link href="/register">create an account</Link>.
-            </li>
-            <li>On the Telegram page, create a linking link and press Start in the bot.</li>
-            <li>Reopen the Mini App — you will be signed in automatically.</li>
-          </ol>
-        </>
+        <p className="notice notice--error" role="alert">
+          SCREED could not set up your account from Telegram. Close and reopen the Mini App from the
+          bot.
+        </p>
       ) : null}
       {state.kind === "invalid" ? (
         <>

@@ -79,9 +79,13 @@ def test_a_linked_account_cannot_be_linked_to_a_second_telegram(env: NotifyEnv) 
     assert refused.status_code == 409 and refused.json()["code"] == "already_linked"
     # ...and a second Telegram identity cannot attach itself by any other route.
     env.message("/start", tg=2002)
-    # Still linked to the first; the second Telegram is not attached anywhere.
-    assert exchange(env, init_data(env, 2002)).status_code != 200
-    assert exchange(env, init_data(env, 1001)).status_code == 200
+    # Telegram-first: the second Telegram user gets a separate account of its
+    # own; it is never attached to Ada's account.
+    other = exchange(env, init_data(env, 2002)).json()["access_token"]
+    mine = exchange(env, init_data(env, 1001)).json()["access_token"]
+    me = env.client.get("/v1/me", headers={"Authorization": f"Bearer {mine}"}).json()
+    them = env.client.get("/v1/me", headers={"Authorization": f"Bearer {other}"}).json()
+    assert me["id"] != them["id"] and me.get("email") == "ada@example.com"
 
 
 def test_unlink_and_reconnect_keeps_data_and_resumes_alerts(env: NotifyEnv) -> None:
