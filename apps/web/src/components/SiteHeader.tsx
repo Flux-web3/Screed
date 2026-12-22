@@ -27,7 +27,14 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
         <Link href="/" className="brand" aria-label="SCREED home">
           <svg className="brand__mark" viewBox="64 38 384 443" aria-hidden="true" focusable="false">
             <defs>
-              <linearGradient id="brand-g" x1="60" y1="60" x2="452" y2="452" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="brand-g"
+                x1="60"
+                y1="60"
+                x2="452"
+                y2="452"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0" stopColor="#18E0FF" />
                 <stop offset="0.5" stopColor="#3A6BFF" />
                 <stop offset="1" stopColor="#8B3DFF" />
