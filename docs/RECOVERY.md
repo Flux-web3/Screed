@@ -311,7 +311,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 - `/v1/admin/sources`.
 - `/v1/admin/health` (`ingestion.disabled_sources`).
 - `/v1/admin/runs?source_key=<key>`.
-- Check `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` at the deployed commit. It is a reviewed code constant, not configuration, and it must stay empty until the owner approves a source.
+- Check `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` at the deployed commit. It is a reviewed code constant, not configuration, and it must list only sources the owner approved (today: `jobicy`, D-068).
 
 **Recovery steps**
 1. Kill switch, immediate and durable:

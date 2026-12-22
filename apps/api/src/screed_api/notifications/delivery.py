@@ -250,7 +250,8 @@ def claim(
     due = session.scalars(
         select(Notification)
         .where(Notification.status.in_(QUEUED_STATUSES), Notification.scheduled_at <= now)
-        .order_by(Notification.scheduled_at, Notification.id)
+        # Equally due: best match first, so a daily cap keeps the best ones.
+        .order_by(Notification.scheduled_at, Notification.score.desc(), Notification.id)
         .with_for_update(skip_locked=True)
         .limit(limit)
     ).all()

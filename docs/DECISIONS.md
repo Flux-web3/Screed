@@ -300,10 +300,13 @@ Accepted by the owner on 2026-12-22. The owner's single free Render workspace wa
 ### D-067 — Telegram is the identity foundation; the website is a companion
 The bot and the Mini App create or find the account from the verified Telegram user id (`ensure_account`). The website signs in with a bot-approved, single-use, 5-minute request (confirm word, approver-bound, hashes only). Email registration stays open as a secondary path and still links Telegram before the account area is used. A Telegram-only account with no data is released when its identity is linked to another account; one with data is never merged silently. See docs/TELEGRAM_FIRST.md.
 
+### D-068 — Jobicy is the first approved live source
+Accepted by the owner's merge of this change. Jobicy's published terms allow commercial use, storage and redistribution without a separate agreement, on condition of a linked credit and apply links to Jobicy's own job pages. The credit is therefore shown wherever a job is listed (web, Mini App, Telegram), driven by the source's policy. Approval does not enable it: an operator still switches the source on. Greenhouse, Lever and Adzuna stay unapproved.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
-- Which live sources to activate (Greenhouse/Lever employers, Adzuna licence, Jobicy) — connectors implemented and disabled; see `docs/SOURCES.md`.
+- Which live sources to activate (Greenhouse/Lever employers, Adzuna licence) — connectors implemented and disabled; see `docs/SOURCES.md`.
 - 30–60 minute initial ingestion cadence for development/beta.
 
 ## Open decisions

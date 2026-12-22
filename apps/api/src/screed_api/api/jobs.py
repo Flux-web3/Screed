@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from screed_api.api.deps import DbDep, SettingsDep
 from screed_api.api.schemas import (
@@ -19,6 +20,7 @@ from screed_api.api.schemas import (
     JobSummary,
     Listing,
     Salary,
+    SourceCredit,
 )
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
 from screed_api.intelligence import taxonomy
@@ -61,6 +63,32 @@ def _salary(row: Any) -> Salary | None:
         annual_min=row.salary_annual_min,
         annual_max=row.salary_annual_max,
     )
+
+
+def source_credits(db: Session, job_ids: list[Any]) -> dict[Any, SourceCredit]:
+    """Required source credits for these jobs, keyed by job id (one query)."""
+    if not job_ids:
+        return {}
+    rows = db.execute(
+        select(Job.id, Source.display_name, Source.policy)
+        .join(Source, Source.id == Job.primary_source_id)
+        .where(Job.id.in_(job_ids))
+    ).all()
+    credits = {}
+    for job_id, name, policy in rows:
+        policy = policy or {}
+        if policy.get("attribution_required"):
+            credits[job_id] = SourceCredit(
+                name=policy.get("attribution_text") or name, url=policy.get("attribution_url")
+            )
+    return credits
+
+
+def with_credits(db: Session, summaries: list[JobSummary]) -> list[JobSummary]:
+    credits = source_credits(db, [s.id for s in summaries])
+    for summary in summaries:
+        summary.source_credit = credits.get(summary.id)
+    return summaries
 
 
 def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
@@ -160,7 +188,9 @@ def search_jobs(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     rows = db.execute(statement).all()
     return JobPage(
-        items=[JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]],
+        items=with_credits(
+            db, [JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]]
+        ),
         next_cursor=next_cursor(rows, params, effective_sort, offset),
         sort=effective_sort,
         limit=limit,
@@ -208,8 +238,10 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         is_primary = listing.source_id == job.primary_source_id
         if listing.missing_since is None and (apply_url is None or is_primary):
             apply_url = listing.original_url
+    credit = source_credits(db, [job.id]).get(job.id)
     return JobDetail(
         **summary_fields(job, company_name),
+        source_credit=credit,
         description=job.description,
         responsibilities=list(job.responsibilities or []),
         required_qualifications=list(job.required_qualifications or []),

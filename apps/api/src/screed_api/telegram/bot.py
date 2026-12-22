@@ -43,7 +43,13 @@ from screed_api.models import (
 from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
-from screed_api.notifications.render import esc, explanation_text, job_detail, salary_text
+from screed_api.notifications.render import (
+    credit_html,
+    esc,
+    explanation_text,
+    job_detail,
+    salary_text,
+)
 from screed_api.preferences import AlertSettingsUpdate, load_criteria
 from screed_api.telegram import identity
 
@@ -491,8 +497,9 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
         lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}")
-        if details:
-            lines.append(esc(" · ".join(details)))
+        facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
+        if facts:
+            lines.append(" · ".join(facts))
         buttons.append({"text": str(index), "callback_data": f"job:{row.job_id}"})
     ctx.say("\n".join(lines), {"inline_keyboard": [buttons]})
 
@@ -706,6 +713,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
             f"• {row.created_at.strftime('%d %b')} · {title}"
             + ("" if row.kind == "saved_search" else f" · {row.score}/100")
             + f" · {STATUS_LABELS[row.status]}"
+            + (f" · {credit}" if card and (credit := credit_html(card)) else "")
         )
     ctx.say("\n".join(lines))
 

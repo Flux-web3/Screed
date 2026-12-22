@@ -43,6 +43,10 @@ class JobCard:
     published_at: datetime | None = None
     apply_url: str | None = None
     status: str = "open"
+    #: Required source credit (e.g. "Jobicy"), shown wherever the job is shown.
+    source_credit: str | None = None
+    #: Where the credit links, when the provider requires a link.
+    source_credit_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,15 @@ def salary_text(job: JobCard) -> str | None:
     return f"{currency} {amount}" + (f" / {period}" if period else "")
 
 
+def credit_html(job: JobCard) -> str | None:
+    """The required source credit as single-line Telegram HTML, linked."""
+    if not job.source_credit:
+        return None
+    name = esc(job.source_credit)
+    url = safe_url(job.source_credit_url)
+    return f'via <a href="{esc(url)}">{name}</a>' if url else f"via {name}"
+
+
 def location_text(job: JobCard) -> str | None:
     if job.location_text:
         return job.location_text
@@ -135,6 +148,9 @@ def _facts(job: JobCard) -> list[str]:
         lines.append(f"💰 {esc(salary)}")
     if job.published_at:
         lines.append(f"🗓 Published {job.published_at.strftime('%d %b %Y')}")
+    credit = credit_html(job)
+    if credit:
+        lines.append(f"🔗 {credit}")
     return lines
 
 
@@ -192,8 +208,9 @@ def render_digest(items: list[AlertItem], *, frequency: str) -> OutboundMessage:
                 entry += ": " + esc(", ".join(item.changes))
         elif item.kind == "job_reopened":
             entry += " · 🔁 reopened"
-        if details:
-            entry += "\n" + esc(" · ".join(details))
+        facts = [esc(p) for p in details] + [c for c in (credit_html(job),) if c]
+        if facts:
+            entry += "\n" + " · ".join(facts)
         apply = safe_url(job.apply_url)
         if apply:
             entry += f'\n<a href="{esc(apply)}">Apply</a>'

@@ -415,6 +415,28 @@ def test_jobicy_follows_next_cursor_while_has_more() -> None:
     assert connector.descriptor.full_snapshot is False  # 7-day window: absence is not closure
 
 
+@pytest.mark.parametrize(
+    ("label", "country"),
+    [
+        ("USA", "US"),
+        ("UK", "GB"),
+        ("Türkiye", "TR"),
+        ("Canada,  USA", None),  # several countries: never reduced to one
+        ("EMEA", None),
+        ("Anywhere", None),
+        ("Atlantis", None),
+        (None, None),
+    ],
+)
+def test_jobicy_country_only_from_a_single_country_label(
+    label: str | None, country: str | None
+) -> None:
+    payload = {**copy_of(JOBICY_PAGE_2)["jobs"][0], "jobGeo": label}
+    connector = jobicy_connector(lambda _: httpx.Response(500))
+    candidate = connector.normalize(jobicy.RawListing(payload=payload, external_id="1"))
+    assert candidate.country_code == country
+
+
 def test_jobicy_success_false_is_a_retryable_upstream_error() -> None:
     connector = jobicy_connector(Recorder({"success": False, "jobs": []}))
     with pytest.raises(ConnectorError) as caught:

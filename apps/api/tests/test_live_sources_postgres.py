@@ -337,6 +337,37 @@ def test_job_detail_carries_jobicy_attribution(harness: Harness) -> None:
     assert listing["original_url"].startswith("https://jobicy.com/jobs/")
 
 
+def test_every_job_surface_credits_jobicy(harness: Harness) -> None:
+    """Jobicy's terms: credit it wherever its listings are shown, not only on detail."""
+    connector = ready(
+        harness,
+        build(jobicy, "jobicy_connectors", harness, Responses(copy_of(JOBICY_PAGE_2))),
+    )
+    harness.run(connector)
+    job_id = harness.listings("jobicy")[0].job_id
+    client = make_client(harness.factory)
+    credit = {"name": "Jobicy", "url": "https://jobicy.com"}
+    items = client.get("/v1/jobs").json()["items"]
+    assert items and all(item["source_credit"] == credit for item in items)
+    assert client.get(f"/v1/jobs/{job_id}").json()["source_credit"] == credit
+
+    from screed_api.notifications.cards import load_cards
+    from screed_api.notifications.render import (
+        AlertItem,
+        job_detail,
+        render_alert,
+        render_digest,
+    )
+
+    with harness.factory() as session:
+        card = load_cards(session, [job_id])[job_id]
+    link = 'via <a href="https://jobicy.com">Jobicy</a>'
+    alert = AlertItem(job=card, score=80, category="strong")
+    assert link in job_detail(card).text
+    assert link in render_alert(alert, web_url=None).text
+    assert link in render_digest([alert], frequency="daily").text
+
+
 def test_admin_sources_explain_state_without_secrets(harness: Harness) -> None:
     with harness.factory() as session, session.begin():
         sync_registered_sources(session, build_default_registry(harness.settings))

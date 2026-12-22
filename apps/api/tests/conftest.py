@@ -19,9 +19,21 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.db.session import build_engine, normalize_postgres_url
+from screed_api.ingestion import approvals
 from screed_api.observability import response_stats
 
 API_ROOT = Path(__file__).resolve().parents[1]
+#: What the code really approves; ``test_source_approvals_postgres.py`` pins it.
+SHIPPED_APPROVALS = approvals.APPROVED_SOURCES
+
+
+@pytest.fixture(autouse=True)
+def no_source_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests start with no approved live source, so the authorization-gate tests
+    do not depend on which sources the owner has approved."""
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", frozenset())
+
+
 CATALOGUE_TABLES = (
     "application_documents",
     "document_versions",

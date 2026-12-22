@@ -3329,6 +3329,7 @@ export interface components {
             seniority: string | null;
             /** Skills */
             skills: string[];
+            source_credit?: components["schemas"]["SourceCredit"] | null;
             /** Status */
             status: string;
             /** Title */
@@ -3412,6 +3413,7 @@ export interface components {
             seniority: string | null;
             /** Skills */
             skills: string[];
+            source_credit?: components["schemas"]["SourceCredit"] | null;
             /** Status */
             status: string;
             /** Title */
@@ -3602,6 +3604,7 @@ export interface components {
             score: number;
             /** Sent At */
             sent_at: string | null;
+            source_credit?: components["schemas"]["SourceCredit"] | null;
             /** Status */
             status: string;
             /** Status Reason */
@@ -3652,6 +3655,7 @@ export interface components {
             score: number;
             /** Sent At */
             sent_at: string | null;
+            source_credit?: components["schemas"]["SourceCredit"] | null;
             /** Status */
             status: string;
             /** Status Reason */
@@ -4794,6 +4798,16 @@ export interface components {
             verification?: ("confirmed" | "unconfirmed") | null;
             /** Years Experience */
             years_experience?: number | null;
+        };
+        /**
+         * SourceCredit
+         * @description Who supplied a job, for providers whose terms require a visible credit.
+         */
+        SourceCredit: {
+            /** Name */
+            name: string;
+            /** Url */
+            url?: string | null;
         };
         /** SourceStatusChange */
         SourceStatusChange: {

@@ -27,6 +27,13 @@ class Salary(BaseModel):
     annual_max: Decimal | None
 
 
+class SourceCredit(BaseModel):
+    """Who supplied a job, for providers whose terms require a visible credit."""
+
+    name: str
+    url: str | None = None
+
+
 class JobSummary(BaseModel):
     id: UUID
     title: str
@@ -48,6 +55,8 @@ class JobSummary(BaseModel):
     is_synthetic: bool = Field(
         description="True for synthetic fixture data used in development. Never a real job."
     )
+    #: Credit for the primary source when its terms require attribution.
+    source_credit: SourceCredit | None = None
 
 
 class JobPage(BaseModel):
