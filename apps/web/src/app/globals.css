@@ -1248,3 +1248,10 @@ textarea {
     display: none;
   }
 }
+
+/* Chips get their own tint: in Telegram themes surface and surface-2 can be
+   the same colour, which made fact chips invisible on cards. */
+.facts li,
+.tag:not([class*="badge"]) {
+  background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface));
+}

@@ -34,7 +34,7 @@ test("search lists jobs, filters by keyword and paginates with the API cursor", 
 
   await page.goto("/jobs");
   await page.getByLabel("Keywords").fill("backend");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=backend/);
   await expect(page.getByRole("link", { name: "Senior Backend Engineer" })).toBeVisible();
   await expect(page.getByText("Showing 1 job.")).toBeVisible();

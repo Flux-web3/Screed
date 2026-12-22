@@ -187,7 +187,7 @@ test("search lists real API results, filters, paginates and opens details", asyn
 
   await page.goto("/jobs");
   await page.getByLabel("Keywords").fill("platform engineer");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=platform/);
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);

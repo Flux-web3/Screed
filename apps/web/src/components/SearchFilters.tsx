@@ -165,13 +165,13 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
             ))}
           </select>
         </div>
+        <div className="row">
+          <button className="button" type="submit">
+            Apply filters
+          </button>
+          <Link href="/jobs">Clear all</Link>
+        </div>
       </details>
-      <div className="row">
-        <button className="button" type="submit">
-          Apply filters
-        </button>
-        <Link href="/jobs">Clear all</Link>
-      </div>
     </form>
   );
 }
