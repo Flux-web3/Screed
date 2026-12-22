@@ -1,0 +1,77 @@
+name: Telegram bot operator
+
+# Runs the existing `screed-telegram` operator tool against the production bot.
+# Manual dispatch from main only, in the `production` environment, so every run
+# waits for the owner's approval. Read-only actions (me, webhook-info) change
+# nothing; set-webhook, configure-menu and delete-webhook change the live bot.
+# Output never contains the bot token or the webhook secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "me | webhook-info | set-webhook | configure-menu | delete-webhook"
+        required: true
+        type: choice
+        options: [me, webhook-info, set-webhook, configure-menu, delete-webhook]
+      confirm:
+        description: 'For set-webhook, configure-menu or delete-webhook type "change production bot"'
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-operator
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: screed-telegram ${{ inputs.action }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      ACTION: ${{ inputs.action }}
+      CONFIRM: ${{ inputs.confirm }}
+      API_URL: ${{ vars.SCREED_API_URL }}
+      WEB_URL: ${{ vars.SCREED_WEB_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+    steps:
+      - name: Confirmation and configuration are present
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            set-webhook|configure-menu|delete-webhook)
+              [ "$CONFIRM" = "change production bot" ] || { echo "::error::confirmation text does not match"; exit 1; } ;;
+          esac
+          missing=()
+          [ -n "$TELEGRAM_BOT_TOKEN" ] || missing+=(TELEGRAM_BOT_TOKEN)
+          [ "$ACTION" != set-webhook ] || [ -n "$TELEGRAM_WEBHOOK_SECRET" ] || missing+=(TELEGRAM_WEBHOOK_SECRET)
+          [[ "$API_URL" == https://* ]] || missing+=(vars.SCREED_API_URL)
+          [[ "$WEB_URL" == https://* ]] || missing+=(vars.SCREED_WEB_URL)
+          if [ ${#missing[@]} -gt 0 ]; then echo "::error::missing in the production environment: ${missing[*]}"; exit 1; fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the API
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+      - name: Run screed-telegram
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            set-webhook) screed-telegram set-webhook "${API_URL%/}/v1/telegram/webhook" ;;
+            configure-menu) screed-telegram configure-menu --web-app-url "${WEB_URL%/}/miniapp" ;;
+            *) screed-telegram "$ACTION" ;;
+          esac

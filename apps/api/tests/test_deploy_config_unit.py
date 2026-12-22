@@ -247,3 +247,21 @@ def test_monitor_is_free_and_off_until_the_owner_enables_it() -> None:
     # share it, or every scheduled run waits for a manual approval.
     assert job["environment"] == "production-monitor"
     assert workflow("deploy.yml")["jobs"]["deploy"]["environment"] == "production"
+
+
+def test_telegram_operator_workflow_is_gated_and_uses_the_existing_tool() -> None:
+    path = Path(__file__).resolve().parents[3] / ".github/workflows/telegram.yml"
+    text = path.read_text()
+    flow = yaml.safe_load(text)
+    triggers = flow.get("on", flow.get(True))
+    assert list(triggers) == ["workflow_dispatch"]
+    job = flow["jobs"]["operate"]
+    assert job["environment"] == "production"
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert "screed-telegram" in text and "change production bot" in text
+    # Secrets reach the tool only through the environment, never a command line.
+    secret_lines = [line.strip() for line in text.splitlines() if "secrets." in line]
+    assert secret_lines == [
+        "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}",
+        "TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}",
+    ]
