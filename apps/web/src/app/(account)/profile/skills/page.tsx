@@ -1,4 +1,5 @@
 import { SkillsManager } from "@/components/SkillsManager";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 
@@ -15,11 +16,10 @@ export default async function SkillsPage() {
   ]);
   return (
     <div className="stack">
-      <p className="small muted">
-        Skills use the same standard names as job listings (for example “Postgres” becomes
-        “postgresql”), so they can be compared. Level and years are only what you enter; evidence
-        shows where a skill appears in your own roles, projects, education and certifications.
-      </p>
+      <PageHead
+        title="Skills"
+        lede="SCREED uses the same standard names as job listings (“Postgres” becomes “postgresql”), so your skills can be compared with what a job asks for. Level and years are only ever what you enter."
+      />
       <SkillsManager
         skills={skills}
         experience={experience}

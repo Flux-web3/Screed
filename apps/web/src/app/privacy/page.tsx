@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <article className="card stack" style={{ maxWidth: 760, margin: "0 auto" }}>
+    <article className="prose legal">
       <h1>Privacy notice</h1>
       <LegalDraftNotice />
 

@@ -47,12 +47,10 @@ export function AnswerActions({
   }
 
   return (
-    <section className="card stack" aria-labelledby="h-reuse" style={{ gap: 8 }}>
-      <h2 id="h-reuse" style={{ fontSize: "1.05rem", margin: 0 }}>
-        Reuse
-      </h2>
+    <section className="panel" aria-labelledby="h-reuse">
+      <h2 id="h-reuse">Reuse</h2>
       {!answer.plan_id && plans.length > 0 && (
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div className="field">
           <label htmlFor="adapt-plan">Make a version for</label>
           <select id="adapt-plan" value={plan} onChange={(e) => setPlan(e.target.value)}>
             {plans.map((p) => (
@@ -63,7 +61,7 @@ export function AnswerActions({
           </select>
           <button
             type="button"
-            className="button button--small"
+            className="button button--secondary"
             disabled={busy || !plan}
             onClick={() => void adapt()}
           >
@@ -82,7 +80,7 @@ export function AnswerActions({
       )}
       <button
         type="button"
-        className="button button--danger button--small"
+        className="button button--danger button--small tag--fit"
         disabled={busy}
         onClick={() => void remove()}
       >

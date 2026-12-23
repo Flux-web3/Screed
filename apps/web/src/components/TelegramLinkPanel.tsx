@@ -70,7 +70,7 @@ export function TelegramLinkPanel({
     <div className="stack">
       <Status message={message?.text ?? null} tone={message?.tone} />
       {status.linked ? (
-        <section className="card">
+        <section className="panel">
           <h2>Linked</h2>
           <p>
             Telegram {status.username ? `@${status.username}` : "account"} is linked
@@ -92,7 +92,7 @@ export function TelegramLinkPanel({
           </button>
         </section>
       ) : (
-        <section className="card">
+        <section className="panel">
           <h2>Link your Telegram account</h2>
           <ol>
             <li>Create a one-time link below (valid for a few minutes).</li>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
@@ -84,63 +85,69 @@ export default async function JobPage({ params }: Props) {
           dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
         />
       ) : null}
-      <p>
-        <Link href="/jobs">← All jobs</Link>
-      </p>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h1 id="job-title" style={{ marginBottom: 0 }}>
-          {job.title}
-        </h1>
-        {job.is_synthetic ? <SyntheticBadge /> : null}
-      </div>
-      {job.company ? (
-        <p style={{ fontSize: "1.1rem" }}>
-          <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
+      <header className="job-hero">
+        <p className="crumbs">
+          <Link href="/jobs">All jobs</Link>
         </p>
-      ) : null}
-      {job.status !== "open" ? (
-        <p className="notice notice--warning" role="status">
-          {job.status === "closed"
-            ? `This job is closed${job.closed_at ? ` (since ${formatDate(job.closed_at)})` : ""}. It is shown for reference only.`
-            : "This listing has not been re-confirmed recently and may be closed."}
-        </p>
-      ) : null}
-      <JobFacts job={job} />
-      {posted ? <p className="small muted">{posted}</p> : null}
-
-      <div className="row" style={{ margin: "16px 0" }}>
-        {job.apply_url && job.status !== "closed" ? (
-          <a
-            className="button"
-            href={job.apply_url}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-          >
-            Apply on the original posting
-            <span className="visually-hidden"> (opens in a new tab)</span>
-          </a>
-        ) : null}
-        {signedIn ? (
-          <span className="row">
-            <SaveJobButton jobId={job.id} initiallySaved={saved} />
-            <TrackApplicationButton jobId={job.id} existing={application} />
-            <PrepStartButton
-              className="button button--secondary"
-              target={
-                application ? { application_id: application.application_id } : { job_id: job.id }
-              }
-            />
-            <ReportJobButton jobId={job.id} />
+        <div className="job-hero__title">
+          <span className="monogram" aria-hidden="true">
+            {monogram(job.company?.name)}
           </span>
-        ) : (
-          <Link href={`/login?next=/jobs/${job.id}`}>Sign in to save this job</Link>
-        )}
-      </div>
+          <div className="stack stack--tight">
+            <h1 id="job-title">{job.title}</h1>
+            <p className="row">
+              {job.company ? (
+                <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
+              ) : null}
+              {posted ? <span className="small muted">{posted}</span> : null}
+            </p>
+            {job.is_synthetic ? <SyntheticBadge /> : null}
+          </div>
+        </div>
+        {job.status !== "open" ? (
+          <p className="notice notice--warning" role="status">
+            {job.status === "closed"
+              ? `This job is closed${job.closed_at ? ` (since ${formatDate(job.closed_at)})` : ""}. It is shown for reference only.`
+              : "This listing has not been re-confirmed recently and may be closed."}
+          </p>
+        ) : null}
+        <JobFacts job={job} />
+        <div className="row">
+          {job.apply_url && job.status !== "closed" ? (
+            <a
+              className="button"
+              href={job.apply_url}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+            >
+              Apply on the original posting
+              <span className="visually-hidden"> (opens in a new tab)</span>
+            </a>
+          ) : null}
+          {signedIn ? (
+            <>
+              <SaveJobButton jobId={job.id} initiallySaved={saved} />
+              <TrackApplicationButton jobId={job.id} existing={application} />
+              <PrepStartButton
+                className="button button--secondary button--small"
+                target={
+                  application ? { application_id: application.application_id } : { job_id: job.id }
+                }
+              />
+              <ReportJobButton jobId={job.id} />
+            </>
+          ) : (
+            <Link className="button button--secondary" href={`/login?next=/jobs/${job.id}`}>
+              Sign in to save this job
+            </Link>
+          )}
+        </div>
+      </header>
 
-      <div className="layout-sidebar layout-sidebar--end">
-        <div className="stack">
+      <div className="split">
+        <div className="panel prose measure-body">
           {job.description ? (
-            <section aria-labelledby="desc">
+            <section aria-labelledby="desc" className="prose">
               <h2 id="desc">Description</h2>
               <p className="description">{job.description}</p>
             </section>
@@ -153,7 +160,7 @@ export default async function JobPage({ params }: Props) {
             ["Preferred qualifications", job.preferred_qualifications],
           ].map(([title, items]) =>
             (items as string[]).length ? (
-              <section key={title as string}>
+              <section key={title as string} className="prose">
                 <h2>{title as string}</h2>
                 <ul>
                   {(items as string[]).map((item) => (
@@ -167,9 +174,9 @@ export default async function JobPage({ params }: Props) {
         <aside className="stack" aria-label="Job summary">
           {match ? <MatchPanel match={match} /> : null}
           {fit ? <CareerFitPanel fit={fit} /> : null}
-          <section className="card">
+          <section className="panel">
             <h2>Details</h2>
-            <dl>
+            <dl className="deflist">
               {label(JOB_FUNCTION_LABELS, job.job_function) ? (
                 <>
                   <dt>Function</dt>
@@ -191,9 +198,9 @@ export default async function JobPage({ params }: Props) {
             </dl>
           </section>
           {presentListings.length ? (
-            <section className="card">
+            <section className="panel">
               <h2>Sources</h2>
-              <ul className="list-plain stack">
+              <ul className="list-plain stack stack--tight">
                 {presentListings.map((listing) => (
                   <li key={`${listing.source_key}-${listing.original_url}`}>
                     <a

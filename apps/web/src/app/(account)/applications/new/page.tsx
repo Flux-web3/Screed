@@ -1,6 +1,5 @@
-import Link from "next/link";
-
 import { ApplicationForm } from "@/components/ApplicationForm";
+import { PageHead } from "@/components/ui";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Add application" };
@@ -8,16 +7,13 @@ export const metadata = { title: "Add application" };
 export default async function NewApplicationPage() {
   await requireLinkedAccount("/applications/new");
   return (
-    <>
-      <p>
-        <Link href="/applications">← Applications</Link>
-      </p>
-      <h1>Add an application</h1>
-      <p className="muted">
-        For an application you made outside SCREED. For a job listed on SCREED, open the job and
-        choose <strong>Track application</strong> so the listing stays linked.
-      </p>
+    <div className="narrow">
+      <PageHead
+        title="Add an application"
+        crumbs={[{ href: "/applications", label: "Applications" }]}
+        lede="For an application you made outside SCREED. For a job listed here, open it and choose “Track application” so the listing stays linked."
+      />
       <ApplicationForm today={new Date().toISOString().slice(0, 10)} />
-    </>
+    </div>
   );
 }

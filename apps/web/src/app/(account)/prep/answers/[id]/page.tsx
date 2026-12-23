@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AnswerActions } from "@/components/AnswerActions";
 import { StarAnswerEditor } from "@/components/StarAnswerEditor";
+import { PageHead } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -23,28 +24,31 @@ export default async function AnswerPage({ params }: { params: Promise<{ id: str
   if (!answer) notFound();
   const [options, overview] = await Promise.all([linkOptions(), me.prep()]);
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <p className="small">
-        <Link href="/prep/answers">Answer library</Link>
-        {answer.plan_id && (
-          <>
-            {" · "}
-            <Link href={`/prep/${answer.plan_id}`}>Its plan</Link>
-          </>
+    <>
+      <PageHead
+        title={answer.title}
+        crumbs={[{ href: "/prep/answers", label: "Answer library" }]}
+        actions={
+          answer.plan_id ? (
+            <Link className="button button--secondary" href={`/prep/${answer.plan_id}`}>
+              Open its plan
+            </Link>
+          ) : null
+        }
+      >
+        {answer.base_answer_id && (
+          <p className="small muted">
+            Job-specific version of{" "}
+            <Link href={`/prep/answers/${answer.base_answer_id}`}>a library answer</Link>.
+          </p>
         )}
-      </p>
-      <h1>{answer.title}</h1>
-      {answer.base_answer_id && (
-        <p className="small muted">
-          Job-specific version of{" "}
-          <Link href={`/prep/answers/${answer.base_answer_id}`}>a library answer</Link>.
-        </p>
-      )}
-      <StarAnswerEditor answer={answer} options={options} />
-      <AnswerActions
-        answer={answer}
-        plans={overview.plans.map((p) => ({ id: p.id, title: p.title }))}
-      />
-    </div>
+      </PageHead>
+      <StarAnswerEditor answer={answer} options={options}>
+        <AnswerActions
+          answer={answer}
+          plans={overview.plans.map((p) => ({ id: p.id, title: p.title }))}
+        />
+      </StarAnswerEditor>
+    </>
   );
 }

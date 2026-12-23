@@ -1,11 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 
 import type { ResumeDetail, ResumeItem } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
+import { humanize } from "@/lib/format";
 import { LANGUAGE_LEVELS, SECTION_LABELS } from "@/lib/profile";
+
+import { Meter } from "./ui";
 
 /** Fields the user can correct per section (payload keys). */
 const EDITABLE: Record<
@@ -116,29 +119,27 @@ function ItemCard({
   const decided = item.decision !== "pending";
   return (
     <li
-      className="card stack"
-      style={{ gap: 6, opacity: decided ? 0.7 : 1 }}
+      className="review-item"
+      data-decision={item.decision}
       aria-label={`${SECTION_LABELS[item.section]}: ${title}`}
     >
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
-          <span className="tag small">{SECTION_LABELS[item.section]}</span> <strong>{title}</strong>
-        </div>
+      <div className="row row--between">
+        <h3>{title}</h3>
         <span className="small muted" title={`Rule: ${item.rule}`}>
           Confidence: {confidenceLabel(item.confidence)}
         </span>
       </div>
-      <dl className="facts small">
+      <dl className="deflist deflist--wide small">
         {Object.entries(payload)
           .filter(
             ([key]) =>
               !["listed_in", "start_precision", "end_precision", "date_text", "kind"].includes(key),
           )
           .map(([key, value]) => (
-            <div key={key}>
-              <dt>{key.replace(/_/g, " ")}</dt>
+            <Fragment key={key}>
+              <dt>{humanize(key)}</dt>
               <dd>{show(value)}</dd>
-            </div>
+            </Fragment>
           ))}
       </dl>
       {item.section === "skill" && payload.listed_in === "mentioned" ? (
@@ -156,10 +157,14 @@ function ItemCard({
       ) : null}
       {decided ? (
         <p className="small">
-          {item.decision === "accepted" ? "✓ Added to your profile" : "✗ Rejected"}
+          <span
+            className={`badge ${item.decision === "accepted" ? "badge--strong" : "badge--closed"}`}
+          >
+            {item.decision === "accepted" ? "Added to your profile" : "Rejected"}
+          </span>
         </p>
       ) : editing ? (
-        <form className="stack" onSubmit={submitEdits} aria-label="Correct and accept">
+        <form className="form" onSubmit={submitEdits} aria-label="Correct and accept">
           <div className="grid-2">
             {fields.map((field) => {
               const id = `e-${item.id}-${field.name}`;
@@ -276,20 +281,28 @@ export function ResumeReview({ resume }: { resume: ResumeDetail }) {
         </p>
       ) : null}
       {resume.status !== "reviewed" && resume.items.length > 0 ? (
-        <div className="notice row" style={{ justifyContent: "space-between" }}>
-          <span className="small">
-            {pending} of {resume.items.length} item(s) waiting. Accepted items are added to your
-            profile; finishing deletes everything else extracted from this file.
-          </span>
-          <button className="button button--small" type="button" onClick={() => void finish()}>
-            Finish review
-          </button>
+        <div className="panel">
+          <Meter
+            label="Reviewed"
+            value={resume.items.length - pending}
+            max={resume.items.length}
+            text={`${resume.items.length - pending} of ${resume.items.length} items`}
+          />
+          <div className="row row--between">
+            <p className="small muted grow">
+              Accepted items are added to your profile. Finishing deletes everything else that was
+              extracted from this file.
+            </p>
+            <button className="button button--small" type="button" onClick={() => void finish()}>
+              Finish review
+            </button>
+          </div>
         </div>
       ) : null}
       {sections.map((section) => (
-        <section key={section} aria-label={SECTION_LABELS[section]} className="stack">
-          <h2 style={{ fontSize: "1rem", margin: 0 }}>{SECTION_LABELS[section]}</h2>
-          <ul className="list-plain stack">
+        <section key={section} aria-label={SECTION_LABELS[section]} className="panel">
+          <h2>{SECTION_LABELS[section]}</h2>
+          <ul className="rows">
             {resume.items
               .filter((i) => i.section === section)
               .map((item) => (

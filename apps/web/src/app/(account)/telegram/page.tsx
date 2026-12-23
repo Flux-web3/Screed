@@ -1,8 +1,10 @@
 import Link from "next/link";
 
+import { SetupSteps } from "@/components/SetupSteps";
 import { TelegramLinkPanel } from "@/components/TelegramLinkPanel";
 import { me } from "@/lib/api/server";
 import { requireAccount } from "@/lib/guard";
+import { setupSteps } from "@/lib/onboarding";
 import { safeNext } from "@/lib/navigation";
 
 export const metadata = { title: "Telegram" };
@@ -36,8 +38,18 @@ export default async function TelegramPage({
       </>
     );
   }
+  // Nothing else is known before Telegram is linked: the later steps are still to come.
+  const steps = setupSteps({ sections: [], resumes: 0, alertsOn: false }).map((s) => ({
+    ...s,
+    done: false,
+  }));
   return (
-    <>
+    <div className="stack narrow">
+      {onboarding ? (
+        <div className="setup-lead">
+          <SetupSteps steps={steps} current="connect" links={false} />
+        </div>
+      ) : null}
       <h1>{onboarding ? "Connect Telegram to continue" : "Telegram"}</h1>
       {onboarding ? (
         <div className="stack" data-testid="telegram-onboarding">
@@ -45,11 +57,6 @@ export default async function TelegramPage({
             SCREED sends job alerts only on Telegram, so your account needs a linked Telegram
             account before you can use your dashboard, preferences and saved searches.
           </p>
-          <ol>
-            <li>Create a one-time linking link below.</li>
-            <li>Open it in Telegram and press Start in the SCREED bot.</li>
-            <li>This page notices the link and takes you on automatically.</li>
-          </ol>
         </div>
       ) : (
         <p className="muted">
@@ -57,6 +64,6 @@ export default async function TelegramPage({
         </p>
       )}
       <TelegramLinkPanel status={status} next={next} />
-    </>
+    </div>
   );
 }

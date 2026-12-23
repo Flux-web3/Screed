@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { api, errorMessage } from "@/lib/client";
+import { haptic } from "@/lib/telegram";
 
 export function SaveJobButton({
   jobId,
@@ -18,7 +19,7 @@ export function SaveJobButton({
     <span className="row">
       <button
         type="button"
-        className={`button button--small ${saved ? "button--secondary" : ""}`}
+        className={`button button--small button--secondary ${saved ? "pop" : ""}`}
         aria-pressed={saved}
         disabled={busy}
         onClick={async () => {
@@ -27,6 +28,7 @@ export function SaveJobButton({
           try {
             await api(`me/saved-jobs/${jobId}`, { method: saved ? "DELETE" : "PUT" });
             setSaved(!saved);
+            haptic("select");
           } catch (caught) {
             setError(errorMessage(caught));
           } finally {
@@ -37,7 +39,7 @@ export function SaveJobButton({
         {saved ? "Saved ✓" : "Save job"}
       </button>
       <span aria-live="polite" className="small">
-        {error ? <span style={{ color: "var(--color-danger)" }}>{error}</span> : null}
+        {error ? <span className="error-text">{error}</span> : null}
       </span>
     </span>
   );

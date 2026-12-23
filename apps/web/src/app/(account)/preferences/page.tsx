@@ -1,4 +1,5 @@
 import { PreferenceManager } from "@/components/PreferenceManager";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 
@@ -9,11 +10,10 @@ export default async function PreferencesPage() {
   const profiles = await me.preferences();
   return (
     <>
-      <h1>Preference profiles</h1>
-      <p className="muted">
-        Each profile describes a kind of job you want. SCREED ranks open jobs against your active
-        profiles; the default profile is used on job pages.
-      </p>
+      <PageHead
+        title="Preference profiles"
+        lede="Each profile describes a kind of job you want. SCREED ranks open jobs against your active profiles. The default one is used on job pages."
+      />
       <PreferenceManager profiles={profiles} />
     </>
   );

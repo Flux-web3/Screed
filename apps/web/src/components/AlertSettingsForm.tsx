@@ -79,147 +79,156 @@ export function AlertSettingsForm({
           before turning them on.
         </p>
       ) : null}
-      <form className="card" onSubmit={onSubmit} aria-labelledby="alerts-title">
-        <h2 id="alerts-title">Alert settings</h2>
-        <label className="checks" style={{ marginBottom: 16 }}>
-          <input type="checkbox" name="enabled" defaultChecked={settings.enabled} />
-          Send me job alerts on Telegram
-        </label>
-        <label className="checks" style={{ marginBottom: 16 }}>
-          <input
-            type="checkbox"
-            name="reminders_enabled"
-            defaultChecked={settings.reminders_enabled ?? true}
-          />
-          Remind me on Telegram about application follow-ups and interviews (quiet hours and pause
-          apply)
-        </label>
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="frequency">How often</label>
-            <select id="frequency" name="frequency" defaultValue={settings.frequency}>
-              <option value="immediate">As soon as a match appears</option>
-              <option value="daily">Daily digest at {settings.digest_time}</option>
-              <option value="weekly">Weekly digest (Mondays at {settings.digest_time})</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="min_score">Minimum match score</label>
+      <div className="split">
+        <form className="panel form" onSubmit={onSubmit} aria-labelledby="alerts-title">
+          <h2 id="alerts-title">Alert settings</h2>
+          <label className="check">
+            <input type="checkbox" name="enabled" defaultChecked={settings.enabled} />
+            <span>Send me job alerts on Telegram</span>
+          </label>
+          <label className="check">
             <input
-              id="min_score"
-              name="min_score"
-              type="number"
-              min={0}
-              max={100}
-              required
-              defaultValue={settings.min_score}
+              type="checkbox"
+              name="reminders_enabled"
+              defaultChecked={settings.reminders_enabled ?? true}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="max_per_day">At most per 24 hours</label>
-            <input
-              id="max_per_day"
-              name="max_per_day"
-              type="number"
-              min={1}
-              max={100}
-              required
-              defaultValue={settings.max_per_day}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="timezone">Time zone</label>
-            <input
-              id="timezone"
-              name="timezone"
-              type="text"
-              list="timezones"
-              defaultValue={settings.timezone}
-              aria-describedby="tz-hint"
-            />
-            <datalist id="timezones">
-              {zones.map((zone) => (
-                <option key={zone} value={zone} />
-              ))}
-            </datalist>
-            <span id="tz-hint" className="hint">
-              For example Africa/Lagos. Leave empty for UTC.
+            <span>
+              Remind me on Telegram about application follow-ups and interviews (quiet hours and
+              pause apply)
             </span>
+          </label>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="frequency">How often</label>
+              <select id="frequency" name="frequency" defaultValue={settings.frequency}>
+                <option value="immediate">As soon as a match appears</option>
+                <option value="daily">Daily digest at {settings.digest_time}</option>
+                <option value="weekly">Weekly digest (Mondays at {settings.digest_time})</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="min_score">Minimum match score</label>
+              <input
+                id="min_score"
+                name="min_score"
+                type="number"
+                min={0}
+                max={100}
+                required
+                defaultValue={settings.min_score}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="max_per_day">At most per 24 hours</label>
+              <input
+                id="max_per_day"
+                name="max_per_day"
+                type="number"
+                min={1}
+                max={100}
+                required
+                defaultValue={settings.max_per_day}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="timezone">Time zone</label>
+              <input
+                id="timezone"
+                name="timezone"
+                type="text"
+                list="timezones"
+                defaultValue={settings.timezone}
+                aria-describedby="tz-hint"
+              />
+              <datalist id="timezones">
+                {zones.map((zone) => (
+                  <option key={zone} value={zone} />
+                ))}
+              </datalist>
+              <span id="tz-hint" className="hint">
+                For example Africa/Lagos. Leave empty for UTC.
+              </span>
+            </div>
           </div>
-        </div>
-        <fieldset>
-          <legend>Quiet hours (optional)</legend>
-          <div className="row">
-            <label htmlFor="quiet_hours_start">From</label>
-            <input
-              id="quiet_hours_start"
-              name="quiet_hours_start"
-              type="time"
-              defaultValue={settings.quiet_hours_start ?? ""}
-              style={{ maxWidth: 160 }}
-            />
-            <label htmlFor="quiet_hours_end">to</label>
-            <input
-              id="quiet_hours_end"
-              name="quiet_hours_end"
-              type="time"
-              defaultValue={settings.quiet_hours_end ?? ""}
-              style={{ maxWidth: 160 }}
-            />
-          </div>
-        </fieldset>
-        <button type="submit" className="button" disabled={busy}>
-          {busy ? "Saving…" : "Save alert settings"}
-        </button>
-      </form>
+          <fieldset>
+            <legend>Quiet hours (optional)</legend>
+            <div className="row quiet-hours">
+              <label htmlFor="quiet_hours_start">From</label>
+              <input
+                id="quiet_hours_start"
+                name="quiet_hours_start"
+                type="time"
+                defaultValue={settings.quiet_hours_start ?? ""}
+              />
+              <label htmlFor="quiet_hours_end">to</label>
+              <input
+                id="quiet_hours_end"
+                name="quiet_hours_end"
+                type="time"
+                defaultValue={settings.quiet_hours_end ?? ""}
+              />
+            </div>
+          </fieldset>
+          <button type="submit" className="button tag--fit" disabled={busy}>
+            {busy ? "Saving…" : "Save alert settings"}
+          </button>
+        </form>
 
-      <section className="card" aria-labelledby="pause-title">
-        <h2 id="pause-title">Pause</h2>
-        {paused ? (
-          <>
-            <p>Alerts are paused until {formatDateTime(settings.paused_until)}.</p>
-            <button
-              type="button"
-              className="button"
-              disabled={busy}
-              onClick={() =>
-                run(() => api("me/notifications/resume", { method: "POST" }), "Alerts resumed.")
-              }
-            >
-              Resume alerts now
-            </button>
-          </>
-        ) : (
-          <div className="row">
-            {[
-              ["1 day", 1],
-              ["1 week", 7],
-              ["30 days", 30],
-            ].map(([text, days]) => (
+        <section className="panel" aria-labelledby="pause-title">
+          <h2 id="pause-title">Pause</h2>
+          {paused ? (
+            <>
+              <p className="notice notice--warning">
+                Alerts are paused until {formatDateTime(settings.paused_until)}.
+              </p>
               <button
-                key={text as string}
                 type="button"
-                className="button button--secondary"
+                className="button"
                 disabled={busy}
                 onClick={() =>
-                  run(
-                    () =>
-                      api("me/notifications/pause", {
-                        method: "POST",
-                        body: {
-                          until: new Date(Date.now() + (days as number) * 86_400_000).toISOString(),
-                        },
-                      }),
-                    `Alerts paused for ${text}.`,
-                  )
+                  run(() => api("me/notifications/resume", { method: "POST" }), "Alerts resumed.")
                 }
               >
-                Pause for {text}
+                Resume alerts now
               </button>
-            ))}
-          </div>
-        )}
-      </section>
+            </>
+          ) : (
+            <>
+              <p className="small muted">Going away? Nothing is sent until the pause ends.</p>
+              <div className="row">
+                {[
+                  ["1 day", 1],
+                  ["1 week", 7],
+                  ["30 days", 30],
+                ].map(([text, days]) => (
+                  <button
+                    key={text as string}
+                    type="button"
+                    className="button button--secondary button--small"
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        () =>
+                          api("me/notifications/pause", {
+                            method: "POST",
+                            body: {
+                              until: new Date(
+                                Date.now() + (days as number) * 86_400_000,
+                              ).toISOString(),
+                            },
+                          }),
+                        `Alerts paused for ${text}.`,
+                      )
+                    }
+                  >
+                    Pause for {text}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

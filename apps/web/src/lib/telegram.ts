@@ -28,6 +28,13 @@ export type TelegramWebApp = {
   ready: () => void;
   expand?: () => void;
   close?: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
+  HapticFeedback?: {
+    selectionChanged?: () => void;
+    notificationOccurred?: (type: "success" | "warning" | "error") => void;
+  };
   openLink?: (url: string) => void;
   openTelegramLink?: (url: string) => void;
   onEvent?: (event: string, handler: () => void) => void;
@@ -56,6 +63,13 @@ export function telegramWebApp(): TelegramWebApp | null {
   return app && typeof app.initData === "string" && app.initData.length > 0 ? app : null;
 }
 
+/** A light tap on the phone when something succeeds or fails. Does nothing on the website. */
+export function haptic(kind: "select" | "success" | "error"): void {
+  const feedback = telegramWebApp()?.HapticFeedback;
+  if (kind === "select") feedback?.selectionChanged?.();
+  else feedback?.notificationOccurred?.(kind);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -79,6 +93,8 @@ export function routeForStartParam(param: string | null | undefined): string {
   }
   const routes: Record<string, string> = {
     dashboard: "/dashboard",
+    matches: "/matches",
+    onboarding: "/onboarding",
     jobs: "/jobs",
     saved: "/saved",
     applications: "/applications",
@@ -130,8 +146,10 @@ export function applyTheme(app: TelegramWebApp, root: HTMLElement): void {
     else root.style.removeProperty(name);
   };
   const bg = ok(theme.bg_color) ? theme.bg_color : undefined;
+  const surface = ok(theme.secondary_bg_color) ? theme.secondary_bg_color : undefined;
+  // Text is drawn on both the page and its panels, so it must be readable on each.
   const readable = (fg: string | undefined) =>
-    ok(fg) && (!bg || contrastRatio(fg, bg) >= AA) ? fg : undefined;
+    ok(fg) && [bg, surface].every((b) => !b || contrastRatio(fg, b) >= AA) ? fg : undefined;
 
   set("--tg-bg", bg);
   set("--tg-surface", theme.secondary_bg_color);
@@ -144,5 +162,11 @@ export function applyTheme(app: TelegramWebApp, root: HTMLElement): void {
     contrastRatio(theme.button_color, theme.button_text_color) >= AA;
   set("--tg-button", buttonOk ? theme.button_color : undefined);
   set("--tg-button-text", buttonOk ? theme.button_text_color : undefined);
+  // Telegram's own header and bottom bar continue the page's colours.
+  if (bg) {
+    app.setHeaderColor?.(bg);
+    app.setBackgroundColor?.(bg);
+  }
+  if (surface) app.setBottomBarColor?.(surface);
   root.dataset.colorScheme = app.colorScheme === "dark" ? "dark" : "light";
 }

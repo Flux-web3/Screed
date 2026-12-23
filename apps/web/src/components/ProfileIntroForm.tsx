@@ -37,7 +37,7 @@ export function ProfileIntroForm({ profile }: { profile: ProfileOut }) {
   }
 
   return (
-    <form className="card stack" onSubmit={(e) => void submit(e)} aria-label="Headline and summary">
+    <form className="panel form" onSubmit={(e) => void submit(e)} aria-label="Headline and summary">
       <div className="field">
         <label htmlFor="p-headline">Headline</label>
         <input
@@ -58,7 +58,7 @@ export function ProfileIntroForm({ profile }: { profile: ProfileOut }) {
         />
       </div>
       <div className="field">
-        <label htmlFor="p-urls">Links (portfolio, GitHub…), one per line, up to 5</label>
+        <label htmlFor="p-urls">Links, one per line, up to 5</label>
         <textarea
           id="p-urls"
           name="profile_urls"

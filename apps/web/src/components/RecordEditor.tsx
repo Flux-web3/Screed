@@ -49,7 +49,7 @@ function RecordForm({
 
   return (
     <form
-      className="card stack"
+      className="form record-form"
       onSubmit={submit}
       aria-label={`${record ? "Edit" : "Add"} ${spec.singular}`}
     >
@@ -59,7 +59,7 @@ function RecordForm({
           const value = record?.data[field.name];
           if (field.type === "checkbox") {
             return (
-              <label key={field.name} className="checks" htmlFor={id}>
+              <label key={field.name} className="check check--field" htmlFor={id}>
                 <input id={id} name={field.name} type="checkbox" defaultChecked={Boolean(value)} />{" "}
                 {field.label}
               </label>
@@ -69,12 +69,7 @@ function RecordForm({
           return (
             <div
               key={field.name}
-              className="field"
-              style={
-                field.type === "textarea" || field.type === "lines"
-                  ? { gridColumn: "1 / -1" }
-                  : undefined
-              }
+              className={`field ${field.type === "textarea" || field.type === "lines" ? "span-all" : ""}`}
             >
               <label htmlFor={id}>
                 {field.label}
@@ -101,7 +96,7 @@ function RecordForm({
                   defaultValue={inputText(field, value)}
                 />
               )}
-              {field.hint ? <span className="small muted">{field.hint}</span> : null}
+              {field.hint ? <span className="hint">{field.hint}</span> : null}
             </div>
           );
         })}
@@ -154,13 +149,15 @@ export function RecordEditor({
 
   const titleField = spec.fields[0]?.name ?? "name";
   return (
-    <section className="stack" aria-labelledby={`h-${spec.anchor}`} id={spec.anchor}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 id={`h-${spec.anchor}`} style={{ fontSize: "1.1rem", margin: 0 }}>
-          {spec.title}
-        </h2>
+    <section className="panel" aria-labelledby={`h-${spec.anchor}`} id={spec.anchor}>
+      <div className="row row--between">
+        <h2 id={`h-${spec.anchor}`}>{spec.title}</h2>
         {editing !== "new" ? (
-          <button className="button button--small" type="button" onClick={() => setEditing("new")}>
+          <button
+            className="button button--secondary button--small"
+            type="button"
+            onClick={() => setEditing("new")}
+          >
             Add {spec.singular}
           </button>
         ) : null}
@@ -176,53 +173,55 @@ export function RecordEditor({
       {records.length === 0 && editing !== "new" ? (
         <p className="small muted">Nothing added yet.</p>
       ) : null}
-      <ul className="list-plain stack">
-        {records.map((record) =>
-          editing === record.id ? (
-            <li key={record.id}>
-              <RecordForm
-                spec={spec}
-                record={record}
-                onDone={done}
-                onCancel={() => setEditing(null)}
-              />
-            </li>
-          ) : (
-            <li key={record.id} className="card row" style={{ justifyContent: "space-between" }}>
-              <div>
-                <strong>{String(record.data[titleField] ?? "")}</strong>
-                <div className="small muted">{spec.summary(record.data)}</div>
-                {record.source === "resume" ? (
-                  <span
-                    className="tag small"
-                    title="Added from an imported resume, after your review"
+      {records.length ? (
+        <ul className="rows">
+          {records.map((record) =>
+            editing === record.id ? (
+              <li key={record.id}>
+                <RecordForm
+                  spec={spec}
+                  record={record}
+                  onDone={done}
+                  onCancel={() => setEditing(null)}
+                />
+              </li>
+            ) : (
+              <li key={record.id} className="item">
+                <div className="item__main">
+                  <strong>{String(record.data[titleField] ?? "")}</strong>
+                  <div className="small muted">{spec.summary(record.data)}</div>
+                  {record.source === "resume" ? (
+                    <span
+                      className="tag tag--fit"
+                      title="Added from an imported resume, after your review"
+                    >
+                      From resume
+                    </span>
+                  ) : null}
+                </div>
+                <div className="row">
+                  <button
+                    className="button button--small button--secondary"
+                    type="button"
+                    onClick={() => setEditing(record.id)}
+                    aria-label={`Edit ${String(record.data[titleField] ?? spec.singular)}`}
                   >
-                    From resume
-                  </span>
-                ) : null}
-              </div>
-              <div className="row">
-                <button
-                  className="button button--small button--secondary"
-                  type="button"
-                  onClick={() => setEditing(record.id)}
-                  aria-label={`Edit ${String(record.data[titleField] ?? spec.singular)}`}
-                >
-                  Edit
-                </button>
-                <button
-                  className="button button--small button--danger"
-                  type="button"
-                  onClick={() => void remove(record)}
-                  aria-label={`Delete ${String(record.data[titleField] ?? spec.singular)}`}
-                >
-                  Delete
-                </button>
-              </div>
-            </li>
-          ),
-        )}
-      </ul>
+                    Edit
+                  </button>
+                  <button
+                    className="button button--small button--danger"
+                    type="button"
+                    onClick={() => void remove(record)}
+                    aria-label={`Delete ${String(record.data[titleField] ?? spec.singular)}`}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ),
+          )}
+        </ul>
+      ) : null}
     </section>
   );
 }

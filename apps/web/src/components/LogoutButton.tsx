@@ -5,13 +5,13 @@ import { useState } from "react";
 
 import { authAction } from "@/lib/client";
 
-export function LogoutButton() {
+export function LogoutButton({ className = "linklike" }: { className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
     <button
       type="button"
-      className="linklike"
+      className={className}
       disabled={busy}
       onClick={async () => {
         setBusy(true);

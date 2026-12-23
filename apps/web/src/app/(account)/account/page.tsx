@@ -1,4 +1,5 @@
 import { AccountPanel } from "@/components/AccountPanel";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireAccount } from "@/lib/guard";
 
@@ -9,7 +10,7 @@ export default async function AccountPage() {
   const profile = await me.profile();
   return (
     <>
-      <h1>Account</h1>
+      <PageHead title="Account" lede="Sign-in, your details, and control over your data." />
       <AccountPanel account={account} profile={profile} />
     </>
   );

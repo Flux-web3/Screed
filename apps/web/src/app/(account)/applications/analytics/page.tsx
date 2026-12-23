@@ -1,7 +1,10 @@
 import Link from "next/link";
 
 import type { ApplicationRate } from "@/lib/api/types";
-import { STATUSES, rateText, statusLabel } from "@/lib/applications";
+import { Funnel } from "@/components/Funnel";
+import { Meter, PageHead } from "@/components/ui";
+import { rateText } from "@/lib/applications";
+import { formatDate } from "@/lib/format";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import type { RawParams } from "@/lib/search";
@@ -20,9 +23,22 @@ function Metric({
   definition: string;
 }) {
   return (
-    <section className="card" aria-label={title}>
-      <h2 style={{ fontSize: "1rem", marginTop: 0 }}>{title}</h2>
-      <p style={{ fontSize: "1.4rem", margin: 0 }}>{rateText(rate)}</p>
+    <section className="panel" aria-label={title}>
+      <h2>{title}</h2>
+      {rate.value === null ? (
+        <p>{rateText(rate)}</p>
+      ) : (
+        <>
+          <p className="figure">{rateText(rate)}</p>
+          <Meter
+            label={title}
+            value={rate.numerator}
+            max={rate.denominator}
+            text={rateText(rate)}
+            hideLabel
+          />
+        </>
+      )}
       <p className="small muted">
         {rate.numerator} of {rate.denominator}. {definition}
       </p>
@@ -46,57 +62,57 @@ export default async function AnalyticsPage({
   const max = Math.max(1, ...data.over_time.map((w) => Number(w.applications)));
   return (
     <>
-      <p>
-        <Link href="/applications">← Applications</Link>
-      </p>
-      <h1>Your application analytics</h1>
-      <p className="muted">
-        Calculated only from applications you track. Rates are hidden until there is enough data to
-        be meaningful.
-      </p>
-      <form className="card row" aria-label="Date range">
-        <div className="field" style={{ marginBottom: 0 }}>
+      <PageHead
+        title="Your application analytics"
+        lede="Calculated only from applications you track. Rates stay hidden until there is enough data to mean something."
+      />
+      <form className="row row--end" aria-label="Date range">
+        <div className="field">
           <label htmlFor="a-start">Applied from</label>
           <input id="a-start" name="start" type="date" defaultValue={query.get("start") ?? ""} />
         </div>
-        <div className="field" style={{ marginBottom: 0 }}>
+        <div className="field">
           <label htmlFor="a-end">Applied to</label>
           <input id="a-end" name="end" type="date" defaultValue={query.get("end") ?? ""} />
         </div>
-        <button className="button button--small" type="submit">
+        <button className="button button--secondary" type="submit">
           Show
         </button>
         {query.size ? <Link href="/applications/analytics">All time</Link> : null}
       </form>
 
       {data.total === 0 ? (
-        <p className="notice" style={{ marginTop: 16 }}>
+        <p className="notice analytics-body">
           No applications in this range yet. <Link href="/applications/new">Add one</Link>.
         </p>
       ) : (
-        <div className="stack" style={{ marginTop: 16 }}>
-          <div className="grid-2" style={{ gap: 12 }}>
-            <section className="card" aria-label="Totals">
-              <h2 style={{ fontSize: "1rem", marginTop: 0 }}>Applications</h2>
-              <p style={{ fontSize: "1.4rem", margin: 0 }}>{data.total}</p>
-              <ul className="list-plain small">
-                {STATUSES.map((s) => (
-                  <li key={s}>
-                    {statusLabel(s)}: {data.by_status[s] ?? 0}
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className="card" aria-label="Now">
-              <h2 style={{ fontSize: "1rem", marginTop: 0 }}>Right now</h2>
-              <p className="small">Upcoming interviews: {data.upcoming_interviews}</p>
-              <p className="small">Outstanding follow-ups: {data.outstanding_follow_ups}</p>
-              <p className="small">
-                Average time to first response:{" "}
-                {data.average_days_to_response === null
-                  ? `not enough data (${data.responses_measured} response${data.responses_measured === 1 ? "" : "s"} recorded)`
-                  : `${data.average_days_to_response} days`}
-              </p>
+        <div className="stack analytics-body">
+          <section className="panel" aria-label="Totals">
+            <h2>Applications</h2>
+            <p className="figure">{data.total}</p>
+            <Funnel byStatus={data.by_status} />
+          </section>
+          <div className="grid-2">
+            <section className="panel" aria-label="Now">
+              <h2>Right now</h2>
+              <dl className="counts">
+                <div>
+                  <dt>Upcoming interviews</dt>
+                  <dd>{data.upcoming_interviews}</dd>
+                </div>
+                <div>
+                  <dt>Outstanding follow-ups</dt>
+                  <dd>{data.outstanding_follow_ups}</dd>
+                </div>
+                <div>
+                  <dt>Average time to first response</dt>
+                  <dd>
+                    {data.average_days_to_response === null
+                      ? `Not enough data (${data.responses_measured} response${data.responses_measured === 1 ? "" : "s"} recorded)`
+                      : `${data.average_days_to_response} days`}
+                  </dd>
+                </div>
+              </dl>
               <p className="small muted">{data.definitions.average_days_to_response}</p>
             </section>
             <Metric
@@ -115,9 +131,9 @@ export default async function AnalyticsPage({
               definition={data.definitions.offer_rate ?? ""}
             />
           </div>
-          <section className="card" aria-label="Applications per week">
-            <h2 style={{ fontSize: "1rem", marginTop: 0 }}>Applications per week</h2>
-            <table className="admin-table">
+          <section className="panel" aria-label="Applications per week">
+            <h2>Applications per week</h2>
+            <table>
               <thead>
                 <tr>
                   <th scope="col">Week of</th>
@@ -127,20 +143,15 @@ export default async function AnalyticsPage({
               <tbody>
                 {data.over_time.map((w) => (
                   <tr key={String(w.week)}>
-                    <td>{String(w.week)}</td>
+                    <th scope="row">{formatDate(String(w.week))}</th>
                     <td>
-                      <span
-                        aria-hidden
-                        style={{
-                          display: "inline-block",
-                          height: 10,
-                          width: `${(Number(w.applications) / max) * 160}px`,
-                          background: "currentColor",
-                          opacity: 0.4,
-                          marginRight: 8,
-                        }}
-                      />
-                      {String(w.applications)}
+                      <span className="bar-cell">
+                        <span
+                          aria-hidden="true"
+                          style={{ width: `${(Number(w.applications) / max) * 100}%` }}
+                        />
+                        <span className="num">{String(w.applications)}</span>
+                      </span>
                     </td>
                   </tr>
                 ))}

@@ -59,7 +59,7 @@ export function TrackApplicationButton({
         {fromSaved ? "Mark as applied" : "Track application"}
       </button>
       <span aria-live="polite" className="small">
-        {error ? <span style={{ color: "var(--color-danger)" }}>{error}</span> : null}
+        {error ? <span className="error-text">{error}</span> : null}
       </span>
     </span>
   );

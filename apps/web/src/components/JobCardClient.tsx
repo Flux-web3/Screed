@@ -11,13 +11,15 @@ export function JobCardClient({
   job,
   now,
   children,
+  actions,
 }: {
   job: JobSummary;
   now: string;
   children?: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
-    <JobCard job={job} now={new Date(now)}>
+    <JobCard job={job} now={new Date(now)} actions={actions}>
       {children}
     </JobCard>
   );

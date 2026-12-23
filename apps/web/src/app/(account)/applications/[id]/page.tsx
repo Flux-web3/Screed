@@ -29,8 +29,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
     me.applicationDocuments(id).catch(() => []),
   ]);
   return (
-    <div className="stack">
-      <ApplicationDetailView app={app} />
+    <ApplicationDetailView app={app}>
       <ApplicationPrep app={app} plans={plans} />
       <ApplicationDocuments
         app={app}
@@ -39,6 +38,6 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
         selection={selection}
       />
       <ApplicationMaterials app={app} resumes={resumes} />
-    </div>
+    </ApplicationDetailView>
   );
 }
