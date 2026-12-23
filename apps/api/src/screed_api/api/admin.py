@@ -23,6 +23,7 @@ from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
@@ -692,6 +693,14 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     )
     if failing_sources:
         reasons.append("sources_failing")
+    # Some problems do not end by themselves: reported at once, not after a streak.
+    attention = sources_needing_attention(db, now)
+    if attention.blocked:
+        reasons.append("source_blocked")
+    if attention.waiting:
+        reasons.append("source_waiting")
+    if attention.import_failed:
+        reasons.append("source_import_failed")
     # Freshness: an enabled live source that has not ingested successfully for
     # too long (or never) is stale even if no run reported a failure.
     stale_sources = list(
@@ -791,6 +800,9 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         },
         "ingestion": {
             "failing_enabled_sources": failing_sources,
+            "blocked_sources": attention.blocked,
+            "waiting_sources": attention.waiting,
+            "import_failed_sources": attention.import_failed,
             "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,

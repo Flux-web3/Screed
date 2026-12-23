@@ -304,7 +304,7 @@ Free and built in. No paid monitoring service.
 | Telegram webhook missing, moved or failing | Monitor, through the API: `getWebhookInfo` | `telegram_webhook_*` |
 | The monitor or the backup itself stopped | Heartbeat service | Its own e-mail or Telegram message |
 | Stuck or repeatedly failing tasks | Admin health | `tasks_overdue`, `task_leases_expired`, `tasks_failing` (degraded) |
-| Ingestion failures | Admin health | `sources_failing` (degraded) |
+| Ingestion failures | Admin health | `source_blocked`, `source_waiting`, `source_import_failed` the first time; `sources_failing` after 3 in a row (degraded) |
 | Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h` (degraded) |
 | Source authorization violation | Admin health | `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production` (all failing) |
 | Abnormal database growth | Admin health: database size > `OPS_DATABASE_SIZE_WARN_MB` | `database_size_high` (degraded) |

@@ -48,7 +48,7 @@ python -m screed_api.recovery verify                 # integrity report (read-on
 | Section | Fields |
 |---|---|
 | `worker` | `last_seen_seconds_ago`, `overdue_tasks`, `expired_task_leases`, `oldest_task_lease_seconds`, `unclean_stops_7d` (workers that went silent without recording a stop), `failing_tasks` (3 or more consecutive failures) |
-| `ingestion` | `failing_enabled_sources`, `disabled_sources` |
+| `ingestion` | `failing_enabled_sources`, `blocked_sources`, `waiting_sources`, `import_failed_sources`, `disabled_sources` |
 | `notifications` | queue by status, `due_backlog_oldest_seconds`, `stale_leases`, sent and failed in the last 24 h |
 | `database` | `database`, `migrations` (`ok`, `pending`, `ahead`, `not_migrated`, `unknown`), `current_revision`, `expected_revision` |
 | `storage` | `database_bytes` (all databases of the server), `large_objects` (SCREED has none), the 8 largest tables (bytes and estimated rows), the exact `source_runs` count (that table is never pruned) |
@@ -78,14 +78,15 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 **Recovery steps**
 
 *A. Neon instant restore (not rehearsed)*
-1. Stop writers: suspend the worker (see 4) and put the API in maintenance by scaling it down or redeploying with no traffic.
+1. Stop writers: stop every import ("Jobicy after a restore" below, step 1) and put the API in maintenance by scaling it down or redeploying with no traffic.
 2. Use Time Travel Assist to find the last good timestamp, and confirm it is inside the history window.
 3. Restore the production branch from its own history to that timestamp (Console: Backup & Restore, Restore from history). Neon keeps the pre-restore state as a branch named `<branch>_old_<timestamp>`. The connection string does not change; existing connections are interrupted for a few seconds.
-4. Run `alembic current` and `python -m screed_api.recovery verify` against the restored branch.
-5. Bring the API back, then the worker (section 4, verification).
+4. **Hold Jobicy at once** ("Jobicy after a restore", step 2). The address did not change, so a worker would connect by itself.
+5. Run `alembic current` and `python -m screed_api.recovery verify` against the restored branch.
+6. Bring the API back, then the worker (section 4, verification). Then finish "Jobicy after a restore".
 
 *B. Logical restore (CI-tested on disposable PostgreSQL)*
-1. Get the backup. For an automated one: in the private repository, open the newest **successful** run of *SCREED backup*, download its artifact and unzip it on a trusted computer. Then decrypt both files with your offline key:
+1. For a real recovery, stop every import first ("Jobicy after a restore" below, step 1). Then get the backup. For an automated one: in the private repository, open the newest **successful** run of *SCREED backup*, download its artifact and unzip it on a trusted computer. Then decrypt both files with your offline key:
    ```bash
    umask 077
    age -d -i screed-backup.key -o screed.dump               screed-*.dump.age
@@ -104,8 +105,45 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
    ```
 4. `restore` runs `pg_restore --single-transaction --exit-on-error`. A damaged or truncated dump leaves the target empty, never half-loaded (CI-tested).
 5. In a new project, create the roles again (`python -m screed_api.db.roles grants` and `backup-grants`): a dump holds no roles or grants.
-6. Point the services at the restored database: `DATABASE_URL` on the Vercel API project (then redeploy), `DATABASE_DIRECT_URL` and `WORKER_DATABASE_URL` in GitHub, and `BACKUP_DATABASE_URL` in the private repository. Pause the worker first.
-7. Delete the decrypted files.
+6. **Hold Jobicy** ("Jobicy after a restore", step 2) before anything connects. Do it after `verify`: the hold changes a row, so the manifest would no longer match.
+7. Point the services at the restored database: `DATABASE_URL` on the Vercel API project (then redeploy), `DATABASE_DIRECT_URL` and `WORKER_DATABASE_URL` in GitHub, and `BACKUP_DATABASE_URL` in the private repository. Then finish "Jobicy after a restore".
+8. Delete the decrypted files.
+
+#### Jobicy after a restore
+
+SCREED keeps its limits towards Jobicy in the database (D-093), so a restore takes them back too: when the last import started (`last_run_started_at`), a wait Jobicy asked for (`not_before`) and the mark of an unrecorded answer (`unanswered_run`). The checks still run, but on old values: an import could start within the hour, or in the middle of a wait. SCREED cannot tell that it was restored. These steps apply to every restore, a deploy's restore point included, and again after each one.
+
+1. **Before the restore, stop every import.** Set the repository variable `SCREED_WORKER_ENABLED` to `false`. Wait until no *Scheduled worker* run is queued or in progress, and start no `screed-worker` or `screed-ingest` by hand. Note the time.
+2. **Hold Jobicy**, before anything else uses the restored database. As its owner (Neon SQL editor):
+
+   ```sql
+   UPDATE sources
+   SET sync_state = sync_state || jsonb_build_object(
+         'unanswered_run', 'restored-backup',
+         'not_before',
+         to_char(
+           greatest(now() + interval '61 minutes', (sync_state ->> 'not_before')::timestamptz)
+             AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"'
+         )
+       )
+   WHERE source_key = 'jobicy'
+   RETURNING sync_state;
+   ```
+
+   One row means that every Jobicy import is now refused, whatever starts it and however much time passes, until step 5. The 61 minutes count from now, which is later than any import step 1 let finish. Nothing is shortened. No row means that the backup is older than Jobicy's set-up. SCREED then registers Jobicy switched off; before you switch it on, wait until the 61 minutes and any wait found in step 4 are over.
+3. The worker may run again (`SCREED_WORKER_ENABLED=true`) once the services use the restored database. Everything but Jobicy works. Until step 5 its import fails with `answer_unknown`, the workflow run turns red and admin health reports `source_blocked`. That is the hold working.
+4. **Find the last wait Jobicy asked for.** Use the first of these that is possible:
+   - *The database from before the restore can still be read, and you trust this row* (path A: the `_old_` branch; path B: the damaged project):
+     ```sql
+     SELECT last_run_started_at, sync_state FROM sources WHERE source_key = 'jobicy';
+     ```
+     The time is its `not_before`. If it has none, no wait was asked for: use the present time. If it has `unanswered_run`, that answer was lost: find the time as in `OPERATIONS.md`, "Jobicy's answer was not recorded", steps 1 to 3.
+   - *Otherwise, the logs* of every worker run since the backup, and of any import started by hand: search for `jobicy wants no request before`. The time is the latest one found. If every log is there, every import in them finished, and none has that line, use the present time.
+   - *Otherwise it is unknown.* Use a day after the time from step 1, or the time Jobicy gives you if you ask. Do not assume there was no wait.
+5. **Release Jobicy** with the statement in `OPERATIONS.md`, "Jobicy's answer was not recorded", step 4, and the time from step 4 here. It keeps the later of that time and the 61 minutes from step 2, so it cannot allow an import too early by itself. The next import then starts on its own when that time is over.
+
+Never remove the mark or `not_before` by hand to save time. Never start a worker against the old database or a rehearsal copy: each database counts for itself, so together they would import too often.
 
 *Taking backups.* Use `python -m screed_api.recovery backup FILE` with `DATABASE_DIRECT_URL` set to the **direct (unpooled)** URL, as Neon advises for `pg_dump`. Use `pg_dump` version 16 or later, matching the server.
 - It writes a custom-format dump plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data). Both come from one exported snapshot, so the application can keep writing.
@@ -122,12 +160,14 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
   - notifications sent after that point may be **sent again**, because the restored rows say "queued";
   - Telegram link codes issued since then stop working.
 - The worker's leases and rate-limit windows are restored as they were. Leases expire on their own (CI-tested), and rate-limit windows age out.
+- Jobicy's limits go back too and do **not** correct themselves: "Jobicy after a restore" above. So does the on/off switch of every source: one switched off since the backup is on again (section 6).
 
 **Verification**
 - `verify` returns `ok: true`, `migration_state: ok`, no problems; with a manifest, also `matches_backup: true`.
 - `/health/ready` returns 200, and `/v1/admin/health` has no `migrations_*` reason.
 - A known test account can sign in, and its saved jobs and export are present.
 - `screed-worker status` shows schedules, and leases clear within `WORKER_LEASE_SECONDS`.
+- `/v1/admin/health` has no `source_blocked` once Jobicy is released, and the next `ingest:jobicy` run succeeds.
 
 **Requires owner approval**
 - Any restore that replaces or redirects production data (A, or B followed by switching the services' database URLs).
@@ -613,6 +653,7 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 | Automated backup with real `pg_dump`, `pg_restore` and `age`: restricted role, encrypted, reopened, restored and compared; another session writing throughout; a target with another language and time zone; public repository, writing role, transfer limit, failed dump, damaged or swapped file and lost rows all refused or reported | `test_backup_postgres.py`, `test_operations_unit.py` |
 | The backup role cannot change SCREED's data; what it can do is noticed; the clean-up of section 7 works as written, run by an owner who is no superuser | `test_backup_role_postgres.py` |
 | A truncated dump leaves the target empty, and the intact dump still restores | `::test_truncated_dump_restores_nothing` |
+| Restoring a backup takes Jobicy's limits back (reproduced with a real dump); the hold and release in section 1, run as written, let no import start before 61 minutes and Jobicy's wait are over | `test_restore_jobicy_postgres.py` |
 | `verify` detects lost rows, orphaned foreign keys and unvalidated constraints | `::test_verify_detects_lost_rows_orphans_and_unvalidated_constraints` |
 | Upgrade from base and from each of 0001–0007 converges to a schema identical to a fresh install, with seeded rows preserved, integrity ok and `alembic check` clean | `test_migration_resilience_postgres.py::test_upgrade_from_every_previous_revision_converges_and_keeps_data` (8 cases) |
 | Downgrade 0008→0006 and re-upgrade (data preserved; 0007's column values lost as documented); full downgrade to base and back | `::test_downgrade_and_reupgrade_of_additive_migrations`, `::test_full_downgrade_to_base_and_back_on_an_empty_database` |

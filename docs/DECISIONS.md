@@ -402,6 +402,13 @@ The old workflow would have kept nothing: its restore test needed a Neon branch,
 - **The backup role cannot change SCREED's data**, and the tool refuses one that could. It is not strictly read-only: no Neon customer can stop a role from creating large objects or changing its own password. The leftovers, the options we checked and the clean-up are in `SECURITY.md` and `RECOVERY.md` section 7; admin health now watches every database and reports large objects. The manifest is encrypted too, and logs carry no counts, rows or hosts.
 - **The tool is pinned** to a full commit id that the owner reviewed. There is no default: following `main` would let any merge run code beside the database's address.
 
+### D-096 — A failure that will not end by itself is reported the first time
+Health reported a failing import after three in a row. For Jobicy that could take most of a day, and after a long requested wait it never happened: refused imports are not failures, so the count stayed at one.
+- **What the problem needs decides, not the count.** A lost answer, a wait of more than two hours and an error that will not end by itself are reported at once. Timeouts, server errors and short waits still need three in a row; the import has already retried them.
+- **Unknown error codes are reported at once.** Only a listed code may wait for a streak.
+- **`degraded`, not `failing`:** the service works; the catalogue ages.
+- **A restore puts Jobicy on hold.** A backup brings back old limits, and SCREED cannot tell that it was restored. The runbook therefore sets D-093's own mark, which every start already respects, and 61 minutes. The spacing code is unchanged.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

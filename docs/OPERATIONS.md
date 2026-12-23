@@ -66,6 +66,23 @@ A run whose connector returns a cursor it already returned ends as `partial` wit
 
 Source health: `healthy` after a success; `degraded` after 1–2 consecutive failures/partials; `failing` after 3 or more. A run whose heartbeat is older than `INGESTION_STALE_RUN_AFTER_SECONDS` (default 1800) is marked `failed/abandoned` when the next run starts.
 
+### When a failed import is reported
+
+Admin health decides by what the problem needs, not only by how often it happened (D-096). All of these are `degraded`.
+
+| What happened | Reported | Reason |
+|---|---|---|
+| Jobicy's answer was lost, or a restored backup is on hold: no import can start until someone acts | first time | `source_blocked` |
+| Jobicy asked for a wait of more than 2 hours, and it is not over | first time | `source_waiting` |
+| The last import ended with an error that will not end by itself: access refused, address gone, answer unreadable or too large, a limit of ours reached, a bug | first time | `source_import_failed` |
+| Timeout, network error, server error, a 429 with a shorter wait, a worker that was cut off | third time in a row | `sources_failing`, `tasks_failing` |
+| No successful import for 36 hours, whatever the reason | then | `ingestion_stale` |
+
+- **A passing fault stays quiet.** An import already tries a request up to four times, and only the state when the monitor looks counts. An error code that SCREED does not know is reported the first time.
+- **Three failures alone were not enough.** A refused import is not a failure, so during a long wait the count stops at one: a wait of a week showed only after 36 hours. With GitHub's late starts, three failures can also take most of a day.
+- **The worker run** turns red on the first failed import, whatever the error, and GitHub e-mails about it, whether or not the monitor is on. An import that broke off after saving some pages (`partial`) leaves the run green; the table above applies to it all the same.
+- "First time" means the first time the monitor looks after it: GitHub starts it 4 to 8 hours apart. The monitor is off until the owner turns it on, and these reasons need the API release that contains them.
+
 ### Jobicy's answer was not recorded
 
 Jobicy may answer a request with a wait (HTTP 429, or 503 with `Retry-After`). So that such a wait is never lost, SCREED marks every Jobicy request in the database before sending it (`unanswered_run` in `sources.sync_state`) and removes the mark in the transaction that records the answer. If the mark cannot be written, the request is not sent. If the answer cannot be written, the import tries again for about five minutes.
@@ -121,7 +138,7 @@ Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false,
 Only `jobicy` is approved (D-068), and it stays disabled until an operator enables it. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
-- Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
+- Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
 - Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
 - Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
 - Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
@@ -289,7 +306,7 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - Poll it sparingly on Neon: every query resumes a suspended compute.
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
   - `worker_not_running` (continuous worker silent for 10 min); `worker_runs_missing` (no finished batch in 12 h); `tasks_overdue`; `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
-  - `sources_failing`; `notification_backlog`; `notification_leases_expired`; `notifications_failed_24h`;
+  - `sources_failing` (3+ in a row); `source_blocked`, `source_waiting`, `source_import_failed` (the first time, D-096); `notification_backlog`; `notification_leases_expired`; `notifications_failed_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -341,6 +358,9 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `source_enabled_without_approval` / `unapproved_source_ran`                         | failing  | **Kill switch now**: `POST /v1/admin/sources/{key}/status` to disable it. Then follow `RECOVERY.md` section 6 (accidental source activation).                                                                                                                                                     |
 | `fixture_source_ran_in_production`                                                  | failing  | Fixture data may be in the production catalogue. Set `INGESTION_ALLOW_FIXTURE_SOURCES=false` and `WORKER_SCHEDULE_FIXTURE_SOURCES=false` (the startup guard already refuses `true`, so check how it ran), disable the fixture source, then follow `RECOVERY.md` section 6 to remove its listings. |
 | `tasks_overdue` / `task_leases_expired` / `tasks_failing`                           | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error.                                                                                                                                                                                      |
+| `source_blocked` | degraded | No Jobicy import starts until someone acts. After a restore: `RECOVERY.md` section 1, "Jobicy after a restore", steps 4 and 5. Otherwise: "Jobicy's answer was not recorded" above. |
+| `source_waiting` | degraded | Nothing to repair: Jobicy asked for a long wait and SCREED keeps it. `/v1/admin/sources` shows until when. If it happens again, ask Jobicy why. Never shorten it. |
+| `source_import_failed` | degraded | `/v1/admin/sources`: error summary of the last run. Access refused: disable the source and contact the provider; never work around a refusal. Unreadable answer or a bug: fix the connector. It clears with the next successful import. |
 | `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
@@ -374,7 +394,7 @@ ran (D-092), so the same task can appear twice in one run's summary.
 | Code | Meaning                                                                                      | Response                                                                        |
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
-| 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures |
+| 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures. For an import, see "When a failed import is reported" |
 | 3    | Schema behind the code                                                                       | Reported as a warning, not a failure. Run the deploy workflow (migrations)      |
 | 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
 | 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
