@@ -3,7 +3,7 @@
 How to recover SCREED from database loss, failed migrations, bad releases, worker outages, a notification backlog, accidental source activation, compromised credentials, and account-data requests.
 
 **Status.** The procedures marked *CI-tested* run in CI against disposable PostgreSQL 16 with synthetic data (see [Evidence](#evidence)).
-- None has been run against Neon or Render; nothing is deployed.
+- None has been rehearsed on production data or on Neon.
 - Steps that touch a real Neon project are written from Neon's documentation (audited on 2026-12-19, [Neon facts](#neon-facts-audited)) and have **not** been rehearsed.
 
 **Approval rule.** Anything listed under *Requires owner approval* must not be done without the owner's explicit go-ahead for that specific incident. Previous approval does not carry over. Record the approval, the time and what will be lost in the incident log before acting.
@@ -85,21 +85,31 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 5. Bring the API back, then the worker (section 4, verification).
 
 *B. Logical restore (CI-tested on disposable PostgreSQL)*
-1. Create an **empty** database: a new Neon branch or project, or a new database. The tool refuses a database that already has tables.
-2. Restore, verify against the backup's manifest, then migrate if the backup is from an older release:
+1. Get the backup. For an automated one: in the private repository, open the newest **successful** run of *SCREED backup*, download its artifact and unzip it on a trusted computer. Then decrypt both files with your offline key:
+   ```bash
+   umask 077
+   age -d -i screed-backup.key -o screed.dump               screed-*.dump.age
+   age -d -i screed-backup.key -o screed.dump.manifest.json screed-*.dump.manifest.json.age
+   ```
+   A failed run may also hold a backup, if its *Store it* step passed. It is unverified; prefer an older successful one.
+2. Create an **empty** database. To rehearse, use PostgreSQL 16 on your own computer. For a real recovery, use a new Neon project, so that the damaged one stays as evidence. The tool refuses a database that already has tables.
+3. Restore, verify against the backup's manifest, then migrate if the backup is from an older release:
    ```bash
    cd apps/api
    export SCREED_RESTORE_TARGET_URL='<direct URL of the EMPTY target>'   # not on the command line
-   python -m screed_api.recovery restore /secure/screed-2026-12-19.dump
+   python -m screed_api.recovery restore /secure/screed.dump
    python -m screed_api.recovery verify --url "$SCREED_RESTORE_TARGET_URL" \
-       --manifest /secure/screed-2026-12-19.dump.manifest.json
+       --manifest /secure/screed.dump.manifest.json
    DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" alembic upgrade head   # no-op when at head
    ```
-3. `restore` runs `pg_restore --single-transaction --exit-on-error`. A damaged or truncated dump leaves the target empty, never half-loaded (CI-tested).
-4. Point the services at the restored database. This means changing `DATABASE_URL` and `DATABASE_DIRECT_URL` on Render and redeploying.
+4. `restore` runs `pg_restore --single-transaction --exit-on-error`. A damaged or truncated dump leaves the target empty, never half-loaded (CI-tested).
+5. In a new project, create the roles again (`python -m screed_api.db.roles grants` and `backup-grants`): a dump holds no roles or grants.
+6. Point the services at the restored database: `DATABASE_URL` on the Vercel API project (then redeploy), `DATABASE_DIRECT_URL` and `WORKER_DATABASE_URL` in GitHub, and `BACKUP_DATABASE_URL` in the private repository. Pause the worker first.
+7. Delete the decrypted files.
 
 *Taking backups.* Use `python -m screed_api.recovery backup FILE` with `DATABASE_DIRECT_URL` set to the **direct (unpooled)** URL, as Neon advises for `pg_dump`. Use `pg_dump` version 16 or later, matching the server.
-- It writes a custom-format dump using a serializable, deferrable snapshot, plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data).
+- It writes a custom-format dump plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data). Both come from one exported snapshot, so the application can keep writing.
+- The checksums do not depend on the server's language or time zone (version 2, D-093). `verify` refuses a manifest of another version.
 - It never overwrites an existing file.
 - The dump **contains personal data and password hashes**. Store it encrypted with restricted access, and delete it according to the retention decision (owner).
 
@@ -209,7 +219,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 ## 4. Worker outage
 
 **Symptoms**
-- `/v1/admin/health` shows `worker_not_running`, `tasks_overdue`, `task_leases_expired` or `tasks_failing`, or a rising `unclean_stops_7d`.
+- `/v1/admin/health` shows `worker_not_running`, `worker_runs_missing`, `tasks_overdue`, `task_leases_expired` or `tasks_failing`, or a rising `unclean_stops_7d`.
 - The catalogue stops refreshing.
 - Alerts stop being delivered.
 
@@ -358,6 +368,9 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 | Secret | Rotate by | Side effects |
 |---|---|---|
 | Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
+| `BACKUP_DATABASE_URL` (role `screed_backup`) | `ALTER ROLE screed_backup PASSWORD '…'` in Neon's SQL Editor, then the secret in the private repository. | None: only backups use it. It can read all data, so treat it as a data breach. |
+| The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
+| `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
 | `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
 | `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
 | `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
@@ -467,7 +480,8 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | Closed jobs no user ever touched, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-070); counted otherwise | Off; 30 days after closing | Owner decision |
 | All other jobs, and companies | Never pruned; jobs are closed by lifecycle | — | Kept: users or open listings refer to them |
 | Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |
-| Backups (`pg_dump` files, Neon history and snapshots) | Not managed by the code | Neon Free: 6 h history | Owner/legal (erased users persist in backups until they age out) |
+| Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14; at most 35 days and 300 MB | Owner/legal (an erased user persists in backups for up to 35 days) |
+| Neon history, snapshots and restore branches | Not managed by the code | Neon Free: 6 h history; branches until deleted | Owner/legal (erased users persist in backups until they age out) |
 
 Orphans and stale records:
 - Foreign keys prevent orphans. `verify` checks every foreign key for orphans and every key for duplicates; the CI round trip checks 69 keys.
@@ -487,7 +501,7 @@ No retention period was changed in Batch 8, and no new deletion of user data was
 
 | Command | Effect | Exit codes |
 |---|---|---|
-| `backup FILE` | `pg_dump -Fc --no-owner --no-privileges --serializable-deferrable` of `DATABASE_DIRECT_URL` (falls back to `DATABASE_URL`), plus `FILE.manifest.json`. Refuses an existing file. | 0 ok, 2 refused or failed |
+| `backup FILE` | `pg_dump -Fc --no-owner --no-privileges --snapshot=…` of `DATABASE_DIRECT_URL` (falls back to `DATABASE_URL`), plus `FILE.manifest.json`. Refuses an existing file. | 0 ok, 2 refused or failed |
 | `restore FILE` | `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL` (or `--target-url`). Refuses a target that has tables. | 0, 2 |
 | `verify [--url URL] [--manifest M]` | Migration state; every constraint validated; foreign-key orphans; primary-key and unique duplicates. With a manifest, also an exact comparison of schema, row counts and checksums. | 0 ok, 1 problems, 2 error |
 | `fingerprint [--url URL]` | Revision, per-table counts and md5 checksums, constraints, indexes (JSON). | 0, 2 |
@@ -534,7 +548,14 @@ Neon suggests 7 days for production.
 
 **Implications for SCREED**
 - On the Free plan, a mistake noticed more than 6 hours later can only be repaired from a `pg_dump` file or a manual snapshot.
-- A backup schedule, its storage location and its retention are **owner decisions**. A scheduled `backup` needs somewhere encrypted to keep the files; nothing is set up.
+- The independent copy is the encrypted backup in a private repository (`ops/backup-repository/README.md`). It is off until the owner sets it up.
+
+**Restore points and the branch limit.** Neon Free allows 10 branches, and on 23 December 2026 all 10 were in use: `production` and nine `pre-deploy-*` / `pre-redeploy-*` branches.
+- Backups and their restore check no longer need a branch, so the limit does not affect them.
+- A deployment does not need a new branch either. Its workflow asks for the *name* of a restore point. Before a deployment **without** a migration, the 6-hour history covers a mistake. Before one **with** a migration, run the backup by hand and wait for it to pass, or take the one manual snapshot Neon Free includes, and give that name.
+- So deleting branches is housekeeping, not a precondition. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
+- The four oldest (`pre-deploy-a377f8f`, `pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
+- Keep all of them until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
 
 ---
 
@@ -546,6 +567,7 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 |---|---|
 | Backup, restore, verify round trip through the real CLI. Covers users, credentials, sessions, preferences, saved jobs, Telegram channel, notifications and transitions, sources, runs, listings, jobs, companies, schedules with a held lease, task runs, heartbeats, rate-limit window and audit events. After restore: identical checksums, 69 keys checked, sign-in and saved jobs work, the held lease is honoured then reclaimed, `alembic upgrade head` is a no-op and `alembic check` passes. | `test_recovery_postgres.py::test_backup_restore_round_trip_preserves_everything` |
 | Restore refuses a non-empty target, a missing file and a missing target; backup refuses to overwrite | `::test_restore_refuses_a_database_that_has_tables` |
+| Automated backup with real `pg_dump`, `pg_restore` and `age`: read-only role, encrypted, reopened, restored and compared; another session writing throughout; a target with another language and time zone; public repository, writing role, transfer limit, failed dump, damaged or swapped file and lost rows all refused or reported | `test_backup_postgres.py`, `test_operations_unit.py` |
 | A truncated dump leaves the target empty, and the intact dump still restores | `::test_truncated_dump_restores_nothing` |
 | `verify` detects lost rows, orphaned foreign keys and unvalidated constraints | `::test_verify_detects_lost_rows_orphans_and_unvalidated_constraints` |
 | Upgrade from base and from each of 0001–0007 converges to a schema identical to a fresh install, with seeded rows preserved, integrity ok and `alembic check` clean | `test_migration_resilience_postgres.py::test_upgrade_from_every_previous_revision_converges_and_keeps_data` (8 cases) |
@@ -562,7 +584,7 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 ## Limitations and owner decisions
 
 **Not verified against real infrastructure.**
-- No Neon restore, branch, snapshot or `pg_dump` against Neon has been run.
+- No restore from Neon and no `pg_dump` against Neon has been run. The backup workflow has never run on GitHub.
 - No Render deploy or rollback has been run.
 - Timings (restore duration, lease expiry) are from local or CI runs only.
 
@@ -573,7 +595,7 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 **A `running` task run of a task disabled before reclaim** is never closed.
 
 **Owner decisions:**
-- backup schedule, storage and retention;
+- setting up the private backup repository, and its retention;
 - the Neon plan and history window;
 - the `source_runs` retention;
 - inactive-account retention;

@@ -7,7 +7,8 @@
 
 Commands:
 * ``backup`` writes a PostgreSQL custom-format dump (``pg_dump -Fc``) plus
-  ``FILE.manifest.json``. The manifest holds the migration revision, per-table
+  ``FILE.manifest.json``, both from one exported snapshot, so they describe the
+  same instant even while the application keeps writing. The manifest holds the migration revision, per-table
   row counts and checksums, and the constraint and index catalogue. It contains
   hashes and counts only, never row data.
 * ``restore`` loads a dump into an **empty** database, in a single transaction
@@ -36,7 +37,8 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,11 @@ from screed_api.db.session import normalize_postgres_url
 
 class RecoveryError(RuntimeError):
     """A refused or failed recovery step (message is safe to print)."""
+
+
+class ToolError(RecoveryError):
+    """pg_dump or pg_restore failed. The message quotes the tool, which can name the
+    server or repeat a row's values: fine on an operator's screen, not in a CI log."""
 
 
 # -- connection helpers -------------------------------------------------------------------
@@ -116,9 +123,8 @@ def _run(argv: list[str], url: str) -> None:
     env = {**os.environ, **libpq_env(url)}
     result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
     if result.returncode != 0:
-        # pg_dump/pg_restore errors name objects, not credentials; keep them short.
         detail = (result.stderr or "").strip().splitlines()[-3:]
-        raise RecoveryError(f"{Path(argv[0]).name} failed: {' | '.join(detail)}")
+        raise ToolError(f"{Path(argv[0]).name} failed: {' | '.join(detail)}")
 
 
 def _connect(url: str):  # noqa: ANN202
@@ -173,49 +179,86 @@ def _revision(connection: Connection) -> str | None:
     return connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
 
+#: Checksums are only comparable within one version of the method below.
+FINGERPRINT_VERSION = 2
+
+#: Settings that change how a row prints. Without them, a correct restore on a
+#: server with another time zone or language would look different.
+CANONICAL_SETTINGS = {
+    "TimeZone": "UTC",
+    "DateStyle": "ISO, YMD",
+    "IntervalStyle": "postgres",
+    "extra_float_digits": "1",
+    "bytea_output": "hex",
+    # The snapshot's owner sits idle while pg_dump runs (Neon ends it after 5 min).
+    "idle_in_transaction_session_timeout": "0",
+    "statement_timeout": "0",
+}
+
+
+def _begin_snapshot(connection: Connection) -> None:
+    """Everything read on ``connection`` from here on is one consistent, read-only view."""
+    connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+    for name, value in CANONICAL_SETTINGS.items():
+        connection.execute(text("SELECT set_config(:n, :v, true)"), {"n": name, "v": value})
+
+
+def _fingerprint(connection: Connection) -> dict[str, Any]:
+    tables: dict[str, Any] = {}
+    total = 0
+    for (name,) in connection.execute(TABLES).all():
+        rows, size, digest = connection.execute(
+            text(
+                "SELECT count(*), coalesce(sum(octet_length(t::text)), 0), "  # noqa: S608
+                "md5(coalesce(string_agg(t::text, E'\\n' "
+                f"ORDER BY t::text COLLATE \"C\"), '')) FROM {_ident(name)} t"
+            )
+        ).one()
+        tables[name] = {"rows": rows, "md5": digest}
+        total += int(size)
+    return {
+        "version": FINGERPRINT_VERSION,
+        "revision": _revision(connection),
+        "tables": tables,
+        "constraints": [
+            [tbl, name, kind] for tbl, name, kind, _ in connection.execute(CONSTRAINTS)
+        ],
+        "indexes": [list(row) for row in connection.execute(INDEXES)],
+        #: Text size of every row: about what a dump transfers before compression.
+        "bytes": total,
+    }
+
+
 def fingerprint(url: str) -> dict[str, Any]:
     """Revision, per-table row count and checksum, constraints and indexes.
 
-    The checksum is md5 over every row's text form in sorted order, so equal
-    fingerprints mean equal contents. It reads every row: meant for
-    verification of a backup or restore, not for routine monitoring.
+    The checksum is md5 over every row's text form in byte order, printed with
+    fixed settings, so equal fingerprints mean equal contents on any server. It
+    reads every row: meant for verification of a backup or restore, not for
+    routine monitoring.
     """
     engine = _connect(url)
     try:
         with engine.connect() as connection:
-            connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
-            tables: dict[str, Any] = {}
-            for (name,) in connection.execute(TABLES):
-                rows, digest = connection.execute(
-                    text(
-                        f"SELECT count(*), md5(coalesce(string_agg(t::text, E'\\n' "  # noqa: S608
-                        f"ORDER BY t::text), '')) FROM {_ident(name)} t"
-                    )
-                ).one()
-                tables[name] = {"rows": rows, "md5": digest}
-            constraints = [
-                [tbl, name, kind] for tbl, name, kind, _ in connection.execute(CONSTRAINTS)
-            ]
-            indexes = [list(row) for row in connection.execute(INDEXES)]
-            return {
-                "revision": _revision(connection),
-                "tables": tables,
-                "constraints": constraints,
-                "indexes": indexes,
-            }
+            _begin_snapshot(connection)
+            return _fingerprint(connection)
     finally:
         engine.dispose()
 
 
-def integrity_report(url: str) -> dict[str, Any]:
-    """Structural checks that hold for any healthy SCREED database."""
+def integrity_report(url: str, *, require_head: bool = True) -> dict[str, Any]:
+    """Structural checks that hold for any healthy SCREED database.
+
+    ``require_head=False`` reports the migration state without judging it: a
+    backup is not wrong because this checkout is a release older or newer.
+    """
     engine = _connect(url)
     problems: list[str] = []
     try:
         with engine.connect() as connection:
             revision = _revision(connection)
             state = migration_state(revision, expected_migration_head())
-            if state != "ok":
+            if state != "ok" and (require_head or state == "not_migrated"):
                 problems.append(f"migration state is {state} (database revision {revision})")
             for tbl, name, kind, valid in connection.execute(CONSTRAINTS):
                 if not valid:
@@ -261,6 +304,8 @@ def integrity_report(url: str) -> dict[str, Any]:
 
 def compare(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
     """Differences between a backup manifest's fingerprint and a database."""
+    if expected.get("version") != actual.get("version"):
+        return ["the manifest was made by another checksum version; use the release that made it"]
     differences: list[str] = []
     if expected["revision"] != actual["revision"]:
         differences.append(f"revision {actual['revision']} != {expected['revision']}")
@@ -289,29 +334,55 @@ def manifest_path(dump: Path) -> Path:
     return dump.with_name(dump.name + ".manifest.json")
 
 
-def backup(url: str, dump: Path) -> dict[str, Any]:
-    """Dump ``url`` to ``dump`` and write its manifest. Read-only for the source."""
+def backup(
+    url: str,
+    dump: Path,
+    *,
+    before_dump: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Dump ``url`` to ``dump`` and write its manifest. Read-only for the source.
+
+    The checksums and the dump come from one snapshot: this transaction exports
+    it and ``pg_dump`` adopts it, so concurrent writes are in both or in neither.
+    ``before_dump`` sees the fingerprint first and may raise to stop the transfer.
+    """
     if dump.exists():
         raise RecoveryError(f"{dump} already exists; refusing to overwrite a backup")
     pg_dump = _tool("pg_dump")
     _require_matching_client(pg_dump, url)
-    before = fingerprint(url)
-    _run(
-        [
-            pg_dump,
-            "--format=custom",
-            "--no-owner",
-            "--no-privileges",
-            "--serializable-deferrable",
-            f"--file={dump}",
-        ],
-        url,
-    )
+    engine = _connect(url)
+    try:
+        with engine.connect() as connection:
+            _begin_snapshot(connection)
+            taken_at, snapshot = connection.execute(
+                text("SELECT now(), pg_export_snapshot()")
+            ).one()
+            before = _fingerprint(connection)
+            if before_dump is not None:
+                before_dump(before)
+            try:
+                _run(
+                    [
+                        pg_dump,
+                        "--format=custom",
+                        "--no-owner",
+                        "--no-privileges",
+                        f"--snapshot={snapshot}",
+                        "--lock-wait-timeout=60s",
+                        f"--file={dump}",
+                    ],
+                    url,
+                )
+            except RecoveryError:
+                dump.unlink(missing_ok=True)  # never leave half a dump behind
+                raise
+    finally:
+        engine.dispose()
     manifest = {
-        "created_at": datetime.now(UTC).isoformat(),
+        "created_at": taken_at.astimezone(UTC).isoformat(),
         "format": "pg_dump custom",
         "fingerprint": before,
-        "fingerprint_note": "taken just before the dump; equal on a quiescent database",
+        "fingerprint_note": "same snapshot as the dump",
     }
     manifest_path(dump).write_text(json.dumps(manifest, indent=2, sort_keys=True))
     return {"dump": str(dump), "revision": before["revision"], "tables": len(before["tables"])}
@@ -349,8 +420,8 @@ def restore(dump: Path, target_url: str) -> dict[str, Any]:
     return {"restored": str(dump)}
 
 
-def verify(url: str, manifest: Path | None = None) -> dict[str, Any]:
-    report = integrity_report(url)
+def verify(url: str, manifest: Path | None = None, *, require_head: bool = True) -> dict[str, Any]:
+    report = integrity_report(url, require_head=require_head)
     if manifest is not None:
         expected = json.loads(manifest.read_text())["fingerprint"]
         differences = compare(expected, fingerprint(url))

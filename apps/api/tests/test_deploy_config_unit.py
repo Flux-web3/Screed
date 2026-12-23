@@ -262,7 +262,14 @@ def test_website_deploy_is_gated_and_cannot_touch_the_api_or_the_database() -> N
 
 
 @pytest.mark.parametrize(
-    "name", ["deploy.yml", "deploy-website.yml", "monitor.yml", "worker.yml", "backup.yml"]
+    "name",
+    [
+        "deploy.yml",
+        "deploy-website.yml",
+        "monitor.yml",
+        "worker.yml",
+        "../../ops/backup-repository/.github/workflows/backup.yml",
+    ],
 )
 def test_workflow_inputs_and_secrets_never_reach_a_script_directly(name: str) -> None:
     # Inputs, variables and secrets go through env, so a crafted input cannot

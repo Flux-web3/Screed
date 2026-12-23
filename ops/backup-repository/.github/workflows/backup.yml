@@ -1,0 +1,145 @@
+# Encrypted SCREED backup with a restore check on the runner.
+#
+# TEMPLATE. This file does nothing here: GitHub runs workflows only from a
+# repository's own .github/workflows. The owner copies it into a separate PRIVATE
+# repository (README.md beside this folder has the steps). It must never run in the
+# public repository: anyone signed in to GitHub can download a public repository's
+# artifacts. The tool asks GitHub and refuses unless the repository is private.
+#
+# Repository secrets    BACKUP_DATABASE_URL     direct (unpooled) URL of the read-only
+#                                               role screed_backup
+#                       BACKUP_HEARTBEAT_URL    ping URL of the heartbeat check
+# Repository variables  BACKUP_AGE_RECIPIENTS   the owner's age PUBLIC key(s)
+#                       SCREED_BACKUP_ENABLED   "true" to let it run
+#   optional            SCREED_BACKUP_KEEP (14), SCREED_BACKUP_MAX_TRANSFER_MB (100),
+#                       SCREED_BACKUP_MONTHLY_TRANSFER_MB (2500), SCREED_TOOL_REF (main:
+#                       a full commit id pins the tool to code the owner has reviewed)
+#
+# Order: dump and checksums from one snapshot, encrypt, STORE, then download what
+# was stored, open it, restore it into this job's own PostgreSQL and compare every
+# row. A failed check raises the alarm but never costs the backup, and old backups
+# are deleted only after a pass. No Neon branch or Neon API key is involved.
+name: SCREED backup
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # count this month's runs; delete old backups
+
+concurrency:
+  group: screed-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup and restore check
+    if: vars.SCREED_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: restore
+          POSTGRES_PASSWORD: throwaway-local-database
+          POSTGRES_DB: restore_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restore -d restore_check"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Get SCREED's backup tool (public code)
+        uses: actions/checkout@v4
+        with:
+          repository: Flux-web3/Screed
+          ref: ${{ vars.SCREED_TOOL_REF || 'main' }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL 16 client, age and the locked dependencies
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-client-16 age
+          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          cd apps/api
+          python -m pip install -q -r requirements.lock
+          python -m pip install -q --no-deps .
+
+      - name: Create the encrypted backup
+        working-directory: apps/api
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
+          SCREED_BACKUP_MAX_TRANSFER_MB: ${{ vars.SCREED_BACKUP_MAX_TRANSFER_MB }}
+          SCREED_BACKUP_MONTHLY_TRANSFER_MB: ${{ vars.SCREED_BACKUP_MONTHLY_TRANSFER_MB }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m screed_api.backup_drill create "$RUNNER_TEMP/backup" --drill-key "$RUNNER_TEMP/drill.key"
+
+      - name: Store it (encrypted files only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: screed-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backup/*.age
+          if-no-files-found: error
+          retention-days: 35
+          compression-level: 0
+
+      - name: Download what was stored
+        uses: actions/download-artifact@v4
+        with:
+          name: screed-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stored
+
+      - name: Restore it here and compare every row
+        working-directory: apps/api
+        env:
+          RESTORE_CHECK_URL: postgresql://restore:throwaway-local-database@127.0.0.1:5432/restore_check
+        run: python -m screed_api.backup_drill drill "$RUNNER_TEMP/stored" --drill-key "$RUNNER_TEMP/drill.key"
+
+      - name: Enforce retention (only after a verified backup)
+        working-directory: apps/api
+        env:
+          SCREED_BACKUP_KEEP: ${{ vars.SCREED_BACKUP_KEEP }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m screed_api.backup_drill prune
+
+      - name: Report success to the heartbeat service
+        working-directory: apps/api
+        env:
+          HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+        run: python -m screed_api.heartbeat ok
+
+      - name: Delete this run's key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/drill.key"
+
+      - name: Report failure
+        if: failure() || cancelled()
+        env:
+          HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+        run: |
+          {
+            echo "## Backup failed"
+            echo "- Production was only read; nothing in it changed."
+            echo "- If 'Store it' passed, an encrypted backup exists but is NOT verified."
+            echo "- Older backups were not deleted unless 'Enforce retention' ran."
+            echo "- Runbook: docs/RECOVERY.md in Flux-web3/Screed."
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Without Python on purpose: this must work when the set-up itself failed.
+          curl -fsS -m 10 --retry 3 -o /dev/null -X POST "${HEARTBEAT_URL%/}/fail" 2>/dev/null \
+            || echo "::warning::the heartbeat service was not told; it will notice the missing report"

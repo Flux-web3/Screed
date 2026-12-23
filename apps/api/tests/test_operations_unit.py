@@ -1,10 +1,12 @@
 """Operations layer against mocks: alert deduplication, website monitoring,
-the Neon drill client, restore isolation, retention and workflow safeguards.
-No real Telegram, Neon, GitHub or Render endpoint is contacted."""
+the heartbeat, backup isolation, limits and retention, and workflow safeguards.
+No real Telegram, GitHub or heartbeat endpoint is contacted."""
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,12 +14,11 @@ import httpx
 import pytest
 import yaml
 
-from screed_api import backup_drill, ops_alert
+from screed_api import backup_drill, heartbeat, ops_alert
 from screed_api.release import FAILED, OK, monitor
 
 ROOT = Path(__file__).resolve().parents[3]
 T = datetime(2026, 12, 20, 12, tzinfo=UTC)
-PROD = "postgresql://owner:secret@ep-prod-123.eu-central-1.aws.neon.tech/neondb"
 
 
 # -- Telegram operations alerts ----------------------------------------------------------------
@@ -79,6 +80,10 @@ def handler(web_status: int):  # noqa: ANN201
             return httpx.Response(200, json={"status": "ok"})
         if request.url.path == "/v1/admin/health":
             return httpx.Response(200, json={"status": "ok", "reasons": []})
+        if request.url.path == "/v1/admin/telegram/webhook":
+            return httpx.Response(
+                200, json={"state": "ok", "url": "https://api.example/v1/telegram/webhook"}
+            )
         if request.url.path == "/healthz":
             return httpx.Response(web_status)
         return httpx.Response(404)
@@ -99,178 +104,225 @@ def test_monitor_reports_an_unreachable_website() -> None:
     assert code == OK and summary["reasons"] == []
 
 
-# -- restore drill: Neon client, isolation, cleanup ------------------------------------------------
-
-
-class Recorder:
-    def __init__(self, responses: dict[str, list[int]] | None = None, uri: str = "") -> None:
-        self.calls: list[tuple[str, str, dict]] = []
-        self.responses = responses or {}
-        self.uri = uri
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        key = f"{request.method} {request.url.path.rsplit('/', 1)[-1]}"
-        self.calls.append((request.method, request.url.path, dict(request.headers)))
-        queued = self.responses.get(key)
-        if queued:
-            return httpx.Response(queued.pop(0), json={})
-        if key == "POST branches":
-            name = json.loads(request.content)["branch"]["name"]
-            return httpx.Response(
-                201,
-                json={
-                    "branch": {"id": "br-1", "name": name},
-                    "roles": [{"name": "neondb_owner", "protected": False}],
-                },
-            )
-        if key == "GET connection_uri":
-            return httpx.Response(200, json={"uri": self.uri})
-        if key == "GET branches":
-            return httpx.Response(
-                200,
-                json={
-                    "branches": [
-                        {"id": "br-main", "name": "main"},
-                        {"id": "br-old", "name": "restore-drill-20261219034100"},
-                        {"id": "br-pre", "name": "pre-deploy-abc"},
-                    ]
-                },
-            )
-        return httpx.Response(200, json={})
-
-
-def neon(recorder: Recorder) -> backup_drill.NeonClient:
-    return backup_drill.NeonClient(
-        "neon-secret-key", "proj", transport=httpx.MockTransport(recorder), sleep=lambda _s: None
-    )
-
-
-DRILL = "postgresql://neondb_owner:pw@ep-drill-9.eu-central-1.aws.neon.tech/restore_check"
-
-
-def test_drill_restores_into_a_new_branch_and_always_deletes_it(tmp_path: Path) -> None:
-    rec = Recorder(uri=DRILL)
-    restored: list[str] = []
-    report = backup_drill.run_drill(
-        neon(rec),
-        tmp_path / "x.dump",
-        tmp_path / "x.manifest.json",
-        PROD,
-        restore=lambda _d, url: restored.append(url),
-        verify=lambda _u, _m: {"ok": True, "matches_backup": True, "differences": []},
-    )
-    assert report["ok"] and report["branch_deleted"] and restored == [DRILL]
-    assert [c[0] for c in rec.calls] == ["POST", "POST", "GET", "DELETE"]
-    # The verification failure path still deletes the branch.
-    rec = Recorder(uri=DRILL)
-    with pytest.raises(backup_drill.DrillError, match="does not match"):
-        backup_drill.run_drill(
-            neon(rec),
-            tmp_path / "x.dump",
-            tmp_path / "m",
-            PROD,
-            restore=lambda *_: None,
-            verify=lambda *_: {"ok": False, "differences": ["jobs: 3 != 2"]},
-        )
-    assert rec.calls[-1][0] == "DELETE"
+# -- backups: isolation, limits, privacy, retention -------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "target",
+    ("target", "refused"),
     [
-        PROD.replace("/neondb", "/restore_check"),  # production endpoint
-        PROD.replace("ep-prod-123", "ep-prod-123-pooler").replace("/neondb", "/restore_check"),
-        DRILL.replace("/restore_check", "/neondb"),  # wrong database name
+        ("postgresql://u:p@127.0.0.1:5432/restore_check", None),
+        ("postgresql+psycopg://u:p@localhost/restore_check", None),
+        ("postgresql://o:p@ep-prod-123.eu-central-1.aws.neon.tech/restore_check", "this machine"),
+        ("postgresql://o:p@localhost.evil.example/restore_check", "this machine"),
+        ("postgresql://o:p@localhost/restore_check?host=ep-prod-123.neon.tech", "this machine"),
+        ("postgresql://o:p@localhost/screed", "named restore_check"),
+        ("postgresql:///restore_check", "this machine"),
     ],
 )
-def test_isolation_refuses_production_targets(tmp_path: Path, target: str) -> None:
-    rec = Recorder(uri=target)
-    restored: list[str] = []
+def test_drills_restore_only_into_the_runners_own_database(
+    target: str, refused: str | None
+) -> None:
+    if refused is None:
+        backup_drill.assert_isolated(target)
+        return
+    with pytest.raises(backup_drill.DrillError, match=refused):
+        backup_drill.assert_isolated(target)
+
+
+def test_a_refused_drill_still_destroys_its_key(tmp_path: Path) -> None:
+    key = tmp_path / "drill.key"
+    key.write_text("k")
     with pytest.raises(backup_drill.DrillError, match="isolation"):
-        backup_drill.run_drill(
-            neon(rec),
-            tmp_path / "x.dump",
-            tmp_path / "m",
-            PROD,
-            restore=lambda _d, url: restored.append(url),
-            verify=lambda *_: {"ok": True},
-        )
-    assert restored == [] and rec.calls[-1][0] == "DELETE"
+        backup_drill.drill(tmp_path, key, "postgresql://o:p@db.example/restore_check")
+    assert not key.exists()
 
 
-def test_neon_retries_busy_and_server_errors_and_hides_the_key() -> None:
-    rec = Recorder({"POST branches": [423, 503]}, uri=DRILL)
-    branch, owner = neon(rec).create_branch("restore-drill-x")
-    assert branch.id == "br-1" and owner == "neondb_owner"
-    assert sum(1 for c in rec.calls if c[0] == "POST") == 3
-    rec = Recorder({"POST branches": [403]})
+def test_pooled_addresses_are_refused_before_connecting() -> None:
+    with pytest.raises(backup_drill.DrillError, match="direct URL"):
+        backup_drill.require_safe_source("postgresql://o:p@ep-prod-123-pooler.neon.tech/screed")
+
+
+def test_transfer_limits_count_every_run_of_the_month() -> None:
+    limits = backup_drill.Limits(transfer_mb=100, monthly_transfer_mb=2500)
+    size = 32 * backup_drill.MB
+    limits.check_transfer(size, 31)  # a daily backup fits
+    limits.check_transfer(size, 78)
+    with pytest.raises(backup_drill.DrillError, match="MONTHLY"):
+        limits.check_transfer(size, 79)
+    with pytest.raises(backup_drill.DrillError, match="SCREED_BACKUP_MAX_TRANSFER_MB"):
+        limits.check_transfer(101 * backup_drill.MB, 1)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "9999999", "lots", "1.5"])
+def test_limits_cannot_be_switched_off_by_a_setting(value: str) -> None:
+    with pytest.raises(backup_drill.DrillError, match="must be a number"):
+        backup_drill.Limits.from_env({"SCREED_BACKUP_MONTHLY_TRANSFER_MB": value})
+    assert backup_drill.Limits.from_env({"SCREED_BACKUP_KEEP": ""}) == backup_drill.Limits()
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "allowed"),
+    [
+        (200, {"private": True, "visibility": "private"}, True),
+        (200, {"private": True}, True),
+        (200, {"private": False, "visibility": "public"}, False),
+        (200, {"private": True, "visibility": "internal"}, False),  # a whole enterprise
+        (200, {}, False),
+        (200, [], False),
+        (403, {}, False),
+        (500, {}, False),
+    ],
+)
+def test_only_a_confirmed_private_repository_is_accepted(status: int, body, allowed: bool) -> None:  # noqa: ANN001
+    transport = httpx.MockTransport(lambda _r: httpx.Response(status, json=body))
+    repository = backup_drill.Repository("o/backups", "secret-token", transport=transport)
+    if allowed:
+        repository.require_private()
+        return
     with pytest.raises(backup_drill.DrillError) as caught:
-        neon(rec).create_branch("restore-drill-x")
-    assert "403" in str(caught.value) and "neon-secret-key" not in str(caught.value)
+        repository.require_private()
+    assert "secret-token" not in str(caught.value)
 
 
-def test_only_leftover_drill_branches_are_cleaned_up() -> None:
-    branches = neon(Recorder()).list_branches()
-    assert [b.name for b in backup_drill.stale_drill_branches(branches)] == [
-        "restore-drill-20261219034100"
-    ]
+def test_an_unreachable_github_stops_the_backup() -> None:
+    def down(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to api.github.com with secret-token")
+
+    repository = backup_drill.Repository(
+        "o/backups", "secret-token", transport=httpx.MockTransport(down)
+    )
+    with pytest.raises(backup_drill.DrillError) as caught:
+        repository.require_private()
+    assert str(caught.value) == "github repository check: ConnectError"
 
 
-def test_encryption_requires_age_public_keys(tmp_path: Path) -> None:
-    with pytest.raises(backup_drill.DrillError, match="age1"):
-        backup_drill.encrypt(tmp_path / "x.dump", ["not-a-key"])
+def test_run_count_includes_retries_but_not_skipped_runs() -> None:
+    pages = {
+        "1": [{"run_attempt": 1, "conclusion": "success"}] * 98
+        + [
+            {"run_attempt": 3, "conclusion": "failure"},
+            {"run_attempt": 1, "conclusion": "skipped"},
+        ],
+        "2": [{"run_attempt": 1, "conclusion": None}],
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"workflow_runs": pages[request.url.params["page"]]})
+
+    repository = backup_drill.Repository("o/r", "t", transport=httpx.MockTransport(respond))
+    assert repository.runs_since(T) == 98 + 3 + 1
 
 
-def test_integrity_detects_missing_tables_and_checksum_changes(tmp_path: Path) -> None:
-    dump = tmp_path / "x.dump"
-    dump.write_bytes(b"data")
-    manifest = {"fingerprint": {"tables": {"jobs": {}, "users": {}}}, "sha256": "0" * 64}
-    problems = backup_drill.check_integrity(dump, manifest, ["jobs"])
-    assert any("users" in p for p in problems) and "checksum mismatch" in problems
+def test_a_private_key_in_the_public_setting_is_refused_without_repeating_it() -> None:
+    with pytest.raises(backup_drill.DrillError) as caught:
+        backup_drill.owner_recipients("age1abc AGE-SECRET-KEY-1VERYSECRET")
+    assert "PRIVATE" in str(caught.value) and "VERYSECRET" not in str(caught.value)
+    for bad in ("", "not-a-key", "age1ABC", "age1abc;rm"):
+        with pytest.raises(backup_drill.DrillError, match="age1"):
+            backup_drill.owner_recipients(bad)
+    assert backup_drill.owner_recipients(" age1abc\nage1def ") == ["age1abc", "age1def"]
 
 
-# -- retention -----------------------------------------------------------------------------------
+def test_unknown_errors_are_named_but_never_quoted(monkeypatch, capsys, tmp_path: Path) -> None:
+    monkeypatch.setenv("RESTORE_CHECK_URL", "postgresql://u:p@localhost/restore_check")
+
+    def explode(*_args: object) -> None:
+        raise ValueError("row: ada@example.com")
+
+    monkeypatch.setattr(backup_drill, "drill", explode)
+    assert backup_drill.main(["drill", str(tmp_path), "--drill-key", str(tmp_path / "k")]) == 1
+    captured = capsys.readouterr()
+    assert "unexpected ValueError" in captured.err and "ada@" not in captured.out + captured.err
 
 
-def test_retention_keeps_the_newest_and_drops_the_old() -> None:
-    artifacts = [
-        {"id": i, "name": f"screed-backup-{i}", "created_at": (T - timedelta(days=i)).isoformat()}
-        for i in range(20)
-    ] + [
-        {"id": 99, "name": "playwright-report", "created_at": (T - timedelta(days=90)).isoformat()}
-    ]
-    doomed = backup_drill.to_delete(artifacts, keep=14, max_age_days=35, now=T)
-    assert sorted(a["id"] for a in doomed) == list(range(14, 20))
-    doomed = backup_drill.to_delete(artifacts, keep=30, max_age_days=10, now=T)
-    assert sorted(a["id"] for a in doomed) == list(range(11, 20))  # older than 10 days
+def backup_artifact(age_days: float, mb: float = 8, **extra: object) -> dict:
+    return {
+        "id": int(age_days * 10),
+        "name": f"screed-backup-{age_days}",
+        "created_at": (T - timedelta(days=age_days)).isoformat(),
+        "size_in_bytes": int(mb * backup_drill.MB),
+        **extra,
+    }
 
 
-def test_prune_deletes_through_the_github_api() -> None:
+def test_retention_by_count_age_and_size_never_removes_the_newest() -> None:
+    limits = backup_drill.Limits()
+
+    def kept(backups: list[dict], limits: backup_drill.Limits = limits) -> int:
+        doomed = backup_drill.to_delete(backups, limits, T)
+        assert max(backups, key=lambda b: b["created_at"]) not in doomed
+        return len(backups) - len(doomed)
+
+    assert kept([backup_artifact(i) for i in range(20)]) == 14
+    assert kept([backup_artifact(i * 10) for i in range(6)]) == 4  # 0, 10, 20 and 30 days
+    assert kept([backup_artifact(i, mb=90) for i in range(6)]) == 3  # 270 MB of 300
+    assert kept([backup_artifact(100, mb=400)]) == 1  # old and too big, but the only one
+
+
+def test_prune_deletes_only_backups() -> None:
     seen: list[str] = []
 
-    def github(request: httpx.Request) -> httpx.Response:
+    def respond(request: httpx.Request) -> httpx.Response:
         seen.append(f"{request.method} {request.url.path}")
         if request.method == "GET":
             return httpx.Response(
                 200,
                 json={
                     "artifacts": [
-                        {"id": 1, "name": "screed-backup-1", "created_at": T.isoformat()},
-                        {
-                            "id": 2,
-                            "name": "screed-backup-2",
-                            "created_at": (T - timedelta(days=1)).isoformat(),
-                        },
+                        backup_artifact(0),
+                        backup_artifact(40),
+                        backup_artifact(50, expired=True),
+                        {**backup_artifact(60), "name": "something-else"},
                     ]
                 },
             )
         return httpx.Response(204)
 
-    result = backup_drill.prune(
-        "o/r", "tok", keep=1, max_age_days=35, transport=httpx.MockTransport(github), now=T
-    )
-    assert result == {"deleted": ["screed-backup-2"], "kept": 1}
-    assert "DELETE /repos/o/r/actions/artifacts/2" in seen
+    repository = backup_drill.Repository("o/r", "t", transport=httpx.MockTransport(respond))
+    result = backup_drill.prune(repository, backup_drill.Limits(), now=T)
+    assert result == {"ok": True, "deleted": 1, "kept": 1}
+    assert [c for c in seen if c.startswith("DELETE")] == [
+        "DELETE /repos/o/r/actions/artifacts/400"
+    ]
+
+
+# -- heartbeat (dead man's switch) -----------------------------------------------------------------
+
+PING = "https://hc-ping.example/3f1c-secret-uuid"
+
+
+def test_heartbeat_signals_success_and_failure_and_retries() -> None:
+    seen: list[str] = []
+    answers = [503, httpx.ConnectError("x"), 200, 200]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer)
+
+    transport = httpx.MockTransport(respond)
+    assert heartbeat.send(PING, True, transport=transport, sleep=lambda _s: None)
+    assert heartbeat.send(PING, False, transport=transport, sleep=lambda _s: None)
+    assert seen == ["/3f1c-secret-uuid"] * 3 + ["/3f1c-secret-uuid/fail"]
+
+
+@pytest.mark.parametrize("url", ["", "http://hc-ping.example/x", "nonsense"])
+def test_an_unusable_heartbeat_address_is_a_failure(url: str, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("HEARTBEAT_URL", url)
+    assert heartbeat.main(["ok"]) == 1
+    assert "not delivered" in capsys.readouterr().err
+
+
+def test_a_dead_heartbeat_service_is_reported_without_its_address(capsys, monkeypatch) -> None:
+    transport = httpx.MockTransport(lambda _r: httpx.Response(404))
+    assert not heartbeat.send(PING, True, transport=transport, sleep=lambda _s: None)
+    monkeypatch.setenv("HEARTBEAT_URL", PING)
+    monkeypatch.setattr(heartbeat, "send", lambda *_a: False)
+    assert heartbeat.main(["ok"]) == 1
+    captured = capsys.readouterr()
+    assert "secret-uuid" not in captured.out + captured.err
 
 
 # -- workflow safeguards ---------------------------------------------------------------------------
@@ -286,7 +338,6 @@ def workflow(name: str) -> dict:
     ("name", "environment", "enable"),
     [
         ("worker.yml", "production-worker", "SCREED_WORKER_ENABLED"),
-        ("backup.yml", "production-backup", "SCREED_BACKUP_ENABLED"),
         ("monitor.yml", "production-monitor", "SCREED_MONITOR_ENABLED"),
     ],
 )
@@ -320,18 +371,95 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
     assert seconds < job["timeout-minutes"] * 60
 
 
-def test_backup_uploads_only_encrypted_files_and_enforces_retention() -> None:
-    (job,) = workflow("backup.yml")["jobs"].values()
-    upload = next(
-        s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact")
+TEMPLATE = ROOT / "ops" / "backup-repository" / ".github" / "workflows" / "backup.yml"
+
+
+def test_the_public_repository_has_no_backup_workflow() -> None:
+    for path in (ROOT / ".github" / "workflows").glob("*.y*ml"):
+        text = path.read_text()
+        assert "BACKUP_DATABASE_URL: ${{ secrets" not in text, path.name
+        if path.name != "ci.yml":  # CI proves the refusal and backs up synthetic data
+            assert "backup_drill" not in text and "screed_api.recovery" not in text, path.name
+
+
+def test_the_backup_template_stores_before_it_checks_and_prunes_last() -> None:
+    flow = yaml.safe_load(TEMPLATE.read_text())
+    assert set(flow[True]) == {"schedule", "workflow_dispatch"}
+    assert flow["permissions"] == {"contents": "read", "actions": "write"}
+    assert flow["concurrency"]["cancel-in-progress"] is False
+    (job,) = flow["jobs"].values()
+    steps = job["steps"]
+
+    def position(marker: str) -> int:
+        (index,) = [
+            i for i, s in enumerate(steps) if marker in s.get("run", "") + s.get("uses", "")
+        ]
+        return index
+
+    order = [
+        "backup_drill create",
+        "actions/upload-artifact",
+        "actions/download-artifact",
+        "backup_drill drill",
+        "backup_drill prune",
+        "heartbeat ok",
+        "/fail",
+    ]
+    assert [position(m) for m in order] == sorted(position(m) for m in order)
+    assert not any("continue-on-error" in s for s in steps)
+
+    upload = steps[position("actions/upload-artifact")]["with"]
+    assert upload["path"] == "${{ runner.temp }}/backup/*.age"  # encrypted files only
+    assert upload["retention-days"] == backup_drill.Limits().max_age_days
+    # Production's address reaches the one step that reads it, and never the restore.
+    holders = [i for i, s in enumerate(steps) if "BACKUP_DATABASE_URL" in json.dumps(s)]
+    assert holders == [position("backup_drill create")]
+    drill = steps[position("backup_drill drill")]
+    backup_drill.assert_isolated(drill["env"]["RESTORE_CHECK_URL"])
+    assert "secrets." not in json.dumps(drill)
+    assert steps[position("/fail")]["if"] == "failure() || cancelled()"
+    for step in steps:
+        assert "${{" not in step.get("run", ""), step.get("name")
+    assert "NEON" not in TEMPLATE.read_text().upper().replace("NEON BRANCH OR NEON API KEY", "")
+
+
+def monitor_step(name: str) -> dict:
+    (job,) = workflow("monitor.yml")["jobs"].values()
+    return next(s for s in job["steps"] if s.get("name") == name)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        None,
+        "SCREED_API_URL",
+        "SCREED_WEB_URL",
+        "TELEGRAM_OPS_CHAT_ID",
+        "SCREED_ADMIN_TOKEN",
+        "TELEGRAM_OPS_BOT_TOKEN",
+        "MONITOR_HEARTBEAT_URL",
+    ],
+)
+def test_the_monitor_refuses_to_run_with_a_setting_missing(missing: str | None) -> None:
+    step = monitor_step("Every setting is present")
+    env = {name: "https://value.example" for name in step["env"]}
+    if missing:
+        env[missing] = ""
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
     )
-    paths = upload["with"]["path"]
-    assert "*.age" in paths and "*.manifest.json" in paths and ".dump\n" not in paths + "\n"
-    assert upload["with"]["retention-days"] <= 35
-    names = [s.get("name") for s in job["steps"]]
-    assert names.index("Enforce retention") > names.index("Upload the encrypted backup")
-    run = next(s for s in job["steps"] if "backup_drill backup" in s.get("run", ""))["run"]
-    assert "--drill" in run and "! ls" in run
+    assert done.returncode == (1 if missing else 0)
+    assert ("::error::" in done.stdout) == bool(missing) and (missing or "") in done.stdout
+    assert "value.example" not in done.stdout
+
+
+def test_the_monitor_checks_the_website_alerts_and_reports_to_the_heartbeat() -> None:
+    run = monitor_step("Check production health")["run"]
+    for option in ("--web", "--fail-on-degraded", "--alert-state", "--heartbeat"):
+        assert option in run
 
 
 def test_deploy_is_main_only_and_checks_schema_compatibility() -> None:

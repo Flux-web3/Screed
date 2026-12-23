@@ -373,6 +373,22 @@ Due tasks run most overdue first. After hours without a run everything is overdu
 - **A profile is due for matching when a job changed after it was last matched**, not only after `MATCH_REFRESH_INTERVAL_MINUTES`.
 - This does not make GitHub start runs on time. That is #37.
 
+### D-093 — Backups live in a private repository and are proven on the runner
+The old workflow would have kept nothing: its restore test needed a Neon branch, the project had used all 10, and it encrypted only after that test. It would also have published encrypted personal data and table counts as artifacts of a public repository.
+- **A separate private repository** holds the workflow, its secrets and the files. The public one holds the tool and a template. The tool asks GitHub and refuses to run anywhere that is not private.
+- **Store first, test second, delete last.** A failed test never costs the backup, and an unverified backup never pushes out a verified one.
+- **The stored file is what gets tested.** Each run adds a key of its own, reopens the downloaded file with it, restores into PostgreSQL on the runner and compares every row. The owner's private key never leaves the owner. No Neon branch or API key.
+- **One snapshot** for dump and checksums. Checksums use byte order, UTC and fixed formats: Neon sorts by `C.UTF-8` and the runner by `en_US`, so the old ones would have called a perfect restore damaged.
+- **Limits are checked before the dump**: 100 MB a backup, 2.5 GB a month. Neon Free suspends the database beyond 5 GB.
+- **A read-only role is enforced.** The manifest is encrypted too, and logs carry no counts, rows or hosts.
+
+### D-094 — The worker says how it runs; a check that could not be made is a problem
+Health assumed a long-running worker unless told otherwise, so a healthy scheduled worker always read as down. With the setting corrected, its waiting tasks still read as overdue.
+- **The mode comes from the worker's heartbeat** (`OPS_WORKER_MODE=auto`). A batch marks its worker id; no migration.
+- **Scheduled work is late only if a run missed it**: due before the last finished batch started and still due, or waiting longer than the allowed gap. A batch that was killed does not count as a run, which is stricter than before.
+- **The monitor checks the Telegram webhook** through the API, so the product token stays in one place. If that or any other check cannot be made, it reports that instead of passing.
+- **A heartbeat service watches the monitor and the backup.** It is required, not optional: without it nobody would learn that a schedule had stopped.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

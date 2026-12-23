@@ -248,8 +248,8 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - Statement timeout 2 s; errors are logged by class name only.
   - Poll it sparingly on Neon: every query resumes a suspended compute.
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
-  - `worker_not_running` (no heartbeat for 10 min); `tasks_overdue` (15 min past due); `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
-  - `sources_failing`; `notification_backlog` (queued for 30+ min); `notification_leases_expired`; `notifications_failed_24h`;
+  - `worker_not_running` (continuous worker silent for 10 min); `worker_runs_missing` (no finished batch in 12 h); `tasks_overdue`; `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
+  - `sources_failing`; `notification_backlog`; `notification_leases_expired`; `notifications_failed_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -285,8 +285,15 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | Reason                                                                              | Severity | First response                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `api_unreachable` (monitor)                                                         | failing  | Open the Render dashboard: is the service live, crashed or deploying? Check its logs by request ID. A cold start longer than 120 s on the free plan also shows here; repeated occurrences mean the free plan is not adequate (owner decision).                                                    |
-| `admin_token_missing` / `admin_health_unavailable` (monitor)                        | failing  | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API cannot reach the database. Check `/health/ready`.                                                                                                                                                                 |
-| `worker_not_running`                                                                | failing  | Expected while no worker is deployed (option D). Otherwise restart the worker; if it exits with 3, migrate first (`RECOVERY.md` sections 2 and 4).                                                                                                                                                |
+| `admin_token_missing` / `admin_token_rejected` (monitor) | failing | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API has none. |
+| `database_unavailable` (monitor) | failing | The API answers but cannot reach the database. Neon console: is the project suspended (compute hours or transfer used up)? Then `RECOVERY.md` section 1. |
+| `admin_health_unavailable` (monitor) | failing | The API answered with an error or without a status. Check `/health/ready` and the API's runtime logs. |
+| `telegram_webhook_missing` / `telegram_webhook_wrong_url` (monitor) | failing | The bot receives nothing. Run **Telegram bot operator** with `webhook-info`, then `set-webhook` (needs approval). |
+| `telegram_webhook_failing` (monitor) | failing | Telegram gets errors from the API and updates are waiting. `webhook-info` shows the last error; check the API logs. Telegram retries by itself once the API recovers. |
+| `telegram_token_rejected` (monitor) | failing | The API's `TELEGRAM_BOT_TOKEN` was revoked. `RECOVERY.md` section 7. |
+| `telegram_webhook_recent_errors` / `telegram_webhook_backlog` / `telegram_webhook_updates_missing` (monitor) | degraded | An error in the last hour with nothing waiting; more than 25 updates waiting; or messages or button presses are not subscribed to (register the webhook again). |
+| `telegram_unreachable` / `telegram_webhook_unchecked` / `telegram_not_configured` (monitor) | degraded | The webhook could **not** be checked after three tries: Telegram did not answer the API, the API is older than this check, or it has no bot token. |
+| `worker_not_running` | failing | A long-running worker has been silent for 10 minutes, or no worker ever ran. Restart it; if it exits with 3, migrate first (`RECOVERY.md` sections 2 and 4). For a scheduled worker, see `worker.mode` below. |
 | `migrations_pending` / `migrations_not_migrated`                                    | failing  | Code is newer than the schema: run `release preflight` and then `release migrate` (`PRODUCTION_LAUNCH.md` section 4).                                                                                                                                                                             |
 | `migrations_ahead`                                                                  | failing  | Schema newer than the running code (a rollback). Safe while migrations are additive; redeploy the newer release when fixed.                                                                                                                                                                       |
 | `migrations_unknown`                                                                | failing  | The code's migrations are missing from the build. Redeploy from a clean commit.                                                                                                                                                                                                                   |
@@ -297,21 +304,25 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
-| `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late under load). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
+| `worker_runs_missing` | failing | Scheduled worker: no batch **finished** within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), killed mid-run, or skipped by GitHub. Run it manually to recover. |
 | `ingestion_stale`                                                                   | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task.                                                                                           |
 | `api_server_errors`                                                                 | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9).                                                                                                                                                       |
 
 ## Operations automation (GitHub Actions, free)
 
-All three workflows run only for `main`, only after the owner opts in with a repository variable, and each uses its own GitHub environment (deployment branch `main` only, no required reviewers, so scheduled runs are not held). None runs from a pull request.
+The worker and the monitor run only for `main`, only after the owner opts in with a repository variable, and each uses its own GitHub environment (deployment branch `main` only, no required reviewers, so scheduled runs are not held). None runs from a pull request. The backup runs in its own private repository.
 
 | Workflow                                | Opt-in variable          | Environment          | Schedule        | What it does                                                                                                                            |
 | --------------------------------------- | ------------------------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | twice an hour   | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
-| Backup and restore drill (`backup.yml`) | `SCREED_BACKUP_ENABLED`  | `production-backup`  | daily 03:41 UTC | Dump (direct URL), integrity check, restore into a new Neon branch, verify, delete the branch, `age`-encrypt, upload, enforce retention |
-| Production monitor (`monitor.yml`)      | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly          | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`                                                    |
+| Encrypted backup (`ops/backup-repository`, in a separate **private** repository) | `SCREED_BACKUP_ENABLED` | none (repository secrets) | daily 03:41 UTC | One-snapshot dump, encrypt, store, reopen, restore on the runner, compare, retention. Set-up: `ops/backup-repository/README.md` |
+| Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website, admin health and Telegram webhook; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`; heartbeat |
 
-When the worker runs from Actions, set `OPS_WORKER_MODE=scheduled` on the **API** service too (Render), so admin health expects recent runs instead of a live heartbeat.
+**How health judges the worker (D-094).** `OPS_WORKER_MODE=auto`, the default, takes the mode from the worker's own latest heartbeat (`worker.mode` in admin health), so no setting on the API has to match.
+- *Scheduled* batches: silence between runs is normal. A batch does everything due when it starts, so a task or alert is overdue if it was due before the last **finished** batch started and still is, or has waited longer than the allowed gap.
+- *Continuous* worker: a heartbeat every 10 minutes, tasks at most 15 minutes late, alerts at most 30.
+- Heartbeats written before this release carry no mark and count as continuous. Expect `worker_not_running` until the first batch of the new release has run.
+- Set the mode by hand only if both kinds run against one database.
 
 At the end of a batch, matching and the alert tasks run once more if jobs were imported after they
 ran (D-092), so the same task can appear twice in one run's summary.
@@ -328,9 +339,28 @@ ran (D-092), so the same task can appear twice in one run's summary.
 
 A run killed mid-task (timeout or cancel) leaves a task lease. The lease expires after `WORKER_LEASE_SECONDS`, and a later run claims the task again. The worker's tasks are idempotent.
 
-**Operations alerts on Telegram.** The monitor sends one message when problems start or change, a reminder every 6 hours while they persist, and one when everything recovers. The alerts use a bot token (`TELEGRAM_OPS_BOT_TOKEN`, normally the same bot) and the owner's chat id. Without them, the failed workflow run is the only signal, and GitHub may email the repository's watchers about it.
+**Turning the monitor on.** Environment `production-monitor` (branch `main` only, no reviewers), all required; a run names what is missing and fails:
 
-**Backups.** Generate an age key pair on a trusted machine (`age-keygen -o screed-backup.key`) and keep the private key offline. Put only the public key (`age1…`) in `BACKUP_AGE_RECIPIENTS`. Each backup artifact holds only the encrypted dump and a manifest of counts and checksums. Retention keeps the newest `SCREED_BACKUP_KEEP` (default 14) and deletes anything older than 35 days. Artifacts of a public repository can be downloaded by others, which is why only `age`-encrypted dumps are uploaded. If that is not acceptable, leave backups off and use the manual procedure in `RECOVERY.md`. A drill never restores over production: it creates a `restore-drill-*` branch, refuses any target on the production endpoint or any database other than `restore_check`, and deletes the branch afterwards. A branch left by a cancelled run is deleted at the start of the next run.
+| Name | Kind | Value |
+|---|---|---|
+| `SCREED_API_URL`, `SCREED_WEB_URL` | variable | The two https addresses. The API address must be the one the webhook uses |
+| `TELEGRAM_OPS_CHAT_ID` | variable | The owner's numeric chat id. Open the bot and send `/start` first |
+| `SCREED_ADMIN_TOKEN` | secret | Same value as `ADMIN_API_TOKEN` on the API |
+| `TELEGRAM_OPS_BOT_TOKEN` | secret | The bot that sends alerts. A second bot, used only for this, still works when the product bot's token is revoked |
+| `MONITOR_HEARTBEAT_URL` | secret | Ping URL of a Healthchecks.io check: period 12 hours, grace 2 hours |
+
+Order: deploy the API that has `/v1/admin/telegram/webhook`; let one worker batch run; add the settings; set the repository variable `SCREED_MONITOR_ENABLED=true`; run the workflow by hand and check that the heartbeat arrived.
+
+**Operations alerts on Telegram.** The monitor sends one message when problems start or change, a reminder every 6 hours while they persist, and one when everything recovers.
+
+**Who watches the watchers.** A job that never starts cannot report itself, so the monitor and the backup both report to an outside heartbeat service, which alerts the owner when a report is late.
+- The monitor's heartbeat means "the check ran and any alert was delivered", not "production is healthy". If Telegram refuses the alert, it reports a failure, so the news arrives by the second channel.
+- The backup's heartbeat arrives only after the stored file was restored and compared.
+- GitHub also e-mails about failed runs, and disables schedules in a public repository after 60 days without activity. The heartbeat notices that too.
+
+**What this does not catch quickly.** GitHub starts the hourly schedule 4 to 8 hours apart. For outages within minutes, add two free UptimeRobot checks (every 5 minutes) on `/health/live` and the website's `/healthz`. Do not point them at `/health/ready` or admin health: each request would keep the database awake and use up Neon's compute hours. Vercel may challenge an outside checker; if it does, leave its protection on and rely on the monitor.
+
+**Backups.** Set-up, settings, access and limits: `ops/backup-repository/README.md`. Restoring: `RECOVERY.md` section 1. Backups never run in, or upload to, the public repository; the tool refuses.
 
 ## Metrics
 

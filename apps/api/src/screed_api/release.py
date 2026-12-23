@@ -12,8 +12,9 @@ manual deploy workflow cannot skip a failed check by accident:
   given, and only when the code knows the database's revision. Confirms
   the head afterwards.
 * ``verify``        post-deploy HTTP checks of the API and website.
-* ``monitor``       one operational check for a scheduler: liveness plus
-  ``/v1/admin/health`` (0 ok, 2 degraded, 1 failing or unreachable).
+* ``monitor``       one operational check for a scheduler: liveness,
+  ``/v1/admin/health``, the Telegram webhook and the website (0 ok, 2 degraded,
+  1 failing, unreachable, or an alert that could not be delivered).
 
 Output is JSON on stdout. No secret is accepted on the command line: the admin
 token comes from ``SCREED_ADMIN_TOKEN`` and database URLs from the usual
@@ -379,21 +380,89 @@ def monitor(
     client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
-    """API liveness and admin health, plus website availability when ``web`` is given."""
+    """API liveness, admin health and the Telegram webhook, plus the website when
+    ``web`` is given. A check that could not be made is a reason, never a pass."""
     http = client or httpx.Client(timeout=30)
-    code, summary = _monitor_api(api.rstrip("/"), token, http, wait, sleep)
+    api = api.rstrip("/")
+    code, summary = _monitor_api(api, token, http, wait, sleep)
+    if code != FAILED or summary["status"] == "failing":  # the API answers and accepts us
+        severity, reasons = _webhook_problems(api, token or "", http, sleep)
+        code, summary = _worsen(code, summary, severity, reasons)
     if web:
         site = _wait_ok(http, f"{web.rstrip('/')}/healthz", wait, sleep)
         if site is None or site.status_code != 200:
-            summary = {
-                **summary,
-                "status": "failing"
-                if summary["status"] in ("ok", "degraded")
-                else summary["status"],
-                "reasons": [*summary.get("reasons", []), "web_unreachable"],
-            }
-            code = FAILED
+            code, summary = _worsen(code, summary, FAILED, ["web_unreachable"])
     return code, summary
+
+
+def _worsen(
+    code: int, summary: dict[str, Any], severity: int, reasons: list[str]
+) -> tuple[int, dict[str, Any]]:
+    """``summary`` with another check's result added; the worse status wins."""
+    if severity == OK:
+        return code, summary
+    status_value = summary["status"]
+    if severity == FAILED and status_value in ("ok", "degraded"):
+        status_value = "failing"
+    elif severity == DEGRADED and status_value == "ok":
+        status_value = "degraded"
+    return (
+        FAILED if FAILED in (code, severity) else DEGRADED,
+        {**summary, "status": status_value, "reasons": [*summary["reasons"], *reasons]},
+    )
+
+
+WEBHOOK_PATH = "/v1/telegram/webhook"
+WEBHOOK_UPDATES = frozenset({"message", "callback_query"})
+#: Updates Telegram may hold before it counts as a queue rather than a moment's traffic.
+WEBHOOK_PENDING_LIMIT = 25
+WEBHOOK_RECENT_ERROR_SECONDS = 3600
+
+
+def _webhook_problems(
+    api: str, token: str, http: httpx.Client, sleep: Callable[[float], None]
+) -> tuple[int, list[str]]:
+    """What Telegram says about the bot's webhook, compared with this API's address."""
+    body: dict[str, Any] = {}
+    for attempt in range(3):
+        if attempt:
+            sleep(5)
+        response = _get(
+            http,
+            f"{api}/v1/admin/telegram/webhook",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        body = _json(response) if response is not None and response.status_code == 200 else {}
+        if body.get("state") in ("ok", "not_configured", "token_rejected"):
+            break
+    state = body.get("state")
+    if state == "not_configured":
+        return DEGRADED, ["telegram_not_configured"]
+    if state == "token_rejected":
+        return FAILED, ["telegram_token_rejected"]
+    if state == "unreachable":
+        return DEGRADED, ["telegram_unreachable"]
+    if state != "ok":
+        return DEGRADED, ["telegram_webhook_unchecked"]
+    url = str(body.get("url") or "")
+    if not url:
+        return FAILED, ["telegram_webhook_missing"]
+    if url != api + WEBHOOK_PATH:
+        return FAILED, ["telegram_webhook_wrong_url"]
+    pending = int(body.get("pending_updates") or 0)
+    error_age = body.get("last_error_seconds_ago")
+    recent_error = error_age is not None and error_age <= WEBHOOK_RECENT_ERROR_SECONDS
+    if recent_error and pending:
+        return FAILED, ["telegram_webhook_failing"]
+    reasons = []
+    if recent_error:
+        reasons.append("telegram_webhook_recent_errors")
+    if pending > WEBHOOK_PENDING_LIMIT:
+        reasons.append("telegram_webhook_backlog")
+    updates = set(body.get("allowed_updates") or [])
+    if updates and not updates >= WEBHOOK_UPDATES:
+        reasons.append("telegram_webhook_updates_missing")
+    return (DEGRADED if reasons else OK), reasons
 
 
 def _wait_ok(
@@ -423,16 +492,26 @@ def _monitor_api(
     if not token:
         return FAILED, {"status": "unknown", "reasons": ["admin_token_missing"]}
     response = _get(http, f"{api}/v1/admin/health", headers={"Authorization": f"Bearer {token}"})
-    if response is None or response.status_code != 200:
-        return FAILED, {
-            "status": "unknown",
-            "reasons": ["admin_health_unavailable"],
-            "admin_health": _status(response),
-        }
     body = _json(response)
     status_value = body.get("status")
+    if (
+        response is None
+        or response.status_code != 200
+        or status_value not in ("ok", "degraded", "failing")
+    ):
+        if response is not None and response.status_code in (401, 403, 404):
+            reason = "admin_token_rejected"  # 404: the API has no ADMIN_API_TOKEN
+        else:
+            checks = _json(_get(http, f"{api}/health/ready")).get("checks")
+            down = isinstance(checks, dict) and checks.get("database") == "unavailable"
+            reason = "database_unavailable" if down else "admin_health_unavailable"
+        return FAILED, {
+            "status": "unknown",
+            "reasons": [reason],
+            "admin_health": _status(response),
+        }
     # Status and reason codes only: no counts of personal data, no URLs.
-    summary = {"status": status_value, "reasons": body.get("reasons", [])}
+    summary = {"status": status_value, "reasons": list(body.get("reasons") or [])}
     code = OK if status_value == "ok" else DEGRADED if status_value == "degraded" else FAILED
     return code, summary
 
@@ -468,6 +547,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--alert-state",
         help="JSON state file: send deduplicated Telegram alerts (TELEGRAM_OPS_CHAT_ID)",
     )
+    mon.add_argument(
+        "--heartbeat",
+        action="store_true",
+        help="report to MONITOR_HEARTBEAT_URL that the check ran and its alert was delivered",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "check-config":
@@ -491,17 +575,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     code, summary = monitor(
         args.api, os.environ.get("SCREED_ADMIN_TOKEN"), web=args.web, wait=args.wait
     )
+    delivered = True
     if args.alert_state:
-        from screed_api.ops_alert import notify
+        from screed_api.ops_alert import notify, telegram_sender
 
         try:
             decision = notify(
                 str(summary.get("status")), list(summary.get("reasons", [])), Path(args.alert_state)
             )
-            summary = {**summary, "alert": decision.kind}
+            delivered = not decision.send or telegram_sender() is not None
+            summary = {**summary, "alert": decision.kind if delivered else "not_configured"}
         except Exception as error:  # noqa: BLE001 - alerting must not hide the health result
+            delivered = False
             summary = {**summary, "alert": f"send_failed:{type(error).__name__}"}
+    if args.heartbeat:
+        from screed_api.heartbeat import send
+
+        # "The monitor works", not "production works": Telegram carries the latter. An
+        # alert nobody received is the monitor failing, so the second channel says so.
+        reported = send(os.environ.get("MONITOR_HEARTBEAT_URL", ""), delivered)
+        summary = {**summary, "heartbeat": "accepted" if reported else "not_delivered"}
+        delivered = delivered and reported
     _emit(summary)
+    if not delivered:
+        return FAILED
     if code == DEGRADED and not args.fail_on_degraded:
         return OK
     return code

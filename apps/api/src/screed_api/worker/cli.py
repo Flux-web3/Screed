@@ -24,7 +24,8 @@ from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
 from screed_api.worker.batch import UNSAFE_ROLE, run_batch, write_step_summary
-from screed_api.worker.runner import SchemaNotReady, Worker
+from screed_api.worker.liveness import BATCH_PREFIX
+from screed_api.worker.runner import SchemaNotReady, Worker, default_worker_id
 
 
 def _status() -> dict[str, object]:
@@ -106,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             get_session_factory(),
             settings,
             build_default_registry(),
+            worker_id=default_worker_id(BATCH_PREFIX if args.command == "batch" else ""),
             release_connections=dispose_engine,
             require_current_schema=True,
         )

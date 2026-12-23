@@ -75,8 +75,8 @@ class TickResult:
         return len(self.ran)
 
 
-def default_worker_id() -> str:
-    return f"{socket.gethostname()[:60]}:{os.getpid()}:{uuid4().hex[:6]}"
+def default_worker_id(prefix: str = "") -> str:
+    return f"{prefix}{socket.gethostname()[:60]}:{os.getpid()}:{uuid4().hex[:6]}"
 
 
 class Worker:
