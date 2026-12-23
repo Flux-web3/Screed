@@ -28,10 +28,10 @@ Vercel → website project (`screed`) → Settings → Environment Variables. **
 
 | Name | Value | Type |
 |---|---|---|
-| `SCREED_WORKER_DISPATCH_TOKEN` | Fine-grained GitHub token (below) | **Sensitive** |
-| `SCREED_WORKER_TRIGGER_ENABLED` | `true` to switch on; anything else is off | Plain |
+| `SCREED_WORKER_DISPATCH_TOKEN` | Fine-grained GitHub token (below) | **Secret** (write-only; older screens call it Sensitive) |
+| `SCREED_WORKER_TRIGGER_ENABLED` | `true` to switch on; anything else is off | Config |
 
-Vercel's own `VERCEL_ENV` must be available: Settings → Environment Variables → "Automatically expose System Environment Variables" (on by default).
+Vercel's own `VERCEL_ENV` must be available: Environment Variables → "Enable access to System Environment Variables". Without it the function answers 404 and starts nothing.
 
 No new GitHub secret or variable is needed. `SCREED_WORKER_ENABLED` must stay `true`; otherwise GitHub creates the run and skips its job.
 
@@ -46,7 +46,7 @@ No new GitHub secret or variable is needed. `SCREED_WORKER_ENABLED` must stay `t
 4. **Test once.** Vercel → website project → Observability → Schedules → `production-worker` → *Run Schedule*. Then check the items under "Monitoring".
 5. **Wait for one automatic run** and check it the same way. A manual test does not prove the schedule.
 
-**What the token can do.** GitHub has no permission for "start this one workflow". `Actions: write` on this repository also allows cancelling, re-running and deleting runs, disabling workflows and starting other workflows. It cannot read secrets or change code, and `deploy.yml` and `telegram.yml` still wait for approval in the `production` environment. The function refuses classic tokens (`ghp_…`), which cannot be limited to one repository.
+**What the token can do.** GitHub has no permission for "start this one workflow". `Actions: write` on this repository also allows cancelling, re-running and deleting runs, disabling workflows, starting other workflows, and **deleting stored artifacts, which is where `backup.yml` keeps the encrypted database backups**. Treat a leak as a risk to backups: revoke the token, then check that the backups are still there (`docs/RECOVERY.md`). It cannot read secrets, decrypt a backup or change code. `deploy.yml` and `telegram.yml` still wait for approval in the `production` environment, and giving that approval needs the separate Deployments permission, which this token does not have. The function refuses classic tokens (`ghp_…`), which cannot be limited to one repository.
 
 ## Monitoring
 
@@ -84,7 +84,7 @@ Jobicy's import is due two hours after the previous one *finished*. The schedule
 - run the schedule hourly (`0 * * * *`): 2.6 hours on average, 3.3 at most, with more Neon compute; or
 - lower Jobicy's `min_run_interval_seconds` to 100 minutes (Jobicy allows one pass an hour): 2.0 hours on average.
 
-**Cost.** 12 runs a day is about 370 a month of Hobby's 5,000. If each run keeps Neon awake for seven minutes, that is about 11 of the 100 free compute hours a month, on top of the fallback.
+**Cost.** 12 runs a day is about 370 a month of Hobby's 5,000, a limit shared by every project in the Vercel team; beyond it Vercel skips runs until the next billing period. If each run keeps Neon awake for seven minutes, that is about 11 of the 100 free compute hours a month, on top of the fallback.
 
 ## Recovery
 
@@ -100,7 +100,7 @@ Jobicy's import is due two hours after the previous one *finished*. The schedule
 3. Use *Run Schedule* and confirm `dispatched`.
 4. Revoke the old token on GitHub.
 
-If a token may have leaked, revoke it **first**. The fallback keeps the worker running.
+If a token may have leaked, revoke it **first**, then check Actions for runs you did not start and confirm that the backups still exist. The fallback keeps the worker running.
 
 ## Switching it off
 
