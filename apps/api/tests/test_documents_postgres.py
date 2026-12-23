@@ -24,6 +24,7 @@ from screed_api.models import (
     DocumentEvent,
     DocumentVersion,
 )
+from screed_api.telegram.client import BLOCKED, TelegramError
 
 pytestmark = pytest.mark.postgres
 
@@ -209,7 +210,8 @@ def test_cover_letter_uses_listing_facts_and_flags_placeholders(env: DocEnv) -> 
     letter = env.doc(ada, kind="cover_letter", application_id=app["id"])
     content = letter["current"]["content"]
     assert content["kind"] == "cover_letter"
-    opening = lines(content, "opening")[0]
+    salutation, opening = lines(content, "opening")[:2]
+    assert salutation["text"] == f"Dear {app['company_name']} hiring team,"
     assert opening["source"]["kind"] == "template"
     assert job.title in opening["text"] and app["company_name"] in opening["text"]
     relevance = lines(content, "relevance")
@@ -352,6 +354,99 @@ def test_pdf_and_docx_downloads_render_only_included_content(env: DocEnv) -> Non
     with env.factory() as s:
         events = list(s.scalars(select(DocumentEvent).where(DocumentEvent.action == "export")))
         assert {e.detail for e in events} == {"pdf", "docx"}
+
+
+# --- each application: resume and cover letter, two pages, PDF in the chat ---------------------
+
+
+def test_prepare_makes_one_resume_and_one_letter_for_the_application(env: DocEnv) -> None:
+    ada = env.user("ada@example.com")
+    job = env.job_with_skills()
+    env.profile(ada, job.skills[0])
+    app = env.create(ada, job_id=str(job.id)).json()
+    url = f"{DOCS}/applications/{app['id']}/prepare"
+    made = env.client.post(url, headers=ada)
+    assert made.status_code == 200, made.text
+    assert [d["kind"] for d in made.json()] == ["resume", "cover_letter"]
+    assert all(
+        d["application_id"] == app["id"] and d["job_title"] == job.title for d in made.json()
+    )
+    again = env.client.post(url, headers=ada).json()
+    assert [d["id"] for d in again] == [d["id"] for d in made.json()]
+    letter = env.client.get(f"{DOCS}/{made.json()[1]['id']}", headers=ada).json()
+    content = letter["current"]["content"]
+    assert lines(content, "opening")[0]["text"] == f"Dear {app['company_name']} hiring team,"
+    assert content["header"]["links"][0] == "ada@example.com"  # so employers can reply
+    assert letter["pages"] == 1 and letter["max_pages"] == 2
+    # Nothing is recorded as submitted: the user reviews first.
+    assert env.client.get(f"{DOCS}/applications/{app['id']}", headers=ada).json() == []
+    bob = env.user("bob@example.com")
+    assert env.client.post(url, headers=bob).status_code == 404
+
+
+def test_no_pdf_is_longer_than_two_pages(env: DocEnv) -> None:
+    ada = env.user("ada@example.com")
+    env.profile(ada, "Python")
+    for n in range(6):
+        env.add_role(
+            ada,
+            title=f"Engineer {n}",
+            company="Example Ltd",
+            start_date=f"20{10 + n}-01-01",
+            end_date=f"20{11 + n}-01-01",
+            achievements=[f"Point {k} " + "word " * 25 for k in range(12)],
+        )
+    doc = env.doc(ada, kind="resume")
+    assert doc["pages"] == 2  # generated to fit
+    body = content_in(doc["current"]["content"])
+    for section in body["sections"]:
+        for e in section["entries"]:
+            for item in e["lines"]:
+                item["included"] = True
+    long = env.client.post(
+        f"{DOCS}/{doc['id']}/versions", headers=ada, json={"content": body}
+    ).json()
+    assert long["pages"] > 2
+    export = f"{DOCS}/{doc['id']}/versions/{long['current']['id']}/export"
+    for fmt in ("pdf", "docx"):
+        refused = env.client.get(export, headers=ada, params={"format": fmt})
+        assert refused.status_code == 422 and refused.json()["code"] == "too_long"
+    fitted = env.client.post(f"{DOCS}/{doc['id']}/fit", headers=ada).json()
+    assert fitted["pages"] == 2 and fitted["current"]["number"] == 3
+    export = f"{DOCS}/{doc['id']}/versions/{fitted['current']['id']}/export"
+    pdf = env.client.get(export, headers=ada)
+    assert len(PdfReader(io.BytesIO(pdf.content)).pages) == 2
+    # Already short enough: no needless version.
+    same = env.client.post(f"{DOCS}/{doc['id']}/fit", headers=ada).json()
+    assert same["current"]["number"] == 3
+
+
+def test_a_pdf_is_sent_only_to_the_owners_chat_and_only_on_request(env: DocEnv) -> None:
+    ada = env.linked_user()
+    env.profile(ada, "Python")
+    doc = env.doc(ada, kind="resume")
+    url = f"{DOCS}/{doc['id']}/versions/{doc['current']['id']}/send"
+    assert env.telegram.documents == []
+    assert env.client.post(url, headers=ada).status_code == 204
+    [(chat, name, content)] = env.telegram.documents
+    assert (int(chat), name) == (1001, "Ada Lovelace - Resume.pdf")
+    assert "Ada Lovelace" in PdfReader(io.BytesIO(content)).pages[0].extract_text()
+    bob = env.user("bob@example.com")
+    assert env.client.post(url, headers=bob).status_code == 404
+    mine = env.doc(bob, kind="resume")
+    unlinked = env.client.post(
+        f"{DOCS}/{mine['id']}/versions/{mine['current']['id']}/send", headers=bob
+    )
+    assert unlinked.status_code == 409 and unlinked.json()["code"] == "no_active_channel"
+    env.telegram.failures.append(TelegramError(BLOCKED, "bot was blocked by the user", status=403))
+    failed = env.client.post(url, headers=ada)
+    assert failed.status_code == 502 and "blocked" in failed.json()["detail"]
+    for _ in range(18):
+        assert env.client.post(url, headers=ada).status_code == 204
+    assert env.client.post(url, headers=ada).status_code == 429
+    with env.factory() as s:
+        sent = s.scalars(select(DocumentEvent).where(DocumentEvent.action == "send"))
+        assert {e.detail for e in sent} == {"telegram"}
 
 
 # --- isolation, bot, export, deletion ----------------------------------------------------------

@@ -81,6 +81,7 @@ class FakeTelegram:
         self.sent: list[dict[str, Any]] = []
         self.answers: list[tuple[str, str | None]] = []
         self.edits: list[dict[str, Any]] = []
+        self.documents: list[tuple[Any, str, bytes]] = []
         self.failures: list[TelegramError] = []
         self.next_id = itertools.count(100)
 
@@ -94,6 +95,11 @@ class FakeTelegram:
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
         self.answers.append((callback_query_id, text))
+
+    def send_document(self, chat_id: Any, filename: str, content: bytes) -> None:
+        if self.failures:
+            raise self.failures.pop(0)
+        self.documents.append((chat_id, filename, content))
 
     def edit_message_text(
         self, chat_id: Any, message_id: int, text: str, *, reply_markup: Any = None

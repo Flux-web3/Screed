@@ -129,7 +129,7 @@ def _ensure_row(session: Session, user_id: UUID, now: datetime) -> UserNotificat
 
 def start_alerts(session: Session, user_id: UUID, now: datetime) -> bool:
     """Turn alerts on for a user whose bot chat was just connected and who never
-    chose a setting (D-079). A saved choice, on or off, is never changed. Only
+    chose a setting (D-089). A saved choice, on or off, is never changed. Only
     jobs SCREED finds from now on count: the backlog is in the app, not in the
     chat."""
     created = session.execute(

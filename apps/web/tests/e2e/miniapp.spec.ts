@@ -400,9 +400,6 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   await page.waitForURL(`**/jobs/${jobId(1)}`);
 });
 
-const LINKED =
-  "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" + "a".repeat(64);
-
 test("a page tapped while the connection is lost opens once it returns @mobile", async ({
   page,
   context,
@@ -435,4 +432,16 @@ test("sign-in interrupted by a lost connection finishes by itself when it return
   await page.unroute("**/api/auth/telegram");
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForURL("**/dashboard");
+});
+
+test("Mini App: a document's PDF is sent to the chat on request @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "documents");
+  await page.waitForURL("**/documents");
+  await page.getByRole("button", { name: "New general resume" }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
+  const sent = page.waitForResponse((r) => r.url().endsWith("/send"));
+  await page.getByRole("button", { name: "Send PDF to my chat" }).click();
+  expect((await sent).status()).toBe(204);
+  await expect(page.getByRole("status")).toContainText("The PDF is in your chat");
+  await expectAccessible(page);
 });

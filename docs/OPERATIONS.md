@@ -446,6 +446,9 @@ admin view. Other users' records answer 404.
 - Export uses only the standard library (no paid service). PDF uses the built-in Helvetica font,
   so characters outside Latin-1 print as "?"; DOCX keeps them.
 - Telegram: `/documents` sends counts only, plus a Mini App button (`start=documents`,
-  `doc_<id>`). Document content is never sent through Telegram.
+  `doc_<id>`). A PDF goes to the user's own chat only when they press "Send PDF to my chat"
+  (`POST .../versions/{id}/send`, 20 an hour), from the API with `TELEGRAM_BOT_TOKEN`.
+- Length: generated documents are fitted to two pages (`documents/fit.py`), and longer versions
+  cannot be exported or sent (`too_long`).
 - Audit: `document_events` records action, entity and export format, never content.
 - Staging activation: run `configure-menu` again so `/documents` appears in the menu.

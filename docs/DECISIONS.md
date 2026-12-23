@@ -347,15 +347,23 @@ Three production defects found in the release-readiness check, fixed together. N
 - **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
 - **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
 
-### D-079 — Alerts start when the bot is connected
+### D-089 — Alerts start when the bot is connected
 Owner decision, replacing the opt-in in D-028's defaults: "when new 50% and above matches are found, alerts should be sent in the bot." Connecting the bot chat (starting the bot, or linking it from the website) turns alerts on for someone who has never saved an alert setting. A saved choice, on or off, always wins, including after connecting again.
 - **New jobs only.** Alerts cover jobs SCREED found after the connection, never the backlog, which stays in the app. Otherwise connecting, or changing one setting, would send all of it: 251 jobs for the first production account, about 11 messages. After a change of settings, jobs found since the connection are scanned again under the new rules.
 - **Edited in the chat.** `/alerts`, `/settings` and "Edit alerts" under every alert open a panel whose buttons change the minimum match, frequency, pause and quiet hours, updating the message in place. The typed commands and the Alerts page still offer every value.
 - No migration: the settings row's `created_at` is when alerts began.
 - `SCREED_ALERTS_ENABLED` (D-073) still decides whether the worker sends anything.
 
-### D-080 — A lost connection recovers by itself
+### D-090 — A lost connection recovers by itself
 A link tapped without a connection used to fall back to a full page load, which left phones and the Mini App on the browser's own error page with nothing of SCREED left to recover. The web app now uses Next.js's offline support (`experimental.useOffline`): the tap waits, a notice says why, and the page opens when the connection returns. Error pages reload their data with `retry`, on request and on reconnecting. The option is marked experimental, so check it when upgrading Next.js; `tests/e2e/miniapp.spec.ts` covers it. A full page load that fails (opening the app itself with no connection) is still the browser's to report.
+
+### D-091 — A resume and cover letter for each application, two pages at most
+Owner request: a resume of at most two pages from the profile, and a personalised resume and cover letter for each application, reviewed first, as PDF.
+- **One step per application.** "Create resume and cover letter" makes both, built by the existing fixed rules from the user's own profile and the listing. Asking again changes nothing. Neither is recorded as submitted, and nothing goes to an employer.
+- **Two pages is a hard limit.** Type shrinks by up to 10% first; then the least useful lines are hidden: extra details first, older roles before recent ones. Hidden lines stay in the document and can be switched back on. If a user's own changes run over, the editor says so, offers "Fit to two pages", and files are refused until it fits. The count is the PDF's; Word files use the same type sizes, but Word lays out its own pages, so their length can differ.
+- **A way to reply.** The account's email heads new documents; the user can change or remove it.
+- **PDF in the chat, only on request.** Downloads are unreliable inside Telegram's Mini App window, so the document page there can send the PDF to the user's own bot chat. This replaces "never sent to Telegram" for documents; interview preparation keeps that promise. The file then sits in the user's Telegram history, where deleting the SCREED account does not remove it. 20 files an hour at most.
+- **No AI.** Wording from a language model would need a paid provider and would send profile data to it. That needs the owner's approval.
 
 ## Proposed, not yet accepted
 

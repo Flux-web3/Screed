@@ -35,7 +35,7 @@ alert; changes made meanwhile are coalesced, because the comparison is always
 against the last delivered snapshot. Cosmetic edits (description wording,
 formatting, URLs) change no fact and create nothing.
 
-Alerts start by themselves when the bot chat is connected (D-079) and cover
+Alerts start by themselves when the bot chat is connected (D-089) and cover
 only jobs SCREED found after that moment (``created_at`` of the settings row),
 so neither connecting nor editing a setting sends the whole backlog.
 

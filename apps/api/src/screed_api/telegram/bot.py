@@ -913,8 +913,8 @@ def _cmd_prep(ctx: _Ctx, _: str) -> None:
 
 
 def _cmd_documents(ctx: _Ctx, _: str) -> None:
-    """Counts and a Mini App link only. Document titles, text and files never
-    go through Telegram: editing and downloads stay in the signed-in app."""
+    """Counts and a Mini App link only, never titles or text. A PDF reaches the
+    chat only when the user asks for it on the document's own page."""
     from screed_api.documents import service as documents
 
     assert ctx.user is not None
@@ -930,7 +930,7 @@ def _cmd_documents(ctx: _Ctx, _: str) -> None:
     else:
         text = (
             f"You have {resumes} resume(s) and {letters} cover letter(s) in SCREED."
-            " Open the app to edit or download them; they are never sent in chat."
+            " Open the app to review or edit them, and to have a PDF sent here."
         )
     ctx.say(text, {"inline_keyboard": [[button]]} if button else None)
 
