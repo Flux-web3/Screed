@@ -24,7 +24,7 @@ from screed_api.config import Settings
 from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
-from screed_api.ingestion.runs import SourceBusy
+from screed_api.ingestion.runs import SourceBusy, SourceTooSoon
 from screed_api.matching.service import profiles_due, recalculate
 from screed_api.models import SourceRun, SourceRunRejection
 from screed_api.notifications.delivery import deliver
@@ -32,11 +32,21 @@ from screed_api.notifications.generation import generate
 from screed_api.notifications.maintenance import run_maintenance
 from screed_api.ratelimit import prune_rate_limits
 from screed_api.telegram.client import SendThrottle, TelegramClient
-from screed_api.worker.scheduler import TaskSpec, prune_heartbeats, prune_history
+from screed_api.worker.scheduler import (
+    MIN_RETRY_SECONDS,
+    TaskSpec,
+    prune_heartbeats,
+    prune_history,
+)
 
 
 class TaskSkipped(Exception):
-    """The task had nothing it was allowed to do (not a failure)."""
+    """The task had nothing it was allowed to do (not a failure). ``retry_at``: the
+    work is still due and may run from then on."""
+
+    def __init__(self, message: str, retry_at: datetime | None = None) -> None:
+        super().__init__(message)
+        self.retry_at = retry_at
 
 
 class TaskFailed(Exception):
@@ -73,6 +83,8 @@ def ingest(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         raise TaskSkipped(f"{error.code}: {error}") from None
     except SourceBusy as error:
         raise TaskSkipped(f"source_busy: {error}") from None
+    except SourceTooSoon as error:
+        raise TaskSkipped(f"too_soon: {error}", retry_at=error.earliest_start_at) from None
     details = report.as_dict()
     if report.status == "failed":
         raise TaskFailed(f"ingestion failed: {report.error_code}", details)
@@ -356,7 +368,10 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
         elif descriptor.authorization_status is not AuthorizationStatus.APPROVED:
             continue
         interval = max(ingest_interval, descriptor.min_run_interval_seconds)
-        specs.append(TaskSpec(f"ingest:{key}", "ingest", interval, {"source_key": key}))
+        params: dict[str, Any] = {"source_key": key}
+        if descriptor.min_start_interval_seconds:
+            params[MIN_RETRY_SECONDS] = descriptor.min_start_interval_seconds
+        specs.append(TaskSpec(f"ingest:{key}", "ingest", interval, params))
     specs += [
         TaskSpec(
             "maintenance:lifecycle",

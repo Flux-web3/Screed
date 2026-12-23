@@ -26,6 +26,7 @@ from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
+from screed_api.ingestion.runs import earliest_start
 from screed_api.models import (
     Company,
     Job,
@@ -1046,11 +1047,23 @@ def admin_run_task_now(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not scheduled")
     if not task.enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, "Task is disabled")
+    earliest: datetime | None = None
     if task.task_key.startswith("ingest:"):
         source = db.scalar(select(Source).where(Source.source_key == task.task_key[7:]))
         if source is None or not source.is_enabled:
             raise HTTPException(status.HTTP_409_CONFLICT, "Source is not enabled")
-    task.next_run_at = min(task.next_run_at, now)
+        registry = build_default_registry(settings)
+        if source.source_key in registry.keys():
+            descriptor = registry.descriptor(source.source_key)
+            earliest = earliest_start(source, descriptor.min_start_interval_seconds)
+            if earliest is not None and earliest <= now:
+                earliest = None
+    # Never promise a start the provider's minimum interval would refuse.
+    task.next_run_at = earliest or min(task.next_run_at, now)
     task.updated_at = now
     commit(db, settings)
-    return {"task_key": task.task_key, "next_run_at": task.next_run_at}
+    return {
+        "task_key": task.task_key,
+        "next_run_at": task.next_run_at,
+        "earliest_start_at": earliest,  # null when it may start now
+    }

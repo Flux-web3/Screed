@@ -31,6 +31,27 @@ class SourceBusy(Exception):
     """Another run for this source is already in progress."""
 
 
+class SourceTooSoon(Exception):
+    """The source may not start another import before ``earliest_start_at``."""
+
+    def __init__(self, source_key: str, earliest_start_at: datetime) -> None:
+        super().__init__(
+            f"source {source_key!r} may not start another import before "
+            f"{earliest_start_at.isoformat(timespec='seconds')}"
+        )
+        self.earliest_start_at = earliest_start_at
+
+
+def earliest_start(source: Source, min_start_interval_seconds: int) -> datetime | None:
+    """When the source may next start an import; ``None`` when nothing limits it.
+
+    Counts from the last start, whatever its outcome: a failed or crashed import
+    reached the provider too."""
+    if min_start_interval_seconds <= 0 or source.last_run_started_at is None:
+        return None
+    return source.last_run_started_at + timedelta(seconds=min_start_interval_seconds)
+
+
 def truncate(text: str | None, limit: int = MAX_SUMMARY_LENGTH) -> str | None:
     if text is None:
         return None
@@ -59,8 +80,24 @@ def recover_stale_runs(
     return result.rowcount or 0
 
 
-def start_run(session: Session, source: Source, now: datetime, trigger: str) -> UUID:
-    """Insert a running run inside a savepoint; raise :class:`SourceBusy` on conflict."""
+def start_run(
+    session: Session,
+    source: Source,
+    now: datetime,
+    trigger: str,
+    *,
+    min_start_interval_seconds: int,
+) -> UUID:
+    """Insert a running run inside a savepoint; raise :class:`SourceBusy` on conflict.
+
+    Every import starts here, so this is where the provider's minimum time
+    between starts is enforced (:class:`SourceTooSoon`). The caller holds the
+    ``sources`` row lock (``registry.sync_source``) and reads ``now`` after taking
+    it, so of several simultaneous starts only the first passes.
+    """
+    earliest = earliest_start(source, min_start_interval_seconds)
+    if earliest is not None and now < earliest:
+        raise SourceTooSoon(source.source_key, earliest)
     try:
         with session.begin_nested():
             run_id = session.execute(

@@ -59,6 +59,9 @@ from screed_api.ingestion.contracts import (
 API_HOST = "jobicy.com"
 API_URL = f"https://{API_HOST}/api/jobs"
 PAGE_SIZE = 100
+#: Jobicy: "Start a new automated pass no more than once per hour". The extra
+#: minute covers the time between recording a start and sending its first request.
+MIN_START_INTERVAL_SECONDS = 61 * 60
 _PERIODS = {"year": "year", "yearly": "year", "annual": "year", "month": "month",
             "monthly": "month", "week": "week", "weekly": "week", "day": "day",
             "daily": "day", "hour": "hour", "hourly": "hour"}  # fmt: skip
@@ -100,6 +103,7 @@ def descriptor_for(geo: str | None) -> ConnectorDescriptor:
         urls_identify_jobs=True,
         full_snapshot=False,
         min_run_interval_seconds=2 * 3600,
+        min_start_interval_seconds=MIN_START_INTERVAL_SECONDS,
     )
 
 

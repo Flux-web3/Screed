@@ -51,6 +51,7 @@ from screed_api.ingestion.resilience import (
     call_with_retry,
 )
 from screed_api.ingestion.runs import (
+    SourceTooSoon,
     finish_run,
     record_failed_attempts,
     record_page,
@@ -156,29 +157,34 @@ class IngestionPipeline:
     # -- main entry point --------------------------------------------------
     def run(self, connector: SourceConnector, *, trigger: str = "manual") -> RunReport:
         descriptor = connector.descriptor
-        started = self.now()
-        not_runnable: SourceNotRunnable | None = None
+        refused: SourceNotRunnable | SourceTooSoon | None = None
         with self.session_factory() as session, session.begin():
             # Registration is committed even when the source may not run, so
             # operators can see every connector and its authorization state.
             source = sync_source(session, descriptor)
+            started = self.now()  # after the row lock, which another start may have held
             try:
                 ensure_runnable(source, descriptor, self.settings)
-            except SourceNotRunnable as error:
-                not_runnable = error
-            else:
                 recovered = recover_stale_runs(
                     session,
                     source.id,
                     started,
                     timedelta(seconds=self.settings.ingestion_stale_run_after_seconds),
                 )
-                run_id = start_run(session, source, started, trigger)
+                run_id = start_run(
+                    session,
+                    source,
+                    started,
+                    trigger,
+                    min_start_interval_seconds=descriptor.min_start_interval_seconds,
+                )
                 source_id = source.id
                 sync_state = dict(source.sync_state or {})
                 rate_limit = min(source.rate_limit_per_minute, descriptor.rate_limit_per_minute)
-        if not_runnable is not None:
-            raise not_runnable
+            except (SourceNotRunnable, SourceTooSoon) as error:
+                refused = error
+        if refused is not None:
+            raise refused
 
         report = RunReport(descriptor.source_key, run_id, "running", recovered_stale_runs=recovered)
         context = SourceContext(

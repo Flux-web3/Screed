@@ -186,13 +186,14 @@ class Worker:
         handler = HANDLERS.get(task.task_type)
         details: dict[str, Any] = {}
         error: str | None = None
+        retry_at: datetime | None = None
         try:
             if handler is None:
                 raise TaskFailed(f"unknown task type {task.task_type!r}")
             details = handler(self.context, task.params) or {}
             status = "succeeded"
         except TaskSkipped as skipped:
-            status, error = "skipped", str(skipped)
+            status, error, retry_at = "skipped", str(skipped), skipped.retry_at
         except TaskFailed as failed:
             status, error, details = "failed", str(failed), failed.details
         except Exception as unexpected:  # noqa: BLE001 - a task must not kill the worker
@@ -213,6 +214,7 @@ class Worker:
                 retry_base_seconds=self.settings.worker_retry_base_seconds,
                 retry_cap_seconds=self.settings.worker_retry_max_seconds,
                 rng=self.rng,
+                retry_at=retry_at,
             )
             record_heartbeat(
                 session,

@@ -73,7 +73,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 5 | Redistribution and display | Not addressed for third parties. Treat as requiring the employer's permission. |
 | 6 | Attribution | Not specified. SCREED shows the employer and links to the employer's posting. |
 | 7 | Application links | `absolute_url` is the employer's hosted posting; SCREED sends applicants there and never submits applications. |
-| 8 | Rate limits and pagination | "Requests may be rate limited"; no numbers published. The list endpoint returns the whole board (no pagination). The connector is limited to 30 requests/min and honours `Retry-After`. |
+| 8 | Rate limits and pagination | "Requests may be rate limited"; no numbers published. The list endpoint returns the whole board (no pagination). The connector is limited to 30 requests/min and waits for `Retry-After` up to 30 seconds. |
 | 9 | Geography | Whatever the configured employers post; no platform-level coverage. |
 | 10 | Fields | `id`, `title`, `absolute_url`, `location.name`, `updated_at`, `content` (HTML-escaped HTML), `departments`, `offices`, `metadata`, `requisition_id`, `internal_job_id`, `first_published`, `language`. Pay ranges (`pay_input_ranges`) and `company_name` appear only on the single-job endpoint and are not fetched. |
 | 11 | Retention, deletion, updates | Not specified. The board list is the employer's full current set, so the connector is `full_snapshot=True`: listings absent from a **successful** complete run are marked missing; failed or partial runs never mark anything. |
@@ -90,7 +90,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 5 | Redistribution and display | Not addressed for third parties; treat as requiring employer permission. |
 | 6 | Attribution | Not specified. |
 | 7 | Application links | `hostedUrl` (posting page) is the original URL; `applyUrl` is kept in metadata. Applicants are sent to the employer. |
-| 8 | Rate limits and pagination | `skip`/`limit` pagination; no read rate limits documented. Connector: 100 per page, bounded by `INGESTION_MAX_PAGES_PER_RUN`, 30 requests/min, `Retry-After` honoured. |
+| 8 | Rate limits and pagination | `skip`/`limit` pagination; no read rate limits documented. Connector: 100 per page, bounded by `INGESTION_MAX_PAGES_PER_RUN`, 30 requests/min, waits for `Retry-After` up to 30 seconds. |
 | 9 | Geography | Per employer. `country` (ISO code) is used when present. |
 | 10 | Fields | `id`, `text`, `categories` (location, commitment, team, department, allLocations), `country`, `workplaceType`, `salaryRange`, `hostedUrl`, `applyUrl`, `descriptionPlain`, `lists`, `additionalPlain`. `createdAt` is undocumented, so it is kept in metadata and **not** used as the publication date. |
 | 11 | Retention, deletion, updates | Not specified. The site list is complete, so `full_snapshot=True`, with the same partial-run protection as Greenhouse. |
@@ -124,7 +124,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 5 | Redistribution and display | Permitted with credit. |
 | 6 | Attribution | Credit Jobicy as the source. SCREED shows "Jobicy" linked to https://jobicy.com on every job card, the job page, the notification history and in Telegram messages (`source_credit`). |
 | 7 | Application links | "keep apply links from the free API pointing to the original job pages on Jobicy" — the connector uses the Jobicy `url` and never the employer's direct link. |
-| 8 | Rate limits and pagination | "Start a new automated pass no more than once per hour"; 30 requests/s per IP; cursor pagination (`hasMore`/`nextCursor`, valid 24 h). Connector: minimum run interval 2 h, `Retry-After` honoured. |
+| 8 | Rate limits and pagination | "Start a new automated pass no more than once per hour"; 30 requests/s per IP; cursor pagination (`hasMore`/`nextCursor`, valid 24 h). SCREED schedules a pass every 2 h and refuses any import start within 61 minutes of the last one, whatever starts it: schedule, retry, command line or operator (D-093). Inside one pass, a failed request is tried up to 4 times. `Retry-After` is waited for only up to 30 seconds (`INGESTION_RETRY_MAX_DELAY_SECONDS`): a longer wait is **not** honoured inside the pass, but the next pass still keeps the 61 minutes. |
 | 9 | Geography | Remote jobs only, with a `geo` region filter (e.g. `emea`, `anywhere`). `country_code` is set only when `jobGeo` names exactly one country; every name feeds remote eligibility (D-069). Measured on one full pass, 2026-12-22: 1,590 jobs in 7 days; 826 list the USA; 49 (3%) carry a label that can include Nigeria (`Anywhere`, `EMEA`). |
 | 10 | Fields | `id`, `url`, `jobTitle`, `companyName`, `companyLogo`, `jobIndustry`, `jobType`, `jobGeo`, `jobLevel`, `jobExcerpt`, `jobDescription`, `pubDate`, `expiryDate`, `salaryMin`/`salaryMax`/`salaryCurrency`/`salaryPeriod`. |
 | 11 | Retention, deletion, updates | The feed covers a "seven-day publication window and a three-hour publication delay", and "its absence from the feed does not mean it has closed" — so `full_snapshot=False`: absence never marks a job missing or stale while `expiryDate` (stored as `closes_at`) is ahead (D-071). |

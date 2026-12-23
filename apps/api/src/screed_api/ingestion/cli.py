@@ -18,7 +18,7 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import SourceNotRunnable
-from screed_api.ingestion.runs import SourceBusy
+from screed_api.ingestion.runs import SourceBusy, SourceTooSoon
 from screed_api.logging_config import configure_logging
 
 
@@ -54,6 +54,13 @@ def main(argv: list[str] | None = None) -> int:
     except SourceBusy as error:
         print(json.dumps({"error": "source_busy", "message": str(error)}), file=sys.stderr)
         return 3
+    except SourceTooSoon as error:
+        earliest = error.earliest_start_at.isoformat()
+        print(
+            json.dumps({"error": "too_soon", "message": str(error), "earliest_start_at": earliest}),
+            file=sys.stderr,
+        )
+        return 4
     finally:
         dispose_engine()
     print(json.dumps(report.as_dict(), indent=2, sort_keys=True))

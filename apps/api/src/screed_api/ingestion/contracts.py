@@ -140,6 +140,9 @@ class ConnectorDescriptor:
     full_snapshot: bool = False
     #: Shortest interval between scheduled runs the provider's guidance allows.
     min_run_interval_seconds: int = 0
+    #: Shortest time between two import starts, whatever starts them (schedule,
+    #: retry, CLI, operator). ``runs.start_run`` refuses an earlier one. 0: no limit.
+    min_start_interval_seconds: int = 0
     #: Fetch attempts (retries included) one run may make; ``None`` uses
     #: ``INGESTION_MAX_REQUESTS_PER_RUN``. The lower of the two applies.
     max_requests_per_run: int | None = None

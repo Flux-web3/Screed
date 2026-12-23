@@ -373,6 +373,14 @@ Due tasks run most overdue first. After hours without a run everything is overdu
 - **A profile is due for matching when a job changed after it was last matched**, not only after `MATCH_REFRESH_INTERVAL_MINUTES`.
 - This does not make GitHub start runs on time. That is #37.
 
+### D-093 — Jobicy imports start at least 61 minutes apart, whatever starts them
+Owner decision. Jobicy's terms allow one automated pass an hour. Only the two-hour schedule kept to that: a failed import was retried after about a minute, `screed-ingest run` and the operator's "run now" ignored the last import, and a crashed run could be replaced after 31 minutes. Production never broke the limit; its imports have all succeeded.
+- **One check, where every import starts.** `start_run` compares the time with `sources.last_run_started_at` while holding the source's row lock, so simultaneous starts let one through. The start is saved before the first request, so failed and crashed imports count. No migration.
+- **61 minutes, not 60.** The start is recorded just before the first request; the extra minute keeps the requests themselves an hour apart.
+- **Failed imports** are retried no sooner than 61 minutes after they end. A due import that is refused runs at the first permitted time and keeps its failure streak. The two-hour schedule is unchanged.
+- **"Run now"** queues the import for the first permitted time and returns it as `earliest_start_at`.
+- **Only Jobicy** sets `min_start_interval_seconds`. The limit is per source: approving a regional Jobicy feed would need one shared by all of them. It is also per database, so a second environment importing from Jobicy would keep its own count.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account
