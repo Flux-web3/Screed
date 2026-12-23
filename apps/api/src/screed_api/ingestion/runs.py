@@ -14,10 +14,11 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, insert, update
+from sqlalchemy import case, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from screed_api.ingestion.contracts import ConnectorError
 from screed_api.ingestion.persistence import BatchResult, Rejection
 from screed_api.models import JobSource, Source, SourceRun, SourceRunRejection
 
@@ -25,10 +26,92 @@ logger = logging.getLogger("screed.ingestion")
 
 MAX_SUMMARY_LENGTH = 1000
 FAILING_AFTER_CONSECUTIVE_FAILURES = 3
+#: ``sources.sync_state`` key: no request to the provider before this time (UTC, ISO
+#: 8601), because the provider said so. Written only by :func:`settle_answer`.
+NOT_BEFORE = "not_before"
+#: ``sources.sync_state`` key: the run that sent a request whose answer is not recorded
+#: yet. Set before the request, removed with the answer. Left behind by a run that is
+#: over, it means the provider may have asked for a wait nobody saved: no import starts
+#: until an operator settles it (docs/OPERATIONS.md, "Jobicy's answer was not recorded").
+UNANSWERED_RUN = "unanswered_run"
 
 
 class SourceBusy(Exception):
     """Another run for this source is already in progress."""
+
+
+class SourceTooSoon(Exception):
+    """The source may not start another import before ``earliest_start_at``."""
+
+    def __init__(self, source_key: str, earliest_start_at: datetime) -> None:
+        super().__init__(
+            f"source {source_key!r} may not start another import before "
+            f"{earliest_start_at.isoformat(timespec='seconds')}"
+        )
+        self.earliest_start_at = earliest_start_at
+
+
+class SourceAnswerUnknown(Exception):
+    """An import ended before the provider's last answer was recorded."""
+
+    def __init__(self, source_key: str) -> None:
+        super().__init__(
+            f"source {source_key!r}: an import ended before the provider's answer was recorded; "
+            "it may have asked for a wait, so no import starts until an operator settles it "
+            "(docs/OPERATIONS.md)"
+        )
+
+
+def answer_unknown(session: Session, source: Source) -> bool:
+    """Whether a request's answer was lost: marked, and its import no longer running."""
+    if UNANSWERED_RUN not in (source.sync_state or {}):
+        return False
+    running = select(SourceRun.id).where(
+        SourceRun.source_id == source.id, SourceRun.status == "running"
+    )
+    return session.scalar(running.limit(1)) is None
+
+
+def earliest_start(source: Source, min_start_interval_seconds: int) -> datetime | None:
+    """When the source may next start an import; ``None`` when nothing limits it.
+
+    The later of two limits: the minimum interval, counted from the last start
+    whatever its outcome (a failed or crashed import reached the provider too), and
+    the wait the provider last asked for."""
+    limits = []
+    if min_start_interval_seconds > 0 and source.last_run_started_at is not None:
+        limits.append(source.last_run_started_at + timedelta(seconds=min_start_interval_seconds))
+    not_before = (source.sync_state or {}).get(NOT_BEFORE)
+    if not_before is not None:
+        limits.append(datetime.fromisoformat(not_before))
+    return max(limits, default=None)
+
+
+def mark_request(session: Session, source_id: UUID, run_id: UUID) -> None:
+    """Record, before it is sent, that ``run_id`` has a request without an answer."""
+    source = session.scalars(select(Source).where(Source.id == source_id).with_for_update()).one()
+    status = session.scalar(select(SourceRun.status).where(SourceRun.id == run_id))
+    if status != "running":
+        raise ConnectorError(
+            "run_reclaimed", "this run was given up; it sends no more requests", retryable=False
+        )
+    source.sync_state = {**(source.sync_state or {}), UNANSWERED_RUN: str(run_id)}
+
+
+def settle_answer(
+    session: Session, source_id: UUID, run_id: UUID, until: datetime | None = None
+) -> None:
+    """Record the answer to ``run_id``'s last request. ``until``: the provider wants no
+    request before then; a longer wait already saved is kept."""
+    source = session.scalars(select(Source).where(Source.id == source_id).with_for_update()).one()
+    state = dict(source.sync_state or {})
+    if state.get(UNANSWERED_RUN) == str(run_id):
+        del state[UNANSWERED_RUN]
+    saved = state.get(NOT_BEFORE)
+    if until is not None and (saved is None or datetime.fromisoformat(saved) < until):
+        state[NOT_BEFORE] = until.isoformat()
+    source.sync_state = state
+    session.flush()
 
 
 def truncate(text: str | None, limit: int = MAX_SUMMARY_LENGTH) -> str | None:
@@ -59,8 +142,27 @@ def recover_stale_runs(
     return result.rowcount or 0
 
 
-def start_run(session: Session, source: Source, now: datetime, trigger: str) -> UUID:
-    """Insert a running run inside a savepoint; raise :class:`SourceBusy` on conflict."""
+def start_run(
+    session: Session,
+    source: Source,
+    now: datetime,
+    trigger: str,
+    *,
+    min_start_interval_seconds: int,
+) -> UUID:
+    """Insert a running run inside a savepoint; raise :class:`SourceBusy` on conflict.
+
+    Every import starts here, so this is where the provider's minimum time
+    between starts and any wait it asked for are enforced (:class:`SourceTooSoon`). The caller holds the
+    ``sources`` row lock (``registry.sync_source``) and reads ``now`` after taking
+    it, so of several simultaneous starts only the first passes. While an earlier
+    answer is unknown, no start passes at all (:class:`SourceAnswerUnknown`).
+    """
+    if answer_unknown(session, source):
+        raise SourceAnswerUnknown(source.source_key)
+    earliest = earliest_start(source, min_start_interval_seconds)
+    if earliest is not None and now < earliest:
+        raise SourceTooSoon(source.source_key, earliest)
     try:
         with session.begin_nested():
             run_id = session.execute(
@@ -206,7 +308,13 @@ def finish_run(
             "last_error_summary": None,
         }
         if new_sync_state is not None:
-            source_values["sync_state"] = new_sync_state
+            # What was recorded about requests since this run read the state must
+            # survive its success.
+            saved = session.scalar(
+                select(Source.sync_state).where(Source.id == source_id).with_for_update()
+            )
+            kept = {k: v for k, v in (saved or {}).items() if k in (NOT_BEFORE, UNANSWERED_RUN)}
+            source_values["sync_state"] = {**new_sync_state, **kept}
     else:
         failures = Source.consecutive_failures + 1
         source_values = {
