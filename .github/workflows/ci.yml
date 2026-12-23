@@ -171,6 +171,8 @@ jobs:
           src/screed_api/documents src/screed_api/models/documents.py migrations/versions/0014_career_documents.py
           tests/test_documents_unit.py tests/test_documents_postgres.py
           migrations/versions/0015_telegram_login.py src/screed_api/telegram/identity.py tests/test_telegram_identity_postgres.py
+          migrations/versions/0016_remote_eligibility.py src/screed_api/geo.py src/screed_api/catalogue
+          tests/test_remote_eligibility_unit.py tests/test_job_operations_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

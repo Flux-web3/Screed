@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from screed_api import geo
 from screed_api.models import Company, Job, JobSource, Source
 from screed_api.notifications.render import JobCard
 
@@ -55,6 +56,9 @@ def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]
             city=job.city,
             country_code=job.country_code,
             work_mode=job.work_mode,
+            eligibility=geo.summary(
+                job.work_mode, job.remote_scope, job.eligible_countries, job.eligible_regions
+            ),
             employment_type=job.employment_type,
             salary_min=job.salary_min,
             salary_max=job.salary_max,

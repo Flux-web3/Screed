@@ -44,7 +44,7 @@ a second free workspace needs a card, and Koyeb no longer offers a free plan.
 | PostgreSQL | Neon free project `screed-production` (Frankfurt, PG 16), branch `production` | owner account (created) | Pooled `screed_app` URL for the API and worker, direct `screed_owner` URL for migrations and backups. |
 | API host | Vercel Hobby project **`screed-api`**, Root Directory `apps/api` (`apps/api/vercel.json`, `index.py`) | 🔒 owner account | One Python function in `fra1`. Starts per request (about 1–3 s when cold); there is no always-on process. Git never deploys it. |
 | Website and Mini App host | Vercel Hobby project **`screed`**, Root Directory `apps/web` (`apps/web/vercel.json`) | 🔒 owner account | Next.js in `fra1`. Pull requests get previews; `main` never deploys by itself. `/healthz` never calls the API. |
-| Background worker | GitHub Actions `worker.yml` (free, every 15 min, off until `SCREED_WORKER_ENABLED=true`) | 🔒 owner enables | Unchanged by the hosting move. |
+| Background worker | GitHub Actions `worker.yml` (free, scheduled twice an hour, often started later by GitHub, off until `SCREED_WORKER_ENABLED=true`) | 🔒 owner enables | Unchanged by the hosting move. |
 | Domain and HTTPS | `*.vercel.app` names work; a custom domain is optional | 🔒 owner decision | Vercel provides certificates. **Deployment Protection must be off for production** on both projects, or visitors and Telegram get a Vercel login page. |
 | Telegram bot | Created by the owner | owner | Webhook `https://<api>/v1/telegram/webhook`, registered only with approval. |
 | Email provider | None (`EMAIL_BACKEND=none`) | 🔒 owner decision | Unchanged. |

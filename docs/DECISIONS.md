@@ -303,6 +303,26 @@ The bot and the Mini App create or find the account from the verified Telegram u
 ### D-068 — Jobicy is the first approved live source
 Accepted by the owner's merge of this change. Jobicy's published terms allow commercial use, storage and redistribution without a separate agreement, on condition of a linked credit and apply links to Jobicy's own job pages. The credit is therefore shown wherever a job is listed (web, Mini App, Telegram), driven by the source's policy. Approval does not enable it: an operator still switches the source on. Greenhouse, Lever and Adzuna stay unapproved.
 
+### D-069 — Who may apply to a remote job is a fact, not a guess
+A remote job's eligibility is stored as a scope: `worldwide`, `countries`, `regions` or `unspecified`, with the countries and regions the source names (migration 0016, `screed_api.geo`). A label with any part SCREED does not recognise is `unspecified`: a partial reading could wrongly exclude someone. All 150 labels in a full Jobicy pass (1,590 jobs, 2026-12-22) are recognised. Regions are read broadly (Europe is the continent), so a borderline country is shown the job.
+
+Matching (`match-2026.12.2`): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
+
+### D-070 — Closed jobs nobody touched can be removed; off by default
+A job is removable only when it has been closed and unseen for `JOB_RETENTION_DAYS` (30) **and** nothing refers to it: no save (even if later unsaved), application, notification, report, preparation plan, document, decided duplicate review or other job. Any foreign key to `jobs` added later protects the job automatically. Its own listings, match scores and undecided duplicate suggestions go with it. The rule is checked again inside the DELETE, under a row lock, so a save made at that moment wins. Until the owner sets `SCREED_JOB_RETENTION_ENABLED=true`, the daily prune only counts what it would remove (`job_retention` in the task run).
+
+### D-071 — A job that left a seven-day feed is not stale
+Jobicy's feed shows only the last seven days, and absence "does not mean it has closed". While a source with `feed_window_days` states a closing date still ahead, its job stays open, for at most 35 days after it was last seen (Jobicy listings run 30–31 days). Jobs without a closing date, and all other sources, age as before.
+
+### D-072 — Storage and compute on Neon Free
+Admin health reports a forecast from measured figures (`storage.forecast`) and turns degraded (`database_capacity_low`) when storage would run out. Measured on the real feed: 22.5 KB per job, 227 jobs a day, 31 days open. Neon Free allows 1 GB per project: without retention that lasts about 200 days; with it, the catalogue levels off near 13,900 jobs and 325 MB. This covers jobs, listings and indexes for one source; stored matches grow with users, which the live forecast includes. The scheduled worker runs twice an hour instead of four times: each run keeps the database awake for its own length plus five idle minutes, and Neon Free allows 100 compute hours a month (400 hours at 0.25 CU).
+
+### D-073 — The worker does not need the webhook secret; alerts have their own switch
+Only the API receives Telegram webhooks, so only the API and the Telegram operator tool require `TELEGRAM_WEBHOOK_SECRET`. The worker sends messages and needs just the bot token, which the workflow passes on only when the repository variable `SCREED_ALERTS_ENABLED` is `true`. Storing the token does not start alerts.
+
+### D-074 — No daily cap; alerts are consolidated
+Owner decision, replacing the cap in D-029. There is no limit on how many jobs a user may hear about. Everything due for a user goes out together, best match first, in one message; it continues in a second message only when Telegram's length limit is reached (at most 20 jobs each), so no job is cut off. A single "as soon as a match appears" alert keeps its full card and buttons. The column `user_notification_settings.max_per_day` is unused and kept so older code still runs; the API ignores the old field.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

@@ -197,9 +197,9 @@ Nothing below has been run against a real bot: no token has been provided, no we
 
 Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 minutes, single use). Unlinking: `DELETE /v1/me/telegram` or `/unlink` in the bot.
 
-Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, daily cap, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
+Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
 
-Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_MAX_PER_DAY=10`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
+Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
 Operator endpoints:
 
@@ -274,7 +274,8 @@ Batch 10 adds:
   - `unapproved_source_ran`: a live source not approved now has a run in the last 24 h;
   - `fixture_source_ran_in_production`: a fixture run in the last 24 h, with `ENVIRONMENT=production`.
 - **Growth and error detection** (degraded):
-  - `database_size_high`: the database is larger than `OPS_DATABASE_SIZE_WARN_MB` (default 400; Neon Free storage is limited);
+  - `database_size_high`: the database is larger than `OPS_DATABASE_SIZE_WARN_MB` (default 750; Neon Free allows 1 GB per project);
+  - `database_capacity_low`: at the measured growth, storage would run out (within 21 days without job retention, or ever with it). See `storage.forecast` (D-072);
   - `api_server_errors`: at least `OPS_API_ERROR_THRESHOLD` (default 10) 5xx responses in the last 15 minutes in the API process that answered. This is per process and resets on restart. Counts are in the response's `api` block.
 - **The deployed commit** in `/health/live` and the website's `/healthz`.
 - **`python -m screed_api.release monitor`** and the hourly **Production monitor** workflow. Setup: `PRODUCTION_LAUNCH.md` section 11. The output carries only status and reason codes.
@@ -296,7 +297,7 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
-| `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 45). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
+| `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late under load). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
 | `ingestion_stale`                                                                   | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task.                                                                                           |
 | `api_server_errors`                                                                 | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9).                                                                                                                                                       |
 
@@ -306,7 +307,7 @@ All three workflows run only for `main`, only after the owner opts in with a rep
 
 | Workflow                                | Opt-in variable          | Environment          | Schedule        | What it does                                                                                                                            |
 | --------------------------------------- | ------------------------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | every 15 min    | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
+| Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | twice an hour   | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
 | Backup and restore drill (`backup.yml`) | `SCREED_BACKUP_ENABLED`  | `production-backup`  | daily 03:41 UTC | Dump (direct URL), integrity check, restore into a new Neon branch, verify, delete the branch, `age`-encrypt, upload, enforce retention |
 | Production monitor (`monitor.yml`)      | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly          | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`                                                    |
 

@@ -16,6 +16,7 @@ import httpx
 import pytest
 from support import FakeClock
 
+from screed_api import geo
 from screed_api.config import Settings
 from screed_api.notifications import facts, schedule
 from screed_api.notifications.render import (
@@ -23,6 +24,7 @@ from screed_api.notifications.render import (
     AlertItem,
     JobCard,
     chunk,
+    digest_parts,
     explanation_text,
     job_keyboard,
     render_alert,
@@ -58,7 +60,6 @@ def eff(**overrides: object) -> schedule.EffectiveSettings:
         "paused_until": None,
         "frequency": "immediate",
         "min_score": 75,
-        "max_per_day": 10,
         "quiet_start": None,
         "quiet_end": None,
         "timezone": "UTC",
@@ -101,11 +102,10 @@ def test_invalid_notification_settings_are_rejected(overrides: dict[str, object]
 def test_effective_settings_fall_back_to_configured_defaults() -> None:
     s = settings(notify_default_min_score=60, notify_default_timezone="Africa/Lagos")
     e = schedule.effective(None, s)
-    assert (e.enabled, e.frequency, e.min_score, e.max_per_day, e.timezone) == (
+    assert (e.enabled, e.frequency, e.min_score, e.timezone) == (
         False,
         "immediate",
         60,
-        10,
         "Africa/Lagos",
     )
     row = SimpleNamespace(
@@ -113,17 +113,15 @@ def test_effective_settings_fall_back_to_configured_defaults() -> None:
         paused_until=None,
         frequency="daily",
         min_score=None,
-        max_per_day=3,
         quiet_hours_start="22:00",
         quiet_hours_end="07:00",
         timezone=None,
     )
     e = schedule.effective(row, s)
-    assert (e.enabled, e.frequency, e.min_score, e.max_per_day, e.timezone) == (
+    assert (e.enabled, e.frequency, e.min_score, e.timezone) == (
         True,
         "daily",
         60,
-        3,
         "Africa/Lagos",
     )
     assert (e.quiet_start, e.quiet_end) == (time(22), time(7))
@@ -577,3 +575,58 @@ def test_update_alert_and_digest_show_what_changed() -> None:
         frequency="daily",
     )
     assert "2 job alerts" in digest.text and "✏️ updated: location" in digest.text
+
+
+def test_consolidated_messages_never_cut_a_job_off() -> None:
+    web = "https://screed.example"
+    items = [
+        AlertItem(
+            card(
+                title=f"Job {i} " + "é&" * 60,
+                company="C" * 80,
+                apply_url="https://jobicy.com/jobs/" + "x" * 150,
+                source_credit="Jobicy",
+                source_credit_url="https://jobicy.com",
+            ),
+            80,
+            "strong",
+        )
+        for i in range(55)
+    ]
+    sizes = digest_parts(items, web_url=web)
+    assert sum(sizes) == 55 and len(sizes) > 3 and max(sizes) <= MAX_DIGEST_ITEMS
+    start = 0
+    for size in sizes:
+        message = render_digest(items[start : start + size], frequency="immediate", web_url=web)
+        start += size
+        assert len(message.text) <= MAX_MESSAGE_LENGTH and "…" not in message.text
+        assert message.text.count("https://jobicy.com/jobs/") == size
+        assert message.text.count("via <a") == size  # every job keeps its credit
+    short = [AlertItem(card(), 80, "strong")] * (MAX_DIGEST_ITEMS + 1)
+    assert digest_parts(short, web_url=None) == [MAX_DIGEST_ITEMS, 1]
+    assert digest_parts([], web_url=None) == []
+
+
+def test_why_this_match_credits_the_source_and_shows_notes() -> None:
+    job = card(source_credit="Jobicy", source_credit_url="https://jobicy.com")
+    text = explanation_text(
+        job, {"score": 74, "category": "partial", "notes": ["Only for candidates in <USA>"]}
+    )
+    assert 'via <a href="https://jobicy.com">Jobicy</a>' in text
+    assert "ℹ️ Only for candidates in &lt;USA&gt;" in text
+    assert "via" not in explanation_text(card(), {"score": 1})
+
+
+def test_consolidated_alert_says_where_a_job_is_and_who_can_apply() -> None:
+    def text(**job: object) -> str:
+        values = {"city": None, "country_code": None, "location_text": "EMEA", **job}
+        item = AlertItem(card(**values), 80, "strong")
+        return render_digest([item, item], frequency="immediate").text
+
+    # The stated eligibility already names the place.
+    stated = text(eligibility="Only for candidates in EMEA")
+    assert "Only for candidates in EMEA" in stated and "EMEA · Only" not in stated
+    # Nothing else names it when eligibility is unclear or was never assessed.
+    unclear = text(eligibility=geo.UNSPECIFIED_SUMMARY)
+    assert f"EMEA · {geo.UNSPECIFIED_SUMMARY}" in unclear
+    assert "EMEA" in text(eligibility=None)

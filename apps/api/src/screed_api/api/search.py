@@ -23,6 +23,7 @@ from uuid import UUID
 from sqlalchemy import Select, and_, cast, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
+from screed_api.catalogue.eligibility import open_to
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.models import Company, Job
 
@@ -100,6 +101,9 @@ LIST_COLUMNS = (
     Job.country_code,
     Job.city,
     Job.work_mode,
+    Job.remote_scope,
+    Job.eligible_countries,
+    Job.eligible_regions,
     Job.employment_type,
     Job.seniority,
     Job.job_function,
@@ -127,7 +131,8 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     if not params.include_synthetic:
         conditions.append(Job.is_synthetic.is_(False))
     if params.countries:
-        conditions.append(Job.country_code.in_(params.countries))
+        # In the country, or remote and stated to be open to candidates there.
+        conditions.append(or_(Job.country_code.in_(params.countries), open_to(params.countries)))
     if params.location:
         pattern = _like_pattern(params.location)
         conditions.append(

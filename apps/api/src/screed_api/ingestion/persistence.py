@@ -91,7 +91,13 @@ _CONTENT_FIELDS = (
 
 # Fields added after Batch 1 are fingerprinted only when present, so existing
 # listings do not all register as "changed" after an upgrade.
-_OPTIONAL_CONTENT_FIELDS = ("closes_at", "skills")
+_OPTIONAL_CONTENT_FIELDS = (
+    "closes_at",
+    "skills",
+    "remote_scope",
+    "eligible_countries",
+    "eligible_regions",
+)
 
 
 def candidate_fingerprint(candidate: JobCandidate) -> str:
@@ -132,6 +138,9 @@ def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, 
         "location_text": candidate.location_text,
         "country_code": candidate.country_code,
         "city": candidate.city,
+        "remote_scope": candidate.remote_scope,
+        "eligible_countries": list(candidate.eligible_countries),
+        "eligible_regions": list(candidate.eligible_regions),
         "salary_min": candidate.salary_min,
         "salary_max": candidate.salary_max,
         "salary_currency": candidate.salary_currency,

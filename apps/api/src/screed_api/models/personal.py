@@ -88,7 +88,7 @@ class PreferenceProfile(Base):
 
 class SavedJob(Base):
     """A user's bookmark. Unsaving keeps the row (``unsaved_at``) as history;
-    saving again reactivates it. Jobs are never deleted by the catalogue, so a
+    saving again reactivates it. A job someone saved is never deleted, so a
     closed job stays visible in the list with its status."""
 
     __tablename__ = "saved_jobs"

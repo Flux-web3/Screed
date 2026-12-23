@@ -30,6 +30,12 @@ gave nothing to judge relevance by, or when unknown data carries at least
 a strong match: without a function or skills signal the score is capped at
 ``title_only_cap``; with no title, function or skill overlap at all (where
 the user stated any) the score is capped at ``no_relevance_cap`` (weak).
+
+Remote eligibility (``screed_api.geo``): a remote job the source limits to
+countries or regions outside the user's countries is ``ineligible``. If the user
+would relocate, or the source only gives the job's own country, it stays listed
+with a reason but is capped at ``location_conflict_cap``. When the source does
+not say, the location is *unknown*: no points and reported as missing.
 """
 
 from __future__ import annotations
@@ -42,12 +48,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from screed_api import geo
 from screed_api.intelligence import taxonomy
 from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.1"
+MODEL_BASE_VERSION = "match-2026.12.2"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -71,6 +78,9 @@ class ScoringConfig:
     partial_threshold: int = 50
     title_only_cap: int = 74
     no_relevance_cap: int = 49
+    #: A remote job whose country evidence is against the user, but does not rule
+    #: them out, is never a strong match.
+    location_conflict_cap: int = 74
     insufficient_unknown_share: float = 0.4
     alternative_title_factor: float = 0.8
     required_skill_weight: float = 2.0
@@ -110,6 +120,9 @@ class JobFacts:
     country_code: str | None = None
     city: str | None = None
     location_text: str | None = None
+    remote_scope: str | None = None
+    eligible_countries: tuple[str, ...] = ()
+    eligible_regions: tuple[str, ...] = ()
     salary_currency: str | None = None
     salary_annual_min: Decimal | None = None
     salary_annual_max: Decimal | None = None
@@ -475,6 +488,8 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
     in_country = country is not None and country in c.countries
 
     if job.work_mode == "remote":
+        if c.countries and job.remote_scope in (geo.WORLDWIDE, geo.COUNTRIES, geo.REGIONS):
+            return _remote_eligibility(job, c, w, label, hard)
         if c.countries and country is None:
             return Dimension(
                 "location",
@@ -492,6 +507,7 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
                 "partial",
                 0.5,
                 f"Remote role based in {country}; check whether you are eligible",
+                {"conflict": True},
             )
         return Dimension(
             "location", label, w, "matched", 1.0, "Remote role; location preference satisfied"
@@ -561,6 +577,52 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
             "Not in your preferred cities; would require relocation",
         )
     return Dimension("location", label, w, "unmatched", 0.0, "Not in your preferred cities")
+
+
+def _remote_eligibility(
+    job: JobFacts, c: Criteria, w: int, label: str, hard: list[HardFailure]
+) -> Dimension:
+    if job.remote_scope == geo.WORLDWIDE:
+        return Dimension(
+            "location", label, w, "matched", 1.0, "Remote role open to candidates worldwide"
+        )
+    named = [code for code in c.countries if code in job.eligible_countries]
+    if named:
+        return Dimension(
+            "location",
+            label,
+            w,
+            "matched",
+            1.0,
+            f"Remote role open to candidates in {geo.places(named, ())}",
+        )
+    for region in job.eligible_regions:
+        members = geo.REGION_COUNTRIES.get(region, ("", frozenset()))[1]
+        inside = [code for code in c.countries if code in members]
+        if inside:
+            return Dimension(
+                "location",
+                label,
+                w,
+                "matched",
+                1.0,
+                f"Remote role open to {geo.places((), [region])}, "
+                f"which includes {geo.places(inside, ())}",
+            )
+    where = geo.places(job.eligible_countries, job.eligible_regions)
+    if c.willing_to_relocate:
+        return Dimension(
+            "location",
+            label,
+            w,
+            "partial",
+            0.5,
+            f"Remote, but only for candidates in {where}; you would need to relocate",
+            {"conflict": True},
+        )
+    message = f"Remote, but only for candidates in {where}, not your countries"
+    hard.append(HardFailure("remote_eligibility", message))
+    return Dimension("location", label, w, "unmatched", 0.0, message)
 
 
 def _salary(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFailure]) -> Dimension:
@@ -707,6 +769,17 @@ def evaluate(
         if score > config.no_relevance_cap:
             score = config.no_relevance_cap
             notes.append("Neither the title, function nor skills match your preferences")
+
+    if by_key["location"].details.get("conflict") and score > config.location_conflict_cap:
+        score = config.location_conflict_cap
+        notes.append(
+            "Not rated a strong match because you may not be able to work from your country"
+        )
+    if not criteria.countries and geo.is_restricted(job):
+        where = geo.places(job.eligible_countries, job.eligible_regions)
+        notes.append(
+            f"Only for candidates in {where}; add your country to your preferences to filter by it"
+        )
 
     preference_dims = [d for d in applicable if d.key not in CONTEXT_DIMENSIONS]
     preference_weight = sum(d.weight for d in preference_dims)

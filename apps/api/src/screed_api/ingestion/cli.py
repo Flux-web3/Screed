@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     configure_logging(settings)
-    require_safe_production(settings)
+    require_safe_production(settings, serves_webhook=False)
     registry = build_default_registry()
 
     if args.command == "list":

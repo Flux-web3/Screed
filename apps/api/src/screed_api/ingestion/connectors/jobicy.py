@@ -11,10 +11,12 @@ The feed covers only listings published in the last seven days (after a
 three-hour delay) and Jobicy states that "its absence from the feed does not
 mean it has closed", so this is not a full snapshot: absence never closes a
 listing. ``expiryDate`` (the end of the Jobicy listing that SCREED links to)
-becomes the closing date.
+becomes the closing date, and the job stays open until then even after it has
+left the seven-day feed.
 
 Every listing in the feed is a remote job: Jobicy is a remote-jobs board and
-``jobGeo`` names where remote candidates may be based (kept as location text).
+``jobGeo`` names where remote candidates may be based: kept as location text and
+read into a structured eligibility scope (``screed_api.geo``).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.connectors.common import (
@@ -60,25 +63,6 @@ _PERIODS = {"year": "year", "yearly": "year", "annual": "year", "month": "month"
             "monthly": "month", "week": "week", "weekly": "week", "day": "day",
             "daily": "day", "hour": "hour", "hourly": "hour"}  # fmt: skip
 
-#: ``jobGeo`` labels that name exactly one country, as Jobicy writes them. Region
-#: labels (Europe, EMEA, LATAM, APAC, Anywhere) and lists of several countries
-#: are deliberately absent: they stay in ``location_text`` with no country code.
-_COUNTRIES = {
-    "argentina": "AR", "australia": "AU", "austria": "AT", "belgium": "BE",
-    "brazil": "BR", "bulgaria": "BG", "canada": "CA", "china": "CN",
-    "costa rica": "CR", "croatia": "HR", "cyprus": "CY", "czechia": "CZ",
-    "denmark": "DK", "estonia": "EE", "finland": "FI", "france": "FR",
-    "germany": "DE", "greece": "GR", "hong kong": "HK", "hungary": "HU",
-    "ireland": "IE", "israel": "IL", "italy": "IT", "japan": "JP",
-    "lithuania": "LT", "malaysia": "MY", "mexico": "MX", "netherlands": "NL",
-    "new zealand": "NZ", "nigeria": "NG", "norway": "NO", "philippines": "PH",
-    "poland": "PL", "portugal": "PT", "romania": "RO", "serbia": "RS",
-    "singapore": "SG", "slovakia": "SK", "slovenia": "SI", "south korea": "KR",
-    "spain": "ES", "sweden": "SE", "switzerland": "CH", "thailand": "TH",
-    "türkiye": "TR", "uae": "AE", "uk": "GB", "ukraine": "UA", "usa": "US",
-    "vietnam": "VN",
-}  # fmt: skip
-
 JOBICY_POLICY = SourcePolicy(
     provider="Jobicy Jobs API (free public tier)",
     access_method="Public JSON API, GET /api/jobs?count=100&cursor=..., no key",
@@ -94,11 +78,12 @@ JOBICY_POLICY = SourcePolicy(
     review_reference="docs/SOURCES.md#jobicy-jobs-api",
     structured_data_allowed=False,
     terms_reviewed_on="2026-12-19",
+    feed_window_days=7,
 )
 
 
-def source_key(geo: str | None) -> str:
-    return f"jobicy-{geo}" if geo else "jobicy"
+def source_key(region: str | None) -> str:
+    return f"jobicy-{region}" if region else "jobicy"
 
 
 def descriptor_for(geo: str | None) -> ConnectorDescriptor:
@@ -164,8 +149,14 @@ class JobicyConnector(SourceConnector):
         currency = job.get("salaryCurrency") if (salary_min or salary_max) else None
         period = job.get("salaryPeriod")
         period = _PERIODS.get(period.casefold()) if isinstance(period, str) and currency else None
-        geo = single_line(job.get("jobGeo"), 500)
-        country = _COUNTRIES.get(geo.casefold()) if geo else None
+        place = single_line(job.get("jobGeo"), 500)
+        eligibility = geo.parse_label(place)
+        # A single country is also the job's country; regions and lists are not.
+        country = (
+            eligibility.countries[0]
+            if eligibility.scope == geo.COUNTRIES and len(eligibility.countries) == 1
+            else None
+        )
         fields = {
             "external_id": "id",
             "title": "jobTitle",
@@ -178,8 +169,10 @@ class JobicyConnector(SourceConnector):
             fields["company_name"] = "companyName"
         if job.get("jobDescription"):
             fields["description"] = "jobDescription (HTML converted to text)"
-        if geo:
+        if place:
             fields["location_text"] = "jobGeo (eligible region for remote candidates)"
+        if eligibility.scope != geo.UNSPECIFIED:
+            fields["remote_eligibility"] = "jobGeo (countries and regions it names)"
         if country:
             fields["country_code"] = "jobGeo (only when it names exactly one country)"
         if etype:
@@ -191,9 +184,12 @@ class JobicyConnector(SourceConnector):
             title=single_line(job.get("jobTitle")) or "",
             company_name=single_line(job.get("companyName"), 240),
             description=html_to_text(job.get("jobDescription")),
-            location_text=geo,
+            location_text=place,
             country_code=country,
             work_mode=WorkMode.REMOTE,
+            remote_scope=eligibility.scope,
+            eligible_countries=eligibility.countries,
+            eligible_regions=eligibility.regions,
             employment_type=etype,
             salary_min=salary_min if currency else None,
             salary_max=salary_max if currency else None,
@@ -228,7 +224,7 @@ def jobicy_connectors(
     client = default_client_factory(settings, frozenset({API_HOST}), transport=transport)
     geos: list[str | None] = list(settings.jobicy_geo) or [None]
     result: list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]] = []
-    for geo in geos:
-        descriptor = descriptor_for(geo)
-        result.append((descriptor, lambda d=descriptor, g=geo: JobicyConnector(d, g, client)))
+    for region in geos:
+        descriptor = descriptor_for(region)
+        result.append((descriptor, lambda d=descriptor, g=region: JobicyConnector(d, g, client)))
     return result

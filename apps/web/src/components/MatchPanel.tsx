@@ -10,6 +10,7 @@ type Evaluation = {
   unmatched?: string[];
   missing_information?: string[];
   hard_constraints_failed?: { code: string; message: string }[];
+  notes?: string[];
 };
 
 /** The matching engine's own explanation for the signed-in user's default profile. */
@@ -37,6 +38,7 @@ export function Explanation({ evaluation }: { evaluation: Evaluation }) {
     ["Not matched", evaluation.unmatched],
     ["Unknown (the listing does not say)", evaluation.missing_information],
     ["Requirements not met", evaluation.hard_constraints_failed?.map((f) => f.message)],
+    ["Good to know", evaluation.notes],
   ];
   return (
     <>

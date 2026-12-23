@@ -354,7 +354,6 @@ def _settings_text(ctx: _Ctx) -> str:
         ),
         f"<b>Frequency</b>: {eff.frequency}",
         f"<b>Minimum score</b>: {eff.min_score}",
-        f"<b>Max per day</b>: {eff.max_per_day}",
         f"<b>Quiet hours</b>: {quiet}",
         f"<b>Time zone</b>: {esc(eff.timezone)}",
         f"<b>Active preference profiles</b>: {esc(', '.join(profiles)) if profiles else 'none — create one in SCREED'}",

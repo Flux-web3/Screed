@@ -28,7 +28,7 @@ Sources: [pricing](https://neon.com/pricing), [plans](https://neon.com/docs/intr
 |---|---|---|
 | Price | $0, no card | Fits the zero-cost constraint. |
 | Projects / branches | 100 projects; 10 branches per project | Staging and production can be **separate projects** (strongest isolation) at no cost. |
-| Storage | 1 GB per project (writes fail at the limit) | Ample for an empty or small catalogue; `OPS_DATABASE_SIZE_WARN_MB=400` warns early. |
+| Storage | 1 GB per project (writes fail at the limit) | Ample for an empty or small catalogue; `OPS_DATABASE_SIZE_WARN_MB=750` and the storage forecast warn early. |
 | Compute | 100 CU-hours per project per month; autoscale to 2 CU | ≈400 h at 0.25 CU. Exhaustion **suspends the compute until next month** (connections fail with SQLSTATE 53000). |
 | Scale to zero | After 5 min idle; **cannot be disabled on Free** | First query after idle pays a resume ("a few hundred milliseconds" per Neon; not measured by us). |
 | Egress | 5 GB public transfer per project per month; over it the compute is suspended | Keep dumps and analytics queries modest. |

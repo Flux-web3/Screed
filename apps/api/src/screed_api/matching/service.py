@@ -29,6 +29,8 @@ from sqlalchemy import Select, and_, case, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from screed_api import geo
+from screed_api.catalogue.eligibility import open_to
 from screed_api.config import Settings
 from screed_api.intelligence import description_to_text
 from screed_api.matching.engine import DEFAULT_CONFIG, JobFacts, ScoringConfig, evaluate
@@ -52,6 +54,9 @@ _FACT_COLUMNS = (
     Job.country_code,
     Job.city,
     Job.location_text,
+    Job.remote_scope,
+    Job.eligible_countries,
+    Job.eligible_regions,
     Job.salary_currency,
     Job.salary_annual_min,
     Job.salary_annual_max,
@@ -73,6 +78,9 @@ def facts_from_row(row: Any, description: str | None = None) -> JobFacts:
         country_code=row.country_code,
         city=row.city,
         location_text=row.location_text,
+        remote_scope=row.remote_scope,
+        eligible_countries=tuple(row.eligible_countries or ()),
+        eligible_regions=tuple(row.eligible_regions or ()),
         salary_currency=row.salary_currency,
         salary_annual_min=row.salary_annual_min,
         salary_annual_max=row.salary_annual_max,
@@ -94,6 +102,17 @@ def candidate_query(
     conditions = [Job.listed_at >= now - timedelta(days=settings.match_candidate_window_days)]
     if changed_since is None:
         conditions.append(Job.status.in_(("open", "possibly_stale")))
+        if criteria.countries and not criteria.willing_to_relocate:
+            # Pure pre-filter for a hard constraint, so jobs the user cannot take
+            # never use up the MATCH_MAX_CANDIDATES budget.
+            conditions.append(
+                or_(
+                    Job.work_mode.is_distinct_from("remote"),
+                    Job.remote_scope.is_(None),
+                    Job.remote_scope == geo.UNSPECIFIED,
+                    open_to(criteria.countries),
+                )
+            )
     else:
         # Incremental runs also fetch jobs that just closed, so their stored
         # matches are removed.
