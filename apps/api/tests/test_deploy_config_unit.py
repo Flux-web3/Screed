@@ -225,7 +225,45 @@ def test_deploy_is_manual_gated_and_ordered() -> None:
     assert '"deploy production"' in steps["Confirmation and configuration are present"]["run"]
 
 
-@pytest.mark.parametrize("name", ["deploy.yml", "monitor.yml", "worker.yml", "backup.yml"])
+def test_website_deploy_is_gated_and_cannot_touch_the_api_or_the_database() -> None:
+    full, website = workflow("deploy.yml"), workflow("deploy-website.yml")
+    assert set(website["on"]) == {"workflow_dispatch"}, "deploy must never run on push/schedule"
+    assert website["permissions"] == {"contents": "read", "checks": "read"}
+    # One group, so a full deploy and a website deploy never overlap.
+    assert website["concurrency"] == full["concurrency"]
+    (job,), (full_job,) = website["jobs"].values(), full["jobs"].values()
+    assert job["environment"] == "production"
+    assert job["if"] == full_job["if"] == "github.ref == 'refs/heads/main'"
+    names = [step["name"] for step in job["steps"]]
+    order = [
+        "Confirmation and configuration are present",
+        "Commit is on main and every required CI job passed on it",
+        "Check out the commit",
+        "The running API is healthy and is this commit's API",
+        "Deploy the website and wait until it serves this commit",
+        "Post-deploy verification",
+    ]
+    assert [n for n in names if n in order] == order
+    steps = {step["name"]: step for step in job["steps"]}
+    full_steps = {step["name"]: step for step in full_job["steps"]}
+    # The same gate and the same website deploy as the full release.
+    for name in (order[1], order[4]):
+        assert steps[name] == full_steps[name], name
+    assert not any(step.get("continue-on-error") for step in job["steps"])
+    assert [step["name"] for step in job["steps"] if "if" in step] == ["What to do if this failed"]
+    same_api = steps[order[3]]["run"]
+    assert 'git diff --quiet "$serving" "$COMMIT" -- apps/api' in same_api
+    assert steps["Check out the commit"]["with"]["fetch-depth"] == 0
+    # No database access, no migration and no way to name the API project.
+    text = (WORKFLOWS / "deploy-website.yml").read_text()
+    for forbidden in ("DATABASE", "release migrate", "VERCEL_PROJECT_ID_API"):
+        assert forbidden not in text, forbidden
+    assert text.count("vercel deploy") == 1
+
+
+@pytest.mark.parametrize(
+    "name", ["deploy.yml", "deploy-website.yml", "monitor.yml", "worker.yml", "backup.yml"]
+)
 def test_workflow_inputs_and_secrets_never_reach_a_script_directly(name: str) -> None:
     # Inputs, variables and secrets go through env, so a crafted input cannot
     # inject shell and a secret never appears in a command line.
