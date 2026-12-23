@@ -4,7 +4,8 @@
 Use modular connectors. Each connector owns retrieval from one source and maps the result into SCREED's canonical job format. Everything else — rate limiting, retries, run lifecycle, company resolution, deduplication and persistence — is shared pipeline code in `apps/api/src/screed_api/ingestion/`.
 
 ## Current status (Build 2, 2026-12-22)
-- **`jobicy` is the only approved live source** (`APPROVED_SOURCES` in `ingestion/approvals.py`; merging that change is the owner's approval, D-068). It stays disabled until an operator enables it.
+- **`jobicy` is the only live source in production** (`APPROVED_SOURCES` in `ingestion/approvals.py`; merging that change is the owner's approval, D-068). It was enabled in production on 2026-12-23; the first import stored 1,563 jobs with none rejected.
+- The next stage, prices and the full source matrix are in [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - Four live connectors are **implemented and tested against recorded, sanitized fixtures only** (never against the live APIs in CI): Greenhouse Job Board API, Lever Postings API, Adzuna API, Jobicy Remote Jobs API. Jobicy was also replayed offline from one real pass (1,590 jobs: 0 rejected, 0 duplicates on a second run). The other three are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
@@ -102,7 +103,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 |---|---|---|
 | 1 | Documentation | https://developer.adzuna.com/overview, https://developer.adzuna.com/docs/search, terms https://developer.adzuna.com/docs/terms_of_service. Endpoint: `GET https://api.adzuna.com/v1/api/jobs/{country}/search/{page}`. |
 | 2 | Auth and credential cost | `app_id` + `app_key` query parameters from a developer account; free evaluation keys. |
-| 3 | Commercial use | Commercial evaluation is limited (14 days); "for any use in a product or service that generates revenue or leads, a licence agreement is required". **Not authorized**: requires a licence the owner has not obtained. |
+| 3 | Commercial use | Terms re-read on 2026-12-23: showing listings on a public job site or app, with attribution and Adzuna's links and without charging users, needs no commercial licence. A licence **is** required to show listings behind a login, use full descriptions or publish figures such as vacancy counts. SCREED's matches, alerts and saved jobs are behind a login, so **it stays unauthorized** until those uses are excluded or licensed. |
 | 4 | Storage and normalization | Governed by the licence; on termination all Adzuna data must be removed. |
 | 5 | Redistribution and display | Only as permitted by the terms/licence. Descriptions are snippets (`description_truncated=true` in metadata). |
 | 6 | Attribution | Each displayed advert must carry an "Adzuna" label (minimum 116×23 px) hyperlinked to Adzuna. The job page shows "Adzuna" linked to https://www.adzuna.com; **search and match cards do not yet carry a per-advert label — an activation blocker**. |
@@ -188,7 +189,7 @@ Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RE
 | MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
 
 ## Coverage assessment
-**No coverage is claimed.** No live source has run, so there are no measured volumes, overlap, freshness, salary or employment-type rates.
+Only Jobicy has run. On its first import (2026-12-23) it stored 1,563 jobs from 453 companies; none names Nigeria, and 45 are open to candidates there through wider regions. No coverage is claimed for any other source.
 
 Since Batch 9, measured coverage and per-source readiness are reported by `GET /v1/admin/coverage`, `/v1/admin/coverage/quality` and `/v1/admin/sources/readiness`, and shown in the operator console. The counting rules, readiness states and how to read them are in `docs/SOURCE_COVERAGE.md`. With only fixture data stored, the report says "not yet measurable".
 
@@ -228,7 +229,7 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Greenhouse Job Board API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Lever Postings API | Conditionally suitable / Unclear | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
-| Jobicy API | Terms permit use | Yes (fixtures; real pass replayed offline) | `approved` | No | Operator enables it after deploy |
+| Jobicy API | Terms permit use | Yes (runs in production) | `approved` | **Yes**, since 2026-12-23 | None |
 | Himalayas, Remote OK, jobs.ly, Platsbanken | Terms permit use | Yes (fixtures; real responses replayed offline) | `approved` | No | Released, then enabled by an operator |
 | We Work Remotely | Conditionally suitable | Yes (same) | `pending_review` | No | Confirm the feed may be shown on a job board |
 | Ashby, Recruitee boards | Conditionally suitable | Yes (same) | `pending_review` | No | Employer permission per board |
