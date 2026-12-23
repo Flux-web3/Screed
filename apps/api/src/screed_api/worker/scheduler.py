@@ -17,9 +17,9 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from screed_api.models import ScheduledTask, TaskRun, WorkerHeartbeat
 
@@ -96,9 +96,10 @@ def sync_schedules(session: Session, specs: list[TaskSpec], now: datetime) -> di
 
 
 def claim_next(
-    session: Session, *, worker_id: str, now: datetime, lease: timedelta
+    session: Session, *, worker_id: str, now: datetime, lease: timedelta, only: str | None = None
 ) -> ClaimedTask | None:
-    """Atomically lease the most overdue task, or return ``None``."""
+    """Atomically lease the most overdue task, or return ``None``. With ``only``,
+    lease that task whether it is due or not."""
     row = session.execute(
         text(
             """
@@ -110,7 +111,8 @@ def claim_next(
              WHERE t.id = (
                    SELECT id FROM scheduled_tasks
                     WHERE enabled
-                      AND next_run_at <= :now
+                      AND CASE WHEN CAST(:only AS text) IS NULL THEN next_run_at <= :now
+                               ELSE task_key = :only END
                       AND (lease_expires_at IS NULL OR lease_expires_at < :now)
                     ORDER BY next_run_at, task_key
                     LIMIT 1
@@ -119,7 +121,7 @@ def claim_next(
                    t.consecutive_failures, t.lease_owner
             """
         ),
-        {"worker_id": worker_id, "now": now, "lease_until": now + lease},
+        {"worker_id": worker_id, "now": now, "lease_until": now + lease, "only": only},
     ).one_or_none()
     if row is None:
         return None
@@ -144,6 +146,29 @@ def claim_next(
         .returning(TaskRun.id)
     ).scalar_one()
     return ClaimedTask(task_id, task_key, task_type, dict(params or {}), interval, failures, run_id)
+
+
+def is_outdated(session: Session, task_key: str, inputs: tuple[str, ...]) -> bool:
+    """Whether work ``task_key`` depends on succeeded after it last started, in
+    this or any other worker. A failed task is left to its retry backoff."""
+    source = aliased(ScheduledTask)
+    return bool(
+        session.scalar(
+            select(
+                exists().where(
+                    ScheduledTask.task_key == task_key,
+                    ScheduledTask.enabled.is_(True),
+                    ScheduledTask.last_status.is_distinct_from("failed"),
+                    or_(*(source.task_key.startswith(i, autoescape=True) for i in inputs)),
+                    source.last_status == "succeeded",
+                    or_(
+                        ScheduledTask.last_started_at.is_(None),
+                        source.last_finished_at > ScheduledTask.last_started_at,
+                    ),
+                )
+            )
+        )
+    )
 
 
 def retry_delay(failures: int, interval: int, base: int, cap: int, rng: random.Random) -> float:

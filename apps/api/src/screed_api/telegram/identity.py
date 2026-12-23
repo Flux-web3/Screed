@@ -31,7 +31,7 @@ from screed_api.models import (
     User,
     UserIdentity,
 )
-from screed_api.notifications.service import active_channel, start_alerts, telegram_channel
+from screed_api.notifications.service import active_channel, telegram_channel
 
 LOGIN_CODE_PREFIX = "login_"
 LOGIN_TTL = timedelta(minutes=5)
@@ -105,8 +105,6 @@ def ensure_account(
     identity.last_used_at = now
     if chat_id is not None and user.status == "active":
         _ensure_channel(session, user.id, identity.id, chat_id, username, now)
-        if active_channel(session, user.id) is not None:
-            start_alerts(session, user.id, now)
     return TelegramAccount(user=user, created=created)
 
 

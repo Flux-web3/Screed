@@ -384,6 +384,54 @@ def test_prepare_makes_one_resume_and_one_letter_for_the_application(env: DocEnv
     assert env.client.post(url, headers=bob).status_code == 404
 
 
+def test_motivation_is_optional_and_yoruba_text_survives_in_both_files(env: DocEnv) -> None:
+    ada = env.user("ada@example.com")
+    job = env.job_with_skills()
+    env.profile(ada, job.skills[0])
+    name = "Adébáyọ̀ Ṣólá Ọlátúnjí"
+    env.client.patch(f"{ME}/profile", headers=ada, json={"display_name": name})
+    app = env.create(ada, job_id=str(job.id)).json()
+    made = env.client.post(f"{DOCS}/applications/{app['id']}/prepare", headers=ada).json()
+    letter = env.client.get(f"{DOCS}/{made[1]['id']}", headers=ada).json()
+
+    def files(doc: dict[str, Any]) -> tuple[str, str]:
+        url = f"{DOCS}/{doc['id']}/versions/{doc['current']['id']}/export"
+        pdf = env.client.get(url, headers=ada, params={"format": "pdf"})
+        word = env.client.get(url, headers=ada, params={"format": "docx"})
+        assert pdf.status_code == word.status_code == 200
+        reader = PdfReader(io.BytesIO(pdf.content))
+        assert len(reader.pages) <= 2
+        with zipfile.ZipFile(io.BytesIO(word.content)) as z:
+            xml = z.read("word/document.xml").decode()
+        return " ".join("".join(p.extract_text() for p in reader.pages).split()), xml
+
+    # Not written: flagged in the app, and left out of the files altogether.
+    assert "placeholder" in {c["kind"] for c in letter["claims"]}
+    pdf, word = files(letter)
+    assert "[" not in pdf and "in your own words" not in pdf + word
+    # The PDF's built-in font has no dots below: plain letters, never "?".
+    assert "Adébáyo Sólá Olátúnjí" in pdf and "?" not in pdf
+    assert name in word  # Word keeps every mark
+
+    # Written by the applicant: used exactly, and no longer flagged.
+    body = content_in(letter["current"]["content"])
+    [gap] = [
+        i
+        for s in body["sections"]
+        for e in s["entries"]
+        for i in e["lines"]
+        if i["text"].startswith("[")
+    ]
+    gap["text"] = "I grew up in Ọ̀yọ́ and want to build payments that work there."
+    saved = env.client.post(
+        f"{DOCS}/{letter['id']}/versions", headers=ada, json={"content": body}
+    ).json()
+    assert "placeholder" not in {c["kind"] for c in saved["claims"]}
+    pdf, word = files(saved)
+    assert "I grew up in Oyo and want to build payments that work there." in pdf and "?" not in pdf
+    assert gap["text"] in word
+
+
 def test_no_pdf_is_longer_than_two_pages(env: DocEnv) -> None:
     ada = env.user("ada@example.com")
     env.profile(ada, "Python")

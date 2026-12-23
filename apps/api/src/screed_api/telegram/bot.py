@@ -299,10 +299,7 @@ def _start(
         eff = schedule.effective(service.settings_row(ctx.session, outcome.user_id), ctx.settings)
         lines = ["✅ <b>Your SCREED account is linked.</b>"]
         if eff.enabled:
-            lines.append(
-                f"New jobs that match you {eff.min_score}% or better will arrive here. "
-                "Send /alerts to change or stop them."
-            )
+            lines.append("Job alerts will arrive here. Send /alerts to change or stop them.")
         else:
             lines.append("Job alerts are off. Send /alerts on to receive matching jobs here.")
         lines.append("Send /help for everything this bot can do.")
@@ -315,7 +312,8 @@ def _start(
             "no password needed.\n\n"
             "• Type what you are looking for (for example <i>python remote</i>) to search jobs.\n"
             "• Open the app for your profile, preferences, applications and documents.\n"
-            "• Matching jobs arrive here once you set your preferences.",
+            "• Job alerts are off. Once you have set your preferences, send /alerts to turn "
+            "them on.",
             _menu_markup(ctx.settings),
         )
         return "start_new_account"
@@ -430,7 +428,7 @@ def _on_alerts(ctx: _Ctx, value: str, message_id: Any) -> tuple[str | None, str]
     answer: str
     if value in ("on", "off"):
         _apply(ctx, enabled=value == "on")
-        answer = f"Alerts are {value}"
+        answer = "Alerts are on, for new jobs from now" if value == "on" else "Alerts are off"
     elif name == "min" and choice in {str(n) for n in SCORE_CHOICES}:
         _apply(ctx, min_score=int(choice))
         answer = f"Matches of {choice}% and above"
@@ -472,6 +470,15 @@ def _apply(ctx: _Ctx, **values: Any) -> bool:
     return True
 
 
+def _alerts_scope(ctx: _Ctx) -> str:
+    assert ctx.user is not None
+    eff = schedule.effective(service.settings_row(ctx.session, ctx.user.id), ctx.settings)
+    return (
+        f"New jobs that match you {eff.min_score}% or better will arrive here. "
+        "Jobs found before now stay in the app."
+    )
+
+
 def _cmd_alerts(ctx: _Ctx, argument: str) -> None:
     choice = argument.lower()
     if choice not in ("on", "off"):
@@ -492,7 +499,7 @@ def _cmd_alerts(ctx: _Ctx, argument: str) -> None:
                 if active
                 else "\nYou have no active preference profile yet; create one in SCREED to get matches."
             )
-            ctx.say("🔔 Alerts are on." + note)
+            ctx.say(f"🔔 Alerts are on. {_alerts_scope(ctx)}" + note)
         else:
             ctx.say("🔕 Alerts are off. Queued alerts were cancelled.")
 
