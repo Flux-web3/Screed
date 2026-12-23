@@ -734,6 +734,41 @@ def test_longest_waiting_user_is_served_first_and_never_split(env: NotifyEnv) ->
     assert [(out.user_id, len(out.message.notification_ids)) for out in batch] == [(bob, 6)]
 
 
+def test_claim_batch_size_never_splits_a_users_alerts(env: NotifyEnv) -> None:
+    env.settings = env.settings.model_copy(update={"notify_claim_batch_size": 2})
+    env.subscriber()
+    env.subscriber("bob@example.com", tg=2002)
+    env.generate()
+    result = env.deliver()
+    assert (result.sent, result.messages) == (12, 2)
+    assert all(t.startswith("<b>📬 6 new matches</b>") for t in env.telegram.texts())
+    assert env.deliver().messages == 0  # nothing is sent twice
+
+
+def test_each_part_of_a_split_alert_records_its_own_outcome(env: NotifyEnv) -> None:
+    env.subscriber()
+    with env.factory() as session, session.begin():
+        for job in session.scalars(select(Job)):
+            job.title = (job.title + " " + "é" * 300)[:300]
+            job.location_text = "Somewhere " + "x" * 480
+            job.city = None
+    env.generate()
+    for n in env.notifications():
+        assert n.status == "pending"
+    env.telegram.failures = [tg_error(RETRYABLE, 502, "Bad Gateway")]
+    result = env.deliver()
+    assert result.messages >= 2 and result.sent > 0 and result.retrying > 0
+    rows = env.notifications()
+    assert len(rows) == 6 == result.sent + result.retrying
+    assert all((n.sent_at is not None) == (n.status == "sent") for n in rows)
+    delivered = env.telegram.texts()
+    env.clock.advance(hours=1)
+    assert env.deliver().sent == result.retrying
+    assert env.statuses() == {"sent": 6}
+    everything = "".join(delivered + env.telegram.texts()[len(delivered) :])
+    assert everything.count(">Apply</a>") + everything.count("🆕") == 6  # each job exactly once
+
+
 def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:
     env.subscriber()
     env.generate()

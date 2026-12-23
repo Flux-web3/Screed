@@ -9,6 +9,7 @@ Telegram's 4096-character limit (``chunk`` splits on line boundaries).
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -16,14 +17,22 @@ from typing import Any
 from uuid import UUID
 
 from screed_api import geo
-from screed_api.telegram.client import MAX_MESSAGE_LENGTH
+from screed_api.telegram.client import MAX_MESSAGE_LENGTH, text_length
 
 TEMPLATE_VERSION = "tg-alert-1"
-MAX_TITLE = 200
 MAX_EXPLANATION_ITEMS = 2
-MAX_DIGEST_ITEMS = 20
 #: Room kept for a consolidated message's heading and closing line.
-DIGEST_FRAME = 250
+DIGEST_FRAME = 160
+#: Telegram also limits bold text and links per message. It does not publish the
+#: number; 100 is the widely reported one, and beyond it links stop working.
+MAX_ENTITIES = 100
+#: Room for the heading and the two commands in the closing line.
+FRAME_ENTITIES = 3
+#: Upper bound for the raw HTML, link addresses included.
+MAX_RAW_BYTES = 30_000
+#: Visible text Telegram may turn into a link by itself: @name, #tag, $TAG,
+#: /command and bare host names ("ASP.NET").
+AUTO_LINK = re.compile(r"(?<!\w)[@#$/][A-Za-z]|\w\.[A-Za-z]{2}")
 
 WORK_MODES = {"remote": "Remote", "hybrid": "Hybrid", "on_site": "On-site"}
 PERIODS = {"year": "year", "month": "month", "week": "week", "day": "day", "hour": "hour"}
@@ -162,7 +171,7 @@ def _facts(job: JobCard) -> list[str]:
 
 
 def _title(job: JobCard) -> str:
-    return esc(job.title[:MAX_TITLE])
+    return esc(job.title)
 
 
 def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> dict[str, Any]:
@@ -191,9 +200,9 @@ def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
     if reasons:
         lines += ["", "<i>Why: " + "; ".join(reasons) + "</i>"]
     text = "\n".join(lines)
-    return OutboundMessage(
-        text=_truncate(text), reply_markup=job_keyboard(item.job, web_url=web_url)
-    )
+    if text_length(text) > MAX_MESSAGE_LENGTH and reasons:
+        text = "\n".join(lines[:-2])  # keep the job's facts; "Why this match?" has the rest
+    return OutboundMessage(text=text, reply_markup=job_keyboard(item.job, web_url=web_url))
 
 
 def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
@@ -228,36 +237,53 @@ def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
 
 def digest_parts(items: list[AlertItem], *, web_url: str | None) -> list[int]:
     """How many of ``items`` go in each consolidated message, in order: as many
-    as fit in one Telegram message, so that no job is ever cut off."""
+    as Telegram accepts in one message, so that no job is ever cut off."""
     sizes: list[int] = []
-    room = 0
-    for item in items:
-        length = len(_digest_entry(MAX_DIGEST_ITEMS, item, web_url)) + 1
-        if not sizes or length > room or sizes[-1] == MAX_DIGEST_ITEMS:
+    room = (0, 0, 0)
+    for index, item in enumerate(items, start=1):
+        entry = _digest_entry(index, item, web_url)
+        visible = html.unescape(re.sub(r"<[^>]*>", "", entry))
+        needs = (
+            text_length(entry) + 1,
+            entry.count("<b>") + entry.count("<a ") + len(AUTO_LINK.findall(visible)),
+            len(entry.encode()) + 1,
+        )
+        if not sizes or any(need > left for need, left in zip(needs, room, strict=True)):
             sizes.append(0)
-            room = MAX_MESSAGE_LENGTH - DIGEST_FRAME
+            room = (
+                MAX_MESSAGE_LENGTH - DIGEST_FRAME,
+                MAX_ENTITIES - FRAME_ENTITIES,
+                MAX_RAW_BYTES,
+            )
         sizes[-1] += 1
-        room -= length
+        room = (room[0] - needs[0], room[1] - needs[1], room[2] - needs[2])
     return sizes
 
 
 def render_digest(
-    items: list[AlertItem], *, frequency: str, web_url: str | None = None
+    items: list[AlertItem],
+    *,
+    frequency: str,
+    web_url: str | None = None,
+    first: int = 1,
+    total: int | None = None,
 ) -> OutboundMessage:
-    """Several alerts in one message (see ``digest_parts`` for how many fit)."""
+    """Several alerts in one message (see ``digest_parts`` for how many fit).
+    When they continue over several messages, ``first`` is the number of this
+    message's first job and ``total`` the number of jobs in all of them. Nothing
+    is cut here: a message that is too long is refused by the client, and its
+    alerts are recorded as failed, never as sent."""
     label = {"weekly": "Weekly job digest · ", "daily": "Daily job digest · "}.get(frequency, "")
-    count = len(items)
+    count = total or len(items)
     if all(item.kind == "new_match" for item in items):
         noun = f"new match{'es' if count != 1 else ''}"
     else:
         noun = f"job alert{'s' if count != 1 else ''}"
-    lines = [f"<b>📬 {label}{count} {noun}</b>"]
-    lines += [
-        _digest_entry(index, item, web_url)
-        for index, item in enumerate(items[:MAX_DIGEST_ITEMS], start=1)
-    ]
+    span = f" · {first}–{first + len(items) - 1}" if count > len(items) else ""
+    lines = [f"<b>📬 {label}{count} {noun}{span}</b>"]
+    lines += [_digest_entry(index, item, web_url) for index, item in enumerate(items, start=first)]
     lines.append("\nSend /recommendations for details or /alerts to change settings.")
-    return OutboundMessage(text=_truncate("\n".join(lines)))
+    return OutboundMessage(text="\n".join(lines))
 
 
 def job_detail(

@@ -20,7 +20,7 @@ from screed_api import geo
 from screed_api.config import Settings
 from screed_api.notifications import facts, schedule
 from screed_api.notifications.render import (
-    MAX_DIGEST_ITEMS,
+    MAX_ENTITIES,
     AlertItem,
     JobCard,
     chunk,
@@ -45,6 +45,7 @@ from screed_api.telegram.client import (
     TelegramClient,
     TelegramError,
     classify,
+    text_length,
 )
 
 TOKEN = "123456:TEST-token-value-never-real"
@@ -277,17 +278,11 @@ def test_salary_variants() -> None:
     assert salary_text(card(salary_min=Decimal(10))) is None  # no currency → not shown
 
 
-def test_digest_is_bounded_and_escaped() -> None:
-    items = [
-        AlertItem(card(title=f"Job {i} <x>"), 80, "strong") for i in range(MAX_DIGEST_ITEMS + 3)
-    ]
+def test_digest_shows_everything_escaped() -> None:
+    items = [AlertItem(card(title=f"Job {i} <x>"), 80, "strong") for i in range(30)]
     message = render_digest(items, frequency="weekly")
-    assert message.text.startswith("<b>📬 Weekly job digest")
-    assert (
-        f"{MAX_DIGEST_ITEMS}. " in message.text and f"{MAX_DIGEST_ITEMS + 1}. " not in message.text
-    )
-    assert "<x>" not in message.text
-    assert len(message.text) <= MAX_MESSAGE_LENGTH
+    assert message.text.startswith("<b>📬 Weekly job digest · 30 new matches</b>")
+    assert message.text.count("&lt;x&gt;") == 30 and "<x>" not in message.text
 
 
 def test_long_content_is_truncated_and_chunked_within_limits() -> None:
@@ -407,7 +402,7 @@ def test_malformed_responses_are_retryable(response: httpx.Response) -> None:
 def test_oversized_or_empty_text_is_rejected_before_sending() -> None:
     calls: list[object] = []
     client = client_with(lambda request: calls.append(request) or reply(200, {}))
-    for text in ("", "x" * (MAX_MESSAGE_LENGTH + 1)):
+    for text in ("", "x" * (MAX_MESSAGE_LENGTH + 1), "<b>" + "&amp;" * 4097 + "</b>"):
         with pytest.raises(TelegramError) as caught:
             client.send_message(1, text)
         assert caught.value.kind == INVALID_FORMAT
@@ -582,7 +577,7 @@ def test_consolidated_messages_never_cut_a_job_off() -> None:
     items = [
         AlertItem(
             card(
-                title=f"Job {i} " + "é&" * 60,
+                title=f"Job {i} " + "é&😀" * 70 + f" end{i}.",
                 company="C" * 80,
                 apply_url="https://jobicy.com/jobs/" + "x" * 150,
                 source_credit="Jobicy",
@@ -594,17 +589,42 @@ def test_consolidated_messages_never_cut_a_job_off() -> None:
         for i in range(55)
     ]
     sizes = digest_parts(items, web_url=web)
-    assert sum(sizes) == 55 and len(sizes) > 3 and max(sizes) <= MAX_DIGEST_ITEMS
+    assert sum(sizes) == 55 and len(sizes) > 3
     start = 0
     for size in sizes:
-        message = render_digest(items[start : start + size], frequency="immediate", web_url=web)
-        start += size
-        assert len(message.text) <= MAX_MESSAGE_LENGTH and "…" not in message.text
+        part = items[start : start + size]
+        message = render_digest(part, frequency="daily", web_url=web, first=start + 1, total=55)
+        assert f"55 new matches · {start + 1}–{start + size}</b>" in message.text
+        assert text_length(message.text) <= MAX_MESSAGE_LENGTH
+        for i in range(start, start + size):  # in order, whole title, link and credit
+            assert f"\n{i + 1}. <b>Job {i} " in message.text and f" end{i}.</b>" in message.text
         assert message.text.count("https://jobicy.com/jobs/") == size
-        assert message.text.count("via <a") == size  # every job keeps its credit
-    short = [AlertItem(card(), 80, "strong")] * (MAX_DIGEST_ITEMS + 1)
-    assert digest_parts(short, web_url=None) == [MAX_DIGEST_ITEMS, 1]
+        assert message.text.count("via <a") == size
+        start += size
+        if start < 55:  # split only because the next job does not fit
+            more = render_digest(items[: size + 1], frequency="daily", web_url=web, total=55)
+            assert text_length(more.text) > MAX_MESSAGE_LENGTH - 60
+
+
+def test_link_addresses_do_not_count_but_the_number_of_links_does() -> None:
+    long_link = card(
+        title="Dev",
+        company="Acme",
+        apply_url="https://jobicy.com/jobs/" + "x" * 900,
+        source_credit="Jobicy",
+        source_credit_url="https://jobicy.com",
+    )
+    items = [AlertItem(long_link, 80, "strong")] * 60
+    sizes = digest_parts(items, web_url="https://screed.example")
+    assert sizes == [24, 24, 12]  # four links or bold parts per job
+    text = render_digest(items[:24], frequency="daily", web_url="https://screed.example").text
+    assert len(text) > MAX_MESSAGE_LENGTH > text_length(text)
+    assert text.count("<b>") + text.count("<a ") <= MAX_ENTITIES
     assert digest_parts([], web_url=None) == []
+
+
+def test_text_length_is_what_telegram_counts() -> None:
+    assert text_length('<b>A&amp;B</b> <a href="https://example.com/long">x</a> 😀') == 8
 
 
 def test_why_this_match_credits_the_source_and_shows_notes() -> None:

@@ -14,8 +14,7 @@ Guarantees and limits
   expires and the row is retried (``lease_expired``), which can duplicate that
   one message. The window is one HTTP round trip plus one short commit.
 * Everything is re-checked at claim time (account active, alerts enabled and
-  not paused, an active channel, the job still open, quiet hours, the rolling
-  24-hour cap) and the channel is re-checked again just before each send, so
+  not paused, an active channel, the job still open, quiet hours) and the channel is re-checked again just before each send, so
   unlinking stops deliveries that are queued or already claimed.
 * Update alerts (``job_updated``) are re-checked further: the material
   changes are recomputed against the last delivered snapshot (cancelled as
@@ -267,6 +266,23 @@ def claim(
     ).all()
     if not due:
         return []
+    if len(due) == limit:
+        # The batch may end in the middle of a user's alerts. Take the rest of
+        # them too, so that the batch size never splits a consolidated message.
+        due = [
+            *due,
+            *session.scalars(
+                select(Notification)
+                .where(
+                    Notification.status.in_(QUEUED_STATUSES),
+                    Notification.scheduled_at <= now,
+                    Notification.user_id == due[-1].user_id,
+                    Notification.id.not_in([n.id for n in due]),
+                )
+                .order_by(Notification.score.desc(), Notification.id)
+                .with_for_update(skip_locked=True)
+            ),
+        ]
     user_ids = {n.user_id for n in due}
     job_ids = {n.job_id for n in due}
     users = dict(session.execute(select(User.id, User.status).where(User.id.in_(user_ids))).all())
@@ -372,7 +388,7 @@ def claim(
         start = 0
         for size in digest_parts([item for _, item in entries], web_url=settings.public_web_url):
             part = entries[start : start + size]
-            start += size
+            first, start = start + 1, start + size
             if len(entries) == 1 and frequency == "immediate":
                 message = render_alert(part[0][1], web_url=settings.public_web_url)
             else:
@@ -380,6 +396,8 @@ def claim(
                     [item for _, item in part],
                     frequency=frequency,
                     web_url=settings.public_web_url,
+                    first=first,
+                    total=len(entries),
                 )
             message.notification_ids = [n.id for n, _ in part]
             outbound.append(
