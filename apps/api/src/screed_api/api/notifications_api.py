@@ -152,7 +152,12 @@ def start_telegram_link(
 def unlink_telegram(
     principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> Response:
-    if not service.unlink(db, user_id=principal.user_id, now=now, via="api"):
+    """Refused (409 `only_sign_in_method`) when the account has no password."""
+    try:
+        unlinked = service.unlink(db, user_id=principal.user_id, now=now, via="api")
+    except service.NotificationError as error:
+        return _error(error)
+    if not unlinked:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No Telegram account is linked")
     commit(db, settings)
     return Response(status_code=204)

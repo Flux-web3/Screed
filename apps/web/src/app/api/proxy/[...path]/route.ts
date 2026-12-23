@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { apiRequest } from "@/lib/api/server";
 import { proxyDecision } from "@/lib/bff";
 import { NO_STORE, forbiddenUnlessSameOrigin, json } from "@/lib/route-helpers";
-import { SESSION_COOKIE, clearedCookieOptions } from "@/lib/session";
+import { SESSION_COOKIE, clearSession } from "@/lib/session";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -66,13 +66,17 @@ async function handle(request: Request, context: Context): Promise<NextResponse>
   if (type) headers.set("Content-Type", type);
   const disposition = upstream.headers.get("content-disposition");
   if (disposition) headers.set("Content-Disposition", disposition);
-  const response = new NextResponse(upstream.status === 204 ? null : await upstream.arrayBuffer(), {
+  // The account export has no size limit, and hosts limit responses sent in one piece.
+  const streamed = path.join("/") === "me/export" && upstream.ok;
+  const payload =
+    upstream.status === 204 ? null : streamed ? upstream.body : await upstream.arrayBuffer();
+  const response = new NextResponse(payload, {
     status: upstream.status,
     headers,
   });
   if (upstream.status === 401 && decision.authenticated) {
     // The API no longer accepts this session (expired or revoked).
-    response.cookies.set(SESSION_COOKIE, "", clearedCookieOptions());
+    clearSession(response.headers);
   }
   return response;
 }
