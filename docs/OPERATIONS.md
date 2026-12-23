@@ -313,6 +313,8 @@ All three workflows run only for `main`, only after the owner opts in with a rep
 
 When the worker runs from Actions, set `OPS_WORKER_MODE=scheduled` on the **API** service too (Render), so admin health expects recent runs instead of a live heartbeat.
 
+A Vercel schedule can also start the scheduled worker, every two hours (off until set up): see [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md).
+
 **`screed-worker batch` exit codes**
 
 | Code | Meaning                                                                                      | Response                                                                        |

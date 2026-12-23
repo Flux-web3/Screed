@@ -49,6 +49,7 @@ from screed_api.worker.scheduler import (
     sync_schedules,
 )
 from screed_api.worker.tasks import HANDLERS, TaskContext, TaskFailed, TaskSkipped, plan_schedules
+from screed_api.worker.trigger import TriggerContext
 
 logger = logging.getLogger("screed.worker")
 
@@ -56,6 +57,19 @@ logger = logging.getLogger("screed.worker")
 DATABASE_OUTAGE = (DBAPIError, DisconnectionError)
 OUTAGE_BACKOFF_BASE_SECONDS = 5.0
 OUTAGE_BACKOFF_CAP_SECONDS = 300.0
+
+
+#: Ingestion counts a batch reports per source (counts only: run logs are public).
+INGESTION_COUNTS = (
+    "fetched",
+    "accepted",
+    "rejected",
+    "inserted",
+    "merged",
+    "updated",
+    "unchanged",
+    "missing_marked",
+)
 
 
 class SchemaNotReady(RuntimeError):
@@ -93,12 +107,14 @@ class Worker:
         rng: random.Random | None = None,
         telegram_factory: Callable[[], TelegramClient | None] | None = None,
         require_current_schema: bool = False,
+        trigger: TriggerContext | None = None,
     ) -> None:
+        self.trigger = trigger
         self.require_current_schema = require_current_schema
         self.session_factory = session_factory
         self.settings = settings
         self.registry = registry
-        self.worker_id = worker_id or default_worker_id()
+        self.worker_id = worker_id or (trigger.worker_id() if trigger else default_worker_id())
         self.now = now or (lambda: datetime.now(UTC))
         self.release_connections = release_connections or (lambda: None)
         self.rng = rng or random.Random()
@@ -194,6 +210,8 @@ class Worker:
             status, error = "failed", f"{type(unexpected).__name__}: {unexpected}"
             logger.exception("task %s raised", task.task_key)
         details = _json_safe(details)
+        if self.trigger is not None:
+            details["trigger"] = self.trigger.as_dict()
         finished = self.now()
         with self.session_factory() as session, session.begin():
             next_run = complete(
@@ -225,6 +243,8 @@ class Worker:
             "next_run_at": next_run.isoformat(),
             "duration_s": round(time.monotonic() - clock_start, 3),
         }
+        if task.task_type == "ingest":
+            outcome["ingestion"] = {k: details[k] for k in INGESTION_COUNTS if k in details}
         log = logger.info if status != "failed" else logger.warning
         log("task finished", extra={"worker_id": self.worker_id, **outcome})
         return outcome

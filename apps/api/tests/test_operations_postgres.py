@@ -30,8 +30,9 @@ from screed_api import backup_drill
 from screed_api.config import Settings
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.registry import sync_registered_sources
-from screed_api.models import ScheduledTask, Source, WorkerHeartbeat
+from screed_api.models import ScheduledTask, Source, SourceRun, TaskRun, WorkerHeartbeat
 from screed_api.worker import batch
+from screed_api.worker.trigger import TriggerContext
 
 pytestmark = pytest.mark.postgres
 
@@ -75,6 +76,75 @@ def test_restricted_role_runs_the_batch_to_completion(app_engine) -> None:  # no
         assert beat is not None and beat.stopped_at is not None
     again = batch.run_batch(make_worker(factory, MutableClock(T0), "w-batch-2"), max_seconds=600)
     assert again.ran == []
+
+
+def trigger(origin: str, run_id: str, execution_id: str | None = None) -> TriggerContext:
+    return TriggerContext(
+        origin=origin,
+        github_event="schedule" if origin == "github_schedule" else "workflow_dispatch",
+        github_run_id=run_id,
+        github_run_attempt="1",
+        execution_id=execution_id,
+    )
+
+
+def triggered_worker(factory, clock: MutableClock, context: TriggerContext):  # noqa: ANN001, ANN201
+    worker = make_worker(factory, clock, context.worker_id())
+    worker.trigger = context
+    return worker
+
+
+def test_a_batch_records_its_trigger_and_ingestion_result(app_engine) -> None:  # noqa: F811
+    engine, _owner = app_engine
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    context = trigger("vercel_schedule", "4711", "schx_1")
+    worker = triggered_worker(factory, MutableClock(T0), context)
+    result = batch.run_batch(worker, max_seconds=600)
+    assert result.exit_code == batch.OK, result.summary()
+    ingested = [r for r in result.ran if r["task_key"].startswith("ingest:")]
+    assert ingested and all(r["ingestion"]["inserted"] > 0 for r in ingested)
+    assert all("ingestion" not in r for r in result.ran if r not in ingested)
+    with factory() as session:
+        task_runs = session.scalars(select(TaskRun)).all()
+        assert len(task_runs) == len(result.ran)
+        for run in task_runs:
+            assert run.details["trigger"] == context.as_dict()
+            assert run.worker_id.startswith("gha-4711-1:")
+
+
+def test_simultaneous_triggers_ingest_each_source_once(pg_session_factory) -> None:
+    """Both schedulers, and the same occurrence delivered twice, at one moment.
+
+    GitHub's concurrency group already queues these runs; this is the database's
+    own guarantee, should two ever run together.
+    """
+    clock = MutableClock(T0)
+    make_worker(pg_session_factory, clock, "w-setup").start()
+    triggers = [
+        trigger("vercel_schedule", "1", "schx_1"),
+        trigger("vercel_schedule", "2", "schx_1"),
+        trigger("github_schedule", "3"),
+    ]
+    results: list[batch.BatchResult] = []
+    barrier = threading.Barrier(len(triggers))
+
+    def run(context: TriggerContext) -> None:
+        worker = triggered_worker(pg_session_factory, clock, context)
+        barrier.wait(30)
+        results.append(batch.run_batch(worker, max_seconds=600, require_restricted=False))
+
+    threads = [threading.Thread(target=run, args=(context,)) for context in triggers]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(120)
+    assert [r.exit_code for r in results] == [batch.OK] * 3, [r.summary() for r in results]
+    ran = [item["task_key"] for r in results for item in r.ran]
+    ingested = [key for key in ran if key.startswith("ingest:")]
+    assert ingested and len(ran) == len(set(ran))  # every due task ran exactly once
+    with pg_session_factory() as session:
+        source_runs = session.scalars(select(SourceRun.source_id)).all()
+    assert len(source_runs) == len(set(source_runs)) == len(ingested)
 
 
 def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) -> None:

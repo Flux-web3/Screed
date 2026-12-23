@@ -182,7 +182,7 @@ These are the options; none has been chosen. The choice is an owner decision.
 |---|---|---|
 | A. Render background worker running `screed-worker run` | Paid instance | Simplest and most reliable. Recommended once alerts are offered. |
 | B. Render cron job running `screed-worker once` every 5–15 minutes | Paid; billed per run | Alerts are delayed by up to one interval. |
-| C. GitHub Actions scheduled workflow running `screed-worker batch` | Free minutes for a public repository | **Implemented** (`worker.yml`, off until `SCREED_WORKER_ENABLED=true`). The restricted `screed_app` URL (and later the bot token) are stored in the `production-worker` environment. Schedules may be delayed or skipped under load; `worker_runs_missing` reports it. See `OPERATIONS.md` "Operations automation". |
+| C. GitHub Actions scheduled workflow running `screed-worker batch` | Free minutes for a public repository | **Implemented** (`worker.yml`, off until `SCREED_WORKER_ENABLED=true`). The restricted `screed_app` URL (and later the bot token) are stored in the `production-worker` environment. Schedules may be delayed or skipped under load; `worker_runs_missing` reports it. See `OPERATIONS.md` "Operations automation". A free Vercel schedule can start the same workflow every two hours (`WORKER_SCHEDULING.md`). |
 | D. Run nothing until launch | Free | No ingestion or alerts. Acceptable only while no live source is approved, which is the case today. |
 
 `screed-worker once` is already CI-tested: it syncs schedules, runs everything due, then exits; a second pass finds nothing due. Worker leases make overlapping runs safe.

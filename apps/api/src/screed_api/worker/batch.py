@@ -15,7 +15,8 @@ On top of that a batch run:
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary
-  holding task keys, statuses and durations only, never URLs or secrets.
+  holding the trigger, task keys, statuses, counts and durations only, never URLs
+  or secrets.
 """
 
 from __future__ import annotations
@@ -170,7 +171,7 @@ def run_batch(
 
 
 def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None:
-    """GitHub Actions step summary (Markdown). Task keys and statuses only."""
+    """GitHub Actions step summary (Markdown). Trigger, task keys, statuses and counts only."""
     target = path or os.environ.get("GITHUB_STEP_SUMMARY")
     if not target:
         return
@@ -182,6 +183,16 @@ def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None
         f"- Database outages waited out: {summary['database_outages']}",
         f"- Tasks: {json.dumps(summary['tasks'], sort_keys=True) or '{}'}",
     ]
+    if summary.get("trigger"):
+        lines += ["", "| Trigger | |", "|---|---|"]
+        lines += [f"| {k} | {v or 'not known'} |" for k, v in summary["trigger"].items()]
+    ingested = [r for r in summary["ran"] if "ingestion" in r]
+    lines += ["", "### Ingestion", ""]
+    lines += [
+        f"- `{r['task_key']}`: {r['status']}"
+        + "".join(f", {name} {count}" for name, count in r["ingestion"].items())
+        for r in ingested
+    ] or ["- No source was due in this run."]
     if summary["ran"]:
         lines += ["", "| Task | Status | Attempt | Seconds |", "|---|---|---|---|"]
         lines += [

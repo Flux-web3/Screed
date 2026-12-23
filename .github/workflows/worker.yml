@@ -20,6 +20,11 @@
 # SCREED_WORKER_ENABLED must be a repository variable too: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
+# Two schedulers start it (docs/WORKER_SCHEDULING.md): the Vercel schedule
+# "production-worker" dispatches it through the GitHub API every two hours, off
+# until the owner sets it up, and GitHub's own schedule below stays as a fallback.
+# The run's name says which one started it.
+#
 # Safety:
 # - Runs only for main (schedule, or a manual dispatch from main). Pull requests
 #   and other branches cannot reach the environment or its secrets.
@@ -34,11 +39,30 @@
 # - The worker refuses a database whose schema is behind its code (exit 3), so
 #   a run during a deploy waits for the migration instead of failing tasks.
 name: Scheduled worker
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Scheduled worker (GitHub schedule)'
+  || inputs.execution_id && format('Scheduled worker (Vercel schedule {0})', inputs.execution_id)
+  || 'Scheduled worker (manual)' }}
 
 on:
   schedule:
     - cron: "4,34 * * * *"
   workflow_dispatch:
+    inputs:
+      # Set only by the Vercel schedule; leave them empty for a manual run.
+      # Recorded, never used to decide what runs.
+      execution_id:
+        description: "Vercel execution ID (leave empty for a manual run)"
+        type: string
+        default: ""
+      scheduled_at:
+        description: "Vercel scheduled time (leave empty for a manual run)"
+        type: string
+        default: ""
+      received_at:
+        description: "When Vercel's function received it (leave empty for a manual run)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -84,6 +108,9 @@ jobs:
           JOB_RETENTION_ENABLED: ${{ vars.SCREED_JOB_RETENTION_ENABLED == 'true' }}
           APP_BASE_URL: ${{ vars.SCREED_WEB_URL }}
           PUBLIC_WEB_URL: ${{ vars.SCREED_WEB_URL }}
+          TRIGGER_EXECUTION_ID: ${{ inputs.execution_id }}
+          TRIGGER_SCHEDULED_AT: ${{ inputs.scheduled_at }}
+          TRIGGER_RECEIVED_AT: ${{ inputs.received_at }}
         run: |
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
