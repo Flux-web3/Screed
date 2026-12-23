@@ -308,10 +308,12 @@ jobs:
           first = json.load(open("worker-first.json"))["ran"]
           second = json.load(open("worker-second.json"))["ran"]
           print([(r["task_key"], r["status"]) for r in first])
-          # Jobicy is approved in code but switched off, so its run is skipped (no request is sent).
-          assert len(first) == 10
-          assert [r["task_key"] for r in first if r["status"] != "succeeded"] == ["ingest:jobicy"]
-          assert next(r["status"] for r in first if r["task_key"] == "ingest:jobicy") == "skipped"
+          # These sources are approved in code but switched off, so their runs are
+          # skipped (no request is sent).
+          off = [f"ingest:{s}" for s in ("himalayas", "jobicy", "jobsly", "platsbanken", "remoteok")]
+          assert len(first) == 14
+          unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
+          assert unfinished == [(key, "skipped") for key in off]
           assert second == []
           status = json.load(open("worker-status.json"))
           assert all(s["consecutive_failures"] == 0 for s in status["schedules"])
@@ -576,7 +578,7 @@ jobs:
           set -euo pipefail
           python scripts/integration_seed.py
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 10, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 14, r"
 
       - name: Back up with the recovery CLI
         run: |
