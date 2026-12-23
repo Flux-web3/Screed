@@ -3433,6 +3433,11 @@ export interface components {
              */
             first_seen_at: string;
             /**
+             * Follow Links
+             * @default false
+             */
+            follow_links: boolean;
+            /**
              * Last Seen At
              * Format: date-time
              */

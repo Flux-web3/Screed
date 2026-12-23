@@ -4298,6 +4298,11 @@
             "title": "First Seen At",
             "type": "string"
           },
+          "follow_links": {
+            "default": false,
+            "title": "Follow Links",
+            "type": "boolean"
+          },
           "last_seen_at": {
             "format": "date-time",
             "title": "Last Seen At",

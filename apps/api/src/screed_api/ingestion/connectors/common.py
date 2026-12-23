@@ -6,21 +6,27 @@ guesses a fact the source did not state.
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
+from xml.etree import ElementTree
 
 import httpx
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.contracts import (
     CandidateRejected,
+    ConnectorDescriptor,
     ConnectorError,
     RejectionReason,
+    SourceConnector,
     WorkMode,
 )
 from screed_api.ingestion.http import HttpJsonClient
@@ -113,6 +119,7 @@ _EMPLOYMENT = {
     "part-time": "part_time",
     "part time": "part_time",
     "part_time": "part_time",
+    "parttime": "part_time",
     "contract": "contract",
     "contractor": "contract",
     "fixed-term contract": "contract",
@@ -200,6 +207,49 @@ def default_client_factory(
     return factory
 
 
+def register(
+    descriptor: ConnectorDescriptor, make: Callable[[ConnectorDescriptor], SourceConnector]
+) -> tuple[ConnectorDescriptor, Callable[[], SourceConnector]]:
+    """Registry entry with the source's current authorization."""
+    current = dataclasses.replace(
+        descriptor, authorization_status=authorization_for(descriptor.source_key)
+    )
+    return current, lambda: make(current)
+
+
 def provenance(**fields: str) -> dict[str, str]:
     """Field-level provenance: SCREED field → provider field it came from."""
     return dict(sorted(fields.items()))
+
+
+def parse_http_date(value: Any, *, field_name: str) -> datetime | None:
+    """RSS (RFC 822) date with an explicit offset."""
+    if value in (None, ""):
+        return None
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        raise CandidateRejected(
+            RejectionReason.INVALID_DATE, f"{field_name} is not an RFC 822 date"
+        ) from None
+    if moment.tzinfo is None:
+        raise CandidateRejected(RejectionReason.INVALID_DATE, f"{field_name} has no time zone")
+    return moment.astimezone(UTC)
+
+
+def text_id(value: Any) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return None
+    return str(value).strip()[:300] or None
+
+
+def xml_items(root: ElementTree.Element, tag: str) -> list[dict[str, str]]:
+    """Each ``tag`` element as ``{child tag: text}`` (first occurrence wins)."""
+    items: list[dict[str, str]] = []
+    for element in root.iter(tag):
+        item: dict[str, str] = {}
+        for child in element:
+            if isinstance(child.tag, str) and child.text and child.tag not in item:
+                item[child.tag] = child.text
+        items.append(item)
+    return items

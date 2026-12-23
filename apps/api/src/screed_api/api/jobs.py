@@ -245,6 +245,7 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
                 attribution_url=policy.get("attribution_url")
                 if policy.get("attribution_required")
                 else None,
+                follow_links=policy.get("attribution_follow") is True,
                 structured_data_allowed=policy.get("structured_data_allowed") is True,
             )
         )

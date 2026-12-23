@@ -89,6 +89,8 @@ class SourcePolicy:
     review_reference: str | None = None
     #: Link the attribution text must point to, when the provider requires one.
     attribution_url: str | None = None
+    #: The provider requires a followed credit link (no ``rel="nofollow"``).
+    attribution_follow: bool = False
     #: Whether the provider's terms allow republishing listings as schema.org
     #: structured data for search engines (JobPosting JSON-LD). Default: no.
     structured_data_allowed: bool = False
@@ -113,6 +115,7 @@ class SourcePolicy:
             "store_raw_payload": self.store_raw_payload,
             "review_reference": self.review_reference,
             "attribution_url": self.attribution_url,
+            "attribution_follow": self.attribution_follow,
             "structured_data_allowed": self.structured_data_allowed,
             "terms_reviewed_on": self.terms_reviewed_on,
             "feed_window_days": self.feed_window_days,

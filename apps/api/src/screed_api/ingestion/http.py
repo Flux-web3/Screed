@@ -1,4 +1,4 @@
-"""Bounded JSON-over-HTTP helper for live connectors.
+"""Bounded JSON/XML-over-HTTP helper for live connectors.
 
 Maps transport and HTTP failures onto :class:`ConnectorError` codes so the
 shared retry policy can decide what to retry. Error messages never include
@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+from xml.etree import ElementTree
 
 import httpx
 
@@ -90,9 +91,31 @@ class HttpJsonClient:
         self.close()
 
     def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
-        safe_url = redact_url(url)
         try:
-            with self._client.stream("GET", url, params=params) as response:
+            return json.loads(self._get(url, params))
+        except ValueError:
+            raise ConnectorError(
+                "invalid_response", f"{redact_url(url)} returned invalid JSON", retryable=False
+            ) from None
+
+    def get_xml(self, url: str, params: dict[str, Any] | None = None) -> ElementTree.Element:
+        """Parsed RSS/XML. Documents that declare a DTD are refused, so no entity
+        can be defined (expansion attacks) and nothing external is loaded."""
+        body = self._get(url, params, accept="application/rss+xml, application/xml, text/xml")
+        try:
+            if b"<!DOCTYPE" in body or b"<!ENTITY" in body or b"\x00" in body:
+                raise ValueError("DTDs are not accepted")
+            return ElementTree.fromstring(body)
+        except (ValueError, ElementTree.ParseError):
+            raise ConnectorError(
+                "invalid_response", f"{redact_url(url)} returned invalid XML", retryable=False
+            ) from None
+
+    def _get(self, url: str, params: dict[str, Any] | None, accept: str | None = None) -> bytes:
+        safe_url = redact_url(url)
+        headers = {"Accept": accept} if accept else None
+        try:
+            with self._client.stream("GET", url, params=params, headers=headers) as response:
                 self._raise_for_status(response, safe_url)
                 declared = response.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > self.max_response_bytes:
@@ -114,12 +137,7 @@ class HttpJsonClient:
             raise ConnectorError(
                 "network_error", f"{type(error).__name__} fetching {safe_url}", retryable=True
             ) from None
-        try:
-            return json.loads(bytes(body))
-        except ValueError:
-            raise ConnectorError(
-                "invalid_response", f"{safe_url} returned invalid JSON", retryable=False
-            ) from None
+        return bytes(body)
 
     @staticmethod
     def _raise_for_status(response: httpx.Response, safe_url: str) -> None:

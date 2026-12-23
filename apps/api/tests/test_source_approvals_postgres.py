@@ -32,15 +32,16 @@ def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> Setti
     )
 
 
-def test_only_jobicy_is_approved(shipped: Settings) -> None:
-    assert SHIPPED_APPROVALS == frozenset({"jobicy"})
+def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
+    reviewed = ["himalayas", "jobicy", "jobsly", "platsbanken", "remoteok"]
+    assert SHIPPED_APPROVALS == frozenset(reviewed)
     registry = build_default_registry(shipped)
     approved = [
         key
         for key in registry.keys()
         if registry.descriptor(key).authorization_status is AuthorizationStatus.APPROVED
     ]
-    assert approved == ["jobicy"]
+    assert approved == reviewed
 
 
 @pytest.mark.postgres

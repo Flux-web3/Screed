@@ -131,15 +131,59 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 12 | Caching, indexing, derived data, alerts | Storage and processing permitted with credit. Structured-data submission to search engines is not explicitly addressed, so `structured_data_allowed=False` (conservative). |
 | 13 | Unresolved | Whether JobPosting structured data is acceptable; whether to enable retention of closed jobs (22.5 KB per job; at ~227 new jobs a day, Neon Free's 1 GB lasts about 200 days without it; D-070, D-072). |
 
+## Global source expansion (assessed 2026-12-23)
+Each source below has a working connector tested with fixtures and replayed offline against a real response from the provider (We Work Remotely, Himalayas, Remote OK, jobs.ly, Platsbanken, Ashby and Recruitee: 512 records, none rejected). None has run in production. All cost nothing and need no key.
+
+### Himalayas Remote Jobs API
+| Item | Finding |
+|---|---|
+| Access | `GET https://himalayas.app/jobs/api/search`, 20 jobs a page. Docs: https://himalayas.app/docs/remote-jobs-api; terms: https://himalayas.app/terms#api |
+| Permission | Free, including commercial use and showing jobs on one's own job board, without asking first. |
+| Conditions | Visible credit link to Himalayas; every Apply action uses `applicationLink`; remove a job once it expires; respect limits. |
+| Must not | Pass listings to other job boards, aggregators, Google Jobs or LinkedIn Jobs, including through feeds or JobPosting structured data (`structured_data_allowed=False`). |
+| Coverage | About 125,000 remote jobs. SCREED reads jobs open worldwide and those naming the countries in `HIMALAYAS_COUNTRIES` (default Nigeria, Ghana, Kenya, South Africa). Seen on 2026-12-23: worldwide 1,118; Nigeria 1,535; Kenya 1,124; South Africa 2,911. |
+| Limits | Requests without a key share a public allowance. A run reads the newest page of each slice, then 30 older pages, continuing where the last run stopped; at most every 4 h. A free key (60/min, 10,000/day) exists and is not used. |
+
+### Remote OK API
+| Item | Finding |
+|---|---|
+| Access | `GET https://remoteok.com/api`, about 100 newest jobs. Terms are the first element of the response; see also https://remoteok.com/legal |
+| Conditions | Link to the job on Remote OK with a followed link (no `nofollow`) and mention Remote OK as the source; no use of the logo. `attribution_follow=True` makes the job page omit `nofollow`. |
+| Data notes | Descriptions carry an anti-spam note that encodes the reader's IP address; the connector removes it. Salaries have no currency or period, so they are kept as metadata and never shown as pay. |
+| Coverage | Mostly jobs for the United States. |
+
+### We Work Remotely RSS
+| Item | Finding |
+|---|---|
+| Access | `https://weworkremotely.com/remote-jobs.rss`, the newest 100 jobs. |
+| Permission | The feed page says anyone can use the feed if links are attributed to We Work Remotely. The page refuses automated requests, so this wording comes from search results, and other sites say job boards may not republish it. **Stays `pending_review`** until the owner reads https://weworkremotely.com/remote-job-rss-feed or We Work Remotely confirms. |
+| Data notes | A listed set of countries overrides "Anywhere in the World" when both are present. |
+
+### jobs.ly feeds
+| Item | Finding |
+|---|---|
+| Access | `aggregators.xml`, published for job aggregators; the full list each time. Terms: https://jobs.ly/en/developers/terms |
+| Conditions | Link each job to its jobs.ly page, credit jobs.ly, never present the jobs as one's own, never charge applicants. 120 requests a minute. |
+| Coverage | Libya; 58 jobs on 2026-12-23. The feed is capped at 5,000 jobs; at the cap a run fails instead of closing jobs that were cut off. |
+
+### Platsbanken JobSearch API
+| Item | Finding |
+|---|---|
+| Access | `https://jobsearch.api.jobtechdev.se/search` (Swedish public employment service). |
+| Permission | "Ads are licensed under CC0." Credit is not required; SCREED gives it anyway. |
+| Coverage | Sweden: 45,540 adverts, of which SCREED reads the 712 matched by the service's remote filter. Mostly in Swedish. That filter is a search aid, not a statement by the employer, so these jobs are not marked remote. |
+| Data notes | Named contacts and e-mail addresses are never read or stored. |
+
+### Ashby and Recruitee
+Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RECRUITEE_BOARDS`), the same position as Greenhouse and Lever: technically open, no licence for third parties stated. Each board stays `pending_review` until that employer gives permission. No board is configured.
+
 ### Assessed, not implemented
 | Source | Docs reviewed | Classification | Reason |
 |---|---|---|---|
-| Himalayas | https://himalayas.app/api, https://himalayas.app/terms | Conditionally suitable — candidate for later | Commercial use allowed with a visible credit link; must apply via `applicationLink`; terms forbid passing listings "to … Google Jobs or LinkedIn Jobs, including through feeds or JobPosting structured data". Remote-only; overlaps Jobicy. |
 | Remotive | https://github.com/remotive-com/remote-jobs-api | Not suitable | At most 4 calls/day, 24 h delay, must not submit jobs to third-party sites including Google Jobs; link-back required. |
 | Arbeitnow | https://www.arbeitnow.com/api | Unclear | Commercial use requires a paid arrangement. |
-| RemoteOK | https://remoteok.com/api | Unclear | Requires link-back with follow links; logo trademark restrictions; terms for redistribution unclear. |
 | SmartRecruiters | Posting API docs | Unclear | Requires an API key or OAuth; third-party terms not stated. |
-| Ashby, Workable | Public job-board endpoints | Unclear | Per-employer boards; third-party terms not stated — same employer-permission question as Greenhouse/Lever. |
+| Workable | Public job-board endpoints | Unclear | Per-employer boards; third-party terms not stated — same employer-permission question as Greenhouse/Lever. |
 | Jobberman, BrighterMonday | Websites | Not suitable (no API) | No public API found; scraping is out of policy. |
 | MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
 
@@ -185,7 +229,9 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Lever Postings API | Conditionally suitable / Unclear | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
 | Jobicy API | Terms permit use | Yes (fixtures; real pass replayed offline) | `approved` | No | Operator enables it after deploy |
-| Himalayas | Conditionally suitable | No | — | — | Owner priority decision |
+| Himalayas, Remote OK, jobs.ly, Platsbanken | Terms permit use | Yes (fixtures; real responses replayed offline) | `approved` | No | Released, then enabled by an operator |
+| We Work Remotely | Conditionally suitable | Yes (same) | `pending_review` | No | Confirm the feed may be shown on a job board |
+| Ashby, Recruitee boards | Conditionally suitable | Yes (same) | `pending_review` | No | Employer permission per board |
 | Others above | Not suitable / Unclear | No | — | — | See table |
 
 Source selection also depends on unresolved product decisions (launch countries and job categories — see `docs/DECISIONS.md`).

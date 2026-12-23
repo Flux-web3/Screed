@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from screed_api.config import Settings, get_settings
 from screed_api.ingestion.connectors.adzuna import adzuna_connectors
+from screed_api.ingestion.connectors.employer_boards import employer_board_connectors
 from screed_api.ingestion.connectors.fixture import default_fixture_connectors
 from screed_api.ingestion.connectors.greenhouse import greenhouse_connectors
 from screed_api.ingestion.connectors.jobicy import jobicy_connectors
 from screed_api.ingestion.connectors.lever import lever_connectors
+from screed_api.ingestion.connectors.national_boards import national_board_connectors
+from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
 from screed_api.ingestion.registry import ConnectorRegistry
 
 
@@ -28,6 +31,9 @@ def build_default_registry(settings: Settings | None = None) -> ConnectorRegistr
         + lever_connectors(settings)
         + adzuna_connectors(settings)
         + jobicy_connectors(settings)
+        + remote_board_connectors(settings)
+        + national_board_connectors(settings)
+        + employer_board_connectors(settings)
     ):
         registry.register(descriptor, factory)
     return registry

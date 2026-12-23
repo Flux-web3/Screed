@@ -323,6 +323,9 @@ Only the API receives Telegram webhooks, so only the API and the Telegram operat
 ### D-074 — No daily cap; alerts are consolidated
 Owner decision, replacing the cap in D-029. There is no limit on how many jobs a user may hear about. Everything due for a user goes out together, best match first, in one message, however many batches the worker works in. It continues in another message only when Telegram would not accept more: 4,096 visible characters (link addresses do not count), or 100 links and bold parts, which is 24 jobs with their usual links. Telegram does not publish that second limit; past it links stop working. No job, title or link is cut, numbering continues across the messages, and each message records its own outcome, so a part that failed is retried alone. A message that is too long is refused and recorded as failed, never as sent. A single "as soon as a match appears" alert keeps its full card and buttons. The column `user_notification_settings.max_per_day` is unused and kept so older code still runs; the API ignores the old field.
 
+### D-075 — Free sources beyond Jobicy, registered off
+The owner asked for as many legitimate free sources as possible, worldwide with a priority on Africa. Himalayas, Remote OK, jobs.ly and Platsbanken publish terms that allow SCREED's use, so they are approved in code; merging that change is the approval, and each still needs an operator to enable it. We Work Remotely, Ashby and Recruitee have working connectors but stay pending until permission is clear. No source that costs money is connected. Facts a feed does not state are left empty: a pay figure without a currency is not shown as pay, and a remote job whose region is unclear is "unspecified", never worldwide. Terms and evidence: `docs/SOURCES.md`.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

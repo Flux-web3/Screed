@@ -76,6 +76,9 @@ export default async function JobPage({ params }: Props) {
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
+  const followApply = presentListings.some(
+    (listing) => listing.original_url === job.apply_url && listing.follow_links,
+  );
   return (
     <article aria-labelledby="job-title">
       {jsonLd ? (
@@ -114,7 +117,7 @@ export default async function JobPage({ params }: Props) {
             className="button"
             href={job.apply_url}
             target="_blank"
-            rel="noopener noreferrer nofollow"
+            rel={`noopener noreferrer${followApply ? "" : " nofollow"}`}
           >
             Apply on the original posting
             <span className="visually-hidden"> (opens in a new tab)</span>
@@ -205,7 +208,8 @@ export default async function JobPage({ params }: Props) {
                     <a
                       href={listing.original_url}
                       target="_blank"
-                      rel="noopener noreferrer nofollow"
+                      // Some providers require followed links as a condition of use.
+                      rel={`noopener noreferrer${listing.follow_links ? "" : " nofollow"}`}
                     >
                       {listing.source_name}
                     </a>

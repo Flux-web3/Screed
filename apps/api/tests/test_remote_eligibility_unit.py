@@ -37,7 +37,8 @@ def test_regions_hold_only_plausible_codes() -> None:
         assert members and all(len(c) == 2 and c.isupper() for c in members)
     assert geo.regions_containing(["NG"]) == ["africa", "emea"]
     assert geo.regions_containing(["GB"]) == ["emea", "europe"]
-    assert geo.regions_containing(["US"]) == []
+    assert geo.regions_containing(["US"]) == ["north_america"]
+    assert geo.regions_containing(["AQ"]) == []
 
 
 def test_summaries() -> None:

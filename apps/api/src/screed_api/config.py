@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     ingestion_greenhouse_boards: list[EmployerBoard] = Field(default_factory=list)
     #: JSON list, e.g. [{"token": "examplecorp", "company": "Example Corp", "region": "eu"}].
     ingestion_lever_sites: list[EmployerBoard] = Field(default_factory=list)
+    #: JSON lists of employer boards, as for Greenhouse; each needs that employer's permission.
+    ingestion_ashby_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_recruitee_boards: list[EmployerBoard] = Field(default_factory=list)
+    #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
+    #: SCREED reads worldwide jobs plus jobs open to these countries.
+    himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])
     #: Adzuna requires a licence agreement for commercial use (docs/SOURCES.md).
     adzuna_app_id: SecretStr | None = None
     adzuna_app_key: SecretStr | None = None
@@ -250,7 +256,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("adzuna_countries", "jobicy_geo")
+    @field_validator("adzuna_countries", "jobicy_geo", "himalayas_countries")
     @classmethod
     def _lowercase_codes(cls, value: list[str]) -> list[str]:
         cleaned = []
