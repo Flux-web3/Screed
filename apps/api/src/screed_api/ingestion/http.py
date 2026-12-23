@@ -105,11 +105,7 @@ class HttpJsonClient:
         safe_url = redact_url(url)
         try:
             with self._client.stream("GET", url, params=params) as response:
-                try:
-                    self._raise_for_status(response, safe_url)
-                except ConnectorError as error:
-                    error.retry_after = response.headers.get("retry-after")
-                    raise
+                self._raise_for_status(response, safe_url)
                 declared = response.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > self.max_response_bytes:
                     raise ConnectorError(
@@ -142,22 +138,31 @@ class HttpJsonClient:
         status = response.status_code
         if status < 400:
             return
+        asked = response.headers.get("retry-after")
         if status == 429:
             raise ConnectorError(
                 "rate_limited",
                 f"{safe_url} returned 429",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+                retry_after_seconds=parse_retry_after(asked),
+                retry_after=asked,
             )
         if status in (401, 403):
-            raise ConnectorError("unauthorized", f"{safe_url} returned {status}", retryable=False)
+            raise ConnectorError(
+                "unauthorized", f"{safe_url} returned {status}", retryable=False, retry_after=asked
+            )
         if status == 404:
-            raise ConnectorError("not_found", f"{safe_url} returned 404", retryable=False)
+            raise ConnectorError(
+                "not_found", f"{safe_url} returned 404", retryable=False, retry_after=asked
+            )
         if status in (408, 425) or status >= 500:
             raise ConnectorError(
                 "upstream_unavailable",
                 f"{safe_url} returned {status}",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+                retry_after_seconds=parse_retry_after(asked),
+                retry_after=asked,
             )
-        raise ConnectorError("http_error", f"{safe_url} returned {status}", retryable=False)
+        raise ConnectorError(
+            "http_error", f"{safe_url} returned {status}", retryable=False, retry_after=asked
+        )
