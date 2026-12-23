@@ -190,7 +190,7 @@ Limits: up to 60 captures an hour on the website and in the Mini App (the bot ha
 
 ## 8. Batch 4: the next step, the preparation and the offer
 
-Iteration 3 (CM-05, CM-06, CM-07). One migration, `0019_career_lifecycle`. No new dependency, service or cost. Decisions: D-084 to D-086.
+Iteration 3 (CM-05, CM-06, CM-07). One migration, `0019_career_lifecycle`. No new dependency, service or cost. Decisions: D-086 to D-088.
 
 **Reused:** the application service and its history, the one reminder worker with its quiet hours and Telegram client, the preparation plans, practice and answers, the profile and resume evidence rules, contacts, the calendar and the bot's buttons. **New:** only what the audit in sections 3 and 4 showed was missing.
 
@@ -222,7 +222,7 @@ Not started. Nothing here may run without the owner's approval.
 
 ### Order of the open pull requests
 
-Merge the source expansion (#35) and the scheduler (#37) first, in either order, each behind its own gate. Then merge #38: it holds migrations 0017 and 0018 and changes the job-merging code that #35 also touches. Batch 4 (migration 0019) goes last. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
+Merge the source expansion (#35) and the scheduler (#37) first, in either order, each behind its own gate. Then merge #38: it holds migrations 0017 and 0018 and changes the job-merging code that #35 also touches. Batch 4 (migration 0019) goes last. The account fixes (#39) touch the same export, sign-in service, bot and resume route as #38 and have no migration, so they are best merged before it. Whichever comes second must keep #39's export, with these user tables added to it: contacts, captured vacancies, offers and preparation notes. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
 
 ### Before the release
 

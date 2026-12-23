@@ -388,7 +388,7 @@ alerts. There is no second scheduler.
 - Suggested follow-up dates are computed when read and are never sent. Only a
   date the user accepted becomes a reminder. Defaults:
   `FOLLOW_UP_AFTER_APPLICATION_DAYS`=10, `FOLLOW_UP_AFTER_CONTACT_DAYS`=7,
-  `FOLLOW_UP_MAX_UNANSWERED`=2 (D-084).
+  `FOLLOW_UP_MAX_UNANSWERED`=2 (D-086).
 - Buttons open the application in the Mini App. On a follow-up reminder the user
   can also record it as sent or move it by three days from the chat.
 - Messages contain the job title, company, time and the user's short reminder
