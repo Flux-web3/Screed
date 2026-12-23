@@ -23,11 +23,14 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy.exc import DBAPIError, DisconnectionError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.config import Settings
 from screed_api.ingestion.contracts import (
     CandidateRejected,
+    ConnectorDescriptor,
     ConnectorError,
     FetchContext,
     RejectionReason,
@@ -36,6 +39,7 @@ from screed_api.ingestion.contracts import (
     SourcePage,
     rejection_from_validation_error,
 )
+from screed_api.ingestion.http import requested_wait
 from screed_api.ingestion.persistence import (
     PreparedCandidate,
     Rejection,
@@ -51,10 +55,14 @@ from screed_api.ingestion.resilience import (
     call_with_retry,
 )
 from screed_api.ingestion.runs import (
+    SourceAnswerUnknown,
+    SourceTooSoon,
     finish_run,
+    mark_request,
     record_failed_attempts,
     record_page,
     recover_stale_runs,
+    settle_answer,
     start_run,
 )
 
@@ -62,6 +70,14 @@ logger = logging.getLogger("screed.ingestion")
 
 #: Published timestamps further in the future than this are treated as bad data.
 FUTURE_PUBLICATION_TOLERANCE = timedelta(days=1)
+#: Bounds for a wait a provider asks for: "0" still means a pause, and an absurdly
+#: large number must stay a valid date.
+MIN_REQUIRED_WAIT_SECONDS = 1.0
+MAX_REQUIRED_WAIT_SECONDS = 10 * 365 * 86400.0
+#: Pauses between attempts to record a provider's answer while the database is
+#: unavailable: about five minutes, well inside the worker job's 20-minute limit.
+RECORD_RETRY_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0, 60.0, 60.0, 60.0)
+DATABASE_OUTAGE = (DBAPIError, DisconnectionError, PoolTimeout)
 
 
 @dataclass
@@ -91,6 +107,112 @@ class RunReport:
         data = asdict(self)
         data["run_id"] = str(self.run_id)
         return data
+
+
+class AnswerKeeper:
+    """Makes sure no answer of a provider whose waits are kept in full gets lost.
+
+    Every request is marked in the database before it is sent, and the mark is removed
+    in the transaction that records the answer. If the process or the database fails in
+    between, the mark stays and ``runs.start_run`` refuses every later import."""
+
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        clock: Clock,
+        descriptor: ConnectorDescriptor,
+        source_id: UUID,
+        run_id: UUID,
+        longest_pause: float,
+    ) -> None:
+        self.session_factory = session_factory
+        self.clock = clock
+        self.descriptor = descriptor
+        self.source_id = source_id
+        self.run_id = run_id
+        self.longest_pause = longest_pause
+        #: A request was sent and what came back is not known.
+        self.open = False
+        #: A wait the provider asked for that is not saved yet.
+        self.unsaved: datetime | None = None
+        self._delays = list(RECORD_RETRY_DELAYS)  # shared by the whole import
+
+    def before_request(self) -> None:
+        with self.session_factory() as session, session.begin():
+            mark_request(session, self.source_id, self.run_id)
+        self.open = True
+
+    def settle(self, session: Session) -> None:
+        """Record the last answer inside the caller's transaction, if it is known.
+
+        Call it first there: it locks the source row, which a starting import locks
+        before anything else, and writing jobs takes a weaker lock on the same row."""
+        if not self.open:
+            settle_answer(session, self.source_id, self.run_id, self.unsaved)
+
+    def through_outage(self, record: Callable[[], None]) -> None:
+        """Run ``record`` until the database accepts it or the time for that is up."""
+        while True:
+            try:
+                return record()
+            except DATABASE_OUTAGE as error:
+                if not self._delays:
+                    raise
+                delay = self._delays.pop(0)
+                logger.warning(
+                    "database unavailable; recording the provider's answer again in %s s",
+                    delay,
+                    extra={"source_key": self.descriptor.source_key, "error": type(error).__name__},
+                )
+                self.clock.sleep(delay)
+
+    def failed(self, error: ConnectorError, now: datetime) -> ConnectorError:
+        """The error to raise for a failed request, once any wait it asks for is saved.
+
+        A wait within the retry policy's longest delay is slept in full and the
+        request is tried again; a longer one ends the import."""
+        wait: float | None = None
+        if error.retry_after is not None:
+            wait = requested_wait(error.retry_after, now)
+        elif error.code not in ("rate_limited", "connector_bug"):
+            self.open = False
+            return error  # no wait asked for: the shared backoff applies
+        if wait is None:
+            wait = float(self.descriptor.unspecified_wait_seconds)
+        wait = min(max(wait, MIN_REQUIRED_WAIT_SECONDS), MAX_REQUIRED_WAIT_SECONDS)
+        until = now + timedelta(seconds=wait)
+        # Logged first: if nothing can be saved, this line is the only record.
+        logger.warning(
+            "%s wants no request before %s",
+            self.descriptor.source_key,
+            until.isoformat(),
+            extra={"source_key": self.descriptor.source_key, "run_id": str(self.run_id)},
+        )
+        self.unsaved, self.open = until, False
+        message = f"{error.message}; no request before {until.isoformat(timespec='seconds')}"
+
+        def save() -> None:
+            with self.session_factory() as session, session.begin():
+                self.settle(session)
+
+        try:
+            self.through_outage(save)
+        except DATABASE_OUTAGE:
+            logger.critical(
+                "%s wants no request before %s and this could not be saved; imports stay "
+                "blocked until an operator records it (docs/OPERATIONS.md)",
+                self.descriptor.source_key,
+                until.isoformat(),
+                extra={"source_key": self.descriptor.source_key, "alert": "wait_not_saved"},
+            )
+            return ConnectorError(error.code, f"{message} (not saved)", retryable=False)
+        self.unsaved = None
+        return ConnectorError(
+            error.code,
+            message,
+            retryable=error.retryable and wait <= self.longest_pause,
+            retry_after_seconds=wait,
+        )
 
 
 class IngestionPipeline:
@@ -156,29 +278,34 @@ class IngestionPipeline:
     # -- main entry point --------------------------------------------------
     def run(self, connector: SourceConnector, *, trigger: str = "manual") -> RunReport:
         descriptor = connector.descriptor
-        started = self.now()
-        not_runnable: SourceNotRunnable | None = None
+        refused: SourceNotRunnable | SourceTooSoon | SourceAnswerUnknown | None = None
         with self.session_factory() as session, session.begin():
             # Registration is committed even when the source may not run, so
             # operators can see every connector and its authorization state.
             source = sync_source(session, descriptor)
+            started = self.now()  # after the row lock, which another start may have held
             try:
                 ensure_runnable(source, descriptor, self.settings)
-            except SourceNotRunnable as error:
-                not_runnable = error
-            else:
                 recovered = recover_stale_runs(
                     session,
                     source.id,
                     started,
                     timedelta(seconds=self.settings.ingestion_stale_run_after_seconds),
                 )
-                run_id = start_run(session, source, started, trigger)
+                run_id = start_run(
+                    session,
+                    source,
+                    started,
+                    trigger,
+                    min_start_interval_seconds=descriptor.min_start_interval_seconds,
+                )
                 source_id = source.id
                 sync_state = dict(source.sync_state or {})
                 rate_limit = min(source.rate_limit_per_minute, descriptor.rate_limit_per_minute)
-        if not_runnable is not None:
-            raise not_runnable
+            except (SourceNotRunnable, SourceTooSoon, SourceAnswerUnknown) as error:
+                refused = error
+        if refused is not None:
+            raise refused
 
         report = RunReport(descriptor.source_key, run_id, "running", recovered_stale_runs=recovered)
         context = SourceContext(
@@ -198,6 +325,16 @@ class IngestionPipeline:
             descriptor.max_requests_per_run or self.settings.ingestion_max_requests_per_run,
         )
         rejection_budget = self.settings.ingestion_max_rejections_recorded
+        keeper: AnswerKeeper | None = None
+        if descriptor.unspecified_wait_seconds:
+            keeper = AnswerKeeper(
+                self.session_factory,
+                self.clock,
+                descriptor,
+                source_id,
+                run_id,
+                self.retry_policy.max_delay_seconds,
+            )
         cursor: str | None = None
         seen_cursors: set[str] = set()
         status = "succeeded"
@@ -218,7 +355,21 @@ class IngestionPipeline:
                 page_cursor = cursor
 
                 def fetch(page_cursor: str | None = page_cursor) -> SourcePage:
-                    return connector.fetch_page(page_cursor, fetch_context)
+                    if keeper is None:
+                        return connector.fetch_page(page_cursor, fetch_context)
+                    try:
+                        page = connector.fetch_page(page_cursor, fetch_context)
+                    except ConnectorError as error:
+                        raise keeper.failed(error, self.now()) from None
+                    except Exception as error:  # noqa: BLE001 - an answer nobody could read
+                        unreadable = ConnectorError(
+                            "connector_bug",
+                            f"unexpected {type(error).__name__} in connector",
+                            retryable=False,
+                        )
+                        raise keeper.failed(unreadable, self.now()) from error
+                    keeper.open = False
+                    return page
 
                 def before_attempt() -> None:
                     if report.requests >= request_budget:
@@ -230,6 +381,8 @@ class IngestionPipeline:
                         )
                     report.requests += 1
                     limiter.acquire()
+                    if keeper is not None:
+                        keeper.before_request()
 
                 try:
                     page = call_with_retry(
@@ -268,6 +421,8 @@ class IngestionPipeline:
                 wait_ms = int((limiter.total_wait_seconds - wait_before) * 1000)
 
                 with self.session_factory() as session, session.begin():
+                    if keeper is not None:
+                        keeper.settle(session)
                     batch = write_batch(
                         session,
                         source=context,
@@ -319,7 +474,9 @@ class IngestionPipeline:
             error_code = "internal_error" if isinstance(error, Exception) else "interrupted"
             error_summary = f"{type(error).__name__} during ingestion"
             try:
-                self._finish(report, source_id, status, error_code, error_summary, None, limiter)
+                self._finish(
+                    report, source_id, status, error_code, error_summary, None, limiter, keeper
+                )
             except Exception:  # noqa: BLE001 - already logged; keep the original error
                 pass
             raise
@@ -335,6 +492,7 @@ class IngestionPipeline:
             error_summary,
             new_state,
             limiter,
+            keeper,
             mark_missing=status == "succeeded" and descriptor.full_snapshot,
         )
         return report
@@ -348,6 +506,7 @@ class IngestionPipeline:
         error_summary: str | None,
         new_state: dict[str, Any] | None,
         limiter: RateLimiter,
+        keeper: AnswerKeeper | None = None,
         *,
         mark_missing: bool = False,
     ) -> None:
@@ -355,8 +514,11 @@ class IngestionPipeline:
         report.error_code = error_code
         report.error_summary = error_summary
         report.rate_limit_wait_seconds = round(limiter.total_wait_seconds, 3)
-        try:
+
+        def finish() -> None:
             with self.session_factory() as session, session.begin():
+                if keeper is not None:
+                    keeper.settle(session)
                 report.missing_marked = finish_run(
                     session,
                     source_id=source_id,
@@ -368,6 +530,18 @@ class IngestionPipeline:
                     new_sync_state=new_state,
                     mark_missing=mark_missing,
                 )
+
+        try:
+            if keeper is None:
+                finish()
+            else:
+                keeper.through_outage(finish)
+                if keeper.unsaved is not None:
+                    logger.warning(
+                        "%s: the wait until %s is saved after all",
+                        report.source_key,
+                        keeper.unsaved.isoformat(),
+                    )
         except Exception:
             # The run stays "running" until stale-run recovery reclaims it.
             logger.exception("could not finalize source run %s", report.run_id)

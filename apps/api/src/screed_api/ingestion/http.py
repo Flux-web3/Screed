@@ -45,6 +45,18 @@ def parse_retry_after(value: str | None, now: datetime | None = None) -> float |
     return max(0.0, delta)
 
 
+def requested_wait(value: str, now: datetime) -> float | None:
+    """Seconds a ``Retry-After`` value asks for; ``None`` when it cannot be read.
+
+    Of a repeated header (joined with commas) the longest wait counts."""
+    parts = [part.strip() for part in value.split(",")]
+    if all(part.isascii() and part.isdigit() for part in parts):
+        return max(float(part) for part in parts)
+    if any(character.isdigit() and not character.isascii() for character in value):
+        return None
+    return parse_retry_after(value, now)
+
+
 class HttpJsonClient:
     def __init__(
         self,
@@ -122,26 +134,48 @@ class HttpJsonClient:
             ) from None
 
     @staticmethod
+    def _asked_seconds(asked: str | None) -> float | None:
+        """``parse_retry_after``, whose failure must not hide that a wait was asked for."""
+        try:
+            return parse_retry_after(asked)
+        except ValueError as error:
+            raise ConnectorError(
+                "connector_bug",
+                f"unexpected {type(error).__name__} in connector",
+                retryable=False,
+                retry_after=asked,
+            ) from error
+
+    @staticmethod
     def _raise_for_status(response: httpx.Response, safe_url: str) -> None:
         status = response.status_code
         if status < 400:
             return
+        asked = response.headers.get("retry-after")
         if status == 429:
             raise ConnectorError(
                 "rate_limited",
                 f"{safe_url} returned 429",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+                retry_after_seconds=HttpJsonClient._asked_seconds(asked),
+                retry_after=asked,
             )
         if status in (401, 403):
-            raise ConnectorError("unauthorized", f"{safe_url} returned {status}", retryable=False)
+            raise ConnectorError(
+                "unauthorized", f"{safe_url} returned {status}", retryable=False, retry_after=asked
+            )
         if status == 404:
-            raise ConnectorError("not_found", f"{safe_url} returned 404", retryable=False)
+            raise ConnectorError(
+                "not_found", f"{safe_url} returned 404", retryable=False, retry_after=asked
+            )
         if status in (408, 425) or status >= 500:
             raise ConnectorError(
                 "upstream_unavailable",
                 f"{safe_url} returned {status}",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(response.headers.get("retry-after")),
+                retry_after_seconds=HttpJsonClient._asked_seconds(asked),
+                retry_after=asked,
             )
-        raise ConnectorError("http_error", f"{safe_url} returned {status}", retryable=False)
+        raise ConnectorError(
+            "http_error", f"{safe_url} returned {status}", retryable=False, retry_after=asked
+        )
