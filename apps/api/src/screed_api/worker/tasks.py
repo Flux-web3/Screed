@@ -24,7 +24,7 @@ from screed_api.config import Settings
 from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
-from screed_api.ingestion.runs import SourceBusy, SourceTooSoon
+from screed_api.ingestion.runs import SourceAnswerUnknown, SourceBusy, SourceTooSoon
 from screed_api.matching.service import profiles_due, recalculate
 from screed_api.models import SourceRun, SourceRunRejection
 from screed_api.notifications.delivery import deliver
@@ -85,6 +85,9 @@ def ingest(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         raise TaskSkipped(f"source_busy: {error}") from None
     except SourceTooSoon as error:
         raise TaskSkipped(f"too_soon: {error}", retry_at=error.earliest_start_at) from None
+    except SourceAnswerUnknown as error:
+        # Failed, not skipped: it needs an operator, so the run must show it.
+        raise TaskFailed(f"answer_unknown: {error}") from None
     details = report.as_dict()
     if report.status == "failed":
         raise TaskFailed(f"ingestion failed: {report.error_code}", details)

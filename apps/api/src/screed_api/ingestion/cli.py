@@ -18,7 +18,7 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import SourceNotRunnable
-from screed_api.ingestion.runs import SourceBusy, SourceTooSoon
+from screed_api.ingestion.runs import SourceAnswerUnknown, SourceBusy, SourceTooSoon
 from screed_api.logging_config import configure_logging
 
 
@@ -61,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 4
+    except SourceAnswerUnknown as error:
+        print(json.dumps({"error": "answer_unknown", "message": str(error)}), file=sys.stderr)
+        return 5
     finally:
         dispose_engine()
     print(json.dumps(report.as_dict(), indent=2, sort_keys=True))

@@ -176,7 +176,7 @@ def cli(
         capsys.readouterr()
         code = ingest_cli.main(["run", key])
         out = capsys.readouterr()
-        text = out.err if code in (2, 3, 4) else out.out
+        text = out.err if code in (2, 3, 4, 5) else out.out
         return code, json.loads(text[text.index("{") :])
 
     return run

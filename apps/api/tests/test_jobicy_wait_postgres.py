@@ -35,7 +35,7 @@ from screed_api.ingestion.runs import (
     NOT_BEFORE,
     SourceTooSoon,
     finish_run,
-    save_required_wait,
+    settle_answer,
 )
 from screed_api.models import Job, Source
 
@@ -179,7 +179,7 @@ def test_a_header_the_client_cannot_read_never_brings_a_second_request(world: Ti
     world.answers(httpx.Response(429, headers=[(b"Retry-After", "²".encode("latin-1"))]))
     assert [ran["status"] for ran in worker.run_due().ran] == ["failed"]
     assert len(world.request_times) == 1
-    assert world.task().next_run_at >= T0 + GAP
+    assert world.not_before() == T0 + GAP
 
 
 @pytest.mark.parametrize("status", [402, 403, 500, 503])
@@ -321,9 +321,9 @@ def test_a_saved_wait_is_never_shortened_or_dropped(world: TimedWorld) -> None:
     world.boot()
     source_id = world.source().id
     with world.factory() as session, session.begin():
-        save_required_wait(session, source_id, T0 + DAY)
+        settle_answer(session, source_id, source_id, T0 + DAY)
     with world.factory() as session, session.begin():
-        save_required_wait(session, source_id, T0 + GAP)
+        settle_answer(session, source_id, source_id, T0 + GAP)
     assert world.not_before() == T0 + DAY
     with world.factory() as session, session.begin():
         finish_run(

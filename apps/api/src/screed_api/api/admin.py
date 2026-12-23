@@ -26,7 +26,7 @@ from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
-from screed_api.ingestion.runs import earliest_start
+from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
 from screed_api.models import (
     Company,
     Job,
@@ -1052,6 +1052,10 @@ def admin_run_task_now(
         source = db.scalar(select(Source).where(Source.source_key == task.task_key[7:]))
         if source is None or not source.is_enabled:
             raise HTTPException(status.HTTP_409_CONFLICT, "Source is not enabled")
+        if answer_unknown(db, source):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, str(SourceAnswerUnknown(source.source_key))
+            )
         registry = build_default_registry(settings)
         if source.source_key in registry.keys():
             descriptor = registry.descriptor(source.source_key)
