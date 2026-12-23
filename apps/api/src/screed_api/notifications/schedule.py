@@ -30,7 +30,6 @@ class EffectiveSettings:
     paused_until: datetime | None
     frequency: str
     min_score: int
-    max_per_day: int
     quiet_start: time | None
     quiet_end: time | None
     timezone: str
@@ -49,7 +48,6 @@ class EffectiveSettings:
             "paused_until": self.paused_until.isoformat() if self.paused_until else None,
             "frequency": self.frequency,
             "min_score": self.min_score,
-            "max_per_day": self.max_per_day,
             "quiet_hours_start": self.quiet_start.strftime("%H:%M") if self.quiet_start else None,
             "quiet_hours_end": self.quiet_end.strftime("%H:%M") if self.quiet_end else None,
             "timezone": self.timezone,
@@ -72,7 +70,6 @@ def effective(row: Any | None, settings: Settings) -> EffectiveSettings:
         paused_until=pick("paused_until", None),
         frequency=pick("frequency", settings.notify_default_frequency),
         min_score=int(pick("min_score", settings.notify_default_min_score)),
-        max_per_day=int(pick("max_per_day", settings.notify_default_max_per_day)),
         quiet_start=parse_hhmm(start) if start and end else None,
         quiet_end=parse_hhmm(end) if start and end else None,
         timezone=pick("timezone", settings.notify_default_timezone),

@@ -64,6 +64,17 @@ def test_safe_production_configuration_passes() -> None:
     assert settings(environment="local").production_problems() == []
 
 
+def test_only_the_process_that_receives_webhooks_needs_the_webhook_secret() -> None:
+    config = production(telegram_bot_token="123:abc")
+    assert any("TELEGRAM_WEBHOOK_SECRET" in p for p in config.production_problems())
+    with pytest.raises(UnsafeProductionConfig):
+        require_safe_production(config)
+    require_safe_production(config, serves_webhook=False)  # the worker only sends
+    unsafe = production(telegram_bot_token="123:abc", database_url=None)
+    with pytest.raises(UnsafeProductionConfig):
+        require_safe_production(unsafe, serves_webhook=False)
+
+
 @pytest.mark.parametrize(
     ("override", "fragment"),
     [

@@ -30,7 +30,7 @@ from screed_api.db.types import JSONDocument
 
 NOTIFICATION_STATUSES = (
     "pending",  # due now, waiting for a delivery worker
-    "scheduled",  # due later (digest time, quiet hours, daily cap)
+    "scheduled",  # due later (digest time, quiet hours, pause)
     "processing",  # leased by a delivery worker
     "sent",  # Telegram confirmed delivery
     "retrying",  # a temporary failure; due again at scheduled_at
@@ -91,6 +91,7 @@ class UserNotificationSettings(Base):
     paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     frequency: Mapped[str | None] = mapped_column(String(16))
     min_score: Mapped[int | None] = mapped_column(SmallInteger)
+    #: No longer used: there is no daily cap (D-074). Kept so older code still runs.
     max_per_day: Mapped[int | None] = mapped_column(SmallInteger)
     quiet_hours_start: Mapped[str | None] = mapped_column(String(5))
     quiet_hours_end: Mapped[str | None] = mapped_column(String(5))

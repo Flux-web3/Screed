@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -99,7 +100,7 @@ def test_new_matching_jobs_are_alerted_once_and_delivered(env: NotifyEnv) -> Non
     assert env.generate().created == 0
     env.deliver()
     sent = env.telegram.texts(1001)
-    assert sent and "Saved search" in sent[0] and "/100" not in sent[0]
+    assert len(sent) == 1 and "Saved search" in sent[0] and not re.search(r"· \d+/100", sent[0])
     assert {n.status for n in env.notifications(kind="saved_search")} == {"sent"}
     history = env.client.get("/v1/me/notifications", headers=headers).json()
     assert len(history["items"]) == len(rows)

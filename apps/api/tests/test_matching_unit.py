@@ -422,7 +422,6 @@ def test_preferred_skills_that_are_required_are_dropped() -> None:
         {"timezone": "Mars/Olympus"},
         {"timezone": "../../etc/passwd"},
         {"min_score": 101},
-        {"max_per_day": 0},
         {"frequency": "hourly"},
         {"unknown": 1},
     ],

@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     lifecycle_stale_after_hours: int = Field(default=72, ge=1)
     lifecycle_close_after_days: int = Field(default=21, ge=1)
 
+    # Closed-job retention (``catalogue.retention``). Off: the daily prune task only
+    # counts what it would remove. Jobs any user touched are never removed.
+    job_retention_enabled: bool = False
+    job_retention_days: int = Field(default=30, ge=7)
+
     # Background worker (Batch 2).
     worker_ingestion_interval_minutes: int = Field(default=60, ge=1)
     worker_lifecycle_interval_minutes: int = Field(default=60, ge=1)
@@ -97,15 +102,17 @@ class Settings(BaseSettings):
     worker_retry_max_seconds: int = Field(default=3600, ge=1)
     worker_history_retention_days: int = Field(default=30, ge=1)
     #: Admin health turns "degraded" above this database size (Neon's free plan
-    #: allows 0.5 GB per project) and at this many API 5xx responses in 15 min.
-    ops_database_size_warn_mb: int = Field(default=400, ge=1)
+    #: allows 1 GB per project) and at this many API 5xx responses in 15 min.
+    ops_database_size_warn_mb: int = Field(default=750, ge=1)
+    #: The plan's storage limit, for the storage forecast.
+    ops_database_limit_mb: int = Field(default=1024, ge=1)
     ops_api_error_threshold: int = Field(default=10, ge=1)
     #: How the worker runs: "continuous" (a long-running process) or "scheduled"
     #: (short ``screed-worker batch`` runs from GitHub Actions). In scheduled mode
     #: admin health expects a completed run within ``ops_worker_max_gap_minutes``
     #: instead of a live heartbeat.
     ops_worker_mode: Literal["continuous", "scheduled"] = "continuous"
-    ops_worker_max_gap_minutes: int = Field(default=45, ge=5)
+    ops_worker_max_gap_minutes: int = Field(default=720, ge=5)
     #: An enabled source with no successful ingestion for this long is stale.
     ops_ingestion_stale_hours: int = Field(default=36, ge=1)
 
@@ -195,7 +202,6 @@ class Settings(BaseSettings):
     # user has not chosen a value; none is a commercial policy.
     notify_default_frequency: str = Field(default="immediate", pattern="^(immediate|daily|weekly)$")
     notify_default_min_score: int = Field(default=50, ge=0, le=100)
-    notify_default_max_per_day: int = Field(default=10, ge=1, le=100)
     notify_default_timezone: str = "UTC"
     notify_digest_local_time: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     #: Jobs listed longer ago than this are never alerted (no backlog floods).
@@ -311,8 +317,12 @@ class Settings(BaseSettings):
                 problems.append("EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD go together")
         return problems
 
-    def production_problems(self) -> list[str]:
+    def production_problems(self, *, serves_webhook: bool = True) -> list[str]:
         """Configuration that is unsafe for production. Names settings, never values.
+
+        ``serves_webhook=False`` is for processes that only *send* through
+        Telegram (the worker) or never use it (ingestion). They cannot receive
+        webhook calls, so they are not given, and do not need, its secret.
 
         Empty outside production. The deployed entry points (``screed_api.main:app``,
         ``screed-worker``, ``screed-ingest``, ``screed-telegram``) refuse to start
@@ -330,7 +340,7 @@ class Settings(BaseSettings):
             problems.append("CORS_ALLOWED_ORIGINS must list https:// origins only (no '*')")
         if self.admin_api_token is not None and len(self.admin_api_token.get_secret_value()) < 32:
             problems.append("ADMIN_API_TOKEN must be at least 32 characters")
-        if self.telegram_bot_token is not None:
+        if self.telegram_bot_token is not None and serves_webhook:
             secret = self.telegram_webhook_secret
             if secret is None or len(secret.get_secret_value()) < 32:
                 problems.append(
@@ -407,8 +417,8 @@ class UnsafeProductionConfig(RuntimeError):
     """Raised at start-up when production configuration is unsafe."""
 
 
-def require_safe_production(settings: Settings) -> None:
-    problems = settings.production_problems()
+def require_safe_production(settings: Settings, *, serves_webhook: bool = True) -> None:
+    problems = settings.production_problems(serves_webhook=serves_webhook)
     if problems:
         raise UnsafeProductionConfig(
             "refusing to start: unsafe production configuration: " + "; ".join(problems)

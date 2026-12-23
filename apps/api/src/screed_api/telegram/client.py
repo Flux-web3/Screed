@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -25,6 +27,15 @@ from screed_api.config import Settings
 
 MAX_MESSAGE_LENGTH = 4096
 MAX_CALLBACK_DATA = 64
+
+
+def text_length(text: str) -> int:
+    """The length Telegram's limit applies to: the visible text of an HTML
+    message, without tags and link addresses. Characters outside the basic plane
+    (most emoji) count as two, so the result is never too low."""
+    visible = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return len(visible.encode("utf-16-le")) // 2
+
 
 # Error kinds.
 RETRYABLE = "retryable"  # network, timeout, 5xx, unexpected response
@@ -169,7 +180,8 @@ class TelegramClient:
         parse_mode: str | None = "HTML",
         disable_preview: bool = True,
     ) -> SentMessage:
-        if not text or len(text) > MAX_MESSAGE_LENGTH:
+        length = text_length(text) if parse_mode == "HTML" else len(text)
+        if not text or length > MAX_MESSAGE_LENGTH:
             raise TelegramError(INVALID_FORMAT, "message text empty or longer than 4096 characters")
         payload: dict[str, Any] = {
             "chat_id": chat_id,

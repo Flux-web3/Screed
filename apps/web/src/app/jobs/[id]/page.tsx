@@ -182,6 +182,12 @@ export default async function JobPage({ params }: Props) {
                   <dd>{job.skills.join(", ")}</dd>
                 </>
               ) : null}
+              {job.remote_eligibility?.scope === "unspecified" ? (
+                <>
+                  <dt>Who can apply</dt>
+                  <dd>{job.remote_eligibility.summary}</dd>
+                </>
+              ) : null}
               {job.last_verified_at ? (
                 <>
                   <dt>Last confirmed at source</dt>

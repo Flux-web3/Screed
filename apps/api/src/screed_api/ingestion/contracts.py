@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -92,6 +92,10 @@ class SourcePolicy:
     #: Whether the provider's terms allow republishing listings as schema.org
     #: structured data for search engines (JobPosting JSON-LD). Default: no.
     structured_data_allowed: bool = False
+    #: Set when the feed only covers listings published in the last N days, so a
+    #: listing leaving it says nothing about the job. While the source's own
+    #: closing date is ahead, such a job stays open (``catalogue.lifecycle``).
+    feed_window_days: int | None = None
     #: Date the provider's terms were last reviewed (YYYY-MM-DD).
     terms_reviewed_on: str | None = None
 
@@ -111,6 +115,7 @@ class SourcePolicy:
             "attribution_url": self.attribution_url,
             "structured_data_allowed": self.structured_data_allowed,
             "terms_reviewed_on": self.terms_reviewed_on,
+            "feed_window_days": self.feed_window_days,
         }
 
 
@@ -229,6 +234,10 @@ class JobCandidate(BaseModel):
     country_code: str | None = None
     city: str | None = Field(default=None, max_length=160)
     work_mode: WorkMode | None = None
+    #: Who may apply to a remote job, only when the source states it.
+    remote_scope: Literal["worldwide", "countries", "regions", "unspecified"] | None = None
+    eligible_countries: tuple[str, ...] = ()
+    eligible_regions: tuple[str, ...] = ()
     employment_type: str | None = Field(default=None, max_length=40)
     seniority: str | None = Field(default=None, max_length=40)
     salary_min: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
@@ -339,6 +348,12 @@ class JobCandidate(BaseModel):
             and self.salary_max < self.salary_min
         ):
             raise ValueError("salary_max must be greater than or equal to salary_min")
+        if (self.eligible_countries and self.remote_scope not in ("countries", "regions")) or (
+            bool(self.eligible_regions) != (self.remote_scope == "regions")
+        ):
+            raise ValueError("eligible places must agree with remote_scope")
+        if self.remote_scope == "countries" and not self.eligible_countries:
+            raise ValueError("remote_scope 'countries' needs eligible_countries")
         return self
 
 

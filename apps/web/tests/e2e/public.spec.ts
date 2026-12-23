@@ -102,6 +102,14 @@ test("job details show API facts, an apply link and JobPosting JSON-LD for a gen
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Example Payments Ltd");
 });
 
+test("a remote job says who can apply", async ({ page }) => {
+  await page.goto("/jobs");
+  const card = page.locator(".job-card", { hasText: "Frontend Engineer" });
+  await expect(card).toContainText("Only for candidates in Europe, Nigeria");
+  await page.goto(`/jobs/${jobId(2)}`);
+  await expect(page.getByText("Only for candidates in Europe, Nigeria").first()).toBeVisible();
+});
+
 test("synthetic listings are labelled and never get JSON-LD", async ({ page }) => {
   await page.goto(`/jobs/${jobId(2)}`);
   await expect(page.getByText("Synthetic test data — not a real job").first()).toBeVisible();

@@ -118,7 +118,7 @@ class Application(Base):
 
     id: Mapped[UUID] = _pk()
     user_id: Mapped[UUID] = _user()
-    # RESTRICT like saved jobs: catalogue jobs are closed, never deleted.
+    # RESTRICT like saved jobs: a job someone applied to is never deleted.
     job_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("jobs.id", ondelete="RESTRICT")
     )

@@ -265,3 +265,14 @@ def test_telegram_operator_workflow_is_gated_and_uses_the_existing_tool() -> Non
         "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}",
         "TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}",
     ]
+
+
+def test_worker_sends_no_alerts_and_deletes_no_jobs_until_switched_on() -> None:
+    (job,) = workflow("worker.yml")["jobs"].values()
+    env = next(step["env"] for step in job["steps"] if "TELEGRAM_BOT_TOKEN" in step.get("env", {}))
+    # A token stored in the environment is not enough: the owner's switch passes it on.
+    assert env["TELEGRAM_BOT_TOKEN"] == (
+        "${{ vars.SCREED_ALERTS_ENABLED == 'true' && secrets.TELEGRAM_BOT_TOKEN || '' }}"
+    )
+    assert env["JOB_RETENTION_ENABLED"] == "${{ vars.SCREED_JOB_RETENTION_ENABLED == 'true' }}"
+    assert "TELEGRAM_WEBHOOK_SECRET" not in env

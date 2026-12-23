@@ -13,6 +13,7 @@ tests, and one test checks that synthetic jobs are never alerted.
 from __future__ import annotations
 
 import itertools
+import re
 import threading
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -41,6 +42,7 @@ from screed_api.models import (
     TelegramUpdate,
     User,
     UserIdentity,
+    UserNotificationSettings,
 )
 from screed_api.notifications import delivery
 from screed_api.notifications.generation import _eligible_users, generate, generate_batch
@@ -674,10 +676,11 @@ def test_quiet_hours_and_digests_schedule_delivery(env: NotifyEnv) -> None:
     assert env.deliver().claimed == 0  # nothing due yet
     env.clock.value = next_digest
     result = env.deliver()
-    assert result.sent == 12 and result.messages == 1 + 6  # one digest + six alerts
+    assert result.sent == 12 and result.messages == 2  # one consolidated message each
     digest = env.telegram.texts(2002)
     assert len(digest) == 1 and "Daily job digest · 6 new matches" in digest[0]
-    assert len(env.telegram.texts(1001)) == 6
+    (immediate,) = env.telegram.texts(1001)
+    assert immediate.startswith("<b>📬 6 new matches</b>")
     assert bob is not None
 
 
@@ -692,20 +695,78 @@ def test_quiet_hours_set_after_queueing_are_respected_at_delivery(env: NotifyEnv
     assert {n.scheduled_at for n in env.notifications()} == {env.clock().replace(hour=10)}
 
 
-def test_daily_cap_defers_extra_alerts(env: NotifyEnv) -> None:
-    env.subscriber(max_per_day=2)
+def test_no_daily_cap_and_everything_due_arrives_in_one_message(env: NotifyEnv) -> None:
+    headers = env.subscriber()
+    # Even a limit stored before the cap was removed (D-074) has no effect.
+    with env.factory() as session, session.begin():
+        session.execute(update(UserNotificationSettings).values(max_per_day=1))
     env.generate()
     result = env.deliver()
-    assert (result.sent, result.rescheduled) == (2, 4)
-    assert env.statuses() == {"sent": 2, "scheduled": 4}
-    scores = [n.score for n in env.notifications()]  # best first
-    assert len(set(scores)) > 1
-    assert sorted((n.score for n in env.notifications(status="sent")), reverse=True) == scores[:2]
-    assert {n.status_reason for n in env.notifications(status="scheduled")} == {"daily_cap"}
+    assert (result.sent, result.rescheduled, result.messages) == (6, 0, 1)
+    (text,) = env.telegram.texts()
+    assert text.startswith("<b>📬 6 new matches</b>")
+    titles = [n.eligibility for n in env.notifications()]
+    assert len(titles) == 6 and text.count(">Apply</a>") == 6 and text.count(">Details</a>") == 6
+    scores = [int(m) for m in re.findall(r"· (\d+)/100", text)]
+    assert scores == sorted(scores, reverse=True) and len(set(scores)) > 1  # best first
+    # Pages opened before the change still send the old field: accepted, ignored.
+    saved = env.alerts(headers, max_per_day=1, min_score=40)
+    assert saved.status_code == 200 and "max_per_day" not in saved.json()
+
+
+def test_longest_waiting_user_is_served_first_and_never_split(env: NotifyEnv) -> None:
+    env.subscriber()
+    env.subscriber("bob@example.com", tg=2002)
+    env.generate()
+    bob = env.user_id("bob@example.com")
+    with env.factory() as session, session.begin():
+        one = select(Notification.id).where(Notification.user_id == bob)
+        session.execute(
+            update(Notification)
+            .where(Notification.id == one.order_by(Notification.score).limit(1).scalar_subquery())
+            .values(scheduled_at=env.clock() - timedelta(hours=1))
+        )
+    with env.factory() as session:
+        batch = delivery.claim(
+            session, env.settings, env.clock(), "w1", 6, delivery.DeliveryResult()
+        )
+        session.commit()
+    assert [(out.user_id, len(out.message.notification_ids)) for out in batch] == [(bob, 6)]
+
+
+def test_claim_batch_size_never_splits_a_users_alerts(env: NotifyEnv) -> None:
+    env.settings = env.settings.model_copy(update={"notify_claim_batch_size": 2})
+    env.subscriber()
+    env.subscriber("bob@example.com", tg=2002)
+    env.generate()
+    result = env.deliver()
+    assert (result.sent, result.messages) == (12, 2)
+    assert all(t.startswith("<b>📬 6 new matches</b>") for t in env.telegram.texts())
+    assert env.deliver().messages == 0  # nothing is sent twice
+
+
+def test_each_part_of_a_split_alert_records_its_own_outcome(env: NotifyEnv) -> None:
+    env.subscriber()
+    with env.factory() as session, session.begin():
+        for job in session.scalars(select(Job)):
+            job.title = (job.title + " " + "é" * 300)[:300]
+            job.location_text = "Somewhere " + "x" * 480
+            job.city = None
+    env.generate()
+    for n in env.notifications():
+        assert n.status == "pending"
+    env.telegram.failures = [tg_error(RETRYABLE, 502, "Bad Gateway")]
+    result = env.deliver()
+    assert result.messages >= 2 and result.sent > 0 and result.retrying > 0
+    rows = env.notifications()
+    assert len(rows) == 6 == result.sent + result.retrying
+    assert all((n.sent_at is not None) == (n.status == "sent") for n in rows)
+    delivered = env.telegram.texts()
     env.clock.advance(hours=1)
-    assert env.deliver().sent == 0  # still within the rolling 24 hours
-    env.clock.advance(hours=24)
-    assert env.deliver().sent == 2
+    assert env.deliver().sent == result.retrying
+    assert env.statuses() == {"sent": 6}
+    everything = "".join(delivered + env.telegram.texts()[len(delivered) :])
+    assert everything.count(">Apply</a>") + everything.count("🆕") == 6  # each job exactly once
 
 
 def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:
@@ -723,10 +784,10 @@ def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:
 
 
 def test_successful_delivery_records_the_telegram_message_id(env: NotifyEnv) -> None:
-    env.subscriber()
+    env.subscriber(min_score=85)
     env.generate()
     result = env.deliver()
-    assert (result.claimed, result.sent, result.messages) == (6, 6, 6)
+    assert (result.claimed, result.sent, result.messages) == (1, 1, 1)
     rows = env.notifications()
     assert {n.status for n in rows} == {"sent"}
     assert all(
@@ -774,21 +835,24 @@ def test_temporary_failures_retry_with_backoff(env: NotifyEnv) -> None:
 
 def test_rate_limits_honour_retry_after_without_consuming_attempts(env: NotifyEnv) -> None:
     env.subscriber()
+    env.subscriber("bob@example.com", tg=2002)
     env.generate()
     env.telegram.failures = [tg_error(RATE_LIMITED, 429, "Too Many Requests", retry_after=30)]
     result = env.deliver(remaining=20)
-    # The 30 s pause exceeds the remaining budget: the rest is handed back.
+    # The 30 s pause exceeds the remaining budget: the other user's message is handed back.
     assert result.errors == {RATE_LIMITED: 1} and result.stopped == "backpressure"
-    limited = [n for n in env.notifications() if n.last_error_code == RATE_LIMITED][0]
-    assert limited.status == "retrying" and limited.attempt_count == 0
-    assert limited.scheduled_at >= env.clock() + timedelta(seconds=60)
+    limited = [n for n in env.notifications() if n.last_error_code == RATE_LIMITED]
+    assert len(limited) == 6 and len({n.user_id for n in limited}) == 1
+    for n in limited:
+        assert n.status == "retrying" and n.attempt_count == 0
+        assert n.scheduled_at >= env.clock() + timedelta(seconds=60)
     released = env.notifications(status="pending")
-    assert len(released) == 5 and all(
+    assert len(released) == 6 and all(
         n.attempt_count == 0 and n.lease_owner is None for n in released
     )
     assert env.telegram.sent == []
     env.clock.advance(minutes=2)
-    assert env.deliver().sent == 6
+    assert env.deliver().sent == 12
 
 
 def test_blocked_bot_fails_permanently_and_stops_the_channel(env: NotifyEnv) -> None:
@@ -796,9 +860,9 @@ def test_blocked_bot_fails_permanently_and_stops_the_channel(env: NotifyEnv) -> 
     env.generate()
     env.telegram.failures = [tg_error(BLOCKED, 403, "Forbidden: bot was blocked by the user")]
     result = env.deliver()
-    assert result.failed == 1 and result.sent == 0
+    assert result.failed == 6 and result.sent == 0
     statuses = env.statuses()
-    assert statuses == {"failed": 1, "cancelled": 5}
+    assert statuses == {"failed": 6}
     with env.factory() as session:
         channel = session.scalar(select(NotificationChannel))
         assert (channel.status, channel.status_reason) == ("blocked", BLOCKED)
@@ -1043,7 +1107,7 @@ def test_settings_api_defaults_validation_pause_and_disable(env: NotifyEnv) -> N
         and settings["min_score"] == 50
         and settings["timezone"] == "UTC"
     )
-    assert set(settings["defaults"]) == {"frequency", "min_score", "max_per_day", "timezone"}
+    assert set(settings["defaults"]) == {"frequency", "min_score", "timezone"}
     refused = env.alerts(headers, enabled=True)
     assert refused.status_code == 409 and refused.json()["code"] == "no_active_channel"
     for bad in (
@@ -1058,7 +1122,7 @@ def test_settings_api_defaults_validation_pause_and_disable(env: NotifyEnv) -> N
         assert env.alerts(headers, **bad).status_code == 422, bad
     env.link(headers)
     assert env.alerts(headers, enabled=True, min_score=60).json()["min_score"] == 60
-    assert "min_score" not in env.alerts(headers, max_per_day=3).json()["defaults"]
+    assert "min_score" not in env.alerts(headers, frequency="daily").json()["defaults"]
     assert env.alerts(headers, min_score=None).json()["min_score"] == 50  # back to the default
     past = env.client.post(
         "/v1/me/notifications/pause", headers=headers, json={"until": env.clock().isoformat()}
@@ -1346,18 +1410,6 @@ def test_update_waits_for_a_current_match_and_respects_thresholds(env: NotifyEnv
     assert len(cancelled) == 1 and cancelled[0].status_reason == "no_longer_matching"
 
 
-def test_update_alerts_count_towards_the_daily_cap(env: NotifyEnv) -> None:
-    headers, first = devops_subscriber(env, max_per_day=1)
-    env.clock.advance(hours=1)
-    change_job(env, first.job_id, employment_type="contract")
-    rescore(env, headers)
-    env.generate()
-    result = env.deliver()
-    assert result.sent == 0 and result.rescheduled == 1
-    (capped,) = updates(env)
-    assert capped.status_reason == "daily_cap"
-
-
 def test_concurrent_generation_creates_one_update(env: NotifyEnv) -> None:
     headers, first = devops_subscriber(env)
     env.clock.advance(hours=1)
@@ -1389,11 +1441,8 @@ def test_alerts_are_opt_in_and_linking_does_not_enable_them(env: NotifyEnv) -> N
     env.link(headers)
     settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
     assert settings["enabled"] is False
-    assert (settings["frequency"], settings["min_score"], settings["max_per_day"]) == (
-        "immediate",
-        50,
-        10,
-    )
+    assert (settings["frequency"], settings["min_score"]) == ("immediate", 50)
+    assert "max_per_day" not in settings
     assert settings["timezone"] == "UTC" and settings["quiet_hours_start"] is None
     profile = create_profile(env, headers, BROAD)
     recalc(env, headers, profile["id"])
@@ -1404,16 +1453,11 @@ def test_alerts_are_opt_in_and_linking_does_not_enable_them(env: NotifyEnv) -> N
         enabled=True,
         frequency="weekly",
         min_score=70,
-        max_per_day=3,
         timezone="Africa/Lagos",
         quiet_hours_start="22:00",
         quiet_hours_end="07:00",
     ).json()
-    assert (changed["frequency"], changed["min_score"], changed["max_per_day"]) == (
-        "weekly",
-        70,
-        3,
-    )
+    assert (changed["frequency"], changed["min_score"]) == ("weekly", 70)
     assert changed["timezone"] == "Africa/Lagos" and changed["quiet_hours_start"] == "22:00"
 
 

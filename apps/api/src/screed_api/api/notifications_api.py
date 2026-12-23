@@ -55,7 +55,6 @@ class AlertSettingsOut(BaseModel):
     paused_until: datetime | None
     frequency: str
     min_score: int
-    max_per_day: int
     quiet_hours_start: str | None
     quiet_hours_end: str | None
     timezone: str
@@ -168,7 +167,7 @@ def _settings_out(db: DbDep, settings: SettingsDep, user_id: UUID) -> AlertSetti
     data = eff.as_dict()
     defaults = [
         name
-        for name in ("frequency", "min_score", "max_per_day", "timezone")
+        for name in ("frequency", "min_score", "timezone")
         if row is None or getattr(row, name) is None
     ]
     return AlertSettingsOut(

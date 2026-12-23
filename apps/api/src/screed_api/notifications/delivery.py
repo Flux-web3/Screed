@@ -14,8 +14,7 @@ Guarantees and limits
   expires and the row is retried (``lease_expired``), which can duplicate that
   one message. The window is one HTTP round trip plus one short commit.
 * Everything is re-checked at claim time (account active, alerts enabled and
-  not paused, an active channel, the job still open, quiet hours, the rolling
-  24-hour cap) and the channel is re-checked again just before each send, so
+  not paused, an active channel, the job still open, quiet hours) and the channel is re-checked again just before each send, so
   unlinking stops deliveries that are queued or already claimed.
 * Update alerts (``job_updated``) are re-checked further: the material
   changes are recomputed against the last delivered snapshot (cancelled as
@@ -40,7 +39,7 @@ from uuid import UUID
 
 from sqlalchemy import bindparam, func, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.types import Uuid
 
 from screed_api.config import Settings
@@ -50,9 +49,9 @@ from screed_api.models.notification import QUEUED_STATUSES
 from screed_api.notifications import facts, schedule
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
-    MAX_DIGEST_ITEMS,
     AlertItem,
     OutboundMessage,
+    digest_parts,
     render_alert,
     render_digest,
 )
@@ -68,8 +67,6 @@ from screed_api.telegram.client import (
 )
 
 logger = logging.getLogger(__name__)
-
-CAP_RECHECK = timedelta(hours=1)
 
 #: Every stored match of the users' active profiles for the given jobs, with
 #: whether it is current (recalculated for the job's present content and the
@@ -247,16 +244,45 @@ def claim(
 ) -> list[Outbound]:
     """Lock due rows, re-check them, lease the deliverable ones and render
     their messages. Runs in the caller's (short) transaction."""
+    waiting = aliased(Notification)
+    waiting_since = (
+        select(func.min(waiting.scheduled_at))
+        .where(
+            waiting.user_id == Notification.user_id,
+            waiting.status.in_(QUEUED_STATUSES),
+            waiting.scheduled_at <= now,
+        )
+        .correlate(Notification)
+        .scalar_subquery()
+    )
     due = session.scalars(
         select(Notification)
         .where(Notification.status.in_(QUEUED_STATUSES), Notification.scheduled_at <= now)
-        # Equally due: best match first, so a daily cap keeps the best ones.
-        .order_by(Notification.scheduled_at, Notification.score.desc(), Notification.id)
+        # The user who has waited longest first, with their alerts together so they
+        # fit in as few messages as possible, best match on top.
+        .order_by(waiting_since, Notification.user_id, Notification.score.desc(), Notification.id)
         .with_for_update(skip_locked=True)
         .limit(limit)
     ).all()
     if not due:
         return []
+    if len(due) == limit:
+        # The batch may end in the middle of a user's alerts. Take the rest of
+        # them too, so that the batch size never splits a consolidated message.
+        due = [
+            *due,
+            *session.scalars(
+                select(Notification)
+                .where(
+                    Notification.status.in_(QUEUED_STATUSES),
+                    Notification.scheduled_at <= now,
+                    Notification.user_id == due[-1].user_id,
+                    Notification.id.not_in([n.id for n in due]),
+                )
+                .order_by(Notification.score.desc(), Notification.id)
+                .with_for_update(skip_locked=True)
+            ),
+        ]
     user_ids = {n.user_id for n in due}
     job_ids = {n.job_id for n in due}
     users = dict(session.execute(select(User.id, User.status).where(User.id.in_(user_ids))).all())
@@ -280,29 +306,19 @@ def claim(
     update_pairs = {(n.user_id, n.job_id) for n in due if n.kind == "job_updated"}
     baselines = _baselines(session, update_pairs)
     match_states = _match_states(session, settings, update_pairs)
-    window_start = now - timedelta(hours=24)
-    used = defaultdict(
-        int,
-        session.execute(
-            select(Notification.user_id, func.count())
-            .where(
-                Notification.user_id.in_(user_ids),
-                ((Notification.status == "sent") & (Notification.sent_at > window_start))
-                | (Notification.status == "processing"),
-            )
-            .group_by(Notification.user_id)
-        ).all(),
-    )
 
     transitions: list[dict[str, Any]] = []
-    leased: list[tuple[Notification, schedule.EffectiveSettings, NotificationChannel]] = []
+    leased: list[Notification] = []
 
     def reschedule(n: Notification, when: datetime, reason: str) -> None:
         if when >= n.expires_at:
             _transition(n, "expired", reason, now, transitions)
             result.expired += 1
             return
-        _transition(n, "scheduled", reason, now, transitions)
+        if n.status == "scheduled" and n.status_reason == reason:
+            n.updated_at = now  # still waiting for the same thing: nothing new to log
+        else:
+            _transition(n, "scheduled", reason, now, transitions)
         n.scheduled_at = when
         result.rescheduled += 1
 
@@ -338,15 +354,7 @@ def claim(
             pass
         elif schedule.in_quiet_hours(now, eff):
             reschedule(n, schedule.quiet_hours_end(now, eff), "quiet_hours")
-        elif used[n.user_id] >= eff.max_per_day:
-            when = (
-                now + CAP_RECHECK
-                if eff.frequency == "immediate"
-                else schedule.next_digest(now, eff)
-            )
-            reschedule(n, when, "daily_cap")
         else:
-            used[n.user_id] += 1
             _transition(n, "processing", "claimed", now, transitions, worker=worker_id)
             n.attempt_count += 1
             n.last_attempt_at = now
@@ -354,15 +362,17 @@ def claim(
             n.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
             n.channel_id = channel.id
             n.job_facts = facts.material_facts(jobs[n.job_id])
-            leased.append((n, eff, channel))
+            leased.append(n)
             result.claimed += 1
     log_transitions(session, transitions)
     session.flush()
 
-    cards = load_cards(session, {n.job_id for n, _, _ in leased})
+    cards = load_cards(session, {n.job_id for n in leased})
     outbound: list[Outbound] = []
-    digests: dict[UUID, list[tuple[Notification, AlertItem]]] = defaultdict(list)
-    for n, eff, channel in leased:
+    # One message per user: everything due now goes out together, whatever the
+    # frequency. There is no limit on how many jobs a user may hear about.
+    due_by_user: dict[UUID, list[tuple[Notification, AlertItem]]] = defaultdict(list)
+    for n in leased:
         item = AlertItem(
             job=cards[n.job_id],
             score=n.score,
@@ -371,20 +381,24 @@ def claim(
             kind=n.kind,
             changes=tuple(n.eligibility.get("changes") or ()) if n.kind == "job_updated" else (),
         )
-        if eff.frequency == "immediate":
-            message = render_alert(item, web_url=settings.public_web_url)
-            message.notification_ids = [n.id]
-            outbound.append(
-                Outbound(channel.address, channel.id, n.user_id, message, {n.id: n.attempt_count})
-            )
-        else:
-            digests[n.user_id].append((n, item))
-    for user_id, entries in digests.items():
+        due_by_user[n.user_id].append((n, item))
+    for user_id, entries in due_by_user.items():
         channel = channels[user_id]
         frequency = schedule.effective(prefs.get(user_id), settings).frequency
-        for start in range(0, len(entries), MAX_DIGEST_ITEMS):
-            part = entries[start : start + MAX_DIGEST_ITEMS]
-            message = render_digest([item for _, item in part], frequency=frequency)
+        start = 0
+        for size in digest_parts([item for _, item in entries], web_url=settings.public_web_url):
+            part = entries[start : start + size]
+            first, start = start + 1, start + size
+            if len(entries) == 1 and frequency == "immediate":
+                message = render_alert(part[0][1], web_url=settings.public_web_url)
+            else:
+                message = render_digest(
+                    [item for _, item in part],
+                    frequency=frequency,
+                    web_url=settings.public_web_url,
+                    first=first,
+                    total=len(entries),
+                )
             message.notification_ids = [n.id for n, _ in part]
             outbound.append(
                 Outbound(

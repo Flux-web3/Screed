@@ -1,8 +1,8 @@
 """Job lifecycle and freshness.
 
 States: ``open`` → ``possibly_stale`` → ``closed`` (and back to ``open`` when a
-source lists the job again — ingestion does that directly). Jobs are never
-deleted.
+source lists the job again — ingestion does that directly). This module
+never deletes jobs; see ``catalogue.retention``.
 
 * **expired** — the source-stated ``closes_at`` has passed → ``closed``.
 * **possibly_stale** — no listing is active (every listing has been missing
@@ -11,6 +11,12 @@ deleted.
 * **delisted** — every listing has been missing for at least ``close_after``
   → ``closed``.
 * **unverified** — not verified by any source for ``close_after`` → ``closed``.
+
+**Windowed feeds.** Some sources only return recently published listings
+(``SourcePolicy.feed_window_days``) and state when each listing ends. Not being
+seen again then means nothing, so while the stated closing date is ahead such a
+job stays ``open`` instead of ageing into ``possibly_stale``/``unverified``, for
+at most ``STATED_VALIDITY_LIMIT`` after the source last returned it.
 
 One source dropping a listing never closes a job that another source still
 lists. Each rule is one set-based UPDATE that touches only rows whose status
@@ -22,10 +28,14 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import exists, func, not_, or_, select, update
+from sqlalchemy import and_, exists, func, not_, or_, select, update
 from sqlalchemy.orm import Session
 
-from screed_api.models import Job, JobSource
+from screed_api.models import Job, JobSource, Source
+
+#: How long a windowed source's own closing date is relied on without seeing the
+#: listing again (Jobicy listings run 30-31 days from publication).
+STATED_VALIDITY_LIMIT = timedelta(days=35)
 
 
 @dataclass
@@ -57,6 +67,18 @@ def refresh_lifecycle(
         or_(JobSource.missing_since.is_(None), JobSource.missing_since > now - close_after),
     )
     verified_since = func.coalesce(Job.last_verified_at, Job.last_seen_at)
+    # The source itself says the listing still runs, and leaving its feed is normal.
+    still_valid = and_(
+        Job.closes_at.is_not(None),
+        Job.closes_at >= now,
+        verified_since >= now - max(STATED_VALIDITY_LIMIT, stale_after),
+        exists().where(
+            JobSource.job_id == Job.id,
+            JobSource.missing_since.is_(None),
+            Source.id == JobSource.source_id,
+            Source.policy["feed_window_days"].as_integer().is_not(None),
+        ),
+    )
 
     result.expired = _execute(
         session,
@@ -87,7 +109,7 @@ def refresh_lifecycle(
     result.unverified = _execute(
         session,
         update(Job)
-        .where(not_closed, verified_since < now - close_after)
+        .where(not_closed, verified_since < now - close_after, not_(still_valid))
         .values(
             status="closed",
             closed_reason="unverified",
@@ -104,7 +126,10 @@ def refresh_lifecycle(
             # "unverified" is the Build 1 column default for rows not created by
             # the ingestion pipeline; it ages exactly like "open".
             Job.status.in_(("open", "unverified")),
-            or_(not_(active_listing), verified_since < now - stale_after),
+            or_(
+                not_(active_listing),
+                and_(verified_since < now - stale_after, not_(still_valid)),
+            ),
         )
         .values(
             status="possibly_stale", status_changed_at=now, content_changed_at=now, updated_at=now
@@ -116,7 +141,7 @@ def refresh_lifecycle(
         .where(
             Job.status == "possibly_stale",
             active_listing,
-            verified_since >= now - stale_after,
+            or_(verified_since >= now - stale_after, still_valid),
             or_(Job.closes_at.is_(None), Job.closes_at >= now),
         )
         .values(status="open", status_changed_at=now, content_changed_at=now, updated_at=now),

@@ -37,14 +37,21 @@ export async function signIn(
 
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */
 export async function expectAccessible(page: Page) {
-  // Next.js streams metadata after the body, so wait for the title before axe looks.
-  await expect(page).toHaveTitle(/\S/);
-  const results = await new AxeBuilder({ page: page as never })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(
-    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
-  ).toEqual([]);
+  const violations = async () => {
+    // Next.js streams metadata after the body, so wait for the title before axe looks.
+    await expect(page).toHaveTitle(/\S/);
+    const results = await new AxeBuilder({ page: page as never })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    return results.violations.map(
+      (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`,
+    );
+  };
+  let found = await violations();
+  // A refresh after saving replaces the title and can leave it out for an instant
+  // while axe looks. Only then, look again; a page without a title still fails.
+  if (found.length === 1 && found[0] === "document-title: html") found = await violations();
+  expect(found).toEqual([]);
 }
 
 /** The page's own alerts (Next.js adds an empty route announcer with role=alert). */

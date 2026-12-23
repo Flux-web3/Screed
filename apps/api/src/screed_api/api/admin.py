@@ -15,9 +15,11 @@ from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, ge
 from screed_api.api.health import database_checks
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
+from screed_api.catalogue import capacity
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
+from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.connectors import build_default_registry
@@ -591,7 +593,7 @@ STORAGE = text(
 )
 
 
-def storage_snapshot(db: Any) -> dict[str, Any]:
+def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, Any]:
     """Database and largest-table sizes (catalogue statistics; no row data).
 
     Row counts are the planner's estimates (``reltuples``), so this stays cheap
@@ -605,6 +607,13 @@ def storage_snapshot(db: Any) -> dict[str, Any]:
             for name, size, rows in db.execute(STORAGE, {"limit": STORAGE_TOP_TABLES})
         ],
         "source_runs": db.scalar(select(func.count()).select_from(SourceRun)),
+        "forecast": capacity.forecast(
+            db,
+            now=now,
+            retention_enabled=settings.job_retention_enabled,
+            retention_days=settings.job_retention_days,
+            limit_mb=settings.ops_database_limit_mb,
+        ),
     }
 
 
@@ -753,9 +762,11 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     if readiness["database"] == "ok":
         _, current, expected = database_migration_state(db)
         revisions = {"current_revision": current, "expected_revision": expected}
-        storage = storage_snapshot(db)
+        storage = storage_snapshot(db, settings, now)
         if storage["database_bytes"] > settings.ops_database_size_warn_mb * 1024 * 1024:
             reasons.append("database_size_high")
+        if capacity.is_low(storage["forecast"]):
+            reasons.append("database_capacity_low")
     status_value = "failing" if failing else "degraded" if reasons else "ok"
     return {
         "status": status_value,

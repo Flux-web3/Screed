@@ -125,11 +125,11 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 6 | Attribution | Credit Jobicy as the source. SCREED shows "Jobicy" linked to https://jobicy.com on every job card, the job page, the notification history and in Telegram messages (`source_credit`). |
 | 7 | Application links | "keep apply links from the free API pointing to the original job pages on Jobicy" — the connector uses the Jobicy `url` and never the employer's direct link. |
 | 8 | Rate limits and pagination | "Start a new automated pass no more than once per hour"; 30 requests/s per IP; cursor pagination (`hasMore`/`nextCursor`, valid 24 h). Connector: minimum run interval 2 h, `Retry-After` honoured. |
-| 9 | Geography | Remote jobs only, with a `geo` region filter (e.g. `emea`, `anywhere`). `country_code` is set only when `jobGeo` names exactly one country. Measured on one full pass, 2026-12-22: 1,590 jobs in 7 days; 826 list the USA; 49 (3%) carry a label that can include Nigeria (`Anywhere`, `EMEA`). |
+| 9 | Geography | Remote jobs only, with a `geo` region filter (e.g. `emea`, `anywhere`). `country_code` is set only when `jobGeo` names exactly one country; every name feeds remote eligibility (D-069). Measured on one full pass, 2026-12-22: 1,590 jobs in 7 days; 826 list the USA; 49 (3%) carry a label that can include Nigeria (`Anywhere`, `EMEA`). |
 | 10 | Fields | `id`, `url`, `jobTitle`, `companyName`, `companyLogo`, `jobIndustry`, `jobType`, `jobGeo`, `jobLevel`, `jobExcerpt`, `jobDescription`, `pubDate`, `expiryDate`, `salaryMin`/`salaryMax`/`salaryCurrency`/`salaryPeriod`. |
-| 11 | Retention, deletion, updates | The feed covers a "seven-day publication window and a three-hour publication delay", and "its absence from the feed does not mean it has closed" — so `full_snapshot=False`: absence never marks a job missing; `expiryDate` becomes `closes_at`. |
+| 11 | Retention, deletion, updates | The feed covers a "seven-day publication window and a three-hour publication delay", and "its absence from the feed does not mean it has closed" — so `full_snapshot=False`: absence never marks a job missing or stale while `expiryDate` (stored as `closes_at`) is ahead (D-071). |
 | 12 | Caching, indexing, derived data, alerts | Storage and processing permitted with credit. Structured-data submission to search engines is not explicitly addressed, so `structured_data_allowed=False` (conservative). |
-| 13 | Unresolved | Whether JobPosting structured data is acceptable; retention of closed jobs (about 27 KB per job; at ~230 new jobs a day, Neon Free's 0.5 GB lasts roughly 2–3 months). |
+| 13 | Unresolved | Whether JobPosting structured data is acceptable; whether to enable retention of closed jobs (22.5 KB per job; at ~227 new jobs a day, Neon Free's 1 GB lasts about 200 days without it; D-070, D-072). |
 
 ### Assessed, not implemented
 | Source | Docs reviewed | Classification | Reason |

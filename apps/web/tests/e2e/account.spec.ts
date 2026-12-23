@@ -226,6 +226,8 @@ test("alert settings require Telegram, then save, pause, resume and show history
   await page.waitForURL("**/notifications", { timeout: 15_000 });
   await expect(page.getByLabel("Minimum match score")).toHaveValue("50");
   await page.getByLabel("Send me job alerts on Telegram").check();
+  await expect(page.getByText("There is no daily limit.")).toBeVisible();
+  await expect(page.getByLabel("At most per 24 hours")).toHaveCount(0);
   await page.getByLabel("How often").selectOption("daily");
   await expect(page.getByLabel(/Remind me on Telegram about application/)).toBeChecked();
   await page.getByLabel(/Remind me on Telegram about application/).uncheck();
