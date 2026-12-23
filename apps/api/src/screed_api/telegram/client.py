@@ -197,6 +197,29 @@ class TelegramClient:
             raise TelegramError(RETRYABLE, "sendMessage result without message_id")
         return SentMessage(message_id=result["message_id"], chat_id=chat_id)
 
+    def edit_message_text(
+        self,
+        chat_id: int | str,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "link_preview_options": {"is_disabled": True},
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        try:
+            self.call("editMessageText", payload)
+        except TelegramError as error:
+            if "message is not modified" not in error.description:
+                raise
+
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
         payload: dict[str, Any] = {"callback_query_id": callback_query_id}
         if text:

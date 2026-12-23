@@ -32,6 +32,7 @@ from test_search_api_postgres import ingest
 
 from screed_api.models import (
     Job,
+    JobMatch,
     Notification,
     NotificationChannel,
     NotificationTransition,
@@ -79,6 +80,7 @@ class FakeTelegram:
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
         self.answers: list[tuple[str, str | None]] = []
+        self.edits: list[dict[str, Any]] = []
         self.failures: list[TelegramError] = []
         self.next_id = itertools.count(100)
 
@@ -92,6 +94,18 @@ class FakeTelegram:
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
         self.answers.append((callback_query_id, text))
+
+    def edit_message_text(
+        self, chat_id: Any, message_id: int, text: str, *, reply_markup: Any = None
+    ) -> None:
+        self.edits.append(
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "reply_markup": reply_markup,
+            }
+        )
 
     def texts(self, chat_id: int | None = None) -> list[str]:
         return [m["text"] for m in self.sent if chat_id is None or int(m["chat_id"]) == chat_id]
@@ -172,8 +186,20 @@ class NotifyEnv(Env):
         self.link(headers, tg)
         response = self.alerts(headers, enabled=True, **alert_settings)
         assert response.status_code == 200, response.text
+        self.connected_long_ago(headers)
         self.telegram.sent.clear()  # only alerts from here on
         return headers
+
+    def connected_long_ago(self, headers: dict[str, str]) -> None:
+        """Alerts cover jobs found after the bot was connected: make the fixture
+        jobs newer than that."""
+        user_id = UUID(self.client.get("/v1/me", headers=headers).json()["id"])
+        with self.factory() as session, session.begin():
+            session.execute(
+                update(UserNotificationSettings)
+                .where(UserNotificationSettings.user_id == user_id)
+                .values(created_at=self.clock() - timedelta(days=30))
+            )
 
     # -- pipeline ---------------------------------------------------------------------------
 
@@ -453,7 +479,7 @@ def test_bot_settings_commands_are_validated_server_side(env: NotifyEnv) -> None
     headers = env.user("ada@example.com")
     env.link(headers)
     env.message("/settings")
-    assert "<b>Alerts</b>: off" in env.telegram.texts()[-1]
+    assert "<b>Alerts</b>: on" in env.telegram.texts()[-1]
     env.message("/alerts on")
     assert "Alerts are on" in env.telegram.texts()[-1]
     env.message("/minscore 101")
@@ -609,6 +635,7 @@ def test_profile_threshold_and_function_filter(env: NotifyEnv) -> None:
     recalc(env, headers, profile["id"])
     env.link(headers)
     env.alerts(headers, enabled=True, min_score=50)
+    env.connected_long_ago(headers)
     env.generate()
     rows = env.notifications()
     assert [n.score for n in rows] == [89]  # only the DevOps job reaches 85
@@ -1436,17 +1463,114 @@ def test_concurrent_generation_creates_one_update(env: NotifyEnv) -> None:
     assert len(updates(env)) == 1
 
 
-def test_alerts_are_opt_in_and_linking_does_not_enable_them(env: NotifyEnv) -> None:
+def test_connecting_the_bot_starts_alerts_for_new_matches_only(env: NotifyEnv) -> None:
     headers = env.user("ada@example.com")
+    profile = create_profile(env, headers, BROAD)
+    recalc(env, headers, profile["id"])
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(first_seen_at=env.clock() - timedelta(days=1)))
     env.link(headers)
+    assert "50% or better will arrive here" in env.telegram.texts()[-1]
+    assert "/alerts" in env.telegram.texts()[-1]
     settings = env.client.get("/v1/me/notifications/settings", headers=headers).json()
-    assert settings["enabled"] is False
+    assert settings["enabled"] is True
     assert (settings["frequency"], settings["min_score"]) == ("immediate", 50)
     assert "max_per_day" not in settings
     assert settings["timezone"] == "UTC" and settings["quiet_hours_start"] is None
-    profile = create_profile(env, headers, BROAD)
+    # Jobs that were already in the app are not sent, on any later run either.
+    assert env.generate().created == 0
+    env.clock.advance(minutes=5)
     recalc(env, headers, profile["id"])
     assert env.generate().created == 0
+    # A job found afterwards is, if it reaches 50.
+    with env.factory() as session, session.begin():
+        scores = dict(session.execute(select(JobMatch.job_id, JobMatch.score)).all())
+        job_id = max(scores, key=scores.__getitem__)
+        assert scores[job_id] >= 50
+        session.execute(update(Job).where(Job.id == job_id).values(first_seen_at=env.clock()))
+    assert env.generate().created == 1
+    env.telegram.sent.clear()
+    env.deliver()
+    assert len(env.telegram.texts(1001)) == 1
+    assert [n.job_id for n in env.notifications(status="sent")] == [job_id]
+
+
+def test_a_saved_choice_is_never_overridden_by_connecting_again(env: NotifyEnv) -> None:
+    env.message("/start", tg=77)  # a new account created from the bot
+    with env.factory() as session:
+        assert session.scalar(select(UserNotificationSettings.enabled)) is True
+    env.message("/alerts off", tg=77)
+    env.message("/start", tg=77)
+    with env.factory() as session:
+        assert session.scalar(select(UserNotificationSettings.enabled)) is False
+
+
+def test_alerts_are_edited_with_buttons_in_the_chat(env: NotifyEnv) -> None:
+    env.message("/start", tg=77)
+
+    def offered(markup: dict[str, Any]) -> dict[str, str]:
+        return {
+            b["callback_data"]: b["text"]
+            for row in markup["inline_keyboard"]
+            for b in row
+            if "callback_data" in b
+        }
+
+    def saved() -> UserNotificationSettings:
+        with env.factory() as session:
+            return session.scalar(select(UserNotificationSettings))
+
+    env.message("/alerts", tg=77)
+    panel = env.telegram.sent[-1]
+    assert "<b>Minimum score</b>: 50" in panel["text"]
+    assert offered(panel["reply_markup"])["alerts:min:50"].startswith("✓")
+    assert "start=alerts" in str(panel["reply_markup"])
+    count = len(env.telegram.sent)
+
+    env.callback("alerts:min:70", tg=77)
+    edit = env.telegram.edits[-1]
+    assert (edit["message_id"], saved().min_score) == (5, 70)
+    assert "<b>Minimum score</b>: 70" in edit["text"]
+    assert offered(edit["reply_markup"])["alerts:min:70"].startswith("✓")
+    env.callback("alerts:freq:daily", tg=77)
+    assert saved().frequency == "daily"
+    env.callback("alerts:quiet:on", tg=77)
+    assert (saved().quiet_hours_start, saved().quiet_hours_end) == ("22:00", "07:00")
+    env.callback("alerts:quiet:off", tg=77)
+    assert saved().quiet_hours_start is None
+    env.callback("alerts:pause:7", tg=77)
+    assert saved().paused_until == env.clock() + timedelta(days=7)
+    assert "alerts:resume" in offered(env.telegram.edits[-1]["reply_markup"])
+    env.callback("alerts:resume", tg=77)
+    assert saved().paused_until is None
+    env.callback("alerts:off", tg=77)
+    assert saved().enabled is False
+    assert set(offered(env.telegram.edits[-1]["reply_markup"])) == {"alerts:on"}
+    env.callback("alerts:on", tg=77)
+    assert saved().enabled is True
+    assert len(env.telegram.sent) == count  # the panel is updated in place
+
+    # Only the offered choices are accepted, whatever a client sends.
+    before = saved().version
+    for bad in ("min:101", "min:x", "freq:hourly", "pause:9999", "quiet:maybe", "", "nope"):
+        env.callback(f"alerts:{bad}", tg=77)
+    assert saved().version == before
+
+
+def test_every_alert_message_can_open_the_settings(env: NotifyEnv) -> None:
+    env.subscriber(min_score=0)
+    env.generate()
+    env.deliver()
+    [digest] = env.telegram.sent
+    assert "alerts:open" in str(digest["reply_markup"])
+    assert "/miniapp?start=matches" in str(digest["reply_markup"])
+    env.callback("alerts:open")
+    assert "alerts:min:60" in str(env.telegram.sent[-1]["reply_markup"])
+
+
+def test_users_can_change_every_alert_default(env: NotifyEnv) -> None:
+    headers = env.user("ada@example.com")
+    env.link(headers)
     # Users can change every default.
     changed = env.alerts(
         headers,

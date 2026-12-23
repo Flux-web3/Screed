@@ -35,6 +35,10 @@ alert; changes made meanwhile are coalesced, because the comparison is always
 against the last delivered snapshot. Cosmetic edits (description wording,
 formatting, URLs) change no fact and create nothing.
 
+Alerts start by themselves when the bot chat is connected (D-079) and cover
+only jobs SCREED found after that moment (``created_at`` of the settings row),
+so neither connecting nor editing a setting sends the whole backlog.
+
 Only matches computed (or jobs reopened) since the user's watermark
 ``generated_through`` (minus one hour of overlap) are considered; changing
 alert settings resets the watermark, so newly eligible matches are found.
@@ -98,6 +102,8 @@ CANDIDATES = text(
       AND NOT j.is_synthetic
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND j.listed_at >= :oldest_listing
+      -- Only jobs found since the user's alerts began: never the backlog.
+      AND (j.first_seen_at >= s.created_at OR j.reopened_at >= s.created_at)
       AND EXISTS (SELECT 1 FROM job_sources js
                   WHERE js.job_id = j.id AND js.missing_since IS NULL)
       AND (s.generated_through IS NULL

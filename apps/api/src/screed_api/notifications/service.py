@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.auth import tokens
@@ -124,6 +125,26 @@ def _ensure_row(session: Session, user_id: UUID, now: datetime) -> UserNotificat
         session.add(row)
         session.flush()
     return row
+
+
+def start_alerts(session: Session, user_id: UUID, now: datetime) -> bool:
+    """Turn alerts on for a user whose bot chat was just connected and who never
+    chose a setting (D-079). A saved choice, on or off, is never changed. Only
+    jobs SCREED finds from now on count: the backlog is in the app, not in the
+    chat."""
+    created = session.execute(
+        pg_insert(UserNotificationSettings)
+        .values(
+            user_id=user_id,
+            enabled=True,
+            version=1,
+            created_at=now,
+            updated_at=now,
+        )
+        .on_conflict_do_nothing(index_elements=["user_id"])
+        .returning(UserNotificationSettings.user_id)
+    ).first()
+    return created is not None
 
 
 def _touch(row: UserNotificationSettings, now: datetime) -> None:
@@ -461,6 +482,7 @@ def consume_link(
     else:
         channel.address, channel.identity_id = str(chat_id), identity.id
     session.flush()
+    start_alerts(session, user_id, now)
     audit(session, "telegram_linked", user_id, now)
     return LinkOutcome(True, "already_linked" if already else "linked", user_id)
 
