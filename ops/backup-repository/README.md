@@ -6,16 +6,22 @@ Neon's free plan can undo mistakes for 6 hours and holds everything in one accou
 
 ## What a run does
 
-1. Checks that the repository is private and that the database role cannot write.
-2. Counts this month's runs and measures the data. It stops before the dump if a transfer limit would be passed.
-3. Takes the dump and a checksum of every table from **one** database snapshot, so writes made meanwhile cannot make them disagree.
-4. Encrypts both files to your public key (and to a key that exists only for this run), then deletes the plaintext.
-5. **Stores the encrypted files.**
-6. Downloads what was stored, opens it with the run's key, restores it into a throwaway PostgreSQL on the runner and compares every row and key. That step is not given production's address.
-7. Deletes old backups, only after step 6 passed.
-8. Reports to the heartbeat service, which alerts you on a failure and when no report arrives.
+**Job 1, backup.** It has no permission to delete anything.
 
-If step 6 fails you get an alert and still have the file. No Neon branch or Neon API key is used.
+1. Checks the settings and that `SCREED_TOOL_REF` is a full commit id. Without one the run stops here: nothing is downloaded and the database is not contacted.
+2. Gets exactly that commit, and stops if it is not on SCREED's `main`.
+3. Checks that this repository is private, adds up what the last 31 days transferred, and checks that the database role cannot change anything.
+4. Takes the dump and a checksum of every table from **one** database snapshot, so writes made meanwhile cannot make them disagree. A transfer limit is applied before the dump. Only one backup can run at a time, wherever it was started.
+5. Encrypts both files to your public key (and to a key that exists only for this run), then deletes the plaintext.
+6. **Stores the encrypted files.**
+7. Downloads what was stored, opens it with the run's key, restores it into a throwaway PostgreSQL on the runner and compares every row and key. That step is given neither production's address nor any secret.
+8. Marks the stored backup as verified, and records what the run transferred.
+
+**Job 2, retention.** Starts only if job 1 passed completely. It alone can delete.
+
+**Job 3, report.** Always runs, on its own machine. It tells the heartbeat service "ok" only if both others passed, and "failed" otherwise. If even that does not arrive, the service alerts you.
+
+**If the restore fails**, you get an alert and nothing is deleted: the new file stays, unverified, and so does every older backup. Unverified backups do not count towards the 14 that are kept, so a run of failures cannot push out the ones that work. Everything still expires after 35 days. If you ignored the alerts for that long, the last good backup would be gone too.
 
 ## Who can see what
 
@@ -30,7 +36,31 @@ If step 6 fails you get an alert and still have the file. No Neon branch or Neon
 
 Anyone who can push to the private repository can read its secrets, so keep it to yourself: no collaborators, two-factor sign-in on. GitHub Free has no environments with approval for private repositories.
 
-The workflow runs the tool from the public repository's `main`. Whoever can merge there can change what runs with the read-only database URL. To rule that out, set `SCREED_TOOL_REF` to the full id of a commit you have reviewed, and update it when a release changes the schema or this tool.
+What the role `screed_backup` can and cannot do was tested statement by statement: `docs/SECURITY.md`, "The backup role".
+
+## The pinned tool
+
+The tool sees your whole database, so it runs only from a commit you chose. `SCREED_TOOL_REF` has no default. A branch, a tag or a short id is refused, because each can point somewhere else tomorrow. A merge to SCREED's `main` therefore changes nothing here until you move the pin.
+
+The Actions are pinned to commits, PostgreSQL's image to its digest and the Python packages to file hashes. PostgreSQL's client and `age` come from Ubuntu's signed archive.
+
+**First pin:** the merge commit that brought this folder to `main`.
+
+**Moving the pin.** Only needed when the tool itself changed: a backup needs no newer tool because the schema changed.
+
+1. See what changed between the old and the new commit:
+   ```bash
+   git fetch origin main
+   git log --oneline OLD..NEW -- apps/api/src/screed_api apps/api/requirements.backup.lock ops/backup-repository
+   git diff OLD..NEW -- apps/api/src/screed_api/{backup_drill,recovery}.py \
+     apps/api/src/screed_api/config.py apps/api/src/screed_api/db/{session,migration_state,roles}.py \
+     apps/api/requirements.backup.lock ops/backup-repository
+   ```
+   Nothing listed: keep the pin.
+2. Read it with one question in mind: could this send data anywhere, or write to the database? Check that the CI of that commit passed.
+3. If `ops/backup-repository/.github/workflows/backup.yml` changed, copy it here as well.
+4. Set the variable to the output of `git rev-parse NEW` (40 characters).
+5. Run the workflow by hand and wait for all three jobs. If one fails, put the old id back.
 
 ## Set-up (owner, about 30 minutes)
 
@@ -46,7 +76,7 @@ Each step is yours: they create accounts, keys and a database role, which nobody
    ```sql
    CREATE ROLE screed_backup LOGIN PASSWORD '<a long random password>';
    ```
-   Then run the statements printed by `python -m screed_api.db.roles backup-grants`. Do not create the role on Neon's *Roles* page: roles made there can write to every table, and the backup refuses them.
+   Then run the statements printed by `python -m screed_api.db.roles backup-grants`. They give read access and take away what every PostgreSQL role gets by default; `screed_app` keeps exactly what it had. Run them again whenever the backup says that the role can do too much. Do not create the role on Neon's *Roles* page: roles made there can write to every table, and the backup refuses them.
 4. **Private repository.** Create `screed-backups` with visibility **Private** and copy `.github/workflows/backup.yml` from this folder into it, at the same path. In *Settings → Billing → Budgets*, make sure the Actions budget is $0.
 5. **Secrets and variables** (*Settings → Secrets and variables → Actions*, repository level):
 
@@ -55,10 +85,10 @@ Each step is yours: they create accounts, keys and a database role, which nobody
    | `BACKUP_DATABASE_URL` | secret | Neon's **direct** URL for `screed_backup` (the host has no `-pooler`), ending in `?sslmode=require` |
    | `BACKUP_HEARTBEAT_URL` | secret | The ping URL from step 1 |
    | `BACKUP_AGE_RECIPIENTS` | variable | The **public** key from step 2 |
-   | `SCREED_BACKUP_KEEP` | variable, optional | Backups to keep: 14 (at most 35) |
+   | `SCREED_TOOL_REF` | variable | **Full** commit id of the reviewed tool ("The pinned tool" above) |
+   | `SCREED_BACKUP_KEEP` | variable, optional | Verified backups to keep: 14 (at most 35) |
    | `SCREED_BACKUP_MAX_TRANSFER_MB` | variable, optional | Largest single backup: 100 |
-   | `SCREED_BACKUP_MONTHLY_TRANSFER_MB` | variable, optional | All backups of a month: 2500 (at most 3500) |
-   | `SCREED_TOOL_REF` | variable, optional | Commit of the tool: `main` |
+   | `SCREED_BACKUP_MONTHLY_TRANSFER_MB` | variable, optional | All backups of any 31 days: 2500 (at most 3500) |
 
 6. **Prove it once by hand.** Set the variable `SCREED_BACKUP_ENABLED` to `true`, open *Actions → SCREED backup → Run workflow*, and wait for every step to pass. Then restore that file yourself with your own key (`docs/RECOVERY.md`, section 1, path B). Until you have done this, you do not have a backup you can rely on.
 7. **Leave it on.** The daily schedule is now active. To stop it, set `SCREED_BACKUP_ENABLED` to `false` and pause the heartbeat check.
@@ -69,9 +99,17 @@ Every three months, and after changing the key, repeat the restore with your own
 
 | Plan limit | What a daily backup uses (23 December 2026) | Guard |
 |---|---|---|
-| Neon Free: 5 GB transfer a month, shared with the API and worker. Passing it suspends the database | About 32 MB a run, 1 GB a month | Refuses a dump over 100 MB, or a month over 2.5 GB. The size is measured inside the database, without a transfer |
-| Neon Free: 100 compute hours a month | A few minutes a day | — |
+| Neon Free: 5 GB transfer a month, shared with the API and worker. Passing it suspends the database | Priced at about 45 MB a run, 1.4 GB a month | Refuses a dump priced over 100 MB, or 31 days over 2.5 GB |
+| Neon Free: 100 compute hours a month | A few minutes a day | A killed run's connection ends after 30 minutes |
 | GitHub Free: 500 MB of private artifacts | A few MB a backup | One backup at most 100 MB, all together at most 300 MB |
-| GitHub Free: $12 of private Actions minutes a month | About 5 minutes a day, roughly $1 | Stops at 30 minutes |
+| GitHub Free: $12 of private Actions minutes a month (about 2,000) | About 8 minutes a day over three jobs | The jobs stop at 30, 10 and 5 minutes |
+
+**How a run is priced.** Neon counts the bytes its proxy sends to the client; compression happens only after that.
+
+- The price is an **upper bound**, calculated inside the database before the dump: every row as `COPY` sends it (escaped characters, NULLs, message headers), 5% for encryption, and 5 MB for all other queries (1.5 MB measured). Tests count the real bytes for seven kinds of data and fail if the price is ever lower.
+- Each attempt records its price, also when it fails later. An attempt without a record counts as the largest backup allowed. Repeated runs count separately.
+- The sum covers any 31 days, so it holds whichever day Neon's month starts.
+- It cannot see what the API, the worker or you transfer. That is why the limit is half of Neon's 5 GB. Neon's project page shows the total.
+- Use this repository only for the backup: runs of other workflows would be counted too.
 
 When a limit refuses a backup the run fails and you are alerted: decide between fewer backups, less data and a paid plan. Nothing here upgrades or pays for anything.

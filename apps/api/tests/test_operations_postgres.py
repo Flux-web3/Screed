@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from test_db_roles_postgres import app_engine  # noqa: F401 - fixture
@@ -35,8 +35,6 @@ from screed_api.models import (
 from screed_api.preferences import fingerprint, load_criteria
 from screed_api.telegram.client import TelegramClient
 from screed_api.worker import batch
-from screed_api.worker.liveness import BATCH_PREFIX, SCHEDULED_PREFIXES
-from screed_api.worker.runner import default_worker_id
 from screed_api.worker.scheduler import is_outdated
 
 pytestmark = pytest.mark.postgres
@@ -329,9 +327,10 @@ def test_the_worker_mode_comes_from_the_worker_itself(pg_session_factory) -> Non
     body = health(pg_session_factory)
     assert body["worker"]["mode"] == "scheduled"
     assert body["worker"]["last_seen_seconds_ago"] == pytest.approx(7200, abs=60)
-    # The id a batch really gets, and the one PR #37 gives it, are both recognised.
-    assert default_worker_id(BATCH_PREFIX).startswith(SCHEDULED_PREFIXES)
-    assert "gha-1-1:host:abc".startswith(SCHEDULED_PREFIXES)
+    heartbeat(pg_session_factory, 1 * H, worker_id="gha-51370742228-1:host:abc")  # PR #37's id
+    body = health(pg_session_factory)
+    assert body["worker"]["mode"] == "scheduled"
+    assert body["worker"]["last_seen_seconds_ago"] == pytest.approx(3600, abs=60)
 
 
 def test_healthy_scheduled_worker_stays_healthy_until_the_next_run_is_late(
@@ -497,6 +496,9 @@ def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
     assert done.returncode == 0, done.stderr[-2000:]
     report = json.loads(done.stdout)
     assert report["outcome"] == "completed" and report["tasks"]
+    with pg_engine.connect() as connection:  # the id health recognises a batch by
+        ids = list(connection.scalars(text("SELECT worker_id FROM worker_heartbeats")))
+    assert report["worker_id"] in ids and report["worker_id"].startswith("batch:")
     assert "Worker batch: completed" in summary.read_text()
     # Production never accepts the owner-role override.
     prod = subprocess.run(

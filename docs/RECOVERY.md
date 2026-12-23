@@ -91,7 +91,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
    age -d -i screed-backup.key -o screed.dump               screed-*.dump.age
    age -d -i screed-backup.key -o screed.dump.manifest.json screed-*.dump.manifest.json.age
    ```
-   A failed run may also hold a backup, if its *Store it* step passed. It is unverified; prefer an older successful one.
+   A failed run may also hold a backup, if its *Store it* step passed. It is verified only if the run also has a `screed-verified-…` artifact with the same number; prefer an older verified one.
 2. Create an **empty** database. To rehearse, use PostgreSQL 16 on your own computer. For a real recovery, use a new Neon project, so that the damaged one stays as evidence. The tool refuses a database that already has tables.
 3. Restore, verify against the backup's manifest, then migrate if the backup is from an older release:
    ```bash
@@ -109,7 +109,8 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 
 *Taking backups.* Use `python -m screed_api.recovery backup FILE` with `DATABASE_DIRECT_URL` set to the **direct (unpooled)** URL, as Neon advises for `pg_dump`. Use `pg_dump` version 16 or later, matching the server.
 - It writes a custom-format dump plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data). Both come from one exported snapshot, so the application can keep writing.
-- The checksums do not depend on the server's language or time zone (version 2, D-093). `verify` refuses a manifest of another version.
+- Only one backup of a database runs at a time; a second one stops with "another backup of this database is still running".
+- The checksums do not depend on the server's language or time zone (version 2, D-095). `verify` refuses a manifest of another version.
 - It never overwrites an existing file.
 - The dump **contains personal data and password hashes**. Store it encrypted with restricted access, and delete it according to the retention decision (owner).
 
@@ -480,7 +481,7 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | Closed jobs no user ever touched, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-070); counted otherwise | Off; 30 days after closing | Owner decision |
 | All other jobs, and companies | Never pruned; jobs are closed by lifecycle | — | Kept: users or open listings refer to them |
 | Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |
-| Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14; at most 35 days and 300 MB | Owner/legal (an erased user persists in backups for up to 35 days) |
+| Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14 verified; at most 35 days and 300 MB. Nothing is deleted unless a restore has just passed | Owner/legal (an erased user persists in backups for up to 35 days) |
 | Neon history, snapshots and restore branches | Not managed by the code | Neon Free: 6 h history; branches until deleted | Owner/legal (erased users persist in backups until they age out) |
 
 Orphans and stale records:

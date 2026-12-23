@@ -141,6 +141,27 @@ Batch 6 live connectors: each `HttpJsonClient` is pinned to its provider host (`
 - Use TLS for external service connections.
 - Maintain backups and test restoration.
 
+### The backup role
+
+`screed_backup` can read everything, so its password is as sensitive as the data. It must not be able to change anything. Three layers, each tested on PostgreSQL 16 (`test_backup_role_postgres.py`):
+
+1. **Grants** (`python -m screed_api.db.roles backup-grants`): `SELECT` on tables and sequences, `USAGE` on the schema, `CONNECT`. Everything else is revoked first, including temporary tables, which PostgreSQL allows every role.
+2. **Read-only sessions**: `default_transaction_read_only` is on for the role, so PostgreSQL refuses every write of the tool, including `nextval()`, `setval()` and new large objects.
+3. **A check before every backup.** The tool refuses a role that can change a table, column or sequence, create anything, owns anything, belongs to another role, has an administrative attribute, can run a function with its owner's rights, or is not read-only by default. Grants to `PUBLIC` count. It also refuses a database with large objects, or with tables outside `public`: the backup would not check them.
+
+38 kinds of change are tried twice: as the tool, and as a thief of the password who first switches layer 2 off. None changes data, schema, sequences, existing large objects, roles or settings.
+
+**What remains.** PostgreSQL lets every login role do four things with *its own* belongings, and `screed_owner` cannot take them away. On Neon the functions behind the first belong to Neon (checked on 23 December 2026: no right to revoke). A thief of the password could:
+
+| Action | Effect | Noticed |
+|---|---|---|
+| Create new large objects | Uses up storage. Cannot touch SCREED's data | The next backup refuses to run |
+| Change the role's own default privileges | None: it can create nothing | The next backup refuses to run |
+| Switch off the role's read-only default | Layers 1 and 3 still hold | The next backup refuses to run |
+| Change the role's own password | Backups stop | The next backup fails, and the heartbeat alerts |
+
+The real damage of a stolen password is that the data can be read: rotate it (`RECOVERY.md` section 7) and treat it as a breach.
+
 ## Privacy review (Batch 7)
 Reviewed against the code. Items marked *owner/legal* need approval before launch.
 - **Collected:**

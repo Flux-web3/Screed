@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -142,15 +143,20 @@ def test_pooled_addresses_are_refused_before_connecting() -> None:
         backup_drill.require_safe_source("postgresql://o:p@ep-prod-123-pooler.neon.tech/screed")
 
 
-def test_transfer_limits_count_every_run_of_the_month() -> None:
+def test_transfer_limits_at_their_exact_boundaries() -> None:
     limits = backup_drill.Limits(transfer_mb=100, monthly_transfer_mb=2500)
-    size = 32 * backup_drill.MB
-    limits.check_transfer(size, 31)  # a daily backup fits
-    limits.check_transfer(size, 78)
-    with pytest.raises(backup_drill.DrillError, match="MONTHLY"):
-        limits.check_transfer(size, 79)
+    limits.check_transfer(100, 2400)  # both exactly reached
     with pytest.raises(backup_drill.DrillError, match="SCREED_BACKUP_MAX_TRANSFER_MB"):
-        limits.check_transfer(101 * backup_drill.MB, 1)
+        limits.check_transfer(101, 0)
+    with pytest.raises(backup_drill.DrillError, match="MONTHLY"):
+        limits.check_transfer(100, 2401)
+    # Rounded up, so a price is never below what it stands for.
+    mb = backup_drill.MB
+    assert backup_drill.transfer_cost_mb(0) == backup_drill.FIXED_TRANSFER_MB == 5
+    assert backup_drill.transfer_cost_mb(1) == 6
+    assert backup_drill.transfer_cost_mb(100 * mb) == 105 + 5
+    # A daily backup of today's database (about 32 MB of rows) fits with room to grow.
+    limits.check_transfer(backup_drill.transfer_cost_mb(35 * mb), 30 * 42)
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "9999999", "lots", "1.5"])
@@ -196,21 +202,113 @@ def test_an_unreachable_github_stops_the_backup() -> None:
     assert str(caught.value) == "github repository check: ConnectError"
 
 
-def test_run_count_includes_retries_but_not_skipped_runs() -> None:
-    pages = {
-        "1": [{"run_attempt": 1, "conclusion": "success"}] * 98
-        + [
-            {"run_attempt": 3, "conclusion": "failure"},
-            {"run_attempt": 1, "conclusion": "skipped"},
-        ],
-        "2": [{"run_attempt": 1, "conclusion": None}],
-    }
+def github_with(
+    runs: list[dict], artifacts: list[dict], totals: dict[str, int] | None = None
+) -> backup_drill.Repository:
+    """GitHub's two lists, in pages of 100 as it serves them."""
 
     def respond(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"workflow_runs": pages[request.url.params["page"]]})
+        key, items = (
+            ("workflow_runs", runs)
+            if request.url.path.endswith("/runs")
+            else ("artifacts", artifacts)
+        )
+        page = int(request.url.params["page"])
+        body = {
+            "total_count": (totals or {}).get(key, len(items)),
+            key: items[(page - 1) * 100 : page * 100],
+        }
+        return httpx.Response(200, json=body)
+
+    return backup_drill.Repository("o/r", "t", transport=httpx.MockTransport(respond))
+
+
+def a_run(run_id: int, days_ago: float = 1, attempts: int = 1, **extra: object) -> dict:
+    at = (T - timedelta(days=days_ago)).isoformat()
+    return {
+        "id": run_id,
+        "run_attempt": attempts,
+        "updated_at": at,
+        "conclusion": "success",
+    } | extra
+
+
+def a_record(run_id: int, attempt: int, mb: int | str) -> dict:
+    return {"name": f"screed-transfer-{run_id}-{attempt}-{mb}", "created_at": T.isoformat()}
+
+
+def spent(runs: list[dict], records: list[dict], totals: dict[str, int] | None = None) -> int:
+    return github_with(runs, records, totals).spent_mb(T, (99, 1), 100)
+
+
+def test_every_attempt_of_31_days_is_counted_at_its_own_price() -> None:
+    assert spent([], []) == 0
+    assert spent([a_run(99)], []) == 0  # this attempt itself is priced separately
+    # Not at today's size: the database may have been larger then.
+    assert spent([a_run(1), a_run(2), a_run(99)], [a_record(1, 1, 90), a_record(2, 1, 40)]) == 130
+    # Both attempts of a repeated run, and the earlier attempts of this one.
+    repeated = [a_run(1, attempts=2), a_run(99, attempts=1)]
+    assert spent(repeated, [a_record(1, 1, 30), a_record(1, 2, 31)]) == 61
+    assert (
+        github_with([a_run(99, attempts=3)], [a_record(99, 1, 7), a_record(99, 2, 8)]).spent_mb(
+            T, (99, 3), 100
+        )
+        == 15
+    )
+    # A run that failed before it reached the database says so.
+    assert spent([a_run(1, conclusion="failure")], [a_record(1, 1, 0)]) == 0
+    # Two records of one attempt: the higher.
+    assert spent([a_run(1)], [a_record(1, 1, 5), a_record(1, 1, 60)]) == 60
+
+
+def test_an_attempt_without_a_record_counts_as_the_largest_backup_allowed() -> None:
+    assert spent([a_run(1, conclusion="failure")], []) == 100
+    assert spent([a_run(1, conclusion=None)], []) == 100  # still running, somewhere
+    assert spent([a_run(1)], [a_record(1, 1, "unknown")]) == 100
+    # Larger ones happened, for example before the limit was lowered.
+    assert spent([a_run(1), a_run(2)], [a_record(1, 1, 400)]) == 800
+    assert spent([a_run(1, updated_at=None)], []) == 100
+
+
+def test_the_window_covers_any_billing_month_and_late_repeats() -> None:
+    assert spent([a_run(1, days_ago=30.9)], [a_record(1, 1, 40)]) == 40
+    assert spent([a_run(1, days_ago=31.1)], [a_record(1, 1, 40)]) == 0
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params.get("created", ""))
+        return httpx.Response(200, json={})
 
     repository = backup_drill.Repository("o/r", "t", transport=httpx.MockTransport(respond))
-    assert repository.runs_since(T) == 98 + 3 + 1
+    repository.spent_mb(T, (99, 1), 100)
+    # Asked for by creation date, but a run may be repeated 30 days after that.
+    assert seen[-1] == f">={T - timedelta(days=62):%Y-%m-%d}"
+    # Switched off is free; switched off only for the repeat is not.
+    assert spent([a_run(1, conclusion="skipped")], []) == 0
+    assert spent([a_run(1, conclusion="skipped", attempts=2)], []) == 200
+
+
+def test_an_incomplete_list_stops_the_backup_instead_of_counting_too_little() -> None:
+    many = [a_run(i) for i in range(101, 251)]
+    assert spent(many, [a_record(i, 1, 1) for i in range(101, 251)]) == 150  # two pages
+    for key in ("workflow_runs", "artifacts"):
+        with pytest.raises(backup_drill.DrillError, match="incomplete list"):
+            spent(many, [], {key: 1200})  # GitHub lists at most 1,000 runs per question
+
+
+def test_concurrent_attempts_are_never_counted_as_free() -> None:
+    """Two runs that start together: neither has a record yet, so each sees the other at
+    the full price, and the last 100 MB of the limit cannot be spent twice."""
+    limits = backup_drill.Limits()
+    before = [a_run(i) for i in range(1, 24)]  # 23 x 100 MB
+    records = [a_record(i, 1, 100) for i in range(1, 24)]
+    both = [*before, a_run(98, conclusion=None), a_run(99, conclusion=None)]
+    for me in ((98, 1), (99, 1)):
+        total = github_with(both, records).spent_mb(T, me, limits.transfer_mb)
+        assert total == 2400
+        limits.check_transfer(100, total)
+        with pytest.raises(backup_drill.DrillError, match="MONTHLY"):
+            limits.check_transfer(100, total + 1)
 
 
 def test_a_private_key_in_the_public_setting_is_refused_without_repeating_it() -> None:
@@ -238,25 +336,48 @@ def test_unknown_errors_are_named_but_never_quoted(monkeypatch, capsys, tmp_path
 def backup_artifact(age_days: float, mb: float = 8, **extra: object) -> dict:
     return {
         "id": int(age_days * 10),
-        "name": f"screed-backup-{age_days}",
+        "name": f"screed-backup-{int(age_days * 10)}-1",
         "created_at": (T - timedelta(days=age_days)).isoformat(),
         "size_in_bytes": int(mb * backup_drill.MB),
         **extra,
     }
 
 
-def test_retention_by_count_age_and_size_never_removes_the_newest() -> None:
-    limits = backup_drill.Limits()
+def proof(artifact: dict) -> dict:
+    return {
+        "id": 10_000 + artifact["id"],
+        "name": artifact["name"].replace("backup", "verified"),
+        "created_at": artifact["created_at"],
+    }
 
-    def kept(backups: list[dict], limits: backup_drill.Limits = limits) -> int:
-        doomed = backup_drill.to_delete(backups, limits, T)
-        assert max(backups, key=lambda b: b["created_at"]) not in doomed
-        return len(backups) - len(doomed)
 
-    assert kept([backup_artifact(i) for i in range(20)]) == 14
-    assert kept([backup_artifact(i * 10) for i in range(6)]) == 4  # 0, 10, 20 and 30 days
-    assert kept([backup_artifact(i, mb=90) for i in range(6)]) == 3  # 270 MB of 300
-    assert kept([backup_artifact(100, mb=400)]) == 1  # old and too big, but the only one
+def kept_ages(verified: list[dict], unverified: list[dict] = ()) -> list[float]:  # type: ignore[assignment]
+    artifacts = [*verified, *unverified, *(proof(v) for v in verified)]
+    doomed = {a["id"] for a in backup_drill.to_delete(artifacts, backup_drill.Limits(), T)}
+    assert all(d < 10_000 for d in doomed)  # backups only
+    return sorted(a["id"] / 10 for a in [*verified, *unverified] if a["id"] not in doomed)
+
+
+def test_retention_by_count_age_and_size_never_removes_the_newest_verified() -> None:
+    a = backup_artifact
+    assert kept_ages([a(i) for i in range(20)]) == list(range(14))
+    assert kept_ages([a(i * 10) for i in range(6)]) == [0, 10, 20, 30]
+    assert kept_ages([a(i, mb=90) for i in range(6)]) == [0, 1, 2]  # 270 MB of 300
+    assert kept_ages([a(100, mb=400)]) == [100]  # old and too big, but the only one
+
+
+def test_failed_restores_never_cost_a_verified_backup() -> None:
+    a = backup_artifact
+    # Two weeks of failures, then a success: all of it stays, the old verified ones too.
+    verified = [a(0), *(a(i) for i in range(15, 28))]
+    failures = [a(i) for i in range(1, 15)]
+    assert kept_ages(verified, failures) == list(range(28))
+    # Short of room, the unverified go first, the oldest first.
+    assert kept_ages([a(0, mb=90), a(9, mb=90)], [a(i, mb=60) for i in (1, 2, 3)]) == [0, 1, 2, 9]
+    # Nothing verified, or no proof of it: nothing is deleted, however old or large.
+    assert kept_ages([], [a(i * 10, mb=90) for i in range(9)]) == [i * 10 for i in range(9)]
+    # A stored backup newer than the newest verified one is still being looked at.
+    assert kept_ages([a(2, mb=290)], [a(1, mb=90)]) == [1, 2]
 
 
 def test_prune_deletes_only_backups() -> None:
@@ -265,17 +386,16 @@ def test_prune_deletes_only_backups() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         seen.append(f"{request.method} {request.url.path}")
         if request.method == "GET":
-            return httpx.Response(
-                200,
-                json={
-                    "artifacts": [
-                        backup_artifact(0),
-                        backup_artifact(40),
-                        backup_artifact(50, expired=True),
-                        {**backup_artifact(60), "name": "something-else"},
-                    ]
-                },
-            )
+            artifacts = [
+                backup_artifact(0),
+                proof(backup_artifact(0)),
+                backup_artifact(40),
+                proof(backup_artifact(40)),
+                a_record(400, 1, 42) | {"id": 7},
+                backup_artifact(50, expired=True),
+                {**backup_artifact(60), "name": "something-else"},
+            ]
+            return httpx.Response(200, json={"artifacts": artifacts})
         return httpx.Response(204)
 
     repository = backup_drill.Repository("o/r", "t", transport=httpx.MockTransport(respond))
@@ -309,18 +429,14 @@ def test_heartbeat_signals_success_and_failure_and_retries() -> None:
 
 
 @pytest.mark.parametrize("url", ["", "http://hc-ping.example/x", "nonsense"])
-def test_an_unusable_heartbeat_address_is_a_failure(url: str, monkeypatch, capsys) -> None:
-    monkeypatch.setenv("HEARTBEAT_URL", url)
-    assert heartbeat.main(["ok"]) == 1
-    assert "not delivered" in capsys.readouterr().err
+def test_an_unusable_heartbeat_address_is_a_failure(url: str) -> None:
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200))
+    assert not heartbeat.send(url, True, transport=transport, sleep=lambda _s: None)
 
 
-def test_a_dead_heartbeat_service_is_reported_without_its_address(capsys, monkeypatch) -> None:
+def test_a_dead_heartbeat_service_is_a_failure_and_its_address_is_not_printed(capsys) -> None:
     transport = httpx.MockTransport(lambda _r: httpx.Response(404))
     assert not heartbeat.send(PING, True, transport=transport, sleep=lambda _s: None)
-    monkeypatch.setenv("HEARTBEAT_URL", PING)
-    monkeypatch.setattr(heartbeat, "send", lambda *_a: False)
-    assert heartbeat.main(["ok"]) == 1
     captured = capsys.readouterr()
     assert "secret-uuid" not in captured.out + captured.err
 
@@ -382,45 +498,230 @@ def test_the_public_repository_has_no_backup_workflow() -> None:
             assert "backup_drill" not in text and "screed_api.recovery" not in text, path.name
 
 
-def test_the_backup_template_stores_before_it_checks_and_prunes_last() -> None:
-    flow = yaml.safe_load(TEMPLATE.read_text())
-    assert set(flow[True]) == {"schedule", "workflow_dispatch"}
-    assert flow["permissions"] == {"contents": "read", "actions": "write"}
-    assert flow["concurrency"]["cancel-in-progress"] is False
-    (job,) = flow["jobs"].values()
-    steps = job["steps"]
+def template() -> dict:
+    return yaml.safe_load(TEMPLATE.read_text())
 
-    def position(marker: str) -> int:
-        (index,) = [
-            i for i, s in enumerate(steps) if marker in s.get("run", "") + s.get("uses", "")
-        ]
+
+def template_step(name: str) -> dict:
+    steps = [s for job in template()["jobs"].values() for s in job["steps"]]
+    (step,) = [s for s in steps if s["name"].startswith(name)]
+    return step
+
+
+def run_step(step: dict, tmp_path: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """The step's own script, in the shell GitHub uses."""
+    files = {n: str(tmp_path / n) for n in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path), **files, **env},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_the_backup_job_stores_before_it_checks_and_cannot_delete() -> None:
+    flow = template()
+    assert set(flow[True]) == {"schedule", "workflow_dispatch"}
+    assert flow["concurrency"]["cancel-in-progress"] is False
+    assert flow["permissions"] == {}
+    backup, retention, report = (flow["jobs"][n] for n in ("backup", "retention", "report"))
+    steps = backup["steps"]
+    names = [s["name"] for s in steps]
+
+    def position(start: str) -> int:
+        (index,) = [i for i, n in enumerate(names) if n.startswith(start)]
         return index
 
     order = [
-        "backup_drill create",
-        "actions/upload-artifact",
-        "actions/download-artifact",
-        "backup_drill drill",
-        "backup_drill prune",
-        "heartbeat ok",
-        "/fail",
+        "Settings are complete and the tool is pinned",
+        "Get SCREED's backup tool",
+        "The pinned commit is part of SCREED's main",
+        "Create the encrypted backup",
+        "Store it",
+        "Download what was stored",
+        "Restore it here",
+        "Mark the stored backup as verified",
+        "Delete this run's key",
+        "Record what this attempt transferred",
     ]
-    assert [position(m) for m in order] == sorted(position(m) for m in order)
-    assert not any("continue-on-error" in s for s in steps)
+    assert [position(n) for n in order] == sorted(position(n) for n in order)
+    # Nothing goes on after a failure except cleaning up and the record.
+    conditional = {s["name"]: s["if"] for s in steps if "if" in s}
+    assert conditional == {
+        "Delete this run's key": "always()",
+        "Record what this attempt transferred": "always()",
+    }
+    assert "continue-on-error" not in TEMPLATE.read_text()
 
-    upload = steps[position("actions/upload-artifact")]["with"]
-    assert upload["path"] == "${{ runner.temp }}/backup/*.age"  # encrypted files only
-    assert upload["retention-days"] == backup_drill.Limits().max_age_days
-    # Production's address reaches the one step that reads it, and never the restore.
-    holders = [i for i, s in enumerate(steps) if "BACKUP_DATABASE_URL" in json.dumps(s)]
-    assert holders == [position("backup_drill create")]
-    drill = steps[position("backup_drill drill")]
-    backup_drill.assert_isolated(drill["env"]["RESTORE_CHECK_URL"])
-    assert "secrets." not in json.dumps(drill)
-    assert steps[position("/fail")]["if"] == "failure() || cancelled()"
+    # The job whose restore can fail is not able to delete; the one that can needs its pass.
+    assert backup["permissions"] == {"contents": "read", "actions": "read"}
+    assert retention["permissions"] == {"contents": "read", "actions": "write"}
+    assert retention["needs"] == "backup" and "if" not in retention
+    assert "prune" not in json.dumps(backup) and "prune" in json.dumps(retention)
+    assert report["needs"] == ["backup", "retention"] and report["if"].startswith("always()")
+
+    stored = steps[position("Store it")]["with"]
+    assert stored["path"] == "${{ runner.temp }}/backup/*.age"  # encrypted files only
     for step in steps:
-        assert "${{" not in step.get("run", ""), step.get("name")
-    assert "NEON" not in TEMPLATE.read_text().upper().replace("NEON BRANCH OR NEON API KEY", "")
+        if "upload-artifact" in step.get("uses", ""):
+            assert step["with"]["retention-days"] == backup_drill.Limits().max_age_days
+            assert step["with"]["path"].endswith(("/backup/*.age", "/record.txt"))
+    # Production's address reaches the one step that reads it, and never the restore.
+    holders = [s["name"] for s in steps if "secrets.BACKUP_DATABASE_URL }}" in json.dumps(s)]
+    assert holders == ["Create the encrypted backup"]
+    assert "BACKUP_DATABASE_URL" not in json.dumps([retention, report])
+    drill = steps[position("Restore it here")]
+    backup_drill.assert_isolated(drill["env"]["RESTORE_CHECK_URL"])
+    assert "secrets." not in json.dumps(drill) and "github.token" not in json.dumps(drill)
+    for job in flow["jobs"].values():
+        for step in job["steps"]:
+            assert "${{" not in step.get("run", ""), step["name"]
+
+
+def test_everything_the_backup_runs_is_pinned() -> None:
+    flow = template()
+    for path in (TEMPLATE, ROOT / ".github" / "workflows" / "monitor.yml"):
+        for line in path.read_text().splitlines():
+            if "uses:" in line:
+                assert re.search(r"uses: actions/[\w/-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line), (
+                    line
+                )
+    assert re.search(
+        r"@sha256:[0-9a-f]{64}$", flow["jobs"]["backup"]["services"]["postgres"]["image"]
+    )
+    # The tool: no default, and every checkout uses the value the first step approved.
+    text = TEMPLATE.read_text()
+    assert "|| 'main'" not in text and text.count("vars.SCREED_TOOL_REF") == 1
+    refs = [
+        s["with"]["ref"]
+        for job in flow["jobs"].values()
+        for s in job["steps"]
+        if "actions/checkout" in s.get("uses", "")
+    ]
+    assert refs == ["${{ steps.pin.outputs.tool }}", "${{ needs.backup.outputs.tool }}"]
+    # The packages: exact files, in the versions the API is tested with.
+    for line in text.splitlines():
+        if "pip install" in line:
+            assert (
+                "--require-hashes --only-binary :all: -r apps/api/requirements.backup.lock" in line
+            )
+    api = ROOT / "apps" / "api"
+    tested = set((api / "requirements.lock").read_text().lower().replace("_", "-").split())
+    locked = (api / "requirements.backup.lock").read_text()
+    pins = re.findall(r"^([a-z][\w.-]*==\S+) \\$", locked, re.M)
+    assert len(pins) >= 15 and set(pins) <= tested
+    assert locked.count("--hash=sha256:") >= len(pins)
+
+
+SHA = "195fa0924b31238f6b00b6309fde32f873479a11"
+SETTINGS = {
+    "SCREED_TOOL_REF": SHA,
+    "BACKUP_AGE_RECIPIENTS": "age1abc",
+    "HAS_DATABASE_URL": "true",
+    "HAS_HEARTBEAT_URL": "true",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({}, None),
+        *(
+            ({"SCREED_TOOL_REF": bad}, "SCREED_TOOL_REF")
+            for bad in (
+                "",
+                "main",
+                "v1.2.3",
+                "refs/heads/main",
+                SHA[:12],
+                SHA.upper(),
+                SHA + "0",
+                f"{SHA}\nmain",
+                f" {SHA}",
+                "g" * 40,
+            )
+        ),
+        ({"BACKUP_AGE_RECIPIENTS": ""}, "BACKUP_AGE_RECIPIENTS"),
+        ({"HAS_DATABASE_URL": "false"}, "BACKUP_DATABASE_URL"),
+        ({"HAS_HEARTBEAT_URL": "false"}, "BACKUP_HEARTBEAT_URL"),
+    ],
+)
+def test_a_missing_setting_or_unpinned_tool_stops_the_run_first(
+    tmp_path: Path, change: dict, named: str | None
+) -> None:
+    step = template_step("Settings are complete")
+    done = run_step(step, tmp_path, SETTINGS | change)
+    output = tmp_path / "GITHUB_OUTPUT"
+    if named is None:
+        assert done.returncode == 0 and output.read_text() == f"tool={SHA}\n"
+        return
+    assert done.returncode == 1 and named in done.stdout and "::error::" in done.stdout
+    assert not output.exists()  # so there is nothing to check out
+    assert template()["jobs"]["backup"]["steps"][0] == step  # before anything else
+
+
+def test_a_pinned_commit_must_be_on_the_main_branch(tmp_path: Path) -> None:
+    """GitHub serves a fork's commits under the original's name too."""
+    repo = tmp_path / "repo"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(repo)]
+
+    def commit(message: str) -> str:
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+        return subprocess.run(
+            [*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    reviewed, latest = commit("reviewed"), commit("latest")
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", latest], check=True)
+    foreign = commit("only on a fork or another branch")
+    step = template_step("The pinned commit is part")
+
+    def check(head: str, pinned: str) -> subprocess.CompletedProcess[str]:
+        subprocess.run([*git, "checkout", "-q", head], check=True)
+        return run_step(step, repo, {"PINNED": pinned})
+
+    assert check(reviewed, reviewed).returncode == 0
+    assert check(latest, latest).returncode == 0
+    assert "not on SCREED's main" in check(foreign, foreign).stdout
+    assert "not the pinned commit" in check(latest, reviewed).stdout
+
+
+@pytest.mark.parametrize(
+    ("backup", "retention", "accepted", "path", "code"),
+    [
+        ("success", "success", True, "/secret-uuid", 0),
+        ("failure", "skipped", True, "/secret-uuid/fail", 0),
+        ("cancelled", "skipped", True, "/secret-uuid/fail", 0),
+        ("success", "failure", True, "/secret-uuid/fail", 0),
+        ("success", "cancelled", True, "/secret-uuid/fail", 0),
+        ("success", "success", False, "/secret-uuid", 1),  # an unheard report fails the run
+    ],
+)
+def test_the_report_says_success_only_when_everything_passed(
+    tmp_path: Path, backup: str, retention: str, accepted: bool, path: str, code: int
+) -> None:
+    curl = tmp_path / "curl"
+    curl.write_text(
+        '#!/bin/bash\necho "${@: -1}" > "$RUNNER_TEMP/asked"\n'
+        f'echo "curl: cannot reach ${{@: -1}}" >&2\nexit {0 if accepted else 22}\n'
+    )
+    curl.chmod(0o755)
+    done = run_step(
+        template_step("Report"),
+        tmp_path,
+        {
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "HEARTBEAT_URL": "https://hc-ping.example/secret-uuid/",
+            "BACKUP": backup,
+            "RETENTION": retention,
+        },
+    )
+    assert done.returncode == code
+    assert (tmp_path / "asked").read_text().strip() == f"https://hc-ping.example{path}"
+    summary = (tmp_path / "GITHUB_STEP_SUMMARY").read_text()
+    assert "secret-uuid" not in done.stdout + done.stderr + summary
 
 
 def monitor_step(name: str) -> dict:

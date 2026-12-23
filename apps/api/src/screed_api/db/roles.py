@@ -44,16 +44,42 @@ def grant_statements(app_role: str, owner_role: str, schema: str = "public") -> 
     ]
 
 
-def backup_statements(backup_role: str, owner_role: str, schema: str = "public") -> list[str]:
-    """What ``pg_dump`` needs, and nothing that changes data."""
+def backup_statements(
+    backup_role: str,
+    owner_role: str,
+    schema: str = "public",
+    *,
+    database: str = "screed",
+    app_role: str | None = "screed_app",
+) -> list[str]:
+    """What ``pg_dump`` needs, after removing anything the role had before.
+
+    PostgreSQL lets every role create temporary tables, through PUBLIC. That is taken
+    away, and given back to the application's role by name so nothing changes for it.
+    What cannot be taken away on Neon is in docs/SECURITY.md ("The backup role").
+    """
     role, owner, sch = _ident(backup_role), _ident(owner_role), _ident(schema)
+    db = _ident(database)
+    keep_temporary = [f"GRANT TEMPORARY ON DATABASE {db} TO {_ident(app_role)}"] if app_role else []
     return [
+        *keep_temporary,
+        f"REVOKE TEMPORARY ON DATABASE {db} FROM PUBLIC",
+        f"REVOKE ALL ON DATABASE {db} FROM {role}",
+        f"GRANT CONNECT ON DATABASE {db} TO {role}",
+        f"ALTER ROLE {role} RESET ALL",
         f"ALTER ROLE {role} SET default_transaction_read_only = on",
+        f"REVOKE CREATE ON SCHEMA {sch} FROM PUBLIC",
         f"REVOKE ALL ON SCHEMA {sch} FROM {role}",
+        f"REVOKE ALL ON ALL TABLES IN SCHEMA {sch} FROM {role}",
+        f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {sch} FROM {role}",
+        f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA {sch} FROM {role}",
         f"GRANT USAGE ON SCHEMA {sch} TO {role}",
         f"GRANT SELECT ON ALL TABLES IN SCHEMA {sch} TO {role}",
         f"GRANT SELECT ON ALL SEQUENCES IN SCHEMA {sch} TO {role}",
         # Tables and sequences created by future migrations (run as the owner).
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {sch} REVOKE ALL ON TABLES FROM {role}",
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {sch} "
+        f"REVOKE ALL ON SEQUENCES FROM {role}",
         f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {sch} GRANT SELECT ON TABLES TO {role}",
         f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {sch} "
         f"GRANT SELECT ON SEQUENCES TO {role}",
@@ -70,13 +96,21 @@ def main(argv: list[str] | None = None) -> int:
     backup = sub.add_parser("backup-grants", help="print the GRANTs for the read-only backup role")
     backup.add_argument("--backup-role", default="screed_backup")
     backup.add_argument("--owner-role", default="screed_owner")
+    backup.add_argument("--app-role", default="screed_app")
+    backup.add_argument("--database", default="screed")
     backup.add_argument("--schema", default="public")
     args = parser.parse_args(argv)
     try:
         if args.command == "grants":
             statements = grant_statements(args.app_role, args.owner_role, args.schema)
         else:
-            statements = backup_statements(args.backup_role, args.owner_role, args.schema)
+            statements = backup_statements(
+                args.backup_role,
+                args.owner_role,
+                args.schema,
+                database=args.database,
+                app_role=args.app_role,
+            )
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2

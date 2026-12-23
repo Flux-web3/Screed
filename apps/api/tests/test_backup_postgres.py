@@ -6,11 +6,13 @@ drop. A run against Neon and a real private repository is the owner's step.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
+import socket
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,7 +47,9 @@ def source(pg_engine, pg_session_factory) -> Iterator[str]:
     with pg_engine.begin() as conn:
         owner = conn.scalar(text("SELECT current_user"))
         conn.execute(text(f"CREATE ROLE {ROLE} LOGIN PASSWORD 'backup-test-only'"))
-        for statement in backup_statements(ROLE, owner):
+        for statement in backup_statements(
+            ROLE, owner, database=pg_engine.url.database, app_role=None
+        ):
             conn.execute(text(statement))
     try:
         yield as_role(pg_engine.url.render_as_string(hide_password=False))
@@ -53,6 +57,7 @@ def source(pg_engine, pg_session_factory) -> Iterator[str]:
         with pg_engine.begin() as conn:
             conn.execute(text(f"DROP OWNED BY {ROLE}"))
             conn.execute(text(f"DROP ROLE {ROLE}"))
+            conn.execute(text(f'GRANT TEMPORARY ON DATABASE "{pg_engine.url.database}" TO PUBLIC'))
 
 
 @pytest.fixture()
@@ -78,16 +83,21 @@ def restore_check(options: str = "") -> Iterator[str]:
         admin.dispose()
 
 
-def github(*, private: bool = True, runs: int = 1, status: int = 200) -> backup_drill.Repository:
+def github(*, private: bool = True, status: int = 200) -> backup_drill.Repository:
+    """The private repository on the day of its first run."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         if status != 200:
             return httpx.Response(status)
         if request.url.path == "/repos/o/backups":
             visibility = "private" if private else "public"
             return httpx.Response(200, json={"private": private, "visibility": visibility})
+        if request.url.path == "/repos/o/backups/actions/artifacts":
+            return httpx.Response(200, json={"total_count": 0, "artifacts": []})
         assert request.url.path == "/repos/o/backups/actions/runs"
-        assert request.url.params["created"] == ">=2026-12-01"
-        return httpx.Response(200, json={"workflow_runs": [{"run_attempt": 1}] * runs})
+        assert request.url.params["created"] == ">=2026-10-22"  # 31 days, and 31 for repeats
+        runs = [{"id": 7, "run_attempt": 1, "conclusion": None, "updated_at": NOW.isoformat()}]
+        return httpx.Response(200, json={"total_count": 1, "workflow_runs": runs})
 
     return backup_drill.Repository("o/backups", "tok", transport=httpx.MockTransport(handler))
 
@@ -98,6 +108,7 @@ def create(
     public: str,
     repository: backup_drill.Repository | None = None,
     limits: backup_drill.Limits = LIMITS,
+    record: Callable[[int], None] = lambda _mb: None,
 ) -> dict:
     return backup_drill.create(
         url,
@@ -106,6 +117,8 @@ def create(
         tmp_path / "drill.key",
         repository or github(),
         limits,
+        this_run=(7, 1),
+        record=record,
         now=lambda: NOW,
     )
 
@@ -115,7 +128,7 @@ def test_backup_is_encrypted_stored_reopened_restored_and_verified(
 ) -> None:
     key, public = owner_key
     result = create(source, tmp_path, public)
-    assert set(result) == {"ok", "stored_mb", "transfer_mb", "runs_this_month"}  # totals only
+    assert set(result) == {"ok", "stored_mb", "transfer_mb", "transfer_mb_31_days"}  # totals only
     files = sorted((tmp_path / "out").iterdir())
     assert [f.name.split(".", 1)[1] for f in files] == ["dump.age", "dump.manifest.json.age"]
     for file in files:  # nothing readable is stored, not even table names or counts
@@ -255,31 +268,157 @@ def test_no_backup_unless_github_confirms_the_repository_is_private(
 
 def test_a_role_that_can_write_is_refused(source, pg_engine, tmp_path, owner_key) -> None:
     owner_url = pg_engine.url.render_as_string(hide_password=False)
-    with pytest.raises(backup_drill.DrillError, match="can change data"):
+    with pytest.raises(backup_drill.DrillError, match="administrative attribute"):
         create(owner_url, tmp_path, owner_key[1])
     with pg_engine.begin() as connection:  # one stray grant is enough
         connection.execute(text(f"GRANT DELETE ON saved_jobs TO {ROLE}"))
-    with pytest.raises(backup_drill.DrillError, match="can change data"):
+    with pytest.raises(backup_drill.DrillError, match="can change a table"):
         create(source, tmp_path, owner_key[1])
     assert leftovers(tmp_path) == []
 
 
 @pytest.mark.parametrize(
-    ("limits", "runs", "message"),
+    ("limits", "spent", "message", "recorded"),
     [
-        (backup_drill.Limits(transfer_mb=0), 1, "MAX_TRANSFER_MB"),
-        (backup_drill.Limits(monthly_transfer_mb=1), 10_000, "MONTHLY_TRANSFER_MB"),
+        # Rows are only measured inside the database, so little is transferred.
+        (backup_drill.Limits(transfer_mb=5), 0, "MAX_TRANSFER_MB", [5]),
+        (LIMITS, 2495, "MONTHLY_TRANSFER_MB", [5]),
+        # Nothing left at all: the database is not even contacted.
+        (LIMITS, 2496, "MONTHLY_TRANSFER_MB", []),
     ],
 )
 def test_transfer_limits_stop_the_dump_before_it_starts(
-    source, tmp_path, owner_key, limits, runs, message, monkeypatch
+    source, tmp_path, owner_key, limits, spent, message, recorded, monkeypatch
 ) -> None:
     monkeypatch.setattr(recovery, "_run", lambda *_a: pytest.fail("pg_dump started"))
-    repository = github()
-    monkeypatch.setattr(repository, "runs_since", lambda _start: runs)
+    if not recorded:
+        monkeypatch.setattr(recovery, "_connect", lambda _u: pytest.fail("connected"))
+    repository, seen = github(), []
+    monkeypatch.setattr(repository, "spent_mb", lambda *_a: spent)
     with pytest.raises(backup_drill.DrillError, match=message):
-        create(source, tmp_path, owner_key[1], repository, limits)
-    assert leftovers(tmp_path) == []
+        create(source, tmp_path, owner_key[1], repository, limits, seen.append)
+    assert leftovers(tmp_path) == [] and seen == recorded
+
+
+class Meter:
+    """A relay to PostgreSQL that counts what the server sends: Neon's own measure."""
+
+    def __init__(self, url: str) -> None:
+        real = make_url(url)
+        self.received = 0
+        self._server = (real.host, real.port or 5432)
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        port = self._listener.getsockname()[1]
+        self.url = real.set(host="127.0.0.1", port=port).render_as_string(hide_password=False)
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self._listener.accept()
+            except OSError:
+                return
+            server = socket.create_connection(self._server)
+            for ends in ((client, server, False), (server, client, True)):
+                threading.Thread(target=self._relay, args=ends, daemon=True).start()
+
+    def _relay(self, read: socket.socket, write: socket.socket, count: bool) -> None:
+        with contextlib.suppress(OSError):
+            while data := read.recv(65536):
+                if count:
+                    self.received += len(data)
+                write.sendall(data)
+        with contextlib.suppress(OSError):
+            write.shutdown(socket.SHUT_WR)
+
+    def close(self) -> None:
+        self._listener.close()
+
+
+@pytest.mark.parametrize(
+    ("kind", "table"),
+    [
+        ("only the seeded rows", None),
+        ("ordinary text", "SELECT repeat('job text, ', 400) a FROM generate_series(1, 5000)"),
+        (
+            "NULLs",  # two bytes each on the wire, none in a row's text
+            "SELECT NULL::text a, NULL::int b, NULL::date c, NULL::uuid d, NULL::json e"
+            " FROM generate_series(1, 300000)",
+        ),
+        (
+            "line breaks and tabs",  # twice as long on the wire
+            "SELECT repeat(E'\\n\\t\\r\\b\\f\\x0B', 500) a FROM generate_series(1, 6000)",
+        ),
+        ("quotes", "SELECT repeat('\"\\', 500) a FROM generate_series(1, 6000)"),
+        (
+            "other types",
+            "SELECT now() + g * interval '1 s' a, g * 1.1::float8 b, decode(md5(g::text), 'hex') c,"
+            " ARRAY[g::text, NULL, 'a b'] d, jsonb_build_object('k', E'l\\n', 'n', null) e, 'é'::text f"
+            " FROM generate_series(1, 40000) g",
+        ),
+        ("very short rows", "SELECT ''::text a FROM generate_series(1, 400000)"),
+    ],
+)
+def test_the_price_of_a_backup_is_never_below_what_the_server_sent(
+    source, pg_engine, tmp_path, owner_key, kind, table
+) -> None:
+    """Counts every byte of every connection: role checks, checksums, snapshot and dump."""
+    if table:
+        with pg_engine.begin() as connection:
+            connection.exec_driver_sql(f"CREATE TABLE transfer_probe AS {table}")
+            connection.exec_driver_sql(f"GRANT SELECT ON transfer_probe TO {ROLE}")
+    meter, recorded = Meter(source), []
+    try:
+        result = create(meter.url, tmp_path, owner_key[1], record=recorded.append)
+    finally:
+        meter.close()
+        with pg_engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE IF EXISTS transfer_probe")
+    rows_mb = result["transfer_mb"] - backup_drill.FIXED_TRANSFER_MB
+    sent_mb = meter.received / backup_drill.MB
+    assert sent_mb > 1  # the relay really was in between
+    assert sent_mb * 1.03 <= result["transfer_mb"], kind  # with room to spare
+    # The rows are bounded by themselves. The fixed part is for the catalogue queries and
+    # must stay more than half unused, or it would hide a bound that is too low.
+    assert sent_mb <= rows_mb + backup_drill.FIXED_TRANSFER_MB * 0.4, kind
+    assert rows_mb <= sent_mb * 7, kind  # and not so far above that backups stop for nothing
+    assert recorded == [backup_drill.FIXED_TRANSFER_MB, result["transfer_mb"]]
+
+
+def test_only_one_backup_runs_at_a_time_wherever_it_was_started(
+    source, tmp_path, owner_key, monkeypatch
+) -> None:
+    """GitHub queues runs of one repository. This holds between any two machines."""
+    first_is_dumping, finish = threading.Event(), threading.Event()
+    real_run, outcome = recovery._run, {}
+
+    def slow_dump(argv: list[str], url: str) -> None:
+        first_is_dumping.set()
+        assert finish.wait(30)
+        real_run(argv, url)
+
+    monkeypatch.setattr(recovery, "_run", slow_dump)
+
+    def first() -> None:
+        outcome.update(create(source, tmp_path / "first", owner_key[1]))
+
+    (tmp_path / "first").mkdir()
+    (tmp_path / "second").mkdir()
+    thread = threading.Thread(target=first)
+    thread.start()
+    try:
+        assert first_is_dumping.wait(30)
+        recorded: list[int] = []
+        with pytest.raises(recovery.RecoveryError, match="another backup .* still running"):
+            create(source, tmp_path / "second", owner_key[1], record=recorded.append)
+        assert recorded == [backup_drill.FIXED_TRANSFER_MB]  # refused before any row was read
+        assert leftovers(tmp_path / "second") == []
+    finally:
+        finish.set()
+        thread.join(60)
+    assert outcome["ok"]
+    monkeypatch.setattr(recovery, "_run", real_run)
+    assert create(source, tmp_path / "second", owner_key[1])["ok"]  # and the lock is free again
 
 
 def test_a_failed_dump_or_encryption_leaves_nothing_behind(
@@ -373,6 +512,9 @@ def test_the_command_line_hides_what_database_errors_quote(
     monkeypatch.setenv("BACKUP_AGE_RECIPIENTS", owner_key[1])
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/backups")
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
+    monkeypatch.setenv("GITHUB_RUN_ID", "7")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
     repositories = [github(), github()]  # each run closes its own
     monkeypatch.setattr(backup_drill, "Repository", lambda *_a: repositories.pop())
     argv = ["create", str(tmp_path / "out"), "--drill-key", str(tmp_path / "drill.key")]
@@ -380,6 +522,7 @@ def test_the_command_line_hides_what_database_errors_quote(
     assert backup_drill.main(argv) == 1
     error = json.loads(capsys.readouterr().err)["error"]
     assert error == "create: the database refused the user name or password"
+    assert (tmp_path / "output").read_text() == "transfer_mb=5\n"  # for the workflow's record
 
     monkeypatch.setenv("BACKUP_DATABASE_URL", source)
     quoting = recovery.ToolError("pg_restore failed: DETAIL: Key (email)=(ada@example.com) exists")

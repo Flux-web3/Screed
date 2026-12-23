@@ -1,8 +1,8 @@
 """Tell an outside service that a scheduled job ran (a dead man's switch).
 
-    HEARTBEAT_URL=... python -m screed_api.heartbeat ok|fail
+Used by ``release monitor --heartbeat``. The backup workflow does the same with curl.
 
-A job that never starts cannot report itself. The service at ``HEARTBEAT_URL``
+A job that never starts cannot report itself. The service behind the URL
 (Healthchecks.io, or any with the same ``/fail`` convention) expects a request on
 schedule and alerts the owner when none arrives, or at once on ``fail``.
 
@@ -12,9 +12,6 @@ silence the alert: it is never printed, nor are errors that would contain it.
 
 from __future__ import annotations
 
-import argparse
-import os
-import sys
 import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
@@ -46,18 +43,3 @@ def send(
             except (httpx.HTTPError, httpx.InvalidURL):
                 continue
     return False
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m screed_api.heartbeat")
-    parser.add_argument("result", choices=("ok", "fail"))
-    args = parser.parse_args(argv)
-    if send(os.environ.get("HEARTBEAT_URL", ""), args.result == "ok"):
-        print("heartbeat: accepted")
-        return 0
-    print("heartbeat: not delivered (is HEARTBEAT_URL set and valid?)", file=sys.stderr)
-    return 1
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())

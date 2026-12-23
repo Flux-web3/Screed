@@ -139,6 +139,12 @@ TABLES = text(
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname
     """
 )
+TABLE_WIDTHS = text(
+    """
+    SELECT c.relname, c.relnatts FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+    """
+)
 CONSTRAINTS = text(
     """
     SELECT c.conrelid::regclass::text AS tbl, c.conname, c.contype, c.convalidated
@@ -190,8 +196,9 @@ CANONICAL_SETTINGS = {
     "IntervalStyle": "postgres",
     "extra_float_digits": "1",
     "bytea_output": "hex",
-    # The snapshot's owner sits idle while pg_dump runs (Neon ends it after 5 min).
-    "idle_in_transaction_session_timeout": "0",
+    # The snapshot's owner sits idle while pg_dump runs (Neon's default ends it after
+    # 5 min). Not unlimited: a killed run must not hold the lock and the compute awake.
+    "idle_in_transaction_session_timeout": "30min",
     "statement_timeout": "0",
 }
 
@@ -203,19 +210,33 @@ def _begin_snapshot(connection: Connection) -> None:
         connection.execute(text("SELECT set_config(:n, :v, true)"), {"n": name, "v": value})
 
 
+#: Characters ``COPY`` writes as two bytes and a row's text form as one.
+_COPY_ESCAPED = "E'\\b\\f\\n\\r\\t\\x0B'"
+
+
 def _fingerprint(connection: Connection) -> dict[str, Any]:
+    """Checksums, and an upper bound for what ``pg_dump`` will receive as rows.
+
+    Everything is computed inside the database: only one short line per table is
+    transferred. The bound per row is its text form (which already doubles quotes and
+    backslashes, as COPY does at most), one more byte for each other character COPY
+    escapes, 8 per column (``\\N`` for NULL is 2; a time zone offset at most 6 longer
+    than UTC's) and 8 for the newline and the protocol's 5-byte message header.
+    """
+    widths = dict(connection.execute(TABLE_WIDTHS).all())
     tables: dict[str, Any] = {}
     total = 0
     for (name,) in connection.execute(TABLES).all():
         rows, size, digest = connection.execute(
             text(
-                "SELECT count(*), coalesce(sum(octet_length(t::text)), 0), "  # noqa: S608
-                "md5(coalesce(string_agg(t::text, E'\\n' "
-                f"ORDER BY t::text COLLATE \"C\"), '')) FROM {_ident(name)} t"
+                "SELECT count(*), coalesce(sum(2 * octet_length(r)"  # noqa: S608
+                f" - octet_length(translate(r, {_COPY_ESCAPED}, ''))), 0), "
+                "md5(coalesce(string_agg(r, E'\\n' ORDER BY r COLLATE \"C\"), ''))"
+                f" FROM (SELECT t::text AS r FROM {_ident(name)} t OFFSET 0) s"
             )
         ).one()
         tables[name] = {"rows": rows, "md5": digest}
-        total += int(size)
+        total += int(size) + rows * (8 * widths[name] + 8)
     return {
         "version": FINGERPRINT_VERSION,
         "revision": _revision(connection),
@@ -224,8 +245,8 @@ def _fingerprint(connection: Connection) -> dict[str, Any]:
             [tbl, name, kind] for tbl, name, kind, _ in connection.execute(CONSTRAINTS)
         ],
         "indexes": [list(row) for row in connection.execute(INDEXES)],
-        #: Text size of every row: about what a dump transfers before compression.
-        "bytes": total,
+        #: Upper bound of the rows a dump transfers (it is compressed only on arrival).
+        "copy_bytes": total,
     }
 
 
@@ -334,6 +355,11 @@ def manifest_path(dump: Path) -> Path:
     return dump.with_name(dump.name + ".manifest.json")
 
 
+#: Held by the snapshot's transaction, so two backups never run at once, wherever
+#: they were started. Released when that connection ends, even if its process is killed.
+BACKUP_LOCK_KEY = 0x5C9EEDBAC
+
+
 def backup(
     url: str,
     dump: Path,
@@ -354,6 +380,10 @@ def backup(
     try:
         with engine.connect() as connection:
             _begin_snapshot(connection)
+            if not connection.scalar(
+                text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": BACKUP_LOCK_KEY}
+            ):
+                raise RecoveryError("another backup of this database is still running")
             taken_at, snapshot = connection.execute(
                 text("SELECT now(), pg_export_snapshot()")
             ).one()

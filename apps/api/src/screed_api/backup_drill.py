@@ -1,4 +1,4 @@
-"""Automated encrypted backups with a restore check on the runner (D-093).
+"""Automated encrypted backups with a restore check on the runner (D-095).
 
 Runs in a **private** repository (``ops/backup-repository``), never in the
 public one, in three steps so that a failed check never costs the backup:
@@ -18,9 +18,12 @@ public one, in three steps so that a failed check never costs the backup:
   without the owner's private key. The key is deleted with the drill.
 * **Isolated:** the drill restores only into ``restore_check`` on the runner itself
   and is not given production's address.
-* **Read-only:** ``create`` refuses a database role that can write.
-* **Bounded:** a dump that would pass the per-backup or monthly transfer limit is
-  refused before it starts, and retention caps number, age and total size.
+* **Read-only:** ``create`` refuses a database role that could change anything.
+* **Bounded:** a dump that would pass the per-backup or the 31-day transfer limit is
+  refused before it starts. The price of a run is an upper bound, and a run without a
+  record counts as the largest one allowed.
+* **Retention** deletes only after a restore passed, and only a backup that was
+  restored can take the place of another.
 
 Logs hold step names and totals only. Errors from the database tools can quote
 rows or host names, so they are reduced to a cause (``_cause``).
@@ -31,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -52,8 +56,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from screed_api import recovery
 
 DRILL_DATABASE = "restore_check"
-ARTIFACT_PREFIX = "screed-backup-"
 MB = 1024 * 1024
+
+#: Artifacts a run stores, each named after the run and its attempt: the encrypted
+#: backup, proof that it was restored, and what the attempt transferred from Neon.
+BACKUP_NAME = re.compile(r"screed-backup-(\d+)-(\d+)")
+VERIFIED_NAME = re.compile(r"screed-verified-(\d+)-(\d+)")
+TRANSFER_NAME = re.compile(r"screed-transfer-(\d+)-(\d+)-(\d+)")
+
+#: A backup is priced above anything it can transfer: the rows' upper bound
+#: (``recovery._fingerprint``), 5% for encryption on the way, and this for the
+#: catalogue queries of pg_dump and of the checks (about 1.5 MB measured).
+FIXED_TRANSFER_MB = 5
+#: Every 31 days, so whichever day Neon's month starts, no month can hold more.
+WINDOW = timedelta(days=31)
 
 
 class DrillError(RuntimeError):
@@ -97,16 +113,21 @@ class Limits:
             keep=number("SCREED_BACKUP_KEEP", cls.keep, 35),
         )
 
-    def check_transfer(self, size: int, runs_this_month: int) -> None:
-        """Refuse a dump before it starts. Every run this month counts as one this size."""
-        if size > self.transfer_mb * MB:
+    def check_transfer(self, cost_mb: int, spent_mb: int) -> None:
+        """Refuse a dump before it starts. ``spent_mb``: the last 31 days without this run."""
+        if cost_mb > self.transfer_mb:
             raise DrillError(
                 "limit: this backup would transfer more than SCREED_BACKUP_MAX_TRANSFER_MB"
             )
-        if size * max(runs_this_month, 1) > self.monthly_transfer_mb * MB:
+        if spent_mb + cost_mb > self.monthly_transfer_mb:
             raise DrillError(
-                "limit: this month's backups would pass SCREED_BACKUP_MONTHLY_TRANSFER_MB"
+                "limit: 31 days of backups would pass SCREED_BACKUP_MONTHLY_TRANSFER_MB"
             )
+
+
+def transfer_cost_mb(copy_bytes: int) -> int:
+    """At least what Neon counts for a whole run, in whole MB."""
+    return math.ceil(copy_bytes * 1.05 / MB) + FIXED_TRANSFER_MB
 
 
 # -- the private repository ------------------------------------------------------------------
@@ -148,6 +169,8 @@ class Repository:
             batch = self._call(step, "GET", path, params={**params, "per_page": 100, "page": page})
             items += batch.get(key, [])
             if len(batch.get(key, [])) < 100:
+                if len(items) < int(batch.get("total_count") or 0):
+                    raise DrillError(f"github {step}: incomplete list")
                 return items
         raise DrillError(f"github {step}: too many results")
 
@@ -157,22 +180,39 @@ class Repository:
         if body.get("private") is not True or body.get("visibility", "private") != "private":
             raise DrillError("privacy: backups may only be made in a private repository")
 
-    def runs_since(self, start: datetime) -> int:
-        """Attempts (this one included) that may have transferred data since ``start``."""
-        runs = self._pages(
-            "run count", "/actions/runs", "workflow_runs", created=f">={start:%Y-%m-%d}"
-        )
-        return sum(
-            int(run.get("run_attempt") or 1) for run in runs if run.get("conclusion") != "skipped"
-        )
+    def artifacts(self) -> list[dict[str, Any]]:
+        return self._pages("list artifacts", "/actions/artifacts", "artifacts")
 
-    def backups(self) -> list[dict[str, Any]]:
-        found = self._pages("list backups", "/actions/artifacts", "artifacts")
-        return [
-            a
-            for a in found
-            if str(a.get("name", "")).startswith(ARTIFACT_PREFIX) and not a.get("expired")
-        ]
+    def spent_mb(self, now: datetime, this_run: tuple[int, int], unknown_mb: int) -> int:
+        """What every other attempt of the last 31 days transferred, at most.
+
+        An attempt that left no record (still running, killed, or its record is gone)
+        is priced at the most a backup may transfer, never at nothing.
+        """
+        known: dict[tuple[int, int], int] = {}
+        for artifact in self.artifacts():
+            if m := TRANSFER_NAME.fullmatch(str(artifact.get("name", ""))):
+                key = (int(m[1]), int(m[2]))
+                known[key] = max(known.get(key, 0), int(m[3]))
+        unknown_mb = max([unknown_mb, *known.values()])
+        start = now - WINDOW
+        # GitHub allows a run to be repeated for 30 days, so look back that much further.
+        since = start - timedelta(days=31)
+        total = 0
+        for run in self._pages(
+            "list runs", "/actions/runs", "workflow_runs", created=f">={since:%Y-%m-%d}"
+        ):
+            attempts = int(run.get("run_attempt") or 1)
+            if run.get("conclusion") == "skipped" and attempts == 1:
+                continue  # switched off: it never started
+            if run.get("updated_at") and _time(run["updated_at"]) < start:
+                continue
+            total += sum(
+                known.get((run["id"], n), unknown_mb)
+                for n in range(1, attempts + 1)
+                if (run["id"], n) != this_run
+            )
+        return total
 
     def delete(self, artifact: dict[str, Any]) -> None:
         self._call("delete backup", "DELETE", f"/actions/artifacts/{artifact['id']}")
@@ -183,33 +223,84 @@ class Repository:
 
 # -- the source database ---------------------------------------------------------------------
 
-_WRITE_CHECK = text(
-    """
-    SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls
-        OR pg_catalog.pg_get_userbyid(d.datdba) = current_user
-        OR has_schema_privilege('public', 'CREATE')
-        OR EXISTS (
-            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-              AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
-        ) AS can_write
-    FROM pg_roles r, pg_database d
-    WHERE r.rolname = current_user AND d.datname = current_database()
-    """
-)
+#: Every way a role could change something that outlives its session. Each query
+#: answers "can the connected role do this?" from the catalogue, so grants to PUBLIC,
+#: to one column or through a membership count like any other.
+_ME = "(SELECT oid FROM pg_roles WHERE rolname = current_user)"
+_EXCESS = {
+    "has an administrative attribute": """
+        SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication
+        FROM pg_roles WHERE rolname = current_user""",
+    # Also covers SET ROLE into a role whose privileges are not inherited.
+    "is a member of another role": f"""
+        SELECT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = {_ME})""",
+    "owns a database object": f"""
+        SELECT EXISTS (SELECT 1 FROM pg_shdepend WHERE deptype = 'o'
+            AND refclassid = 'pg_authid'::regclass AND refobjid = {_ME})""",
+    "can create schemas or extensions": """
+        SELECT bool_or(has_database_privilege(oid, 'CREATE')) FROM pg_database""",
+    "can create temporary tables": """
+        SELECT has_database_privilege(current_database(), 'TEMPORARY')""",
+    "can create objects in a schema": """
+        SELECT bool_or(has_schema_privilege(oid, 'CREATE')) FROM pg_namespace""",
+    # pg_settings is a view every role may "update": it changes its own session only.
+    "can change a table": """
+        SELECT bool_or(
+            has_table_privilege(oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+            OR has_any_column_privilege(oid, 'INSERT, UPDATE, REFERENCES'))
+        FROM pg_class WHERE relkind IN ('r', 'p', 'v', 'm', 'f')
+            AND oid <> 'pg_catalog.pg_settings'::regclass""",
+    "can change a sequence": """
+        SELECT coalesce(bool_or(CASE WHEN relkind = 'S'
+            THEN has_sequence_privilege(oid, 'USAGE, UPDATE') END), false) FROM pg_class""",
+    "can run a function with its owner's rights": """
+        SELECT EXISTS (SELECT 1 FROM pg_proc
+            WHERE prosecdef AND has_function_privilege(oid, 'EXECUTE'))""",
+    "can use a foreign server": """
+        SELECT EXISTS (SELECT 1 FROM pg_foreign_server WHERE has_server_privilege(oid, 'USAGE'))
+            OR EXISTS (SELECT 1 FROM pg_foreign_data_wrapper
+                       WHERE has_foreign_data_wrapper_privilege(oid, 'USAGE'))""",
+    "can change a server setting": """
+        SELECT EXISTS (SELECT 1 FROM pg_parameter_acl
+            WHERE has_parameter_privilege(parname, 'SET, ALTER SYSTEM'))""",
+    "is not read-only by default": """
+        SELECT current_setting('default_transaction_read_only') <> 'on'""",
+}
+
+#: What the backup would transfer or store without checking it.
+_UNCOVERED = {
+    # PostgreSQL lets every role create large objects, and on Neon only Neon could take
+    # that away. SCREED has none, so one that appears is a mistake or a misuse.
+    "large objects": "SELECT EXISTS (SELECT 1 FROM pg_largeobject_metadata)",
+    "tables outside the public schema": """
+        SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname !~ '^pg_'
+              AND n.nspname NOT IN ('public', 'information_schema'))""",
+}
 
 
 def require_safe_source(url: str) -> None:
-    """A direct connection as a role that can read and nothing else."""
+    """A direct connection as a role that can read and nothing else, to a database whose
+    whole contents the checksums and the transfer estimate cover."""
     if "-pooler" in _location(url)[0]:
         raise DrillError("configuration: use Neon's direct URL, not the pooled one")
     engine = recovery._connect(url)
     try:
         with engine.connect() as connection:
-            if connection.execute(_WRITE_CHECK).scalar() is not False:
+            # Anything but a clear "no" counts as a yes.
+            excess = [k for k, sql in _EXCESS.items() if connection.scalar(text(sql)) is not False]
+            if excess:
                 raise DrillError(
-                    "configuration: the backup role can change data; use the read-only role"
+                    f"configuration: the backup role {', '.join(excess)}; use the read-only role"
                     " (python -m screed_api.db.roles backup-grants)"
+                )
+            found = [
+                k for k, sql in _UNCOVERED.items() if connection.scalar(text(sql)) is not False
+            ]
+            if found:
+                raise DrillError(
+                    f"coverage: the database has {' and '.join(found)}, which the backup does"
+                    " not check (docs/RECOVERY.md)"
                 )
     finally:
         engine.dispose()
@@ -323,20 +414,32 @@ def create(
     repository: Repository,
     limits: Limits,
     *,
+    this_run: tuple[int, int],
+    record: Callable[[int], None],
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
-    """An encrypted dump and manifest in ``directory``, and nothing else there."""
-    repository.require_private()
-    require_safe_source(url)
-    month = now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    runs = repository.runs_since(month)
+    """An encrypted dump and manifest in ``directory``, and nothing else there.
 
+    ``record`` is told what this attempt transfers, in MB, *before* each transfer, so
+    a run that dies in the middle is still counted.
+    """
+    repository.require_private()
     directory.mkdir(parents=True, exist_ok=True)
     if any(directory.iterdir()):
         raise DrillError("configuration: the backup directory must be empty")
+    spent = repository.spent_mb(now(), this_run, limits.transfer_mb)
+    limits.check_transfer(FIXED_TRANSFER_MB, spent)  # without touching the database
+    record(FIXED_TRANSFER_MB)
+    require_safe_source(url)
+
+    def before_dump(fingerprint: dict[str, Any]) -> None:
+        cost = transfer_cost_mb(fingerprint["copy_bytes"])
+        limits.check_transfer(cost, spent)
+        record(cost)
+
     with tempfile.TemporaryDirectory(prefix="screed-plain-") as private:  # mode 0700
         dump = Path(private) / f"screed-{now():%Y%m%dT%H%M%SZ}.dump"
-        recovery.backup(url, dump, before_dump=lambda f: limits.check_transfer(f["bytes"], runs))
+        recovery.backup(url, dump, before_dump=before_dump)
         manifest_file = recovery.manifest_path(dump)
         manifest = json.loads(manifest_file.read_text())
         manifest["sha256"] = sha256(dump)
@@ -352,8 +455,8 @@ def create(
     return {
         "ok": True,
         "stored_mb": round(size / MB, 1),
-        "transfer_mb": round(manifest["fingerprint"]["bytes"] / MB, 1),
-        "runs_this_month": runs,
+        "transfer_mb": transfer_cost_mb(manifest["fingerprint"]["copy_bytes"]),
+        "transfer_mb_31_days": spent + transfer_cost_mb(manifest["fingerprint"]["copy_bytes"]),
     }
 
 
@@ -414,26 +517,58 @@ def drill(directory: Path, drill_key: Path, target_url: str) -> dict[str, Any]:
 # -- retention -------------------------------------------------------------------------------
 
 
-def to_delete(backups: list[dict[str, Any]], limits: Limits, now: datetime) -> list[dict[str, Any]]:
-    """Backups beyond the newest ``keep``, too old, or over the total size. Never the newest."""
-    newest_first = sorted(backups, key=lambda a: a["created_at"], reverse=True)
-    cutoff = now - timedelta(days=limits.max_age_days)
-    doomed, total, over = [], 0, False
-    for index, artifact in enumerate(newest_first):
-        created = datetime.fromisoformat(str(artifact["created_at"]).replace("Z", "+00:00"))
-        total += int(artifact.get("size_in_bytes") or 0)
-        over = over or total > limits.total_stored_mb * MB
-        if index and (index >= limits.keep or created < cutoff or over):
-            doomed.append(artifact)
-    return doomed
+def _time(value: Any) -> datetime:
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def to_delete(
+    artifacts: list[dict[str, Any]], limits: Limits, now: datetime
+) -> list[dict[str, Any]]:
+    """Which stored backups to delete. Only a *verified* backup can push out another.
+
+    * The newest verified backup always stays; without one, everything stays.
+    * Verified: the newest ``keep``. Unverified ones (their restore failed) use up none
+      of these places: a week of failures must not push out the backups that work.
+    * All: at most ``max_age_days`` old.
+    * Over the total size: the oldest unverified first, then the oldest verified.
+    """
+    proven = {
+        m.groups() for a in artifacts if (m := VERIFIED_NAME.fullmatch(str(a.get("name", ""))))
+    }
+    verified, unverified = [], []
+    for artifact in sorted(artifacts, key=lambda a: _time(a["created_at"]), reverse=True):
+        m = BACKUP_NAME.fullmatch(str(artifact.get("name", "")))
+        if m and not artifact.get("expired"):
+            (verified if m.groups() in proven else unverified).append(artifact)
+    if not verified:
+        return []
+    newest, cutoff = verified[0], now - timedelta(days=limits.max_age_days)
+    # A stored backup whose own restore failed later than that is still being looked at.
+    under_review = [a for a in unverified if _time(a["created_at"]) > _time(newest["created_at"])]
+    protected = [newest, *under_review]
+    others = [*verified[1 : limits.keep], *(a for a in unverified if a not in under_review)]
+    kept = [a for a in others if _time(a["created_at"]) >= cutoff]
+    # ``kept`` runs from the most to the least worth keeping.
+    while kept and _size([*protected, *kept]) > limits.total_stored_mb * MB:
+        kept.pop()
+    return [a for a in [*verified, *unverified] if a not in protected and a not in kept]
+
+
+def _size(artifacts: list[dict[str, Any]]) -> int:
+    return sum(int(a.get("size_in_bytes") or 0) for a in artifacts)
 
 
 def prune(repository: Repository, limits: Limits, now: datetime | None = None) -> dict[str, Any]:
-    backups = repository.backups()
-    doomed = to_delete(backups, limits, now or datetime.now(UTC))
+    artifacts = repository.artifacts()
+    doomed = to_delete(artifacts, limits, now or datetime.now(UTC))
     for artifact in doomed:
         repository.delete(artifact)
-    return {"ok": True, "deleted": len(doomed), "kept": len(backups) - len(doomed)}
+    stored = [
+        a
+        for a in artifacts
+        if BACKUP_NAME.fullmatch(str(a.get("name", ""))) and not a.get("expired")
+    ]
+    return {"ok": True, "deleted": len(doomed), "kept": len(stored) - len(doomed)}
 
 
 # -- command line ----------------------------------------------------------------------------
@@ -444,6 +579,20 @@ def _need(name: str) -> str:
     if not value:
         raise DrillError(f"configuration: {name} is not set")
     return value
+
+
+def _number(name: str) -> int:
+    value = _need(name)
+    if not value.isdecimal():
+        raise DrillError(f"configuration: {name} is not a number")
+    return int(value)
+
+
+def record_transfer(mb: int) -> None:
+    """For the workflow, which stores the last value as this attempt's record."""
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as output:
+            output.write(f"transfer_mb={mb}\n")
 
 
 #: What a tool's or driver's error means, without repeating it.
@@ -498,6 +647,8 @@ def main(argv: list[str] | None = None) -> int:
                         args.drill_key,
                         repository,
                         limits,
+                        this_run=(_number("GITHUB_RUN_ID"), _number("GITHUB_RUN_ATTEMPT")),
+                        record=record_transfer,
                     )
             finally:
                 repository.close()
