@@ -2586,6 +2586,10 @@ tbody tr:last-child > * {
   --bg: #050816;
   --text: #edf1ff;
   --muted: #a2aed4;
+  --surface: #141c3f;
+  --surface-2: #1f2850;
+  --line: #33406f;
+  --line-strong: #7f8dbd;
   --signal: #18e0ff;
   --primary: #ffffff;
   --primary-hover: #dfe7ff;

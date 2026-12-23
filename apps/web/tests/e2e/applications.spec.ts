@@ -143,6 +143,13 @@ test("record a follow-up, then reschedule the interview @mobile", async ({ page 
   await expect(interviews).toContainText("with Grace");
   await expect(interviews).toContainText("15:00");
   await expect(history).toContainText("Interview updated");
+
+  await interviews.getByRole("button", { name: "Mark completed" }).click();
+  await expect(history).toContainText("Interview completed");
+  await interviews.getByText("Edit or add notes").click();
+  await edit.getByLabel("Notes").fill("They asked about scaling");
+  await edit.getByRole("button", { name: "Save interview" }).click();
+  await expect(interviews).toContainText("They asked about scaling");
 });
 
 test("another user's application is not found", async ({ page }) => {

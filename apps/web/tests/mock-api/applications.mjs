@@ -268,7 +268,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
         app.reminders = app.reminders.filter((r) => r.kind !== "follow_up");
         if (app.next_follow_up_at)
           app.reminders.push({
-            id: uuid("r000"),
+            id: uuid("b200"),
             kind: "follow_up",
             interview_id: null,
             remind_at: app.next_follow_up_at,
@@ -298,7 +298,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     }
     if (rest === "/interviews" && method === "POST") {
       app.interviews.push({
-        id: uuid("i000"),
+        id: uuid("b100"),
         application_id: app.id,
         scheduled_at: body.scheduled_at,
         duration_minutes: body.duration_minutes ?? null,
@@ -332,7 +332,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     }
     if (rest === "/reminders" && method === "POST") {
       app.reminders.push({
-        id: uuid("r000"),
+        id: uuid("b200"),
         kind: "custom",
         interview_id: null,
         remind_at: body.remind_at,
