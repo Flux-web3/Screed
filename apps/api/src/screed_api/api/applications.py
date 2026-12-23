@@ -447,13 +447,25 @@ def create_application(
             if job is None or (job.is_synthetic and not settings.fixture_sources_allowed):
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
             if from_saved:
-                app = service.create_from_saved(db, settings, principal.user_id, job_id, data, now)
+                app = service.create_from_saved(
+                    db, settings, principal.user_id, job_id, data, now, via=principal.via
+                )
             else:
-                app = service.create(db, settings, principal.user_id, data, now, job=job)
+                app = service.create(
+                    db, settings, principal.user_id, data, now, job=job, via=principal.via
+                )
         else:
             if from_saved:
                 raise HTTPException(422, "from_saved needs job_id")
-            app = service.create(db, settings, principal.user_id, data, now, allow_similar=confirm)
+            app = service.create(
+                db,
+                settings,
+                principal.user_id,
+                data,
+                now,
+                allow_similar=confirm,
+                via=principal.via,
+            )
     except ApplicationError as error:
         db.rollback()
         return _conflict(error)  # type: ignore[return-value]
@@ -539,7 +551,59 @@ def update_application(
     for required in ("company_name", "job_title", "applied_on", "status"):
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
-    service.update_application(db, settings, app, values, now, actor=principal.user_id)
+    service.update_application(
+        db, settings, app, values, now, actor=principal.user_id, via=principal.via
+    )
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+class FollowUpDone(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    outcome: Literal["sent", "dismissed"]
+    channel: Literal["email", "phone", "message", "in_person", "other"] | None = None
+    #: The next follow-up, if there should be one.
+    next_follow_up_at: datetime | None = None
+    follow_up_note: str | None = Field(default=None, max_length=200)
+
+    _tz = field_validator("next_follow_up_at")(_aware)
+
+
+@router.post(
+    "/{application_id}/follow-up",
+    response_model=ApplicationDetail,
+    summary="Record that the due follow-up was sent or dismissed",
+    responses={409: {"description": "No follow-up is set"}},
+)
+def finish_follow_up(
+    application_id: UUID,
+    body: FollowUpDone,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    """SCREED sends nothing to the employer; this records what the user did."""
+    app = _owned(db, principal.user_id, application_id)
+    if body.next_follow_up_at is not None and body.next_follow_up_at <= now:
+        raise HTTPException(422, "next_follow_up_at must be in the future")
+    try:
+        service.finish_follow_up(
+            db,
+            settings,
+            app,
+            body.outcome,
+            now,
+            actor=principal.user_id,
+            channel=body.channel,
+            next_at=body.next_follow_up_at,
+            next_note=body.follow_up_note,
+            via=principal.via,
+        )
+    except ApplicationError as error:
+        db.rollback()
+        return _conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return _detail(db, settings, app, now)
 
@@ -582,7 +646,7 @@ def set_materials(
             "materials_updated",
             now,
             actor=principal.user_id,
-            via="web",
+            via=principal.via,
             resume=body.resume_document_id is not None,
             profile_version=version,
         )
@@ -619,7 +683,9 @@ def add_interview(
     settings: SettingsDep,
 ) -> ApplicationDetail:
     app = _owned(db, principal.user_id, application_id)
-    service.add_interview(db, settings, app, body.model_dump(), now, actor=principal.user_id)
+    service.add_interview(
+        db, settings, app, body.model_dump(), now, actor=principal.user_id, via=principal.via
+    )
     commit(db, settings)
     return _detail(db, settings, app, now)
 
@@ -645,7 +711,14 @@ def update_interview(
             raise HTTPException(422, f"{required} cannot be empty")
     try:
         service.update_interview(
-            db, settings, app, interview_id, values, now, actor=principal.user_id
+            db,
+            settings,
+            app,
+            interview_id,
+            values,
+            now,
+            actor=principal.user_id,
+            via=principal.via,
         )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found") from None
@@ -672,7 +745,14 @@ def add_reminder(
         raise HTTPException(422, "remind_at must be in the future")
     try:
         service.add_custom_reminder(
-            db, settings, app, body.remind_at, body.note, now, actor=principal.user_id
+            db,
+            settings,
+            app,
+            body.remind_at,
+            body.note,
+            now,
+            actor=principal.user_id,
+            via=principal.via,
         )
     except ApplicationError as error:
         db.rollback()
@@ -696,7 +776,9 @@ def cancel_reminder(
 ) -> ApplicationDetail:
     app = _owned(db, principal.user_id, application_id)
     try:
-        service.cancel_reminder(db, app, reminder_id, now, actor=principal.user_id)
+        service.cancel_reminder(
+            db, app, reminder_id, now, actor=principal.user_id, via=principal.via
+        )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Reminder not found") from None
     commit(db, settings)

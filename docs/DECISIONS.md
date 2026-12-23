@@ -338,6 +338,14 @@ A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compar
 - **Dates show in the reader's time zone** in the browser; the server still renders UTC.
 - **Focused Mini App screens use Telegram's main button** and hide the tab bar meanwhile.
 
+### D-080 — Applications can be worked from the chat, and a reminder is sent once
+From the CM-01 audit (`docs/CAREER_MANAGEMENT.md`). (D-079 is used by an open pull request.)
+- **One reminder per time.** A follow-up or interview time that was reminded, or whose reminder the user cancelled, is not reminded again by an unrelated edit. Choosing a new time is what makes a new reminder.
+- **A follow-up ends as sent or not needed**, with an optional channel, in the append-only history. It reuses the `follow_up_cleared` event, so no migration. SCREED records what the user did and never contacts an employer.
+- **The bot acts on applications**: track a job, open one, change its status, record or move a follow-up. It uses the same service as the website, finds an application only together with its owner, and never shows notes or contacts in chat.
+- **Workspace buttons open the Mini App**, where the user is signed in, not the website in a browser.
+- **History names the surface** (website, Mini App or bot) from the session, not from anything the client sends.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

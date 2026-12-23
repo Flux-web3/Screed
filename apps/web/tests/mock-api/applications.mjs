@@ -282,6 +282,20 @@ export function handleApplications(u, method, path, url, body, send, error) {
       app.updated_at = t;
       return (send(200, detail(app)), true);
     }
+    if (rest === "/follow-up" && method === "POST") {
+      if (!app.next_follow_up_at) {
+        send(409, { detail: "No follow-up is set for this application", code: "no_follow_up" });
+        return true;
+      }
+      event(app, "follow_up_cleared", {
+        details: { outcome: body.outcome, channel: body.channel, at: app.next_follow_up_at },
+      });
+      app.next_follow_up_at = body.next_follow_up_at ?? null;
+      app.follow_up_note = body.follow_up_note ?? null;
+      app.reminders = app.reminders.filter((r) => r.kind !== "follow_up");
+      app.updated_at = t;
+      return (send(200, detail(app)), true);
+    }
     if (rest === "/interviews" && method === "POST") {
       app.interviews.push({
         id: uuid("i000"),

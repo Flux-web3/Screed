@@ -282,6 +282,11 @@ describe("telegram", () => {
       "/jobs/00000000-0000-4000-8000-000000000001",
     );
     expect(routeForStartParam("job_../../admin")).toBe("/dashboard");
+    expect(routeForStartParam("app_00000000-0000-4000-8000-00000000000A")).toBe(
+      "/applications/00000000-0000-4000-8000-00000000000a",
+    );
+    expect(routeForStartParam("app_../../admin")).toBe("/applications");
+    expect(routeForStartParam("new_application")).toBe("/applications/new");
     expect(routeForStartParam("https://evil.example")).toBe("/dashboard");
   });
 

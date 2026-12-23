@@ -35,6 +35,7 @@ export function ApplicationForm({ today }: { today: string }) {
       status: value("status") ?? "applied",
       contact_name: value("contact_name"),
       contact_email: value("contact_email"),
+      contact_phone: value("contact_phone"),
       recruiter_name: value("recruiter_name"),
       notes: value("notes"),
       next_follow_up_at: followUp ? (localInputToIso(followUp) ?? undefined) : undefined,
@@ -126,6 +127,10 @@ export function ApplicationForm({ today }: { today: string }) {
           <div className="field">
             <label htmlFor="f-email">Contact email</label>
             <input id="f-email" name="contact_email" type="email" maxLength={320} />
+          </div>
+          <div className="field">
+            <label htmlFor="f-phone">Contact phone</label>
+            <input id="f-phone" name="contact_phone" type="tel" maxLength={50} />
           </div>
           <div className="field">
             <label htmlFor="f-recruiter">Recruiter</label>

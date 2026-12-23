@@ -109,6 +109,42 @@ test("convert a saved job, analytics withhold small-sample rates", async ({ page
   await expectAccessible(page);
 });
 
+test("record a follow-up, then reschedule the interview @mobile", async ({ page }) => {
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  const next = page.getByRole("region", { name: "What is next" });
+  const history = page.getByRole("list", { name: "Application history" });
+  await expect(next.getByRole("button", { name: "I followed up" })).toHaveCount(0);
+
+  await page.getByLabel("Next follow-up").fill("2030-03-01T09:00");
+  await page.getByLabel("Reminder note").fill("Ask about the timeline");
+  await page.getByRole("button", { name: "Save follow-up" }).click();
+  await expect(next).toContainText("Ask about the timeline");
+  await expectAccessible(page);
+  await next.getByLabel("How you followed up").selectOption("phone");
+  await next.getByRole("button", { name: "I followed up" }).click();
+  await expect(history).toContainText("Followed up by phone");
+  await expect(next).toContainText("Nothing is scheduled");
+  await expect(page.getByLabel("Next follow-up")).toHaveValue("");
+
+  await page.getByText("Schedule an interview").click();
+  await page.getByLabel("Date and time *").fill("2030-03-04T10:30");
+  await page.getByRole("button", { name: "Add interview" }).click();
+  const interviews = page.getByRole("region", { name: "Interviews" });
+  await interviews.getByText("Reschedule or edit").click();
+  const edit = page.getByRole("form", { name: "Edit interview" });
+  await expect(edit.getByLabel("Date and time *")).toHaveValue("2030-03-04T10:30");
+  await edit.getByLabel("Date and time *").fill("2030-03-06T15:00");
+  await edit.getByLabel("Interviewer").fill("Grace");
+  await expectAccessible(page);
+  await edit.getByRole("button", { name: "Save interview" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(interviews).toContainText("with Grace");
+  await expect(interviews).toContainText("15:00");
+  await expect(history).toContainText("Interview updated");
+});
+
 test("another user's application is not found", async ({ page }) => {
   await signIn(page, "ada@example.com", "/applications");
   const response = await page.goto("/applications/00000000-0000-4000-a000-000000000999");

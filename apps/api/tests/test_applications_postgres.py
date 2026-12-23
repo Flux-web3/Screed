@@ -370,7 +370,7 @@ def test_reminders_are_delivered_once_through_telegram(env: AppEnv) -> None:
     assert message["chat_id"] == 1001
     assert "Follow-up due" in message["text"] and "Email Grace" in message["text"]
     assert "Acme &lt;b&gt;" in message["text"] and "private note" not in message["text"]
-    assert f"https://screed.example/applications/{app['id']}" in message["text"]
+    assert f"/miniapp?start=app_{app['id']}" in str(message["reply_markup"])
     [row] = env.reminder_rows()
     assert (row.status, row.sent_at, row.attempt_count, row.lease_owner) == (
         "sent",
@@ -594,7 +594,7 @@ def test_bot_commands_use_the_linked_account(env: AppEnv) -> None:
     env.message("/applications")
     text = env.telegram.texts(1001)[-1]
     assert "Applications</b> (1)" in text and "Interview: 1" in text
-    assert "https://screed.example/applications" in str(env.telegram.sent[-1]["reply_markup"])
+    assert "/miniapp?start=applications" in str(env.telegram.sent[-1]["reply_markup"])
     env.message("/interviews")
     assert "onsite" in env.telegram.texts(1001)[-1]
     env.message("/followups")

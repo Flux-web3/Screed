@@ -84,7 +84,7 @@ Acceptance: Telegram identity is verified server-side; duplicate alerts are prev
 ## Build 6 — Intelligence and product hardening
 - Explainable deterministic match scoring.
 - Optional AI-assisted classification/CV matching after core quality is established.
-- Application tracker improvements.
+- Career management (CM-01 to CM-08): audit, status and order of work in `docs/CAREER_MANAGEMENT.md`.
 - Monitoring, backups, privacy controls and production readiness. Batch 7: health, readiness, operational health and request IDs are implemented; privacy and terms are drafts. Batch 8: backup/restore tooling and recovery procedures are tested on disposable PostgreSQL (`docs/RECOVERY.md`); no drill on Neon. Status per item: `docs/LAUNCH_READINESS.md`.
 - Monetization research after product usage and value are validated.
 

@@ -830,6 +830,26 @@ export interface paths {
         patch: operations["update_application_v1_me_applications__application_id__patch"];
         trace?: never;
     };
+    "/v1/me/applications/{application_id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the due follow-up was sent or dismissed
+         * @description SCREED sends nothing to the employer; this records what the user did.
+         */
+        post: operations["finish_follow_up_v1_me_applications__application_id__follow_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}/interviews": {
         parameters: {
             query?: never;
@@ -3135,6 +3155,20 @@ export interface components {
             section: string;
             /** Source Excerpt */
             source_excerpt: string | null;
+        };
+        /** FollowUpDone */
+        FollowUpDone: {
+            /** Channel */
+            channel?: ("email" | "phone" | "message" | "in_person" | "other") | null;
+            /** Follow Up Note */
+            follow_up_note?: string | null;
+            /** Next Follow Up At */
+            next_follow_up_at?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "sent" | "dismissed";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -6824,6 +6858,50 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApplicationDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_follow_up_v1_me_applications__application_id__follow_up_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpDone"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description No follow-up is set */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

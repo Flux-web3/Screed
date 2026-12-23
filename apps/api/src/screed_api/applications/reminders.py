@@ -36,7 +36,7 @@ from screed_api.models import (
 )
 from screed_api.models.application import CLOSED_STATUSES
 from screed_api.notifications import schedule
-from screed_api.notifications.render import esc
+from screed_api.notifications.render import esc, follow_up_buttons, miniapp_button
 from screed_api.notifications.service import mark_channel_unreachable
 from screed_api.telegram.client import (
     BLOCKED,
@@ -77,6 +77,7 @@ class Outbound:
     channel_id: UUID
     chat_id: str
     text: str
+    reply_markup: dict[str, Any] | None = None
 
 
 def _chat(address: str) -> int | str:
@@ -88,7 +89,6 @@ def _local(moment: datetime, eff: schedule.EffectiveSettings) -> str:
 
 
 def render(
-    settings: Settings,
     reminder: ApplicationReminder,
     app: Application,
     interview: ApplicationInterview | None,
@@ -119,11 +119,24 @@ def render(
         lines = ["🔔 <b>Reminder</b>", head]
         if reminder.note:
             lines.append(esc(reminder.note))
-    base = settings.public_web_url.rstrip("/")
-    lines.append(f'<a href="{esc(base)}/applications/{app.id}">Open application</a>')
-    if prep is not None:
-        lines.append(f'<a href="{esc(base)}/prep/{prep[0]}">Open preparation plan</a>')
     return "\n".join(lines)
+
+
+def keyboard(
+    settings: Settings,
+    reminder: ApplicationReminder,
+    app: Application,
+    prep: tuple[UUID, int, int] | None = None,
+) -> dict[str, Any] | None:
+    """What to do about it. Pages open in the Mini App, where the user is signed
+    in; a plain link would open a browser that may not be."""
+    web = settings.public_web_url
+    rows = [follow_up_buttons(app.id)] if reminder.kind == "follow_up" else []
+    pages = [miniapp_button(web, f"app_{app.id}", "Open application")]
+    if prep is not None:
+        pages.append(miniapp_button(web, f"prep_{prep[0]}", "Open preparation plan"))
+    rows += [[button] for button in pages if button]
+    return {"inline_keyboard": rows} if rows else None
 
 
 def _prep_for(
@@ -276,12 +289,14 @@ def claim(
         r.lease_owner = worker_id
         r.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
         result.claimed += 1
+        prep = _prep_for(session, r, interview)
         batch.append(
             Outbound(
                 r.id,
                 channel.id,
                 channel.address,
-                render(settings, r, app, interview, eff, _prep_for(session, r, interview)),
+                render(r, app, interview, eff, prep),
+                keyboard(settings, r, app, prep),
             )
         )
     return batch
@@ -370,7 +385,7 @@ def deliver(
         for out in batch:
             throttle.wait(out.chat_id)
             try:
-                client.send_message(_chat(out.chat_id), out.text)
+                client.send_message(_chat(out.chat_id), out.text, reply_markup=out.reply_markup)
             except TelegramError as error:
                 logger.warning("application reminder delivery failed", extra={"kind": error.kind})
                 if error.kind == RATE_LIMITED and error.retry_after:

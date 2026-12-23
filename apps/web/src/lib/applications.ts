@@ -50,7 +50,28 @@ export const EVENT_LABELS: Record<string, string> = {
   interview_cancelled: "Interview cancelled",
   reminder_added: "Reminder added",
   reminder_cancelled: "Reminder cancelled",
+  materials_updated: "Resume and materials updated",
 };
+
+const FOLLOW_UP_CHANNEL_LABELS: Record<string, string> = {
+  email: "by email",
+  phone: "by phone",
+  message: "by message",
+  in_person: "in person",
+};
+
+/** What happened, in words: a follow-up that was sent is not one that was cleared. */
+export function eventLabel(event: { kind: string; details?: unknown }): string {
+  const details = (event.details ?? {}) as { outcome?: unknown; channel?: unknown };
+  if (event.kind === "follow_up_cleared" && details.outcome === "sent") {
+    const how = FOLLOW_UP_CHANNEL_LABELS[String(details.channel)];
+    return how ? `Followed up ${how}` : "Followed up";
+  }
+  if (event.kind === "follow_up_cleared" && details.outcome === "dismissed") {
+    return "Follow-up not needed";
+  }
+  return EVENT_LABELS[event.kind] ?? event.kind;
+}
 
 export const JOB_STATE_LABELS: Record<string, string> = {
   active: "Listing active",

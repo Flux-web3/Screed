@@ -427,6 +427,7 @@ _APPLICATION_COLUMNS = (
     "status",
     "status_changed_at",
     "first_response_at",
+    "reached_interview",
     "contact_name",
     "contact_email",
     "contact_phone",
@@ -434,6 +435,8 @@ _APPLICATION_COLUMNS = (
     "notes",
     "next_follow_up_at",
     "follow_up_note",
+    "resume_document_id",
+    "profile_version",
     "created_at",
     "updated_at",
 )

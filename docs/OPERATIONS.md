@@ -377,6 +377,10 @@ alerts. There is no second scheduler.
   turned reminders off (`reminders_enabled` in alert settings), the account is
   not active or no Telegram channel is active. Reminders more than 48 hours late
   expire.
+- Each follow-up time and each interview time is reminded once. An unrelated
+  edit, or turning reminders off and on, never sends it again; a new time does.
+- Buttons open the application in the Mini App. On a follow-up reminder the user
+  can also record it as sent or move it by three days from the chat.
 - Messages contain the job title, company, time and the user's short reminder
   note, never private application notes. Application notes are not shown in any
   admin view or log.
