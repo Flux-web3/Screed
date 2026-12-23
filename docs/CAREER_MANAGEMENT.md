@@ -190,13 +190,12 @@ For each step, keep the time and compare it with the rows in `applications` and 
 
 ## 8. What comes next, in order
 
-Each batch is usable on its own on all three surfaces. Batches 1 and 2 are built; the next is 3.
+The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 and 2 are the first part of iteration 2, which is not complete until batches 3 and 4 are.
 
-| Batch | Package | Content | Needs |
-| --- | --- | --- | --- |
-| 3 | CM-08, first part | Time in stage; results by source and channel with sample sizes; offer rate from history; follow-up results | Batch 2 for channel. No migration |
-| 4 | CM-04 | Log calls, emails and assessments with their real date; several contacts | One migration (`application_contacts`) |
-| 5 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 4 |
-| 6 | CM-07 | Interview round, time zone and self-review; offers with deadline and comparison | One migration |
-| 7 | CM-03 | Capture from a link or file, reviewed before saving | A decision on fetching links the user pastes |
-| 8 | CM-06, CM-08 rest | Research notes with source and date; calendar page | |
+| Iteration | Batch | Package | Content | Needs |
+| --- | --- | --- | --- | --- |
+| 2 | 3 (next) | CM-04, rest of CM-02 | Log calls, emails and assessments with their real date; correct an entry without erasing it; several contacts; assessment deadlines; calendar page | One migration (`application_contacts` and event details) |
+| 2 | 4 | CM-03 | Capture from a link, pasted text or file, reviewed before saving, with where each value came from | A decision on whether SCREED may fetch a link the user pastes. Without it, the link is stored and the text is pasted |
+| 3 | 5 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 3 |
+| 3 | 6 | CM-06, CM-07 | Research notes with source and date; interview round, time zone and self-review; offers with deadline and comparison | One migration |
+| 4 | 7 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
