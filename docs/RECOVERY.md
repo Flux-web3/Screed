@@ -276,13 +276,13 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 
 **Recovery steps**
 1. Restore the worker first; most backlogs are a stopped worker.
-2. Delivery leases expire after `NOTIFY_LEASE_SECONDS` and are retried automatically.
+2. Delivery leases expire after `NOTIFY_LEASE_SECONDS`. What had not been sent is retried automatically.
    - A notification becomes `sent` **only after Telegram confirms delivery**.
    - A restart after an interrupted batch sends each alert exactly once when Telegram had not confirmed it (CI-tested).
-   - A crash between Telegram's confirmation and recording it can send that one message twice (at-least-once, documented in Batch 4).
+   - A crash while a message is being sent leaves its outcome unknown (D-097): an alert is not sent again and stays in the app; an application reminder is repeated once.
 3. Transient Telegram errors and 429s retry with backoff. A rejected bot token stops delivery runs: rotate it (section 7).
 4. Alerts past `NOTIFY_EXPIRY_HOURS` expire instead of being delivered late. This is intended; do not requeue them in bulk.
-5. Requeue individual permanently failed notifications with `POST /v1/admin/notifications/{id}/retry` once the cause is fixed.
+5. Requeue individual permanently failed notifications with `POST /v1/admin/notifications/{id}/retry` once the cause is fixed. It refuses `delivery_unknown`: the user may already have the message.
 
 **Data-loss risks**
 - Expired alerts are not delivered; this is by design.

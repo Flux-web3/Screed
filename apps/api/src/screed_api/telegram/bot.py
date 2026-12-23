@@ -53,6 +53,7 @@ from screed_api.notifications.render import (
 )
 from screed_api.preferences import AlertSettingsUpdate, load_criteria
 from screed_api.telegram import identity
+from screed_api.telegram.client import UNKNOWN_OUTCOME
 
 LIST_LIMIT = 5
 HIGH_MATCH_SCORE = 80
@@ -789,6 +790,12 @@ STATUS_LABELS = {
 }
 
 
+def _delivery_label(status: str, reason: str | None) -> str:
+    if status == "failed" and reason == UNKNOWN_OUTCOME:
+        return "not confirmed"
+    return STATUS_LABELS[status]
+
+
 def _cmd_history(ctx: _Ctx, _: str) -> None:
     assert ctx.user is not None
     rows = ctx.session.execute(
@@ -798,6 +805,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
             Notification.score,
             Notification.created_at,
             Notification.kind,
+            Notification.status_reason,
         )
         .where(Notification.user_id == ctx.user.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
@@ -814,7 +822,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
         lines.append(
             f"• {row.created_at.strftime('%d %b')} · {title}"
             + ("" if row.kind == "saved_search" else f" · {row.score}/100")
-            + f" · {STATUS_LABELS[row.status]}"
+            + f" · {_delivery_label(row.status, row.status_reason)}"
             + (f" · {credit}" if card and (credit := credit_html(card)) else "")
         )
     ctx.say("\n".join(lines))

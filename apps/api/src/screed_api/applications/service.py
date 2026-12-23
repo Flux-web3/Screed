@@ -36,6 +36,8 @@ from screed_api.notifications import schedule
 #: Interview reminders go out this long before the interview (or at once when
 #: the interview is booked later than that).
 INTERVIEW_REMINDER_LEAD = timedelta(hours=24)
+#: Why a reminder is cancelled when the user does it, not SCREED.
+CANCELLED_BY_USER = "cancelled_by_user"
 #: Statuses that count as an employer response.
 RESPONSE_STATUSES = ("assessment", "interview", "offer", "rejected")
 INTERVIEW_OR_LATER = ("interview", "offer")
@@ -327,10 +329,10 @@ def update_application(
             to_status=app.status,
         )
 
-    follow_up_changed = False
+    follow_up_changed = new_time = False
     if "next_follow_up_at" in changes and changes["next_follow_up_at"] != app.next_follow_up_at:
         app.next_follow_up_at = changes["next_follow_up_at"]
-        follow_up_changed = True
+        follow_up_changed = new_time = True
     if "follow_up_note" in changes and changes["follow_up_note"] != app.follow_up_note:
         app.follow_up_note = changes["follow_up_note"]
         follow_up_changed = True
@@ -349,7 +351,7 @@ def update_application(
             event(session, app, "follow_up_cleared", now, actor=actor, via=via)
 
     app.updated_at = now
-    sync_reminders(session, settings, app, now)
+    sync_reminders(session, settings, app, now, renew="follow_up" if new_time else None)
     return app
 
 
@@ -438,7 +440,9 @@ def update_interview(
             at=interview.scheduled_at.isoformat(),
         )
         app.updated_at = now
-        sync_reminders(session, settings, app, now)
+        sync_reminders(
+            session, settings, app, now, renew=interview.id if "scheduled_at" in changed else None
+        )
     return interview
 
 
@@ -457,31 +461,67 @@ def _cancel(session: Session, condition: Any, reason: str, now: datetime) -> int
     ).rowcount
 
 
+def _handled(reminder: ApplicationReminder) -> bool:
+    """Whether this reminder has had its one chance: it was sent, gave up, came
+    too late, or the user cancelled it. One that SCREED cancelled itself
+    (reminders switched off, application closed) may be created again."""
+    return reminder.status in ("sent", "failed", "expired") or (
+        reminder.status == "cancelled" and reminder.status_reason == CANCELLED_BY_USER
+    )
+
+
 def _ensure(
     session: Session,
     app: Application,
     kind: str,
-    remind_at: datetime,
+    due: datetime,
     eff: schedule.EffectiveSettings,
     now: datetime,
     *,
     interview_id: UUID | None = None,
     note: str | None = None,
+    renew: bool = False,
 ) -> None:
-    """Keep exactly one active reminder of this kind at ``remind_at``."""
-    condition = and_(
-        ApplicationReminder.application_id == app.id,
-        ApplicationReminder.kind == kind,
-        ApplicationReminder.status.in_(ACTIVE_REMINDER_STATUSES),
-    )
+    """Keep one reminder of this kind for ``due``, and never a second one.
+
+    An unrelated edit must not send a reminder again, so nothing is created when
+    the latest reminder for ``due`` is already handled. ``renew`` says the user
+    has just chosen this time: a reminder they cancelled earlier is then due again.
+    """
+    target = and_(ApplicationReminder.application_id == app.id, ApplicationReminder.kind == kind)
     if interview_id is not None:
-        condition = and_(condition, ApplicationReminder.interview_id == interview_id)
-    current = session.scalars(select(ApplicationReminder).where(condition)).all()
-    if any(r.remind_at == remind_at and r.note == note for r in current):
+        target = and_(target, ApplicationReminder.interview_id == interview_id)
+    rows = session.scalars(
+        select(ApplicationReminder)
+        .where(target)
+        .order_by(ApplicationReminder.created_at.desc(), ApplicationReminder.id.desc())
+    ).all()
+    # An interview reminder that is already late is due at once, so its time is
+    # the moment it was made, not ``due``.
+    remind_at = max(due, now) if kind == "interview" else due
+
+    def covers(r: ApplicationReminder) -> bool:
+        if kind == "interview":
+            return r.remind_at == remind_at or due <= r.remind_at <= now
+        return r.remind_at == remind_at
+
+    current = [r for r in rows if r.status in ACTIVE_REMINDER_STATUSES]
+    # A rescheduled interview gets a new reminder even if the old time had one.
+    moved = renew and kind == "interview"
+    if not moved and any(covers(r) and r.note == note for r in current):
         return
     # A row being sent right now is left alone; its delivery re-checks eligibility.
-    _cancel(session, condition, "rescheduled", now)
+    _cancel(
+        session,
+        and_(target, ApplicationReminder.status.in_(ACTIVE_REMINDER_STATUSES)),
+        "rescheduled",
+        now,
+    )
     if any(r.status == "processing" for r in current):
+        return
+    latest = next((r for r in rows if covers(r)), None)
+    chosen_again = renew and latest is not None and latest.status == "cancelled"
+    if latest is not None and _handled(latest) and not moved and not chosen_again:
         return
     session.add(
         ApplicationReminder(
@@ -500,9 +540,18 @@ def _ensure(
     session.flush()
 
 
-def sync_reminders(session: Session, settings: Settings, app: Application, now: datetime) -> None:
+def sync_reminders(
+    session: Session,
+    settings: Settings,
+    app: Application,
+    now: datetime,
+    *,
+    renew: str | UUID | None = None,
+) -> None:
     """Bring this application's follow-up and interview reminders in line with
-    its current state. Closed applications keep no active reminders."""
+    its current state. Closed applications keep no active reminders. ``renew``
+    names what the user has just given a new time: "follow_up" or an interview's
+    id. Whether a reminder may be sent is decided when it is due (D-097)."""
     session.flush()
     mine = ApplicationReminder.application_id == app.id
     if app.status in CLOSED_STATUSES:
@@ -511,7 +560,16 @@ def sync_reminders(session: Session, settings: Settings, app: Application, now: 
     eff = _effective(session, settings, app.user_id)
     follow_up = and_(mine, ApplicationReminder.kind == "follow_up")
     if app.next_follow_up_at is not None:
-        _ensure(session, app, "follow_up", app.next_follow_up_at, eff, now, note=app.follow_up_note)
+        _ensure(
+            session,
+            app,
+            "follow_up",
+            app.next_follow_up_at,
+            eff,
+            now,
+            note=app.follow_up_note,
+            renew=renew == "follow_up",
+        )
     else:
         _cancel(session, follow_up, "follow_up_cleared", now)
     for interview in session.scalars(
@@ -521,8 +579,16 @@ def sync_reminders(session: Session, settings: Settings, app: Application, now: 
         if interview.status != "scheduled" or interview.scheduled_at <= now:
             _cancel(session, own, f"interview_{interview.status}", now)
             continue
-        remind_at = max(interview.scheduled_at - INTERVIEW_REMINDER_LEAD, now)
-        _ensure(session, app, "interview", remind_at, eff, now, interview_id=interview.id)
+        _ensure(
+            session,
+            app,
+            "interview",
+            interview.scheduled_at - INTERVIEW_REMINDER_LEAD,
+            eff,
+            now,
+            interview_id=interview.id,
+            renew=renew == interview.id,
+        )
 
 
 def add_custom_reminder(
@@ -584,7 +650,7 @@ def cancel_reminder(
             ApplicationReminder.application_id == app.id,
             ApplicationReminder.user_id == app.user_id,
         ),
-        "cancelled_by_user",
+        CANCELLED_BY_USER,
         now,
     )
     if not cancelled:

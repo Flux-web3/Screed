@@ -60,7 +60,7 @@ class AlertSettingsOut(BaseModel):
     timezone: str
     digest_time: str
     #: Telegram reminders for application follow-ups and interviews.
-    reminders_enabled: bool = True
+    reminders_enabled: bool = False
     #: Which fields use the server default (not set by the user).
     defaults: list[str]
 
@@ -176,7 +176,7 @@ def _settings_out(db: DbDep, settings: SettingsDep, user_id: UUID) -> AlertSetti
         if row is None or getattr(row, name) is None
     ]
     return AlertSettingsOut(
-        **data, reminders_enabled=row.reminders_enabled if row else True, defaults=defaults
+        **data, reminders_enabled=row.reminders_enabled if row else False, defaults=defaults
     )
 
 

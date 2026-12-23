@@ -9,13 +9,18 @@ Guarantees and limits
   concurrently. Every outcome update is guarded by
   ``status = 'processing' AND lease_owner = <this worker>``.
 * No database transaction is open while Telegram is called.
-* Delivery is **at-least-once**, not exactly-once: if a worker crashes after
-  Telegram accepted a message but before the outcome was committed, the lease
-  expires and the row is retried (``lease_expired``), which can duplicate that
-  one message. The window is one HTTP round trip plus one short commit.
+* Telegram has no idempotency key, so exactly-once delivery is impossible. A
+  job alert is sent again only after a *confirmed* failure. When the outcome
+  is unknown (the answer was lost, or the worker stopped between sending and
+  saving; see ``notifications.outcomes``) the alert fails closed: it ends as
+  ``failed`` / ``delivery_unknown``, is never sent again, and stays in the
+  user's alert history, so the job is not lost if the message was.
+* Once Telegram confirmed a message only the saving of that fact is repeated.
 * Everything is re-checked at claim time (account active, alerts enabled and
-  not paused, an active channel, the job still open, quiet hours) and the channel is re-checked again just before each send, so
-  unlinking stops deliveries that are queued or already claimed.
+  not paused, an active channel, the job still open, quiet hours). The account,
+  the alert switch, the pause and the channel are checked again in the
+  transaction that marks a message as being sent, so turning alerts off or
+  unlinking also stops alerts that are already claimed.
 * Update alerts (``job_updated``) are re-checked further: the material
   changes are recomputed against the last delivered snapshot (cancelled as
   ``change_reverted`` when nothing differs any more, otherwise the latest
@@ -37,8 +42,9 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import bindparam, func, select, text, update
+from sqlalchemy import ColumnElement, bindparam, func, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.types import Uuid
 
@@ -48,6 +54,7 @@ from screed_api.models import Job, Notification, NotificationChannel, User, User
 from screed_api.models.notification import QUEUED_STATUSES
 from screed_api.notifications import facts, schedule
 from screed_api.notifications.cards import load_cards
+from screed_api.notifications.outcomes import MAX_UNKNOWN_IN_A_ROW, SENDING, T, persist
 from screed_api.notifications.render import (
     AlertItem,
     OutboundMessage,
@@ -61,6 +68,7 @@ from screed_api.telegram.client import (
     CONFIGURATION,
     INVALID_CHAT,
     RATE_LIMITED,
+    UNKNOWN_OUTCOME,
     SendThrottle,
     TelegramClient,
     TelegramError,
@@ -98,10 +106,15 @@ MATCH_STATE = text(
 )
 
 
+def _outcome_unknown() -> ColumnElement[bool]:
+    return (Notification.status == "failed") & (Notification.status_reason == UNKNOWN_OUTCOME)
+
+
 def _baselines(
     session: Session, pairs: set[tuple[UUID, UUID]]
 ) -> dict[tuple[UUID, UUID], dict[str, Any]]:
-    """The facts snapshot of the latest delivered alert per (user, job)."""
+    """The facts snapshot of the latest alert per (user, job) that was delivered, or
+    may have been: the same change is not announced twice."""
     if not pairs:
         return {}
     rows = session.execute(
@@ -109,10 +122,14 @@ def _baselines(
         .where(
             Notification.user_id.in_({u for u, _ in pairs}),
             Notification.job_id.in_({j for _, j in pairs}),
-            Notification.status == "sent",
+            (Notification.status == "sent") | _outcome_unknown(),
             Notification.job_facts.is_not(None),
         )
-        .order_by(Notification.user_id, Notification.job_id, Notification.sent_at.desc())
+        .order_by(
+            Notification.user_id,
+            Notification.job_id,
+            func.coalesce(Notification.sent_at, Notification.last_attempt_at).desc(),
+        )
         .ext(distinct_on(Notification.user_id, Notification.job_id))
     ).all()
     return {(r.user_id, r.job_id): r.job_facts for r in rows if (r.user_id, r.job_id) in pairs}
@@ -150,6 +167,8 @@ class DeliveryResult:
     expired: int = 0
     rescheduled: int = 0
     released: int = 0
+    #: Alerts that may or may not have arrived. Never sent again; also in ``failed``.
+    unknown: int = 0
     lost_leases: int = 0
     recovered_leases: int = 0
     stopped: str | None = None
@@ -193,8 +212,9 @@ def _transition(
 
 
 def recover_leases(session: Session, settings: Settings, now: datetime) -> int:
-    """Processing rows whose lease ran out (worker crash or timeout) become
-    retryable again; possibly a duplicate send, see module docstring."""
+    """Processing rows whose lease ran out (worker crash or timeout). One that was
+    only claimed was never sent and is retried. One marked ``SENDING`` may have been
+    delivered, so it is closed as ``delivery_unknown`` and not sent again."""
     rows = session.scalars(
         select(Notification)
         .where(Notification.status == "processing", Notification.lease_expires_at < now)
@@ -203,6 +223,12 @@ def recover_leases(session: Session, settings: Settings, now: datetime) -> int:
     ).all()
     transitions: list[dict[str, Any]] = []
     for n in rows:
+        if n.status_reason == SENDING:
+            _transition(n, "failed", UNKNOWN_OUTCOME, now, transitions, lease_owner=n.lease_owner)
+            n.lease_owner = n.lease_expires_at = None
+            n.last_error_code = UNKNOWN_OUTCOME
+            n.last_error = "the worker stopped before the outcome was saved"
+            continue
         exhausted = n.attempt_count >= settings.notify_max_attempts
         expired = n.expires_at <= now
         to = "failed" if exhausted else "expired" if expired else "retrying"
@@ -453,7 +479,7 @@ def _refresh_update(
     return True
 
 
-# --- outcome recording ---------------------------------------------------------------------
+# --- sending and outcome recording ---------------------------------------------------------
 
 
 def _leased(session: Session, ids: list[UUID], worker_id: str) -> list[Notification]:
@@ -470,6 +496,44 @@ def _leased(session: Session, ids: list[UUID], worker_id: str) -> list[Notificat
     )
 
 
+def begin_send(
+    session: Session,
+    settings: Settings,
+    out: Outbound,
+    worker_id: str,
+    now: datetime,
+    result: DeliveryResult,
+) -> bool:
+    """The last check before a message leaves, and the mark that it is leaving.
+    False when it must not be sent; its rows are then cancelled or handed back.
+    Safe to repeat."""
+    ids = out.message.notification_ids
+    rows = _leased(session, ids, worker_id)
+    if len(rows) != len(ids):
+        # Part of this message now belongs to someone else, who would send it too.
+        release(session, out, worker_id, now, "lease_lost", result)
+        result.lost_leases += len(ids) - len(rows)
+        return False
+    eff = schedule.effective(session.get(UserNotificationSettings, out.user_id), settings)
+    reason = None
+    if session.scalar(select(User.status).where(User.id == out.user_id)) != "active":
+        reason = "account_inactive"
+    elif not _channel_still_active(session, out):
+        reason = "channel_inactive"
+    elif not eff.enabled:
+        reason = "alerts_disabled"
+    if reason:
+        release(session, out, worker_id, now, reason, result, cancel=True)
+        return False
+    if eff.is_paused(now):
+        release(session, out, worker_id, now, "paused", result)  # the next claim reschedules it
+        return False
+    for n in rows:
+        n.status_reason, n.updated_at = SENDING, now
+        n.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
+    return True
+
+
 def record_sent(
     session: Session,
     out: Outbound,
@@ -478,8 +542,22 @@ def record_sent(
     now: datetime,
     result: DeliveryResult,
 ) -> None:
-    rows = _leased(session, out.message.notification_ids, worker_id)
-    result.lost_leases += len(out.message.notification_ids) - len(rows)
+    """Telegram confirmed the message. Safe to repeat. A confirmation that comes after
+    the lease ran out still corrects rows already closed as ``delivery_unknown``."""
+    ids = out.message.notification_ids
+    rows = _leased(session, ids, worker_id)
+    rows += session.scalars(
+        select(Notification).where(Notification.id.in_(ids), _outcome_unknown()).with_for_update()
+    )
+    saved = session.scalar(
+        select(func.count()).where(
+            Notification.id.in_(ids),
+            Notification.status == "sent",
+            Notification.provider_message_id == str(message_id),
+        )
+    )
+    result.sent += saved
+    result.lost_leases += len(ids) - len(rows) - saved
     transitions: list[dict[str, Any]] = []
     for n in rows:
         _transition(n, "sent", "delivered", now, transitions, message_id=message_id)
@@ -516,9 +594,10 @@ def record_failure(
         if error.kind == RATE_LIMITED:
             # Telegram's flood control is not a failure of this notification.
             n.attempt_count = max(0, n.attempt_count - 1)
-        if error.permanent:
+        if error.permanent or error.kind == UNKNOWN_OUTCOME:
             _transition(n, "failed", error.kind, now, transitions, status=error.status)
             result.failed += 1
+            result.unknown += error.kind == UNKNOWN_OUTCOME
         elif n.attempt_count >= settings.notify_max_attempts:
             _transition(n, "failed", "attempts_exhausted", now, transitions, last=error.kind)
             result.failed += 1
@@ -569,6 +648,7 @@ def _channel_still_active(session: Session, out: Outbound) -> bool:
         session.scalar(
             select(NotificationChannel.id).where(
                 NotificationChannel.id == out.channel_id,
+                NotificationChannel.user_id == out.user_id,
                 NotificationChannel.status == "active",
                 NotificationChannel.address == out.chat_id,
             )
@@ -634,25 +714,30 @@ def _send_batch(
     result: DeliveryResult,
 ) -> bool:
     """Send one claimed batch; False when the run must stop."""
-    unreachable: set[str] = set()
+
+    def save(work: Callable[[Session], T]) -> T:
+        return persist(session_factory, work, result, throttle.sleep)
+
+    def hand_back(rest: list[Outbound], reason: str, seconds: float) -> None:
+        def work(session: Session) -> None:
+            now = clock()
+            for out in rest:
+                when = now + timedelta(seconds=seconds)
+                release(session, out, worker_id, now, reason, result, when=when)
+
+        result.stopped = reason
+        save(work)
+
+    unknown_in_a_row = 0
     for index, out in enumerate(batch):
-        stop = None
         if remaining() <= throttle.paused_for() + 1:
-            stop = "backpressure"
-        if stop:
-            result.stopped = stop
-            with session_factory() as session:
-                when = clock() + timedelta(seconds=throttle.paused_for())
-                for rest in batch[index:]:
-                    release(session, rest, worker_id, clock(), stop, result, when=when)
-                session.commit()
+            hand_back(batch[index:], "backpressure", throttle.paused_for())
             return False
-        with session_factory() as session:
-            if out.chat_id in unreachable or not _channel_still_active(session, out):
-                release(session, out, worker_id, clock(), "channel_inactive", result, cancel=True)
-                session.commit()
-                continue
         throttle.wait(out.chat_id)
+        if not save(
+            lambda session, out=out: begin_send(session, settings, out, worker_id, clock(), result)
+        ):
+            continue
         result.messages += 1
         try:
             sent = client.send_message(
@@ -669,29 +754,39 @@ def _send_batch(
             )
             if error.kind == RATE_LIMITED and error.retry_after:
                 throttle.pause(error.retry_after)
-            with session_factory() as session:
-                record_failure(session, settings, out, worker_id, error, clock(), result)
-                session.commit()
-            if error.kind in (BLOCKED, INVALID_CHAT):
-                unreachable.add(out.chat_id)
+            save(
+                lambda session, out=out, error=error: record_failure(
+                    session, settings, out, worker_id, error, clock(), result
+                )
+            )
             if error.kind == CONFIGURATION:
                 # A wrong or revoked token affects every message: stop and hand back.
-                result.stopped = "configuration_error"
-                with session_factory() as session:
-                    for rest in batch[index + 1 :]:
-                        release(
-                            session,
-                            rest,
-                            worker_id,
-                            clock(),
-                            "configuration_error",
-                            result,
-                            when=clock() + timedelta(seconds=settings.notify_retry_max_seconds),
-                        )
-                    session.commit()
+                hand_back(
+                    batch[index + 1 :], "configuration_error", settings.notify_retry_max_seconds
+                )
+                return False
+            unknown_in_a_row = unknown_in_a_row + 1 if error.kind == UNKNOWN_OUTCOME else 0
+            if unknown_in_a_row >= MAX_UNKNOWN_IN_A_ROW:
+                hand_back(
+                    batch[index + 1 :], "telegram_unavailable", settings.notify_retry_base_seconds
+                )
                 return False
             continue
-        with session_factory() as session:
-            record_sent(session, out, worker_id, sent.message_id, clock(), result)
-            session.commit()
+        unknown_in_a_row = 0
+        try:
+            save(
+                lambda session, out=out, sent=sent: record_sent(
+                    session, out, worker_id, sent.message_id, clock(), result
+                )
+            )
+        except SQLAlchemyError:
+            # Not sent again either: the lease ends as ``delivery_unknown``.
+            logger.error(
+                "telegram confirmed a message that could not be saved",
+                extra={
+                    "message_id": sent.message_id,
+                    "notifications": [str(i) for i in out.message.notification_ids],
+                },
+            )
+            raise
     return True

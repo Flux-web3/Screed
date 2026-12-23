@@ -2245,7 +2245,7 @@ export interface components {
             quiet_hours_start: string | null;
             /**
              * Reminders Enabled
-             * @default true
+             * @default false
              */
             reminders_enabled: boolean;
             /** Timezone */

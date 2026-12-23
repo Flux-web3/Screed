@@ -5,7 +5,9 @@
   transport exception text — only exception class names and Telegram's own
   ``description`` (which never contains the token).
 * Every failure is classified (``TelegramError.kind``) so callers can decide
-  between retrying and giving up without parsing text.
+  between retrying and giving up without parsing text. The Bot API has no
+  idempotency key, so a request whose answer was lost may have been carried
+  out: that is its own kind (``UNKNOWN_OUTCOME``), never ``RETRYABLE``.
 * ``SendThrottle`` enforces a per-process global message rate and a minimum
   interval per chat, and honours ``retry_after`` from 429 responses.
 """
@@ -38,7 +40,10 @@ def text_length(text: str) -> int:
 
 
 # Error kinds.
-RETRYABLE = "retryable"  # network, timeout, 5xx, unexpected response
+RETRYABLE = "retryable"  # certainly not carried out: never connected, or refused
+#: The request may have been carried out: the answer was lost, late, unreadable or a
+#: 5xx (Telegram's gateway also answers 502 for requests that it passed on).
+UNKNOWN_OUTCOME = "delivery_unknown"
 RATE_LIMITED = "rate_limited"  # 429; retry after ``retry_after`` seconds
 BLOCKED = "blocked"  # 403: the user blocked the bot or deactivated their account
 INVALID_CHAT = "invalid_chat"  # 400 chat not found / migrated
@@ -46,6 +51,16 @@ INVALID_FORMAT = "invalid_format"  # 400 can't parse entities / message too long
 BAD_REQUEST = "bad_request"  # any other 400: permanent for this payload
 CONFIGURATION = "configuration"  # 401/404: wrong or revoked token
 PERMANENT_KINDS = frozenset({BLOCKED, INVALID_CHAT, INVALID_FORMAT, BAD_REQUEST})
+
+#: Transport errors raised before any part of the request reached Telegram. Every
+#: other transport error, including one added by a later httpx, is an unknown outcome.
+_NEVER_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+)
 
 
 class TelegramError(Exception):
@@ -83,7 +98,7 @@ def classify(status: int, description: str) -> str:
             return INVALID_FORMAT
         return BAD_REQUEST
     if status >= 500:
-        return RETRYABLE
+        return UNKNOWN_OUTCOME
     return RETRYABLE
 
 
@@ -138,26 +153,30 @@ class TelegramClient:
         )
         try:
             response = self._client.post(f"/bot{self._token}/{method}", **body_args)
-        except httpx.TimeoutException as error:
-            raise TelegramError(RETRYABLE, f"timeout ({type(error).__name__})") from None
         except httpx.HTTPError as error:
-            raise TelegramError(RETRYABLE, f"network error ({type(error).__name__})") from None
+            what = "timeout" if isinstance(error, httpx.TimeoutException) else "network error"
+            raise TelegramError(
+                RETRYABLE if isinstance(error, _NEVER_SENT) else UNKNOWN_OUTCOME,
+                f"{what} ({type(error).__name__})",
+            ) from None
         try:
             body = response.json()
         except (json.JSONDecodeError, ValueError):
             raise TelegramError(
-                RETRYABLE if response.status_code >= 500 or response.is_success else BAD_REQUEST,
+                UNKNOWN_OUTCOME
+                if response.status_code >= 500 or response.is_success
+                else BAD_REQUEST,
                 f"non-JSON response (HTTP {response.status_code})",
                 status=response.status_code,
             ) from None
         if not isinstance(body, dict) or not isinstance(body.get("ok"), bool):
             raise TelegramError(
-                RETRYABLE, "malformed response envelope", status=response.status_code
+                UNKNOWN_OUTCOME, "malformed response envelope", status=response.status_code
             )
         if body["ok"]:
             if "result" not in body:
                 raise TelegramError(
-                    RETRYABLE, "response without result", status=response.status_code
+                    UNKNOWN_OUTCOME, "response without result", status=response.status_code
                 )
             return body["result"]
         description = str(body.get("description") or "unknown error")
@@ -197,7 +216,7 @@ class TelegramClient:
             payload["reply_markup"] = reply_markup
         result = self.call("sendMessage", payload)
         if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
-            raise TelegramError(RETRYABLE, "sendMessage result without message_id")
+            raise TelegramError(UNKNOWN_OUTCOME, "sendMessage result without message_id")
         return SentMessage(message_id=result["message_id"], chat_id=chat_id)
 
     def send_document(self, chat_id: int | str, filename: str, content: bytes) -> None:

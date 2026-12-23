@@ -72,8 +72,8 @@ def log_transitions(session: Session, rows: list[dict[str, Any]]) -> None:
 
 def cancel_queued(session: Session, *, user_id: UUID, reason: str, now: datetime) -> int:
     """Cancel every queued (not leased) notification of a user. Rows leased by
-    a delivery worker are left alone: the worker re-checks the channel before
-    sending and records its own outcome."""
+    a delivery worker are left alone: the worker re-checks the account, the
+    settings and the channel before sending and records its own outcome."""
     rows = session.execute(
         select(Notification.id, Notification.status, Notification.attempt_count)
         .where(Notification.user_id == user_id, Notification.status.in_(QUEUED_STATUSES))
@@ -118,8 +118,14 @@ def settings_row(
 def _ensure_row(session: Session, user_id: UUID, now: datetime) -> UserNotificationSettings:
     row = settings_row(session, user_id, lock=True)
     if row is None:
+        # Both kinds of message are opt-in, each on its own (D-029, D-097).
         row = UserNotificationSettings(
-            user_id=user_id, enabled=False, version=1, created_at=now, updated_at=now
+            user_id=user_id,
+            enabled=False,
+            reminders_enabled=False,
+            version=1,
+            created_at=now,
+            updated_at=now,
         )
         session.add(row)
         session.flush()
@@ -179,7 +185,7 @@ def update_alert_settings(
     for name in update_.model_fields_set:
         value = getattr(update_, name)
         if name == "reminders_enabled" and value is None:
-            value = True  # the default
+            value = False  # the default
         setattr(row, name, value)
     _touch(row, now)
     session.flush()

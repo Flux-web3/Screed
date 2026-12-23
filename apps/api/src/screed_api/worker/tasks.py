@@ -309,6 +309,8 @@ def notifications_maintenance(ctx: TaskContext, params: dict[str, Any]) -> dict[
 
 def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due application reminders (follow-ups, interviews) through Telegram."""
+    if not ctx.settings.application_reminders_enabled:
+        raise TaskSkipped("reminders_off: APPLICATION_REMINDERS_ENABLED is not set")
     client = (
         ctx.telegram_factory()
         if ctx.telegram_factory
@@ -339,7 +341,10 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
     finally:
         if ctx.telegram_factory is None:
             client.close()
-    return result.as_dict()
+    details = result.as_dict()
+    if result.stopped == "configuration_error":
+        raise TaskFailed("telegram rejected the bot token (check TELEGRAM_BOT_TOKEN)", details)
+    return details
 
 
 HANDLERS: dict[str, Handler] = {

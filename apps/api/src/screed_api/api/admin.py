@@ -46,6 +46,7 @@ from screed_api.models import (
 from screed_api.notifications.maintenance import queue_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
+from screed_api.telegram.client import UNKNOWN_OUTCOME
 
 logger = logging.getLogger("screed.admin")
 
@@ -856,6 +857,12 @@ def admin_retry_notification(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"Only failed notifications can be retried (status: {n.status})",
+        )
+    if n.status_reason == UNKNOWN_OUTCOME:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Telegram may already have delivered this alert, so it is not sent again. "
+            "The user still has it in their alert history.",
         )
     log_transitions(
         db,

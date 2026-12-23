@@ -249,7 +249,7 @@ export function alertSettings(overrides = {}) {
     timezone: "UTC",
     paused_until: null,
     digest_time: "09:00",
-    reminders_enabled: true,
+    reminders_enabled: false,
     defaults: ["frequency", "min_score", "timezone"],
     ...overrides,
   };
@@ -270,6 +270,16 @@ export function notification(n, kind = "new_match", changes = []) {
     scheduled_at: NOW,
     sent_at: NOW,
     read_at: null,
+  };
+}
+
+/** An alert that Telegram may or may not have delivered: kept, never sent again. */
+export function unconfirmed(n) {
+  return {
+    ...notification(n),
+    status: "failed",
+    status_reason: "delivery_unknown",
+    sent_at: null,
   };
 }
 
