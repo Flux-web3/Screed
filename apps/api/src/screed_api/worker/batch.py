@@ -12,6 +12,9 @@ On top of that a batch run:
   must use the least-privilege runtime role, ``db.roles``);
 * stops claiming new tasks once ``--max-seconds`` has passed, and on SIGTERM or
   SIGINT finishes the current task and records a clean stop;
+* finishes what it started: due tasks run most overdue first, so matching and
+  alerts can run before the import that gives them work. Runs may be hours
+  apart, so one follow-up pass brings those steps forward (``FOLLOW_UP``);
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary
@@ -33,9 +36,19 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.worker.runner import DATABASE_OUTAGE, SchemaNotReady, Worker
+from screed_api.worker.scheduler import is_outdated
 
 #: Exit codes (documented in docs/OPERATIONS.md).
 OK, TASKS_FAILED, SCHEMA_NOT_READY, UNSAFE_ROLE, DATABASE_UNAVAILABLE = 0, 1, 3, 4, 5
+
+#: Steps that use the output of others, in order. A step that ran before the
+#: work it depends on (or was not due) runs once more at the end of the batch.
+#: Inputs are task keys or prefixes of them.
+FOLLOW_UP = (
+    ("maintenance:matching", ("ingest:",)),
+    ("notifications:generate", ("ingest:", "maintenance:matching")),
+    ("notifications:deliver", ("notifications:generate",)),
+)
 
 ROLE_CHECK = text(
     """
@@ -134,6 +147,13 @@ def run_batch(
                     if not tick.ran:
                         break
                     result.ran.extend(tick.ran)
+                for key, inputs in FOLLOW_UP:
+                    if stop.is_set() or monotonic() >= deadline:
+                        break
+                    with worker.session_factory() as session:
+                        outdated = is_outdated(session, key, inputs)
+                    if outdated:
+                        result.ran.extend(worker.run_due(only=key).ran)
                 break
             except DATABASE_OUTAGE as error:
                 result.outages += 1

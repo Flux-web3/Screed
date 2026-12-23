@@ -106,6 +106,8 @@ class UserNotificationSettings(Base):
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")
     )
+    #: When these alerts began: the row's creation, then every time the user
+    #: turns alerts on again. Jobs found before it are never alerted (D-089).
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

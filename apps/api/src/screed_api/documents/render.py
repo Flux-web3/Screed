@@ -185,6 +185,8 @@ def _char(ch: str) -> bytes:
         pass
     if ch in _FALLBACK:
         return _FALLBACK[ch].encode("cp1252")
+    if unicodedata.combining(ch):
+        return b""  # an accent of its own, as in Yoruba "ọ̀": the letter is already there
     decomposed = unicodedata.normalize("NFKD", ch)
     kept = bytearray()
     for part in decomposed:
@@ -279,18 +281,30 @@ def _pdf_string(raw: bytes) -> bytes:
     return b"(" + raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b")"
 
 
-def render_pdf(content: dict[str, Any], title: str) -> bytes:
+#: A resume or a cover letter is never longer than this (D-091).
+MAX_PAGES = 2
+#: Type sizes tried, largest first, to bring a document within ``MAX_PAGES``.
+_SCALES = (1.0, 0.95, 0.9)
+
+
+def _layout(
+    content: dict[str, Any], scale: float, limit: int | None = None
+) -> list[list[bytes]] | None:
+    """The drawing operations of each page; None once it is over ``limit`` pages."""
     pages: list[list[bytes]] = [[]]
     y = PAGE_H - MARGIN
     bottom = MARGIN + FOOTER
     items = blocks(content)
     for index, block in enumerate(items):
+        if limit is not None and len(pages) > limit:
+            return None
         size, bold, before, after, indent = _STYLE[block.style]
+        size, before, after = size * scale, before * scale, after * scale
         leading = size * 1.3
         lines = _wrap(block.text, size, bold, PAGE_W - 2 * MARGIN - indent)
         need = before + leading * min(len(lines), 2)
         if block.style in ("section", "heading") and index + 1 < len(items):
-            need += _STYLE[items[index + 1].style][0] * 1.3  # keep with the next line
+            need += _STYLE[items[index + 1].style][0] * scale * 1.3  # keep with the next line
         if y - need < bottom and pages[-1]:
             pages.append([])
             y = PAGE_H - MARGIN
@@ -315,7 +329,35 @@ def render_pdf(content: dict[str, Any], title: str) -> bytes:
             )
             y -= 3
         y -= after
+    return None if limit is not None and len(pages) > limit else pages
 
+
+def _fitting(content: dict[str, Any]) -> tuple[float, list[list[bytes]]] | None:
+    """Laid out at the largest type size that keeps to ``MAX_PAGES``."""
+    for scale in _SCALES:
+        pages = _layout(content, scale, MAX_PAGES)
+        if pages is not None:
+            return scale, pages
+    return None
+
+
+def fits(content: dict[str, Any]) -> bool:
+    return _fitting(content) is not None
+
+
+def _pages(content: dict[str, Any]) -> list[list[bytes]]:
+    """Within ``MAX_PAGES`` if any type size allows it, else at full size (the
+    caller decides what to do about a longer document)."""
+    found = _fitting(content)
+    return found[1] if found else (_layout(content, _SCALES[0]) or [[]])
+
+
+def page_count(content: dict[str, Any]) -> int:
+    return len(_pages(content))
+
+
+def render_pdf(content: dict[str, Any], title: str) -> bytes:
+    pages = _pages(content)
     total = len(pages)
     objects: list[bytes] = []
 
@@ -408,29 +450,46 @@ def _style(
     )
 
 
-_STYLES = (
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    f'<w:styles xmlns:w="{_W}">'
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>'
-    '<w:sz w:val="21"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>'
-    '<w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
-    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
-    + _style("Title", "Title", 36, True, 0, 60)
-    + _style("Subtitle", "Subtitle", 22, False, 0, 40)
-    + _style(
-        "Heading1",
-        "heading 1",
-        24,
-        True,
-        240,
-        80,
-        '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="999999"/></w:pBdr><w:outlineLvl w:val="0"/>',
+def _styles(scale: float) -> str:
+    """Word styles at the PDF's sizes, so both formats keep to the same length."""
+
+    def z(half_points: int) -> int:
+        return round(half_points * scale)
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:styles xmlns:w="{_W}">'
+        '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>'
+        f'<w:sz w:val="{z(20)}"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>'
+        '<w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+        + _style("Title", "Title", z(36), True, 0, 60)
+        + _style("Subtitle", "Subtitle", z(22), False, 0, 40)
+        + _style(
+            "Heading1",
+            "heading 1",
+            z(24),
+            True,
+            200,
+            80,
+            '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="999999"/></w:pBdr><w:outlineLvl w:val="0"/>',
+        )
+        + _style(
+            "Heading2", "heading 2", z(21), True, 120, 20, '<w:keepNext/><w:outlineLvl w:val="1"/>'
+        )
+        + _style("Meta", "Meta", z(18), False, 0, 40, "<w:keepNext/>")
+        + _style(
+            "ListBullet",
+            "List Bullet",
+            z(20),
+            False,
+            0,
+            20,
+            '<w:ind w:left="360" w:hanging="240"/>',
+        )
+        + "</w:styles>"
     )
-    + _style("Heading2", "heading 2", 21, True, 120, 20, '<w:keepNext/><w:outlineLvl w:val="1"/>')
-    + _style("Meta", "Meta", 18, False, 0, 40, "<w:keepNext/>")
-    + _style("ListBullet", "List Bullet", 21, False, 0, 20, '<w:ind w:left="360" w:hanging="240"/>')
-    + "</w:styles>"
-)
+
 
 _DOCX_STYLE = {
     "name": "Title",
@@ -454,6 +513,8 @@ def _para(block: Block) -> str:
 
 
 def render_docx(content: dict[str, Any], title: str) -> bytes:
+    found = _fitting(content)
+    scale = found[0] if found else _SCALES[0]
     body = "".join(_para(b) for b in blocks(content))
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -478,6 +539,6 @@ def render_docx(content: dict[str, Any], title: str) -> bytes:
         z.writestr("_rels/.rels", _RELS)
         z.writestr("word/_rels/document.xml.rels", _DOC_RELS)
         z.writestr("word/document.xml", document)
-        z.writestr("word/styles.xml", _STYLES)
+        z.writestr("word/styles.xml", _styles(scale))
         z.writestr("docProps/core.xml", core)
     return buffer.getvalue()

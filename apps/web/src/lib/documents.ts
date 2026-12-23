@@ -70,6 +70,12 @@ export function move<T>(items: T[], index: number, delta: number): T[] {
   return copy;
 }
 
+/** What stops a version being used as it is, or null: it is too long. */
+export function tooLong(doc: { pages: number; max_pages: number }): string | null {
+  if (doc.pages <= doc.max_pages) return null;
+  return `This version is ${doc.pages} pages long. Keep it to ${doc.max_pages}: hide some lines, or let SCREED hide the least relevant ones.`;
+}
+
 export function downloadHref(documentId: string, versionId: string, format: "pdf" | "docx") {
   return `/api/proxy/me/documents/${documentId}/versions/${versionId}/export?format=${format}`;
 }

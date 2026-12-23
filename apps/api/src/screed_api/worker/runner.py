@@ -172,13 +172,18 @@ class Worker:
         logger.info("worker stopped", extra={"worker_id": self.worker_id})
 
     # -- execution ----------------------------------------------------------
-    def run_due(self, max_tasks: int = 100) -> TickResult:
-        """Run every task due now (up to ``max_tasks``), one at a time."""
+    def run_due(self, max_tasks: int = 100, *, only: str | None = None) -> TickResult:
+        """Run every task due now (up to ``max_tasks``), one at a time. With
+        ``only``, run that task once, due or not (nothing if it is disabled or
+        already running elsewhere)."""
+        max_tasks = 1 if only else max_tasks
         tick = TickResult()
         lease = timedelta(seconds=self.settings.worker_lease_seconds)
         while not self.stop_event.is_set() and tick.count < max_tasks:
             with self.session_factory() as session, session.begin():
-                task = claim_next(session, worker_id=self.worker_id, now=self.now(), lease=lease)
+                task = claim_next(
+                    session, worker_id=self.worker_id, now=self.now(), lease=lease, only=only
+                )
                 if task is not None:
                     record_heartbeat(
                         session,
