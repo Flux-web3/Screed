@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -34,6 +34,15 @@ class SourceCredit(BaseModel):
     url: str | None = None
 
 
+class RemoteEligibility(BaseModel):
+    """Who may apply to a remote job, as its source states it."""
+
+    scope: Literal["worldwide", "countries", "regions", "unspecified"]
+    countries: list[str] = Field(description="ISO 3166-1 alpha-2 codes named by the source")
+    regions: list[str]
+    summary: str
+
+
 class JobSummary(BaseModel):
     id: UUID
     title: str
@@ -42,6 +51,8 @@ class JobSummary(BaseModel):
     country_code: str | None
     city: str | None
     work_mode: str | None
+    #: ``None`` when the job is not remote or its source gives nothing structured.
+    remote_eligibility: RemoteEligibility | None = None
     employment_type: str | None
     seniority: str | None
     job_function: str | None

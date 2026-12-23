@@ -16,6 +16,8 @@ export function JobFacts({ job }: { job: JobSummary }) {
   if (place) facts.push({ name: "Location", value: place });
   const mode = label(WORK_MODE_LABELS, job.work_mode);
   if (mode) facts.push({ name: "Work arrangement", value: mode });
+  if (job.remote_eligibility && job.remote_eligibility.scope !== "unspecified")
+    facts.push({ name: "Who can apply", value: job.remote_eligibility.summary });
   const type = label(EMPLOYMENT_TYPE_LABELS, job.employment_type);
   if (type) facts.push({ name: "Employment type", value: type });
   const seniority = label(SENIORITY_LABELS, job.seniority);

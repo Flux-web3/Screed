@@ -131,10 +131,6 @@
             "title": "Frequency",
             "type": "string"
           },
-          "max_per_day": {
-            "title": "Max Per Day",
-            "type": "integer"
-          },
           "min_score": {
             "title": "Min Score",
             "type": "integer"
@@ -188,7 +184,6 @@
           "paused_until",
           "frequency",
           "min_score",
-          "max_per_day",
           "quiet_hours_start",
           "quiet_hours_end",
           "timezone",
@@ -228,19 +223,6 @@
               }
             ],
             "title": "Frequency"
-          },
-          "max_per_day": {
-            "anyOf": [
-              {
-                "maximum": 100.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Per Day"
           },
           "min_score": {
             "anyOf": [
@@ -3817,6 +3799,16 @@
             ],
             "title": "Quality Score"
           },
+          "remote_eligibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteEligibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "required_qualifications": {
             "items": {
               "type": "string"
@@ -4174,6 +4166,16 @@
               }
             ],
             "title": "Quality Score"
+          },
+          "remote_eligibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteEligibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "salary": {
             "anyOf": [
@@ -7267,6 +7269,48 @@
           "sent_at"
         ],
         "title": "ReminderOut",
+        "type": "object"
+      },
+      "RemoteEligibility": {
+        "description": "Who may apply to a remote job, as its source states it.",
+        "properties": {
+          "countries": {
+            "description": "ISO 3166-1 alpha-2 codes named by the source",
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "regions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "scope": {
+            "enum": [
+              "worldwide",
+              "countries",
+              "regions",
+              "unspecified"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "countries",
+          "regions",
+          "summary"
+        ],
+        "title": "RemoteEligibility",
         "type": "object"
       },
       "ReportResolution": {

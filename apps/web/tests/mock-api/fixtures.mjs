@@ -76,6 +76,12 @@ const BASE = [
     country_code: null,
     skills: ["React"],
     source_credit: { name: "Example Board", url: "https://jobs.example.com" },
+    remote_eligibility: {
+      scope: "regions",
+      countries: ["NG"],
+      regions: ["europe"],
+      summary: "Only for candidates in Europe, Nigeria",
+    },
     published_at: "2026-12-18T08:00:00Z",
     listed_at: "2026-12-18T08:00:00Z",
   }),
@@ -220,14 +226,13 @@ export function alertSettings(overrides = {}) {
     enabled: false,
     frequency: "immediate",
     min_score: 50,
-    max_per_day: 10,
     quiet_hours_start: null,
     quiet_hours_end: null,
     timezone: "UTC",
     paused_until: null,
     digest_time: "09:00",
     reminders_enabled: true,
-    defaults: ["frequency", "min_score", "max_per_day", "timezone"],
+    defaults: ["frequency", "min_score", "timezone"],
     ...overrides,
   };
 }

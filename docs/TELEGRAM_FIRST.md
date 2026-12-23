@@ -1,8 +1,6 @@
 # Telegram-first architecture
 
-Status: **implemented and tested locally** on branch `claude/telegram-first-redesign`.
-Not merged, not deployed. Production needs migration `0015_telegram_login`, which the
-owner-approved deploy workflow applies (D-067).
+Status: **deployed** (PR #32; migration `0015_telegram_login` is applied in production, D-067).
 
 ## 1. Findings: where the old code contradicted Telegram-first
 

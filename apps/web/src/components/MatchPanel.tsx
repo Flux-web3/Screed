@@ -12,6 +12,7 @@ type Evaluation = {
   unmatched?: string[];
   missing_information?: string[];
   hard_constraints_failed?: { code: string; message: string }[];
+  notes?: string[];
 };
 
 /** Score and category together: the number is never shown without its meaning. */
@@ -64,6 +65,7 @@ export function Explanation({ evaluation }: { evaluation: Evaluation }) {
     ["Not matched", evaluation.unmatched],
     ["Unknown (the listing does not say)", evaluation.missing_information],
     ["Requirements not met", evaluation.hard_constraints_failed?.map((f) => f.message)],
+    ["Good to know", evaluation.notes],
   ];
   const ticks: Record<string, [string, string]> = {
     Matched: ["done", "✓"],

@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from screed_api import geo
 from screed_api.api.deps import DbDep, SettingsDep
 from screed_api.api.schemas import (
     CompanyRef,
@@ -19,6 +20,7 @@ from screed_api.api.schemas import (
     JobPage,
     JobSummary,
     Listing,
+    RemoteEligibility,
     Salary,
     SourceCredit,
 )
@@ -91,6 +93,16 @@ def with_credits(db: Session, summaries: list[JobSummary]) -> list[JobSummary]:
     return summaries
 
 
+def _remote_eligibility(row: Any) -> RemoteEligibility | None:
+    countries, regions = list(row.eligible_countries or []), list(row.eligible_regions or [])
+    summary = geo.summary(row.work_mode, row.remote_scope, countries, regions)
+    if summary is None:
+        return None
+    return RemoteEligibility(
+        scope=row.remote_scope, countries=countries, regions=regions, summary=summary
+    )
+
+
 def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
     return {
         "id": row.id,
@@ -100,6 +112,7 @@ def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
         "country_code": row.country_code,
         "city": row.city,
         "work_mode": row.work_mode,
+        "remote_eligibility": _remote_eligibility(row),
         "employment_type": row.employment_type,
         "seniority": row.seniority,
         "job_function": row.job_function,

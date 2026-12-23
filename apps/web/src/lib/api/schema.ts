@@ -2159,8 +2159,6 @@ export interface components {
             enabled: boolean;
             /** Frequency */
             frequency: string;
-            /** Max Per Day */
-            max_per_day: number;
             /** Min Score */
             min_score: number;
             /** Paused Until */
@@ -2187,8 +2185,6 @@ export interface components {
             enabled?: boolean | null;
             /** Frequency */
             frequency?: ("immediate" | "daily" | "weekly") | null;
-            /** Max Per Day */
-            max_per_day?: number | null;
             /** Min Score */
             min_score?: number | null;
             /** Quiet Hours End */
@@ -3320,6 +3316,7 @@ export interface components {
             quality_flags: string[];
             /** Quality Score */
             quality_score: number | null;
+            remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             /** Required Qualifications */
             required_qualifications: string[];
             /** Responsibilities */
@@ -3408,6 +3405,7 @@ export interface components {
             published_at: string | null;
             /** Quality Score */
             quality_score: number | null;
+            remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             salary: components["schemas"]["Salary"] | null;
             /** Seniority */
             seniority: string | null;
@@ -4441,6 +4439,26 @@ export interface components {
             status: string;
             /** Status Reason */
             status_reason: string | null;
+        };
+        /**
+         * RemoteEligibility
+         * @description Who may apply to a remote job, as its source states it.
+         */
+        RemoteEligibility: {
+            /**
+             * Countries
+             * @description ISO 3166-1 alpha-2 codes named by the source
+             */
+            countries: string[];
+            /** Regions */
+            regions: string[];
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "worldwide" | "countries" | "regions" | "unspecified";
+            /** Summary */
+            summary: string;
         };
         /** ReportResolution */
         ReportResolution: {

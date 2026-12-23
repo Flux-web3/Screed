@@ -285,12 +285,19 @@ class AlertSettingsUpdate(BaseModel):
     enabled: bool | None = None
     frequency: Literal["immediate", "daily", "weekly"] | None = None
     min_score: int | None = Field(default=None, ge=0, le=100)
-    max_per_day: int | None = Field(default=None, ge=1, le=100)
     quiet_hours_start: str | None = None
     quiet_hours_end: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
     #: Telegram reminders for application follow-ups and interviews (null = on).
     reminders_enabled: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_daily_cap(cls, data: Any) -> Any:
+        # The daily cap was removed (D-074). Pages loaded before that still send it.
+        if isinstance(data, dict) and "max_per_day" in data:
+            return {k: v for k, v in data.items() if k != "max_per_day"}
+        return data
 
     @field_validator("quiet_hours_start", "quiet_hours_end")
     @classmethod

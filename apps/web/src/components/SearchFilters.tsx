@@ -144,7 +144,7 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
               aria-describedby="country-hint"
             />
             <span id="country-hint" className="hint">
-              Two letters, e.g. NG
+              Two letters, e.g. NG. Includes remote jobs open to that country.
             </span>
           </div>
           {group("work_mode", "Work arrangement", WORK_MODES, WORK_MODE_LABELS)}

@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     configure_logging(settings)
     if args.command != "status":
-        require_safe_production(settings)
+        require_safe_production(settings, serves_webhook=False)
 
     try:
         if args.command == "status":

@@ -191,7 +191,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         ),
         structured_data_allowed=Known.UNKNOWN,
         geography="Remote jobs only; `jobGeo` names the eligible countries or region.",
-        country_basis="`jobGeo`, only when it names exactly one country",
+        country_basis="`jobGeo`, only when it names exactly one country; all names feed remote eligibility",
         rate_limits=(
             "At most one automated pass per hour; 30 requests/s per IP; SCREED: every 2 h."
         ),

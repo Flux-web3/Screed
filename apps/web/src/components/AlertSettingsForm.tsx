@@ -59,7 +59,6 @@ export function AlertSettingsForm({
       reminders_enabled: data.get("reminders_enabled") === "on",
       frequency: String(data.get("frequency")),
       min_score: Number(data.get("min_score")),
-      max_per_day: Number(data.get("max_per_day")),
       timezone: String(data.get("timezone") || "") || null,
       quiet_hours_start: quietStart || null,
       quiet_hours_end: quietEnd || null,
@@ -100,11 +99,19 @@ export function AlertSettingsForm({
           <div className="grid-2">
             <div className="field">
               <label htmlFor="frequency">How often</label>
-              <select id="frequency" name="frequency" defaultValue={settings.frequency}>
+              <select
+                id="frequency"
+                name="frequency"
+                defaultValue={settings.frequency}
+                aria-describedby="frequency-hint"
+              >
                 <option value="immediate">As soon as a match appears</option>
                 <option value="daily">Daily digest at {settings.digest_time}</option>
                 <option value="weekly">Weekly digest (Mondays at {settings.digest_time})</option>
               </select>
+              <span id="frequency-hint" className="hint">
+                Jobs found together arrive in one message. There is no daily limit.
+              </span>
             </div>
             <div className="field">
               <label htmlFor="min_score">Minimum match score</label>
@@ -116,18 +123,6 @@ export function AlertSettingsForm({
                 max={100}
                 required
                 defaultValue={settings.min_score}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="max_per_day">At most per 24 hours</label>
-              <input
-                id="max_per_day"
-                name="max_per_day"
-                type="number"
-                min={1}
-                max={100}
-                required
-                defaultValue={settings.max_per_day}
               />
             </div>
             <div className="field">

@@ -68,6 +68,11 @@ class Job(Base):
             "OR salary_annual_max >= salary_annual_min",
             name="salary_annual_range_ordered",
         ),
+        CheckConstraint(
+            "remote_scope IS NULL OR remote_scope IN "
+            "('worldwide', 'countries', 'regions', 'unspecified')",
+            name="valid_remote_scope",
+        ),
         Index("ix_jobs_status_listed_at", "status", "listed_at", "id"),
         Index("ix_jobs_job_function", "job_function"),
         Index("ix_jobs_seniority", "seniority"),
@@ -96,6 +101,15 @@ class Job(Base):
     country_code: Mapped[str | None] = mapped_column(String(2))
     city: Mapped[str | None] = mapped_column(String(160))
     work_mode: Mapped[str | None] = mapped_column(String(20))
+    #: Who may apply to a remote job, as the source states it (``screed_api.geo``).
+    #: NULL: not assessed (not remote, or the source states nothing structured).
+    remote_scope: Mapped[str | None] = mapped_column(String(16))
+    eligible_countries: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    eligible_regions: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
     employment_type: Mapped[str | None] = mapped_column(String(40))
     seniority: Mapped[str | None] = mapped_column(String(40))
     salary_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
