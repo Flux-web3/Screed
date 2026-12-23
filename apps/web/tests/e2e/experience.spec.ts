@@ -85,6 +85,32 @@ test("the theme choice cookie is set only on request, as the privacy notice says
   await expectAccessible(page);
 });
 
+test("stage labels stay inside their slanted segments on small phones", async ({ page }) => {
+  await signIn(page);
+  await call(page, "me/applications", "POST", { company_name: "Globex", job_title: "Designer" });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/dashboard");
+    await expect(page.locator(".stage-strip__open a")).toHaveCount(4);
+    const room = await page.locator(".stage-strip__open a").evaluateAll((links) =>
+      links.map((link) => {
+        const box = link.getBoundingClientRect();
+        const slant = parseFloat(getComputedStyle(link, "::before").getPropertyValue("--slant"));
+        // The label is the link's own text; the count sits in an element above it.
+        const label = [...link.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+        const range = document.createRange();
+        range.setStartBefore(label[0]!);
+        range.setEndAfter(label.at(-1)!);
+        const text = range.getBoundingClientRect();
+        // The right edge moves in by the slant between the top and the bottom.
+        return box.right - slant * ((text.bottom - box.top) / box.height) - text.right;
+      }),
+    );
+    for (const space of room) expect(space, `at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test("both theme switches on the More page show the same choice", async ({ page }) => {
   await signIn(page);
   await page.goto("/more");

@@ -124,7 +124,7 @@ Documented rather than worked around:
 
 ## 7. How it was checked
 
-- **Automated tests:** 108 unit tests, 106 browser tests against the mock API and 20
+- **Automated tests:** 108 unit tests, 107 browser tests against the mock API and 20
   integration tests against the real API and a new PostgreSQL database. The browser
   tests open every workspace page at desktop width and 320 px, in light and dark, and
   fail on any axe violation (WCAG 2.2 AA rules), sideways scrolling or a control cut

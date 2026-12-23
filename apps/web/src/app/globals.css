@@ -2846,7 +2846,8 @@ tbody tr:last-child > * {
     grid-template-columns: repeat(4, minmax(max-content, 1fr));
   }
   .stage-strip__open :is(a, span[data-stage]) {
-    padding-left: 11px;
+    /* The right side leaves room for the slant, which cuts in beside the label. */
+    padding-inline: 9px;
     font-size: 0.6875rem;
     letter-spacing: -0.02em;
   }
