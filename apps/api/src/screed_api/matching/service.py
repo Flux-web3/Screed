@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, case, delete, or_, select
+from sqlalchemy import Select, and_, case, delete, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -353,6 +353,8 @@ def profiles_due(
                         DEFAULT_CONFIG.version
                     ),
                     PreferenceProfile.matches_requested_at.is_not(None),
+                    # Jobs arrived since: do not leave them to a run hours later.
+                    exists().where(Job.content_changed_at > PreferenceProfile.matches_computed_at),
                 ),
             )
             .order_by(

@@ -35,6 +35,12 @@ const HSTS = (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://")
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    // When the connection drops, a tapped link waits and then finishes by itself.
+    // Without this the framework falls back to a full page load, which leaves a
+    // phone or the Telegram Mini App on the browser's own error page for good.
+    useOffline: true,
+  },
   async headers() {
     return [
       {

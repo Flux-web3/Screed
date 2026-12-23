@@ -174,6 +174,8 @@ def update_alert_settings(
     now: datetime,
 ) -> UserNotificationSettings:
     row = _ensure_row(session, user_id, now)
+    if "enabled" in update_.model_fields_set and update_.enabled and not row.enabled:
+        row.created_at = now  # alerts begin now: nothing found earlier is sent (D-089)
     for name in update_.model_fields_set:
         value = getattr(update_, name)
         if name == "reminders_enabled" and value is None:

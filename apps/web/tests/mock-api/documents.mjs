@@ -128,6 +128,14 @@ function build(u, doc) {
   };
 }
 
+/** Two pages hold 60 lines here; the real count comes from the PDF layout. */
+const shownLines = (content) =>
+  content.sections
+    .filter((s) => s.included)
+    .flatMap((s) => s.entries.filter((e) => e.included).flatMap((e) => e.lines))
+    .filter((l) => l.included);
+const pageCount = (content) => Math.max(1, Math.ceil(shownLines(content).length / 30));
+
 function index(content) {
   const lines = new Map();
   const entries = new Map();
@@ -265,6 +273,8 @@ function detail(u, d, version) {
   };
   return {
     ...summary(s, d),
+    pages: pageCount(current.content),
+    max_pages: 2,
     requirements: d.requirements,
     current: { ...strip(current), content: current.content },
     versions: [...d.versions].reverse().map(strip),
@@ -307,23 +317,13 @@ export function handleDocuments(u, method, path, url, body, send, error) {
   if (!path.startsWith("/v1/me/documents")) return false;
   const s = state(u);
   const find = (id) => s.documents.find((d) => d.id === id);
-  let m;
-  if (path === "/v1/me/documents" && method === "GET") {
-    const appId = url.searchParams.get("application_id");
-    return send(
-      200,
-      s.documents
-        .filter((d) => d.status === "active" && (!appId || d.application_id === appId))
-        .map((d) => summary(s, d)),
-    );
-  }
-  if (path === "/v1/me/documents" && method === "POST") {
+  const create = (body) => {
     const base = body.based_on_id ? find(body.based_on_id) : null;
-    if (body.based_on_id && !base) return error(404, "Document not found");
+    if (body.based_on_id && !base) return void error(404, "Document not found");
     const app = body.application_id
       ? (u.applications ?? []).find((a) => a.id === body.application_id)
       : null;
-    if (body.application_id && !app) return error(404, "Application not found");
+    if (body.application_id && !app) return void error(404, "Application not found");
     const found = F.JOBS.find((j) => j.id === (body.job_id ?? app?.job_id));
     const job = found ? F.detail(found) : null;
     const kind = base?.kind ?? body.kind ?? "resume";
@@ -354,6 +354,21 @@ export function handleDocuments(u, method, path, url, body, send, error) {
     if (base) addVersion(u, d, structuredClone(base.versions.at(-1).content), "edited", "Copied");
     else addVersion(u, d, build(u, d), "generated");
     s.documents.unshift(d);
+    return d;
+  };
+  let m;
+  if (path === "/v1/me/documents" && method === "GET") {
+    const appId = url.searchParams.get("application_id");
+    return send(
+      200,
+      s.documents
+        .filter((d) => d.status === "active" && (!appId || d.application_id === appId))
+        .map((d) => summary(s, d)),
+    );
+  }
+  if (path === "/v1/me/documents" && method === "POST") {
+    const d = create(body);
+    if (!d) return;
     return send(201, detail(u, d));
   }
   if (
@@ -430,6 +445,33 @@ export function handleDocuments(u, method, path, url, body, send, error) {
       body.note ?? null,
     );
     return send(201, detail(u, d, v));
+  }
+  if (
+    (m = path.match(/^\/v1\/me\/documents\/applications\/([\w-]+)\/prepare$/)) &&
+    method === "POST"
+  ) {
+    const made = [];
+    for (const kind of ["resume", "cover_letter"]) {
+      const have = s.documents.find((d) => d.application_id === m[1] && d.kind === kind);
+      const d = have ?? create({ kind, application_id: m[1] });
+      if (!d) return;
+      made.push(summary(s, d));
+    }
+    return send(200, made);
+  }
+  if ((m = path.match(/^\/v1\/me\/documents\/([\w-]+)\/fit$/)) && method === "POST") {
+    const d = find(m[1]);
+    if (!d) return error(404, "Document not found");
+    const content = structuredClone(d.versions.at(-1).content);
+    for (const l of shownLines(content).slice(60)) l.included = false;
+    return send(200, detail(u, d, addVersion(u, d, content, "edited", "Fitted to two pages")));
+  }
+  if (
+    (m = path.match(/^\/v1\/me\/documents\/([\w-]+)\/versions\/([\w-]+)\/send$/)) &&
+    method === "POST"
+  ) {
+    s.sent = (s.sent ?? 0) + 1;
+    return send(204, null);
   }
   if ((m = path.match(/^\/v1\/me\/documents\/([\w-]+)\/regenerate$/)) && method === "POST") {
     const d = find(m[1]);

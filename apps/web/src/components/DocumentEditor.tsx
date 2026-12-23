@@ -13,6 +13,7 @@ import {
   lineOrigin,
   move,
   toInput,
+  tooLong,
 } from "@/lib/documents";
 import { useMiniApp } from "@/lib/use-miniapp";
 
@@ -112,6 +113,25 @@ export function DocumentEditor({
     }
   }
 
+  async function fitToPages() {
+    const saved = await run(
+      () => api<CareerDocumentDetail>(`${base}/fit`, { method: "POST" }),
+      "Fitted to two pages as a new version. Hidden lines can be switched back on.",
+    );
+    if (saved) {
+      setContent(saved.current.content);
+      setDirty(false);
+      setAnalysis(null);
+      router.refresh();
+    }
+  }
+
+  const sendToChat = () =>
+    run(
+      () => api(`${base}/versions/${doc.current.id}/send`, { method: "POST" }),
+      "Sent. The PDF is in your chat with the SCREED bot.",
+    );
+
   async function compare() {
     const result = await run(
       () => api<DocAnalysis>(`${base}/analysis?version_id=${doc.current.id}`),
@@ -139,6 +159,7 @@ export function DocumentEditor({
   const targetText = doc.job_title
     ? `For ${doc.job_title}${doc.company_name ? ` at ${doc.company_name}` : ""}`
     : "General version, no job selected";
+  const long = tooLong(doc);
   const outdated = doc.profile_version_now > doc.current.profile_version;
 
   return (
@@ -148,22 +169,38 @@ export function DocumentEditor({
         crumbs={[{ href: "/documents", label: "Documents" }]}
         lede={targetText}
         actions={
-          <>
-            <a
-              className="button button--secondary"
-              href={downloadHref(doc.id, doc.current.id, "docx")}
-            >
-              Download Word (DOCX)
-            </a>
-            <a className="button" href={downloadHref(doc.id, doc.current.id, "pdf")}>
-              Download PDF
-            </a>
-          </>
+          long ? null : (
+            <>
+              <a
+                className="button button--secondary"
+                href={downloadHref(doc.id, doc.current.id, "docx")}
+              >
+                Download Word (DOCX)
+              </a>
+              <a
+                className={telegram ? "button button--secondary" : "button"}
+                href={downloadHref(doc.id, doc.current.id, "pdf")}
+              >
+                Download PDF
+              </a>
+              {telegram ? (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void sendToChat()}
+                >
+                  Send PDF to my chat
+                </button>
+              ) : null}
+            </>
+          )
         }
       >
         <p className="small muted">
           {[
             `${KIND_LABELS[doc.kind]}, version ${doc.current.number}`,
+            doc.pages === 1 ? "1 page" : `${doc.pages} pages`,
             doc.current.origin === "generated" ? "built from your profile" : "edited by you",
             doc.current.note ? `“${doc.current.note}”` : null,
             doc.current.submitted ? "recorded as submitted" : null,
@@ -171,7 +208,7 @@ export function DocumentEditor({
           ]
             .filter(Boolean)
             .join(", ")}
-          {dirty ? ". Downloads use the last saved version." : ""}
+          {dirty ? ". Files use the last saved version." : ""}
         </p>
       </PageHead>
       {readOnly && (
@@ -180,6 +217,22 @@ export function DocumentEditor({
           <Link href={`/documents/${doc.id}`}>Open the latest version</Link>.
         </p>
       )}
+      {long ? (
+        <div className="notice notice--warning">
+          <p>{long}</p>
+          {readOnly ? null : (
+            <button
+              type="button"
+              className="button button--small"
+              disabled={busy || dirty}
+              onClick={() => void fitToPages()}
+            >
+              Fit to two pages
+            </button>
+          )}
+          {dirty ? <p>Save your changes first.</p> : null}
+        </div>
+      ) : null}
       {!readOnly && outdated && (
         <p className="notice">
           Your profile has changed since this version was built. Rebuild it to pick up the changes;

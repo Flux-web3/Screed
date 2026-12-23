@@ -50,6 +50,12 @@ export function DocPreview({ content, letter }: { content: DocContent; letter: b
           ))}
         </div>
       ))}
+      {letter && header.name ? (
+        <div className="paper__section">
+          <p>Yours sincerely,</p>
+          <p>{header.name}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useOffline } from "next/offline";
+import { useEffect, useEffectEvent, useRef, useTransition, type ReactNode } from "react";
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -20,17 +21,28 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
+/** A failed load. It loads again on request, and by itself once the connection returns. */
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const retry = () => startTransition(() => (onRetry ? onRetry() : router.refresh()));
+  const offline = useOffline();
+  const wasOffline = useRef(false);
+  const onReconnect = useEffectEvent(retry);
+  useEffect(() => {
+    if (wasOffline.current && !offline) onReconnect();
+    wasOffline.current = offline;
+  }, [offline]);
   return (
     <section className="notice notice--error" role="alert">
       <p>{message}</p>
       <button
         type="button"
         className="button button--secondary button--small"
-        onClick={() => (onRetry ? onRetry() : router.refresh())}
+        disabled={pending}
+        onClick={retry}
       >
-        Try again
+        {pending ? "Trying…" : "Try again"}
       </button>
     </section>
   );

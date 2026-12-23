@@ -69,7 +69,7 @@ HELP = (
     "/saved — saved jobs\n"
     "/searches — saved searches and their alerts\n"
     "/settings — account and alert settings\n"
-    "/alerts on|off — job alerts\n"
+    "/alerts — edit your job alerts (or /alerts on|off)\n"
     "/pause [12h|3d] · /resume\n"
     "/minscore 0-100\n"
     "/frequency immediate|daily|weekly\n"
@@ -95,6 +95,16 @@ class Reply:
 
 
 @dataclass
+class Edit:
+    """Replaces a message the bot sent earlier (the alert settings panel)."""
+
+    chat_id: int
+    message_id: int
+    text: str
+    reply_markup: dict[str, Any] | None = None
+
+
+@dataclass
 class CallbackAnswer:
     callback_query_id: str
     text: str | None = None
@@ -105,7 +115,7 @@ class BotResult:
     kind: str
     telegram_user_id: int | None = None
     outcome: str = "ignored"
-    actions: list[Reply | CallbackAnswer] = field(default_factory=list)
+    actions: list[Reply | Edit | CallbackAnswer] = field(default_factory=list)
 
 
 class _Ctx:
@@ -119,7 +129,7 @@ class _Ctx:
             chat_id,
             user,
         )
-        self.actions: list[Reply | CallbackAnswer] = []
+        self.actions: list[Reply | Edit | CallbackAnswer] = []
 
     def say(self, text: str, markup: dict[str, Any] | None = None) -> None:
         self.actions.append(Reply(self.chat_id, text, markup))
@@ -289,7 +299,7 @@ def _start(
         eff = schedule.effective(service.settings_row(ctx.session, outcome.user_id), ctx.settings)
         lines = ["✅ <b>Your SCREED account is linked.</b>"]
         if eff.enabled:
-            lines.append("Job alerts will arrive here.")
+            lines.append("Job alerts will arrive here. Send /alerts to change or stop them.")
         else:
             lines.append("Job alerts are off. Send /alerts on to receive matching jobs here.")
         lines.append("Send /help for everything this bot can do.")
@@ -302,7 +312,8 @@ def _start(
             "no password needed.\n\n"
             "• Type what you are looking for (for example <i>python remote</i>) to search jobs.\n"
             "• Open the app for your profile, preferences, applications and documents.\n"
-            "• Matching jobs arrive here once you set your preferences.",
+            "• Job alerts are off. Once you have set your preferences, send /alerts to turn "
+            "them on.",
             _menu_markup(ctx.settings),
         )
         return "start_new_account"
@@ -362,8 +373,87 @@ def _settings_text(ctx: _Ctx) -> str:
     return "\n".join(lines)
 
 
+#: Choices offered as buttons; any other value can be typed (/minscore 55).
+SCORE_CHOICES = (50, 60, 70, 80)
+FREQUENCY_CHOICES = (("immediate", "As found"), ("daily", "Daily"), ("weekly", "Weekly"))
+QUIET_NIGHT = ("22:00", "07:00")
+
+
+def _alerts_markup(ctx: _Ctx) -> dict[str, Any]:
+    """Buttons that edit the alert settings; each press updates the message."""
+    assert ctx.user is not None
+    eff = schedule.effective(service.settings_row(ctx.session, ctx.user.id), ctx.settings)
+
+    def button(label: str, data: str, chosen: bool = False) -> dict[str, Any]:
+        return {"text": f"✓ {label}" if chosen else label, "callback_data": f"alerts:{data}"}
+
+    rows: list[list[dict[str, Any]]] = [
+        [button("🔕 Turn alerts off", "off") if eff.enabled else button("🔔 Turn alerts on", "on")]
+    ]
+    if eff.enabled:
+        rows.append(
+            [button(f"{n}%+", f"min:{n}", chosen=eff.min_score == n) for n in SCORE_CHOICES]
+        )
+        rows.append(
+            [button(label, f"freq:{key}", eff.frequency == key) for key, label in FREQUENCY_CHOICES]
+        )
+        rows.append(
+            [button("▶️ Resume now", "resume")]
+            if eff.is_paused(ctx.now)
+            else [button("⏸ Pause 1 day", "pause:1"), button("⏸ Pause 1 week", "pause:7")]
+        )
+        rows.append(
+            [button("🌙 Turn quiet hours off", "quiet:off")]
+            if eff.quiet_start
+            else [button(f"🌙 Quiet {QUIET_NIGHT[0]}–{QUIET_NIGHT[1]}", "quiet:on")]
+        )
+    more = _miniapp_button(ctx.settings, "alerts", "All alert settings")
+    if more:
+        rows.append([more])
+    return {"inline_keyboard": rows}
+
+
 def _cmd_settings(ctx: _Ctx, _: str) -> None:
-    ctx.say(_settings_text(ctx))
+    ctx.say(_settings_text(ctx), _alerts_markup(ctx))
+
+
+def _on_alerts(ctx: _Ctx, value: str, message_id: Any) -> tuple[str | None, str]:
+    """A press on the settings panel. ``value`` comes from the client, so only
+    the offered choices are accepted."""
+    assert ctx.user is not None
+    if value == "open":
+        _cmd_settings(ctx, "")
+        return None, "alerts_opened"
+    name, _, choice = value.partition(":")
+    answer: str
+    if value in ("on", "off"):
+        _apply(ctx, enabled=value == "on")
+        answer = "Alerts are on, for new jobs from now" if value == "on" else "Alerts are off"
+    elif name == "min" and choice in {str(n) for n in SCORE_CHOICES}:
+        _apply(ctx, min_score=int(choice))
+        answer = f"Matches of {choice}% and above"
+    elif name == "freq" and choice in dict(FREQUENCY_CHOICES):
+        _apply(ctx, frequency=choice)
+        answer = f"How often: {dict(FREQUENCY_CHOICES)[choice].lower()}"
+    elif name == "pause" and choice in ("1", "7"):
+        until = ctx.now + timedelta(days=int(choice))
+        service.pause(ctx.session, user_id=ctx.user.id, until=until, now=ctx.now)
+        answer = "Alerts paused"
+    elif value == "resume":
+        service.resume(ctx.session, user_id=ctx.user.id, now=ctx.now)
+        answer = "Alerts resumed"
+    elif name == "quiet" and choice in ("on", "off"):
+        start, end = QUIET_NIGHT if choice == "on" else (None, None)
+        _apply(ctx, quiet_hours_start=start, quiet_hours_end=end)
+        answer = f"Quiet hours {choice}"
+    else:
+        return None, "unknown_callback"
+    text, markup = _settings_text(ctx), _alerts_markup(ctx)
+    if isinstance(message_id, int):
+        ctx.actions.append(Edit(ctx.chat_id, message_id, text, markup))
+    else:  # too old for Telegram to say which message it was
+        ctx.say(text, markup)
+    return answer, f"alerts_{name}"
 
 
 def _apply(ctx: _Ctx, **values: Any) -> bool:
@@ -380,10 +470,19 @@ def _apply(ctx: _Ctx, **values: Any) -> bool:
     return True
 
 
+def _alerts_scope(ctx: _Ctx) -> str:
+    assert ctx.user is not None
+    eff = schedule.effective(service.settings_row(ctx.session, ctx.user.id), ctx.settings)
+    return (
+        f"New jobs that match you {eff.min_score}% or better will arrive here. "
+        "Jobs found before now stay in the app."
+    )
+
+
 def _cmd_alerts(ctx: _Ctx, argument: str) -> None:
     choice = argument.lower()
     if choice not in ("on", "off"):
-        ctx.say("Usage: /alerts on  or  /alerts off")
+        _cmd_settings(ctx, "")
         return
     if _apply(ctx, enabled=choice == "on"):
         if choice == "on":
@@ -400,7 +499,7 @@ def _cmd_alerts(ctx: _Ctx, argument: str) -> None:
                 if active
                 else "\nYou have no active preference profile yet; create one in SCREED to get matches."
             )
-            ctx.say("🔔 Alerts are on." + note)
+            ctx.say(f"🔔 Alerts are on. {_alerts_scope(ctx)}" + note)
         else:
             ctx.say("🔕 Alerts are off. Queued alerts were cancelled.")
 
@@ -821,8 +920,8 @@ def _cmd_prep(ctx: _Ctx, _: str) -> None:
 
 
 def _cmd_documents(ctx: _Ctx, _: str) -> None:
-    """Counts and a Mini App link only. Document titles, text and files never
-    go through Telegram: editing and downloads stay in the signed-in app."""
+    """Counts and a Mini App link only, never titles or text. A PDF reaches the
+    chat only when the user asks for it on the document's own page."""
     from screed_api.documents import service as documents
 
     assert ctx.user is not None
@@ -838,7 +937,7 @@ def _cmd_documents(ctx: _Ctx, _: str) -> None:
     else:
         text = (
             f"You have {resumes} resume(s) and {letters} cover letter(s) in SCREED."
-            " Open the app to edit or download them; they are never sent in chat."
+            " Open the app to review or edit them, and to have a PDF sent here."
         )
     ctx.say(text, {"inline_keyboard": [[button]]} if button else None)
 
@@ -904,7 +1003,7 @@ MENU_COMMANDS = (
     ("saved", "Saved jobs"),
     ("searches", "Saved searches"),
     ("settings", "Account and alert settings"),
-    ("alerts", "Turn job alerts on or off"),
+    ("alerts", "Edit your job alerts"),
     ("history", "Recent alerts"),
     ("applications", "Your applications"),
     ("interviews", "Upcoming interviews"),
@@ -996,6 +1095,8 @@ def _on_callback(
         else:
             handler(ctx, "")
             result.outcome = f"menu_{value}"
+    elif action == "alerts":
+        answer, result.outcome = _on_alerts(ctx, value, message.get("message_id"))
     elif action == "weblogin":
         decision, _, raw_id = value.partition(":")
         changed = _UUID.match(raw_id) is not None and identity.resolve_login(

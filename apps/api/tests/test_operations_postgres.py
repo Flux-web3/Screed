@@ -19,7 +19,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select, text, update
+from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from test_db_roles_postgres import app_engine  # noqa: F401 - fixture
@@ -30,8 +30,17 @@ from screed_api import backup_drill
 from screed_api.config import Settings
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.registry import sync_registered_sources
-from screed_api.models import ScheduledTask, Source, WorkerHeartbeat
+from screed_api.models import (
+    JobMatch,
+    PreferenceProfile,
+    ScheduledTask,
+    Source,
+    User,
+    WorkerHeartbeat,
+)
+from screed_api.preferences import fingerprint, load_criteria
 from screed_api.worker import batch
+from screed_api.worker.scheduler import is_outdated
 
 pytestmark = pytest.mark.postgres
 
@@ -94,6 +103,94 @@ def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) 
     assert {r["task_key"] for r in rest.ran}.isdisjoint({r["task_key"] for r in result.ran})
 
 
+class NoTelegram:
+    """Stands in for the Bot API client; there is nobody to send to here."""
+
+    def close(self) -> None: ...
+
+
+def late_batch(factory, *, hours: int = 7, alerts: bool = True, **kwargs):  # noqa: ANN001, ANN003, ANN201
+    """One batch hours after the last, with everything overdue in the order
+    production had: alerts, then matching, then the import."""
+
+    class Ticking(MutableClock):
+        def __call__(self) -> datetime:
+            self.advance(seconds=1)
+            return self.value
+
+    clock = Ticking(T0)
+    overrides = {"telegram_bot_token": "1:test", "telegram_webhook_secret": "s" * 32}
+    worker = make_worker(factory, clock, "w-late", **(overrides if alerts else {}))
+    worker.context.telegram_factory = NoTelegram
+    worker.start()
+    order = ["notifications:deliver", "notifications:generate", "maintenance:matching"]
+    with factory() as session, session.begin():
+        for task in session.scalars(select(ScheduledTask)):
+            position = order.index(task.task_key) if task.task_key in order else len(order)
+            task.next_run_at = T0 + timedelta(minutes=position)
+    clock.advance(hours=hours)
+    return batch.run_batch(worker, max_seconds=600, require_restricted=False, **kwargs)
+
+
+def test_jobs_imported_in_a_late_run_are_matched_and_alerted_in_that_run(
+    pg_session_factory,  # noqa: ANN001
+) -> None:
+    with pg_session_factory() as session, session.begin():
+        user = User(status="active")
+        session.add(user)
+        session.flush()
+        criteria = {"job_functions": ["engineering"], "titles": ["Engineer"]}
+        session.add(
+            PreferenceProfile(
+                user_id=user.id,
+                name="Search",
+                criteria=criteria,
+                notifications={},
+                fingerprint=fingerprint(load_criteria(criteria)),
+            )
+        )
+    result = late_batch(pg_session_factory)
+    assert result.exit_code == batch.OK, result.summary()
+    keys = [r["task_key"] for r in result.ran]
+    assert keys[:3] == ["notifications:deliver", "notifications:generate", "maintenance:matching"]
+    assert any(k.startswith("ingest:") for k in keys[3:-3])
+    # The follow-up: each once more, now that there is something to work on.
+    assert keys[-3:] == ["maintenance:matching", "notifications:generate", "notifications:deliver"]
+    assert all(keys.count(k) == 2 for k in keys[:3])
+    with pg_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(JobMatch)) > 0
+
+
+def test_the_follow_up_starts_no_alert_task_while_alerts_are_off(pg_session_factory) -> None:
+    keys = [r["task_key"] for r in late_batch(pg_session_factory, alerts=False).ran]
+    assert keys[-1] == "maintenance:matching" and keys.count("maintenance:matching") == 2
+    assert not {"notifications:generate", "notifications:deliver"} & set(keys)
+
+
+def test_the_follow_up_runs_only_what_new_work_made_outdated(pg_session_factory) -> None:
+    make_worker(pg_session_factory, MutableClock(T0)).start()
+    key, inputs = batch.FOLLOW_UP[0]
+    before, after = T0 - timedelta(minutes=1), T0 + timedelta(minutes=1)
+
+    def outdated(ingested: tuple[str, datetime], matching: tuple[str | None, datetime | None]):  # noqa: ANN202
+        with pg_session_factory() as session, session.begin():
+            for name, (status, at) in (("ingest:fixture_board_a", ingested), (key, matching)):
+                session.execute(
+                    update(ScheduledTask)
+                    .where(ScheduledTask.task_key == name)
+                    .values(last_status=status, last_started_at=at, last_finished_at=at)
+                )
+        with pg_session_factory() as session:
+            return is_outdated(session, key, inputs)
+
+    assert outdated(("succeeded", after), ("succeeded", T0))
+    assert outdated(("succeeded", T0), (None, None))  # never matched yet
+    assert not outdated(("succeeded", before), ("succeeded", T0))
+    assert not outdated(("succeeded", after), ("failed", T0))  # keeps its backoff
+    assert not outdated(("skipped", after), ("succeeded", T0))
+    assert not outdated(("failed", after), ("succeeded", T0))
+
+
 def test_a_stop_signal_finishes_cleanly(pg_session_factory) -> None:
     worker = make_worker(pg_session_factory, MutableClock(T0), "w-signal")
     original = worker.run_due
@@ -136,11 +233,11 @@ def test_database_outages_are_retried_with_a_bound(pg_session_factory, outages, 
     worker._wait_out_outage = lambda n, _e: waits.append(n)  # type: ignore[method-assign]
     original, failures = worker.run_due, {"left": outages}
 
-    def flaky(max_tasks: int = 100):  # noqa: ANN202
+    def flaky(max_tasks: int = 100, **kwargs):  # noqa: ANN003, ANN202
         if failures["left"]:
             failures["left"] -= 1
             raise OperationalError("SELECT 1", {}, Exception("server closed the connection"))
-        return original(max_tasks=max_tasks)
+        return original(max_tasks=max_tasks, **kwargs)
 
     worker.run_due = flaky  # type: ignore[method-assign]
     result = batch.run_batch(worker, max_seconds=600, require_restricted=False)
