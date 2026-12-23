@@ -68,8 +68,19 @@ export function TelegramBridge() {
       return;
     }
     const back = () => {
-      if (window.history.length > 1) router.back();
-      else router.push(areaFor(pathname)?.href ?? "/dashboard");
+      const { href, pathname: here } = window.location;
+      const up = () => router.push(areaFor(here)?.href ?? "/dashboard");
+      // history.length also counts pages ahead of this one, so it cannot say
+      // whether anything is behind. Browsers without the Navigation API are asked
+      // to go back, and if the page has not moved a moment later it goes up.
+      const { navigation } = window as { navigation?: { canGoBack: boolean } };
+      if (navigation && !navigation.canGoBack) return up();
+      router.back();
+      if (!navigation) {
+        window.setTimeout(() => {
+          if (window.location.href === href) up();
+        }, 500);
+      }
     };
     button.show();
     button.onClick(back);

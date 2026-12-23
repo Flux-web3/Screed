@@ -1,13 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 import type { AlertSettingsOut } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
 import { When } from "./When";
 
 import { Status } from "./States";
+
+const never = () => () => {};
+const NO_ZONES: string[] = [];
+let known: string[] | undefined;
+/** Browsers and the server name different time zones, so only the browser's list is drawn. */
+function browserZones(): string[] {
+  try {
+    known ??= Intl.supportedValuesOf("timeZone");
+  } catch {
+    known = NO_ZONES;
+  }
+  return known;
+}
 
 export function AlertSettingsForm({
   settings,
@@ -19,13 +32,7 @@ export function AlertSettingsForm({
   const router = useRouter();
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
-  const zones = useMemo(() => {
-    try {
-      return Intl.supportedValuesOf("timeZone");
-    } catch {
-      return [] as string[];
-    }
-  }, []);
+  const zones = useSyncExternalStore(never, browserZones, () => NO_ZONES);
   const paused = settings.paused_until && new Date(settings.paused_until) > new Date();
 
   const run = async (work: () => Promise<unknown>, success: string) => {

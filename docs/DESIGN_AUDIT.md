@@ -124,7 +124,7 @@ Documented rather than worked around:
 
 ## 7. How it was checked
 
-- **Automated tests:** 108 unit tests, 98 browser tests against the mock API and 20
+- **Automated tests:** 108 unit tests, 106 browser tests against the mock API and 20
   integration tests against the real API and a new PostgreSQL database. The browser
   tests open every workspace page at desktop width and 320 px, in light and dark, and
   fail on any axe violation (WCAG 2.2 AA rules), sideways scrolling or a control cut
@@ -133,7 +133,20 @@ Documented rather than worked around:
   in light and dark, and at 320 and 390 px in a simulated Telegram: the hero, blue
   action, hexagon scores and navy next step; next step before records; results in the
   first screen; Apply in reach after scrolling; Telegram's own buttons.
-- **Not checked:** a real Telegram client, a real iPhone or Android device, browsers
-  other than Chromium, a person using a screen reader, or job seekers using the product.
+- **Three browser engines,** on a local production build: Chromium 158, Firefox 162 and
+  WebKitGTK 2.52 opened 24 pages at 320, 360, 390, 820, 1024 and 1360 px in light and
+  dark. Each was checked for sideways scrolling, controls off screen, text wider than
+  its control, and overlapping controls or text; then keyboard order, visible focus, the
+  command menu, filters and the theme switch. Below 447 px, the narrowest its window
+  goes, WebKit was measured in a frame of the exact width.
+- **Telegram's own published script** with a simulated phone behind it, as versions 6.0,
+  6.7, 6.9, 7.10, 8.0 and 9.1: main, back and settings buttons, theme change, safe areas,
+  start links, and what happens when a version lacks a button.
+- **Not checked:** a real Telegram client, a real iPhone or Android device, Safari itself
+  (WebKitGTK shares its engine but not Apple's own parts), a person using a screen
+  reader, or job seekers using the product.
+- **Vercel previews cannot be used for checking yet.** Every page answers 500 on every
+  branch, because the preview environment has no `SCREED_API_URL` or https
+  `NEXT_PUBLIC_SITE_URL`, and the server refuses to start without them.
 
 Results for an exact commit are on its pull request.

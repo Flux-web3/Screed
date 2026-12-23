@@ -84,7 +84,14 @@ export const cutOff = (page: Page) =>
       .filter((el) => {
         const box = el.getBoundingClientRect();
         const outside = box.right > document.documentElement.clientWidth + 1 || box.left < -1;
-        return el.checkVisibility() && box.width > 1 && outside && !scrolls(el.parentElement);
+        // Text wider than the control it labels.
+        const spills =
+          /^(A|BUTTON|SUMMARY)$/.test(el.tagName) &&
+          getComputedStyle(el).display !== "inline" &&
+          !el.querySelector(".visually-hidden") &&
+          el.scrollWidth > el.clientWidth + 1;
+        const cut = (outside && !scrolls(el.parentElement)) || spills;
+        return el.checkVisibility() && box.width > 1 && cut;
       })
       .map((el) => el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
   });

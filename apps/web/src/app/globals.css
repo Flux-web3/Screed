@@ -1246,7 +1246,8 @@ textarea::placeholder {
   color: var(--muted);
   opacity: 1;
 }
-input:focus-visible,
+/* Safari draws no shadow on a native checkbox or radio, so those keep the outline. */
+input:where(:not([type="checkbox"], [type="radio"])):focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none;
@@ -2840,6 +2841,10 @@ tbody tr:last-child > * {
   }
 }
 @media (max-width: 479px) {
+  /* Equal while they fit; a longer label takes the room it needs. */
+  .stage-strip__open {
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+  }
   .stage-strip__open :is(a, span[data-stage]) {
     padding-left: 11px;
     font-size: 0.6875rem;

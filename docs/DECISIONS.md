@@ -329,7 +329,7 @@ The web app and the Mini App were redesigned on one stylesheet of tokens and com
 - **`/dashboard` is now an overview; ranked jobs moved to `/matches`.** Bot buttons and links to `/dashboard` still work, and `start=matches` opens the new page.
 - **Setup is guided at `/onboarding`.** No setup state is stored: each step is done when the profile data behind it exists. After registering, people continue there; linking Telegram is its first step.
 - **"What to do next" is computed, not predicted:** from interview dates, overdue follow-ups, unreviewed resumes, stale matches and profile gaps, in that order (`lib/next-actions.ts`).
-- **Theme** follows the device unless chosen; the choice is one functional cookie, `screed_theme`.
+- **Theme** follows the device unless chosen; the choice is one optional cookie, `screed_theme`, set only when someone picks a theme and deleted by "Match device theme". It is described in the draft privacy notice.
 
 ### D-078 — The best of both designs
 A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compared it page by page with its replacement. The owner chose to keep the original landing hero; the brand-blue button, hexagon scores and navy "Next step" also stay from the first build. Everything else uses the second.

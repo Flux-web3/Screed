@@ -57,6 +57,75 @@ test("the theme choice applies at once and is kept on the next page", async ({ p
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
 });
 
+test("the theme choice cookie is set only on request, as the privacy notice says", async ({
+  page,
+}) => {
+  const theme = async () =>
+    (await page.context().cookies()).find((cookie) => cookie.name === "screed_theme");
+  await signIn(page);
+  await page.goto("/dashboard");
+  expect(await theme()).toBeUndefined();
+
+  await open(page, "Account");
+  await page.getByRole("button", { name: "Dark theme" }).click();
+  const year = 365 * 86_400;
+  const cookie = (await theme())!;
+  expect(cookie).toMatchObject({ value: "dark", path: "/", sameSite: "Lax" });
+  expect(cookie.expires - Date.now() / 1000).toBeGreaterThan(year - 3600);
+  expect(cookie.expires - Date.now() / 1000).toBeLessThanOrEqual(year + 5);
+
+  await page.getByRole("button", { name: "Match device theme" }).click();
+  expect(await theme()).toBeUndefined();
+
+  // Every cookie the browser holds is named in the notice.
+  await page.goto("/privacy");
+  const notice = page.getByRole("region", { name: "Cookies and browser storage" });
+  await expect(notice).toContainText("screed_theme");
+  for (const { name } of await page.context().cookies()) await expect(notice).toContainText(name);
+  await expectAccessible(page);
+});
+
+test("both theme switches on the More page show the same choice", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/more");
+  await page.locator(".sidebar__foot summary").click();
+  const dark = page.getByRole("button", { name: "Dark theme" });
+  await expect(dark).toHaveCount(2);
+  await dark.first().click();
+  for (const button of await dark.all())
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a focused checkbox has an outline, not only a shadow Safari does not draw", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/notifications");
+  const box = page.locator('input[type="checkbox"]').first();
+  for (let i = 0; i < 40 && !(await box.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(box).toBeFocused();
+  // Drawn on the box itself or, in option lists, on the label around it.
+  const outlined = await box.evaluate((el) =>
+    [el, el.closest("label")!].some((node) => getComputedStyle(node).outlineStyle === "solid"),
+  );
+  expect(outlined).toBe(true);
+});
+
+test("alert settings load cleanly when the browser knows other time zones", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // Firefox and Safari list different names from the server.
+  await page.addInitScript(() => {
+    Intl.supportedValuesOf = () => ["Africa/Lagos", "Asia/Kolkata"];
+  });
+  await signIn(page);
+  await page.goto("/notifications");
+  await expect(page.locator("#timezones option")).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
 test("active filters are listed and can be removed one at a time", async ({ page }) => {
   await page.goto("/jobs?q=engineer&work_mode=remote");
   const chips = page.getByRole("list", { name: "Active filters" });
