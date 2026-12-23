@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Pagination } from "@/components/Pagination";
 import { SavedJobsList } from "@/components/SavedJobsList";
 import { EmptyState } from "@/components/States";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
@@ -20,7 +21,10 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
     .catch(() => []);
   return (
     <>
-      <h1>Saved jobs</h1>
+      <PageHead
+        title="Saved jobs"
+        lede="Jobs you kept. Mark one as applied to move it into your pipeline."
+      />
       {page.items.length === 0 ? (
         <EmptyState title="No saved jobs yet">
           <p>

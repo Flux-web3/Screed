@@ -8,6 +8,7 @@ import { DocumentCreateButton } from "@/components/DocumentCreate";
 import type { ApplicationDetail, ApplicationDocument, CareerDocument } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
 import { KIND_LABELS } from "@/lib/documents";
+import { formatDate } from "@/lib/format";
 
 const KINDS = ["resume", "cover_letter"] as const;
 
@@ -47,20 +48,18 @@ export function ApplicationDocuments({
   }
 
   return (
-    <section className="card stack" aria-labelledby="docs-title" style={{ gap: 10 }}>
-      <h2 id="docs-title" style={{ fontSize: "1rem", margin: 0 }}>
-        Resume and cover letter
-      </h2>
-      <p className="small muted" style={{ margin: 0 }}>
+    <section className="panel" aria-labelledby="docs-title">
+      <h2 id="docs-title">Resume and cover letter</h2>
+      <p className="small muted">
         Built from your own profile and this listing. Nothing is sent anywhere.
       </p>
       {error && (
-        <p role="alert" className="notice notice--error small">
+        <p role="alert" className="notice notice--error">
           {error}
         </p>
       )}
       {status && (
-        <p role="status" className="notice notice--success small">
+        <p role="status" className="notice notice--success">
           {status}
         </p>
       )}
@@ -71,27 +70,21 @@ export function ApplicationDocuments({
         const label = KIND_LABELS[kind] ?? kind;
         const selectId = `submitted-${kind}`;
         return (
-          <div key={kind} className="stack" style={{ gap: 6 }}>
-            <h3 style={{ fontSize: "0.95rem", margin: 0 }}>{label}</h3>
+          <div key={kind} className="stack stack--tight doc-kind">
+            <h3>{label}</h3>
             {mine.length > 0 ? (
-              <ul
-                className="stack"
-                style={{ gap: 2 }}
-                aria-label={`${label}s for this application`}
-              >
+              <ul className="list-plain" aria-label={`${label}s for this application`}>
                 {mine.map((d) => (
                   <li key={d.id}>
                     <Link href={`/documents/${d.id}`}>{d.title}</Link>{" "}
-                    <span className="small muted">· version {d.latest_version}</span>
+                    <span className="small muted">version {d.latest_version}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="small muted" style={{ margin: 0 }}>
-                No {label.toLowerCase()} for this application yet.
-              </p>
+              <p className="small muted">No {label.toLowerCase()} for this application yet.</p>
             )}
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div className="row row--end">
               <DocumentCreateButton
                 body={{ kind, application_id: app.id }}
                 label={`Create tailored ${label.toLowerCase()}`}
@@ -102,10 +95,8 @@ export function ApplicationDocuments({
               )}
             </div>
             {[...mine, ...others].length > 0 && (
-              <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <label htmlFor={selectId} className="small">
-                  Submitted {label.toLowerCase()}
-                </label>
+              <div className="field">
+                <label htmlFor={selectId}>Submitted {label.toLowerCase()}</label>
                 <select
                   id={selectId}
                   disabled={busy}
@@ -142,14 +133,13 @@ export function ApplicationDocuments({
               </div>
             )}
             {chosen && (
-              <p className="small" style={{ margin: 0 }}>
+              <p className="small">
                 Recorded:{" "}
                 <Link href={`/documents/${chosen.document_id}/versions/${chosen.version_id}`}>
                   {chosen.document_title}, version {chosen.version_number}
                 </Link>{" "}
                 <span className="muted">
-                  (profile version {chosen.profile_version},{" "}
-                  {new Date(chosen.selected_at).toLocaleDateString()})
+                  (profile version {chosen.profile_version}, {formatDate(chosen.selected_at)})
                 </span>
               </p>
             )}
@@ -172,8 +162,8 @@ function ReuseForm({
   const [choice, setChoice] = useState("");
   const id = `reuse-${kind}`;
   return (
-    <span className="row" style={{ gap: 6, alignItems: "flex-end", flexWrap: "wrap" }}>
-      <label htmlFor={id} className="small stack" style={{ gap: 2 }}>
+    <span className="row row--end">
+      <label htmlFor={id} className="field">
         Start from an earlier one
         <select id={id} value={choice} onChange={(e) => setChoice(e.target.value)}>
           <option value="">Choose…</option>

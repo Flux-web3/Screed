@@ -1,6 +1,5 @@
-import Link from "next/link";
-
 import { StarAnswerEditor } from "@/components/StarAnswerEditor";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import { linkOptions } from "@/lib/prep-server";
@@ -20,15 +19,15 @@ export default async function NewAnswerPage({
   const detail = planId ? await me.prepPlan(planId).catch(() => null) : null;
   const q = detail?.questions.find((item) => item.id === question);
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <p className="small">
-        {detail ? (
-          <Link href={`/prep/${detail.id}`}>Back to {detail.title}</Link>
-        ) : (
-          <Link href="/prep/answers">Answer library</Link>
-        )}
-      </p>
-      <h1>New STAR answer</h1>
+    <div className="narrow">
+      <PageHead
+        title="New STAR answer"
+        crumbs={[
+          detail
+            ? { href: `/prep/${detail.id}`, label: detail.title }
+            : { href: "/prep/answers", label: "Answer library" },
+        ]}
+      />
       <StarAnswerEditor
         options={await linkOptions()}
         planId={detail ? detail.id : undefined}

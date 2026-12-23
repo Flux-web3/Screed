@@ -1,4 +1,5 @@
 import { SavedSearchesList } from "@/components/SavedSearchesList";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 
@@ -9,11 +10,10 @@ export default async function SavedSearchesPage() {
   const items = await me.savedSearches();
   return (
     <>
-      <h1>Saved searches</h1>
-      <p className="muted">
-        With alerts on, new jobs matching a saved search are sent to your linked Telegram account
-        and listed under Alerts. Up to 10 searches.
-      </p>
+      <PageHead
+        title="Saved searches"
+        lede="With alerts on, new jobs that match are sent to you on Telegram. You can keep up to 10."
+      />
       <SavedSearchesList initial={items} />
     </>
   );

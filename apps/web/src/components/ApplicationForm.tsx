@@ -62,7 +62,7 @@ export function ApplicationForm({ today }: { today: string }) {
 
   return (
     <form
-      className="card stack"
+      className="panel form"
       aria-label="New application"
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -115,23 +115,28 @@ export function ApplicationForm({ today }: { today: string }) {
             placeholder="e.g. LinkedIn, referral"
           />
         </div>
-        <div className="field">
-          <label htmlFor="f-contact">Contact name</label>
-          <input id="f-contact" name="contact_name" maxLength={200} />
-        </div>
-        <div className="field">
-          <label htmlFor="f-email">Contact email</label>
-          <input id="f-email" name="contact_email" type="email" maxLength={320} />
-        </div>
-        <div className="field">
-          <label htmlFor="f-recruiter">Recruiter</label>
-          <input id="f-recruiter" name="recruiter_name" maxLength={200} />
-        </div>
-        <div className="field">
-          <label htmlFor="f-follow">Next follow-up</label>
-          <input id="f-follow" name="next_follow_up_at" type="datetime-local" />
-        </div>
       </div>
+      <details>
+        <summary>Contacts and follow-up (optional)</summary>
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="f-contact">Contact name</label>
+            <input id="f-contact" name="contact_name" maxLength={200} />
+          </div>
+          <div className="field">
+            <label htmlFor="f-email">Contact email</label>
+            <input id="f-email" name="contact_email" type="email" maxLength={320} />
+          </div>
+          <div className="field">
+            <label htmlFor="f-recruiter">Recruiter</label>
+            <input id="f-recruiter" name="recruiter_name" maxLength={200} />
+          </div>
+          <div className="field">
+            <label htmlFor="f-follow">Next follow-up</label>
+            <input id="f-follow" name="next_follow_up_at" type="datetime-local" />
+          </div>
+        </div>
+      </details>
       <div className="field">
         <label htmlFor="f-notes">Private notes</label>
         <textarea id="f-notes" name="notes" rows={4} maxLength={20000} />
@@ -152,7 +157,7 @@ export function ApplicationForm({ today }: { today: string }) {
                 if (form) void submit(form, true);
               }}
             >
-              It is a different application — add it
+              It is a different application, add it
             </button>
           </span>
         </div>

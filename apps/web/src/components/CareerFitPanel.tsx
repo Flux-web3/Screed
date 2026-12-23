@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Meter, Tick } from "@/components/ui";
 import { STATUS_ICONS, STATUS_LABELS, type CareerFit } from "@/lib/profile";
 
 /** How the candidate's own profile lines up with one job (read-only, explained). */
@@ -7,34 +8,47 @@ export function CareerFitPanel({ fit }: { fit: CareerFit }) {
   const hasProfile =
     fit.counts.confirmed + fit.counts.unconfirmed > 0 || fit.related_experience.length > 0;
   return (
-    <section className="card stack" aria-labelledby="fit-title" style={{ gap: 8 }}>
-      <h2 id="fit-title" style={{ margin: 0 }}>
-        Your profile and this job
-      </h2>
-      <p className="small">{fit.explanation}</p>
+    <section className="panel" aria-labelledby="fit-title">
+      <h2 id="fit-title">Your profile and this job</h2>
       {fit.skills.length ? (
-        <ul className="list-plain small" aria-label="Listed skills">
+        <Meter
+          label="Listed skills you have confirmed"
+          value={fit.counts.confirmed}
+          max={fit.skills.length}
+          half={fit.counts.unconfirmed}
+          text={`${fit.counts.confirmed} of ${fit.skills.length}`}
+        />
+      ) : null}
+      <p className="small muted">{fit.explanation}</p>
+      {fit.skills.length ? (
+        <ul className="list-plain small stack stack--tight" aria-label="Listed skills">
           {fit.skills.map((s) => (
-            <li key={s.skill} title={STATUS_LABELS[s.status]}>
-              <span aria-hidden="true">{STATUS_ICONS[s.status]}</span> {s.skill}{" "}
-              <span className="muted">— {STATUS_LABELS[s.status]}</span>
-              {s.evidence.length ? (
-                <span className="muted"> ({s.evidence.map((e) => e.label).join(", ")})</span>
-              ) : null}
+            <li key={s.skill} className="with-tick">
+              <Tick status={s.status}>{STATUS_ICONS[s.status]}</Tick>
+              <span>
+                {s.skill}{" "}
+                <span className="muted">
+                  {STATUS_LABELS[s.status]}
+                  {s.evidence.length ? ` (${s.evidence.map((e) => e.label).join(", ")})` : ""}
+                </span>
+              </span>
             </li>
           ))}
         </ul>
       ) : null}
       {fit.requirements.length ? (
         <details>
-          <summary className="small">Requirements ({fit.requirements.length})</summary>
-          <ul className="list-plain small stack" style={{ gap: 4, marginTop: 6 }}>
+          <summary>Requirements ({fit.requirements.length})</summary>
+          <ul className="list-plain small stack stack--tight">
             {fit.requirements.map((r) => (
-              <li key={r.text}>
-                <span aria-hidden="true">{STATUS_ICONS[r.status]}</span> {r.text}
-                <div className="muted">
-                  {STATUS_LABELS[r.status]}
-                  {r.detail ? ` — ${r.detail}` : ""}
+              <li key={r.text} className="with-tick">
+                <Tick status={r.status}>{STATUS_ICONS[r.status]}</Tick>
+                <div>
+                  {r.text}
+                  <div className="muted">
+                    {STATUS_LABELS[r.status]}
+                    {r.detail ? `: ${r.detail}` : ""}
+                  </div>
                 </div>
               </li>
             ))}
@@ -42,7 +56,7 @@ export function CareerFitPanel({ fit }: { fit: CareerFit }) {
         </details>
       ) : null}
       {fit.alignment.length ? (
-        <ul className="list-plain small" aria-label="Preference alignment">
+        <ul className="list-plain small stack stack--tight" aria-label="Preference alignment">
           {fit.alignment.map((a) => (
             <li key={a.key}>
               <strong>{a.label}:</strong> {a.message}

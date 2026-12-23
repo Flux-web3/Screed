@@ -39,6 +39,7 @@ export function LoginForm({ next }: { next: string }) {
   };
   return (
     <form
+      className="form"
       onSubmit={onSubmit}
       noValidate={false}
       aria-describedby={error ? "login-error" : undefined}
@@ -64,7 +65,7 @@ export function LoginForm({ next }: { next: string }) {
       <button className="button" type="submit" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
-      <p style={{ marginTop: 16 }}>
+      <p className="small">
         <Link href="/auth/reset-password">Forgot your password?</Link>
       </p>
     </form>
@@ -96,14 +97,14 @@ export function RegisterForm({ minLength }: { minLength: number }) {
     return (
       <div className="stack">
         <Status message={done} />
-        <Link className="button" href="/login?next=%2Ftelegram">
+        <Link className="button" href="/login?next=%2Fonboarding">
           Continue to sign in
         </Link>
       </div>
     );
   }
   return (
-    <form onSubmit={onSubmit}>
+    <form className="form" onSubmit={onSubmit}>
       <Status message={error} tone="error" />
       <div className="field">
         <label htmlFor="display_name">Name (optional)</label>
@@ -159,6 +160,7 @@ export function ResetRequestForm() {
   const [done, setDone] = useState<string | null>(null);
   return (
     <form
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -199,6 +201,7 @@ export function ResetConfirmForm({ token, minLength }: { token: string; minLengt
   }
   return (
     <form
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;

@@ -323,6 +323,21 @@ Only the API receives Telegram webhooks, so only the API and the Telegram operat
 ### D-074 — No daily cap; alerts are consolidated
 Owner decision, replacing the cap in D-029. There is no limit on how many jobs a user may hear about. Everything due for a user goes out together, best match first, in one message, however many batches the worker works in. It continues in another message only when Telegram would not accept more: 4,096 visible characters (link addresses do not count), or 100 links and bold parts, which is 24 jobs with their usual links. Telegram does not publish that second limit; past it links stop working. No job, title or link is cut, numbering continues across the messages, and each message records its own outcome, so a part that failed is retried alone. A message that is too long is refused and recorded as failed, never as sent. A single "as soon as a match appears" alert keeps its full card and buttons. The column `user_notification_settings.max_per_day` is unused and kept so older code still runs; the API ignores the old field.
 
+### D-077 — One design system and one workspace
+The web app and the Mini App were redesigned on one stylesheet of tokens and components (`docs/DESIGN_SYSTEM.md`), with no UI library. No API contract, session or Telegram behaviour changed.
+- **Navigation:** `lib/account-nav.ts` drives the sidebar, tabs, tab bar and "More" page.
+- **`/dashboard` is now an overview; ranked jobs moved to `/matches`.** Bot buttons and links to `/dashboard` still work, and `start=matches` opens the new page.
+- **Setup is guided at `/onboarding`.** No setup state is stored: each step is done when the profile data behind it exists. After registering, people continue there; linking Telegram is its first step.
+- **"What to do next" is computed, not predicted:** from interview dates, overdue follow-ups, unreviewed resumes, stale matches and profile gaps, in that order (`lib/next-actions.ts`).
+- **Theme** follows the device unless chosen; the choice is one optional cookie, `screed_theme`, set only when someone picks a theme and deleted by "Match device theme". It is described in the draft privacy notice.
+
+### D-078 — The best of both designs
+A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compared it page by page with its replacement. The owner chose to keep the original landing hero; the brand-blue button, hexagon scores and navy "Next step" also stay from the first build. Everything else uses the second.
+- **No API change.** Limits found on the way are listed in `docs/DESIGN_AUDIT.md`, section 6.
+- **The career map is not a score.** Each of its six sides has a yes/no test on real records (`lib/career-map.ts`).
+- **Dates show in the reader's time zone** in the browser; the server still renders UTC.
+- **Focused Mini App screens use Telegram's main button** and hide the tab bar meanwhile.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

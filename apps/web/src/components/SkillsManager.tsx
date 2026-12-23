@@ -66,9 +66,9 @@ function SkillRow({
   }
 
   return (
-    <li className="card stack" style={{ gap: 6 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <label className="row" style={{ gap: 8 }}>
+    <li className="stack stack--tight">
+      <div className="row row--between">
+        <label className="check">
           <input
             type="checkbox"
             checked={selected}
@@ -77,11 +77,13 @@ function SkillRow({
           />
           <strong>{skill.name}</strong>
           {skill.verification === "unconfirmed" ? (
-            <span className="tag small badge--synthetic">From resume, not confirmed</span>
+            <span className="badge badge--warn">From resume, not confirmed</span>
           ) : (
-            <span className="tag small">Confirmed</span>
+            <span className="badge badge--strong">Confirmed</span>
           )}
-          {skill.source === "resume" ? <span className="small muted">from resume</span> : null}
+          {skill.source === "resume" && skill.verification !== "unconfirmed" ? (
+            <span className="small muted">from resume</span>
+          ) : null}
         </label>
         <div className="row">
           {skill.verification === "unconfirmed" ? (
@@ -118,17 +120,17 @@ function SkillRow({
           skill.aliases.length ? `also: ${skill.aliases.join(", ")}` : null,
         ]
           .filter(Boolean)
-          .join(" · ") || "No level or years added — these are only ever what you enter."}
+          .join(", ") || "No level or years added"}
       </div>
-      <div className="small">
-        Evidence:{" "}
+      <div className="tags small">
+        <span className="muted">Evidence:</span>
         {skill.evidence.length === 0 ? (
           <span className="muted">none in your profile yet</span>
         ) : (
           [...linked, ...detected].map((e) => (
             <span
               key={`${e.kind}-${e.id}`}
-              className="tag small"
+              className="tag"
               title={e.linked_by === "user" ? "Linked by you" : "Mentioned in this record"}
             >
               {e.label}
@@ -143,7 +145,11 @@ function SkillRow({
         </p>
       ) : null}
       {editing ? (
-        <form className="stack" onSubmit={(e) => void save(e)} aria-label={`Edit ${skill.name}`}>
+        <form
+          className="form record-form"
+          onSubmit={(e) => void save(e)}
+          aria-label={`Edit ${skill.name}`}
+        >
           <div className="grid-2">
             <div className="field">
               <label htmlFor={`s-${skill.id}-name`}>Name</label>
@@ -191,19 +197,21 @@ function SkillRow({
             </div>
           </div>
           {options.length ? (
-            <fieldset className="checks">
-              <legend className="small">Where you used it</legend>
-              {options.map((o) => (
-                <label key={`${o.kind}:${o.id}`} className="small" style={{ display: "block" }}>
-                  <input
-                    type="checkbox"
-                    name="evidence"
-                    value={`${o.kind}:${o.id}`}
-                    defaultChecked={linked.some((e) => e.id === o.id)}
-                  />{" "}
-                  {o.label}
-                </label>
-              ))}
+            <fieldset>
+              <legend>Where you used it</legend>
+              <div className="checks">
+                {options.map((o) => (
+                  <label key={`${o.kind}:${o.id}`}>
+                    <input
+                      type="checkbox"
+                      name="evidence"
+                      value={`${o.kind}:${o.id}`}
+                      defaultChecked={linked.some((e) => e.id === o.id)}
+                    />{" "}
+                    {o.label}
+                  </label>
+                ))}
+              </div>
             </fieldset>
           ) : null}
           <div className="row">
@@ -287,7 +295,7 @@ export function SkillsManager({
 
   return (
     <div className="stack">
-      <form className="row" onSubmit={(e) => void add(e)} aria-label="Add a skill">
+      <form className="search-bar" onSubmit={(e) => void add(e)} aria-label="Add a skill">
         <label className="visually-hidden" htmlFor="new-skill">
           Skill
         </label>
@@ -312,8 +320,8 @@ export function SkillsManager({
         </p>
       ) : null}
       {selected.length >= 2 ? (
-        <div className="notice row" style={{ justifyContent: "space-between" }}>
-          <span className="small">
+        <div className="notice row row--between">
+          <span className="grow">
             Merge {selected.length} skills into the first one you selected (
             {skills.find((s) => s.id === selected[0])?.name}).
           </span>
@@ -325,7 +333,7 @@ export function SkillsManager({
       {skills.length === 0 ? (
         <p className="muted">No skills yet. Add them here or import a resume.</p>
       ) : (
-        <ul className="list-plain stack" aria-label="Your skills">
+        <ul className="panel panel--flush rows" aria-label="Your skills">
           {skills.map((skill) => (
             <SkillRow
               key={skill.id}

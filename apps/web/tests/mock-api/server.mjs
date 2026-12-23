@@ -33,6 +33,7 @@ function user(email) {
     state.users.set(email, {
       preferences: [],
       saved: new Map(),
+      searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
       profile: F.profile(),
@@ -430,6 +431,32 @@ const server = createServer(async (req, res) => {
     )
   )
     return;
+  if (path === "/v1/me/saved-searches") {
+    if (method === "GET") return send(res, 200, u.searches);
+    if (method === "POST") {
+      if (u.searches.some((s) => s.name === body.name))
+        return error(res, 409, "You already have a saved search with this name");
+      const created = {
+        id: `00000000-0000-4000-8000-0000005ea${String(u.searches.length + 1).padStart(3, "0")}`,
+        name: body.name,
+        query: body.query,
+        alerts_enabled: body.alerts_enabled ?? true,
+        created_at: F.NOW,
+        updated_at: F.NOW,
+      };
+      u.searches.unshift(created);
+      return send(res, 201, created);
+    }
+  }
+  if ((m = path.match(/^\/v1\/me\/saved-searches\/([0-9a-f-]{36})$/))) {
+    const found = u.searches.find((s) => s.id === m[1]);
+    if (!found) return error(res, 404, "Saved search not found");
+    if (method === "PATCH") return send(res, 200, Object.assign(found, body));
+    if (method === "DELETE") {
+      u.searches = u.searches.filter((s) => s !== found);
+      return send(res, 204);
+    }
+  }
   if (method === "GET" && path === "/v1/me/saved-jobs") {
     const items = [...u.saved.values()];
     return send(res, 200, { items, next_cursor: null, limit: 100 });

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
 import { SaveSearchButton } from "@/components/SaveSearchButton";
-import { SearchFilters } from "@/components/SearchFilters";
-import { EmptyState, ErrorState } from "@/components/States";
+import { ActiveFilters, SearchFilters } from "@/components/SearchFilters";
+import { EmptyState, ErrorState, LoadingList } from "@/components/States";
+import { Meter, PageHead } from "@/components/ui";
 import { me, searchJobs, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobPage } from "@/lib/api/types";
@@ -27,16 +29,49 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 function FitLine({ counts }: { counts?: FitCounts[string] }) {
   if (!counts || counts.total === 0 || counts.confirmed + counts.unconfirmed === 0) return null;
+  const text = `Your profile shows ${counts.confirmed} of ${counts.total} listed skills${
+    counts.unconfirmed ? ` (+${counts.unconfirmed} unconfirmed)` : ""
+  }`;
   return (
-    <p className="small muted" style={{ margin: "4px 0 0" }}>
-      Your profile shows {counts.confirmed} of {counts.total} listed skills
-      {counts.unconfirmed ? ` (+${counts.unconfirmed} unconfirmed)` : ""}
-    </p>
+    <div className="fit-line">
+      <Meter
+        label="Listed skills in your profile"
+        value={counts.confirmed}
+        max={counts.total}
+        half={counts.unconfirmed}
+        text={text}
+        hideLabel
+      />
+      <p className="small muted">{text}</p>
+    </div>
   );
 }
 
 export default async function JobsPage({ searchParams }: Props) {
   const query = jobQuery(await searchParams);
+  return (
+    <>
+      <PageHead title="Find jobs" />
+      <div className="stack">
+        <SearchFilters key={`filters-${query}`} query={query} />
+        <ActiveFilters query={query} />
+        <section aria-labelledby="results-title" className="stack">
+          <h2 id="results-title" className="visually-hidden">
+            Results
+          </h2>
+          <Suspense key={query.toString()} fallback={<LoadingList label="Loading jobs" />}>
+            <Results query={query} />
+          </Suspense>
+        </section>
+        <p className="small muted">
+          Open jobs from approved sources. Every listing links to the original posting.
+        </p>
+      </div>
+    </>
+  );
+}
+
+async function Results({ query }: { query: URLSearchParams }) {
   let page: JobPage | null = null;
   let error: string | null = null;
   try {
@@ -57,56 +92,48 @@ export default async function JobsPage({ searchParams }: Props) {
       : {};
   return (
     <>
-      <h1>Find jobs</h1>
-      <div className="layout-sidebar">
-        <aside aria-label="Filters" className="card">
-          <SearchFilters query={query} />
-        </aside>
-        <section aria-labelledby="results-title">
-          <h2 id="results-title" className="visually-hidden">
-            Results
-          </h2>
-          {filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
-            <SaveSearchButton
-              query={savedSearchQuery(query)}
-              suggestedName={query.get("q") || "My search"}
-            />
-          ) : null}
-          {error ? <ErrorState message={error} /> : null}
-          {page && page.items.length === 0 ? (
-            <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>
-              <p>
-                {filtered
-                  ? "Try removing a filter or searching for a broader term."
-                  : "SCREED only shows listings from approved sources, and none are live yet. Check back soon."}
-              </p>
-              {filtered ? <Link href="/jobs">Clear all filters</Link> : null}
-            </EmptyState>
-          ) : null}
-          {page && page.items.length > 0 ? (
-            <>
-              <p className="muted" aria-live="polite">
-                Showing {page.items.length} job{page.items.length === 1 ? "" : "s"}
-                {query.has("cursor") ? " (later page)" : ""}.
-              </p>
-              <ul className="list-plain job-list">
-                {page.items.map((job) => (
-                  <li key={job.id}>
-                    <JobCard job={job} now={now}>
-                      <FitLine counts={fits[job.id]} />
-                    </JobCard>
-                  </li>
-                ))}
-              </ul>
-              <Pagination
-                isFirst={!query.has("cursor")}
-                firstHref={pageHref("/jobs", query, null)}
-                nextHref={page.next_cursor ? pageHref("/jobs", query, page.next_cursor) : null}
-              />
-            </>
-          ) : null}
-        </section>
-      </div>
+      {error ? <ErrorState message={error} /> : null}
+      {page && page.items.length === 0 ? (
+        <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>
+          <p>
+            {filtered
+              ? "Try removing a filter or searching for a broader term."
+              : "SCREED only shows listings from approved sources, and none are live yet. Check back soon."}
+          </p>
+          {filtered ? <Link href="/jobs">Clear all filters</Link> : null}
+        </EmptyState>
+      ) : null}
+      {page && page.items.length > 0 ? (
+        <>
+          <p className="muted small" aria-live="polite">
+            Showing {page.items.length} job{page.items.length === 1 ? "" : "s"}
+            {query.has("cursor") ? " (later page)" : ""}.
+          </p>
+          <ul className="list-plain job-list">
+            {page.items.map((job) => (
+              <li key={job.id}>
+                <JobCard job={job} now={now}>
+                  <FitLine counts={fits[job.id]} />
+                </JobCard>
+              </li>
+            ))}
+          </ul>
+          <Pagination
+            isFirst={!query.has("cursor")}
+            firstHref={pageHref("/jobs", query, null)}
+            nextHref={page.next_cursor ? pageHref("/jobs", query, page.next_cursor) : null}
+          />
+        </>
+      ) : null}
+      {page && filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
+        <div className="panel panel--box">
+          <h3>Get told about new jobs like these</h3>
+          <SaveSearchButton
+            query={savedSearchQuery(query)}
+            suggestedName={query.get("q") || "My search"}
+          />
+        </div>
+      ) : null}
     </>
   );
 }

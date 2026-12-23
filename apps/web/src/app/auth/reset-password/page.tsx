@@ -18,7 +18,7 @@ export default async function ResetPasswordPage({
   const emailUnavailable = !token && (await capabilities())?.email_delivery === "unavailable";
   const minLength = Number(process.env.SCREED_PASSWORD_MIN_LENGTH || 12);
   return (
-    <section className="card" style={{ maxWidth: 480, margin: "0 auto" }}>
+    <section className="panel auth auth--solo">
       <h1>{token ? "Choose a new password" : "Reset your password"}</h1>
       {token ? (
         <ResetConfirmForm token={token} minLength={minLength} />

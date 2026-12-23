@@ -5,7 +5,15 @@ import type { ReactNode } from "react";
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <section className="card empty-state" aria-live="polite">
+    <section className="empty-state" aria-live="polite">
+      <svg className="empty-state__mark" viewBox="0 0 100 112" fill="none" aria-hidden="true">
+        <path
+          d="M50 6 94 31v50L50 106 6 81V31z"
+          stroke="currentColor"
+          strokeWidth="7"
+          strokeDasharray="16 11"
+        />
+      </svg>
       <h2>{title}</h2>
       {children}
     </section>
@@ -28,15 +36,15 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-export function LoadingList({ label = "Loading", count = 3 }: { label?: string; count?: number }) {
+export function LoadingList({ label = "Loading", count = 4 }: { label?: string; count?: number }) {
   return (
     <div role="status" aria-live="polite">
       <span className="visually-hidden">{label}…</span>
-      <ul className="list-plain job-list" aria-hidden="true">
+      <div className="stack" aria-hidden="true">
         {Array.from({ length: count }, (_, index) => (
-          <li key={index} className="skeleton" />
+          <div key={index} className="skeleton" />
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

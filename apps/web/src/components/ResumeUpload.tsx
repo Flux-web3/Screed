@@ -61,7 +61,7 @@ export function ResumeUpload() {
   }
 
   return (
-    <form className="card stack" onSubmit={(e) => void submit(e)} aria-label="Import a resume">
+    <form className="panel form" onSubmit={(e) => void submit(e)} aria-label="Import a resume">
       <div className="field">
         <label htmlFor="resume-file">Resume file (PDF or DOCX, up to 2 MB)</label>
         <input

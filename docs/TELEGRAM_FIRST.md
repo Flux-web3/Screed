@@ -51,19 +51,16 @@ Website ──► "Continue with Telegram" ┘        (UserIdentity provider=tel
 
 **Mini App**
 - An app shell: website chrome hidden and Telegram theme tokens applied.
-- A bottom tab bar: For you, Search, Saved, Applied, More.
+- A bottom tab bar: Home, Discover, Applications, Prepare, More.
 - The `/more` hub lists every area.
+- Focused screens (setup, a job) put their main action on Telegram's main button.
 
 **Website**
 - Telegram-first home page and sign-in ("Continue with Telegram").
-- Grouped account navigation (Discover, Career, Settings).
+- One workspace: Dashboard, Discover, Applications, Interview prep, Documents, Profile, Settings.
 - The email form is still available as a secondary option.
 
-**Design system** (`app/globals.css`)
-- Brand cyan→blue→violet from the hexagon mark, on ink neutrals.
-- A display type scale, pill controls, and new job cards (monogram, fact chips, whole card clickable).
-- Empty states and a spinner. Reduced motion is respected.
-- Every page passes the WCAG 2.2 AA axe checks in the e2e suite.
+**Design system:** see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 ## 4. Journeys
 
