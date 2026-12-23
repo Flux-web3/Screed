@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, signIn } from "./helpers";
+import { expectAccessible, jobId, mock, signIn, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -46,7 +46,7 @@ test("track a job, change status, schedule an interview and see the history @mob
   await expect(page.getByRole("link", { name: "Application: Interview" })).toBeVisible();
 
   await page.goto("/applications");
-  await expect(page.getByRole("region", { name: "Upcoming interviews" })).toContainText("2030");
+  await expect(page.getByRole("region", { name: "Coming up" })).toContainText("2030");
   const board = page.getByRole("list", { name: "Applications by status" });
   await expect(board.getByRole("heading", { name: /Interview \(1\)/ })).toBeVisible();
   await expectAccessible(page);
@@ -81,6 +81,7 @@ test("manual applications: duplicate warning, list view, filters and quick statu
   const list = page.getByRole("list", { name: "Applications" });
   await expect(list.locator("> li")).toHaveCount(3);
   await page.getByLabel("Company or title").fill("globex");
+  await open(page, "Filters");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(list.locator("> li")).toHaveCount(1);
   await page.getByLabel("Status of Designer at Globex").selectOption("rejected");

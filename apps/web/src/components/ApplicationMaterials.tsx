@@ -37,10 +37,8 @@ export function ApplicationMaterials({
 
   const usable = resumes.filter((r) => r.status !== "failed");
   return (
-    <section className="card stack" aria-labelledby="materials-title" style={{ gap: 8 }}>
-      <h2 id="materials-title" style={{ fontSize: "1rem", margin: 0 }}>
-        Resume and profile used
-      </h2>
+    <section className="panel" aria-labelledby="materials-title">
+      <h2 id="materials-title">Resume and profile used</h2>
       <p className="small">
         {app.resume_name ? (
           <>
@@ -49,7 +47,7 @@ export function ApplicationMaterials({
         ) : (
           "No resume recorded."
         )}
-        {app.profile_version ? ` · Profile version ${app.profile_version}` : ""}
+        {app.profile_version ? `. Profile version ${app.profile_version}` : ""}
       </p>
       <div className="row">
         <label className="visually-hidden" htmlFor="materials-resume">

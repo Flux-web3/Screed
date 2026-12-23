@@ -5,13 +5,21 @@ import { useState } from "react";
 
 import { authAction } from "@/lib/client";
 
-export function LogoutButton() {
+import { Icon } from "./Icon";
+
+export function LogoutButton({
+  className = "linklike",
+  icon = false,
+}: {
+  className?: string;
+  icon?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
     <button
       type="button"
-      className="linklike"
+      className={className}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -20,6 +28,7 @@ export function LogoutButton() {
         router.refresh();
       }}
     >
+      {icon ? <Icon name="exit" /> : null}
       {busy ? "Signing out…" : "Sign out"}
     </button>
   );

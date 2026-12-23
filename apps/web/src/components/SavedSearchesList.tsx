@@ -5,7 +5,9 @@ import { useState } from "react";
 
 import { api, errorMessage } from "@/lib/client";
 import type { SavedSearchOut } from "@/lib/api/types";
-import { searchHref } from "@/lib/search";
+import { describeSearch, searchHref } from "@/lib/search";
+
+import { EmptyState } from "./States";
 
 export function SavedSearchesList({ initial }: { initial: SavedSearchOut[] }) {
   const [items, setItems] = useState(initial);
@@ -21,23 +23,28 @@ export function SavedSearchesList({ initial }: { initial: SavedSearchOut[] }) {
   }
   if (items.length === 0) {
     return (
-      <p>
-        No saved searches yet. Run a search on <Link href="/jobs">Find jobs</Link> and choose “Save
-        search” to get alerts for new matching jobs.
-      </p>
+      <EmptyState title="No saved searches yet">
+        <p>Run a search, then choose “Save search” to be told about new jobs that match it.</p>
+        <Link className="button" href="/jobs">
+          Search jobs
+        </Link>
+      </EmptyState>
     );
   }
   return (
     <>
-      <ul className="list-plain">
+      <ul className="panel panel--flush rows">
         {items.map((item) => (
-          <li key={item.id} className="card">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <Link href={searchHref(item.query)}>
-                <strong>{item.name}</strong>
-              </Link>
+          <li key={item.id}>
+            <div className="item">
+              <div className="item__main">
+                <Link className="item__title" href={searchHref(item.query)}>
+                  {item.name}
+                </Link>
+                <span className="small muted">{describeSearch(item.query)}</span>
+              </div>
               <span className="row">
-                <label className="row small">
+                <label className="check">
                   <input
                     type="checkbox"
                     checked={item.alerts_enabled}

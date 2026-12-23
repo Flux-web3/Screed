@@ -7,8 +7,11 @@ The SCREED website and Telegram Mini App: one Next.js + React + TypeScript appli
 ## What it does
 
 - Public: landing page, job search with every filter, sort and cursor pagination the API offers, job details with the original apply link and company pages, registration, sign-in, sign-out, password reset and email verification.
-- Signed in: recommendations with explanations (filter by profile, category and score), preference profiles (create, edit, activate/deactivate, default, recalculate, delete, limit 5), saved jobs including closed ones (filter by text and status), job alert settings with pause/resume and history, Telegram linking status and journey, profile, data export and account deletion.
-- Mini App (`/miniapp`): reads Telegram's signed `initData`, has the server verify it, signs in the linked account and opens the page named by the start parameter. It handles Telegram's theme (keeping WCAG contrast), safe areas, viewport, `ready`/`expand` and the Back button. In a normal browser it explains how to open it from Telegram and links to the website.
+- Signed in: a dashboard with the next useful step, guided setup, and a career map, an application pipeline (board or list), documents and interview preparation.
+- Discovery and settings: recommendations with explanations (filter by profile, category and score), preference profiles (create, edit, activate/deactivate, default, recalculate, delete, limit 5), saved jobs including closed ones (filter by text and status), job alert settings with pause/resume and history, Telegram linking status and journey, profile, data export and account deletion.
+- Mini App (`/miniapp`): reads Telegram's signed `initData`, has the server verify it, signs in the linked account and opens the page named by the start parameter. It handles Telegram's theme (keeping WCAG contrast), safe areas, viewport, `ready`/`expand` and the Back, Settings and main buttons. In a normal browser it explains how to open it from Telegram and links to the website.
+
+The design system, themes, navigation and accessibility rules are in [docs/DESIGN_SYSTEM.md](../../docs/DESIGN_SYSTEM.md).
 
 Every value shown comes from the API. Nothing is invented: unknown salaries, locations or dates are omitted. Synthetic fixture jobs, which the API returns only where fixture sources are allowed, always carry a visible "Synthetic test data — not a real job" label and never get JobPosting JSON-LD.
 
@@ -60,7 +63,7 @@ npm run build         # production build
 npm run e2e           # Playwright, desktop + mobile, against the mock API (build first)
 ```
 
-The end-to-end tests start `tests/mock-api/server.mjs` and `next start`. Nothing contacts a real API, database or Telegram. Axe checks run WCAG 2.2 A/AA rules on the core pages.
+The end-to-end tests start `tests/mock-api/server.mjs` and `next start`. Nothing contacts a real API, database or Telegram. Axe checks run WCAG 2.2 A/AA rules on every workspace page, in light and dark, at desktop width and at 320px.
 
 ### Real integration tests (Batch 7)
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, jobId, mock } from "./helpers";
+import { expectAccessible, jobId, mock, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -49,6 +49,7 @@ test("search lists jobs, filters by keyword and paginates with the API cursor", 
 
 test("work arrangement filter is sent to the API", async ({ page }) => {
   await page.goto("/jobs?work_mode=remote");
+  await open(page, "Arrangement (1)");
   await expect(page.getByRole("checkbox", { name: "Remote" })).toBeChecked();
   const cards = page.locator(".job-list > li");
   await expect(cards.first()).toContainText("Remote");
@@ -140,6 +141,7 @@ test("private pages are not indexable and redirect to sign-in", async ({ page, r
 });
 
 test("mobile navigation opens and closes @mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const toggle = page.getByRole("button", { name: /Menu/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

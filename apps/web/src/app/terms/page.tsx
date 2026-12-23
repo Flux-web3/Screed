@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <article className="card stack" style={{ maxWidth: 760, margin: "0 auto" }}>
+    <article className="prose legal">
       <h1>Terms of use</h1>
       <LegalDraftNotice />
 

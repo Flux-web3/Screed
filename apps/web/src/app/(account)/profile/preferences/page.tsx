@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AvailabilityForm } from "@/components/AvailabilityForm";
+import { PageHead, Panel } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { EMPLOYMENT_TYPE_LABELS, SENIORITY_LABELS, WORK_MODE_LABELS } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -41,18 +42,20 @@ export default async function CareerPreferencesPage() {
   const label = (map: Record<string, string>, values?: string[]) =>
     (values ?? []).map((v) => map[v] ?? v);
   return (
-    <div className="stack">
-      <section className="card stack" aria-labelledby="targets-title">
-        <h2 id="targets-title" style={{ fontSize: "1.1rem", margin: 0 }}>
-          What you are looking for
-        </h2>
+    <div className="stack narrow">
+      <PageHead title="Career preferences" lede="The roles you want, and when you could start." />
+      <Panel
+        title="What you are looking for"
+        id="targets-title"
+        action={main ? <Link href="/preferences">Edit preferences</Link> : undefined}
+      >
         <p className="small muted">
-          These come from your main preference profile, which also drives your recommendations and
-          alerts — there is one set of preferences, edited in one place.
+          These come from your main preference profile, which also drives your matches and alerts,
+          so there is one set of preferences to keep up to date.
         </p>
         {main ? (
           <>
-            <dl className="facts small">
+            <dl className="deflist deflist--wide small">
               <Line
                 label="Target titles"
                 values={[...(c.titles ?? []), ...(c.alternative_titles ?? [])]}
@@ -80,18 +83,13 @@ export default async function CareerPreferencesPage() {
                 }
               />
             </dl>
-            <p>
-              <Link className="button button--secondary" href="/preferences">
-                Edit preferences
-              </Link>
-            </p>
           </>
         ) : (
           <p>
             You have no preferences yet. <Link href="/preferences">Set your target roles</Link>.
           </p>
         )}
-      </section>
+      </Panel>
       <AvailabilityForm profile={profile} />
     </div>
   );

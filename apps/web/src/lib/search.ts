@@ -3,6 +3,14 @@
  * checked against openapi.json by a unit test, so they cannot drift.
  * The browser URL is the single source of truth (works without JavaScript).
  */
+import {
+  EMPLOYMENT_TYPE_LABELS,
+  JOB_FUNCTION_LABELS,
+  SENIORITY_LABELS,
+  WORK_MODE_LABELS,
+  label,
+} from "./format";
+
 export const WORK_MODES = ["remote", "hybrid", "on_site"] as const;
 export const SENIORITIES = [
   "intern",
@@ -150,4 +158,54 @@ export function searchHref(saved: Record<string, unknown>): string {
   }
   const text = params.toString();
   return text ? `/jobs?${text}` : "/jobs";
+}
+
+/** A saved search in words, for people scanning a list of them. */
+export function describeSearch(saved: Record<string, unknown>): string {
+  const words = Object.entries(saved).flatMap(([key, value]) => {
+    if (value === null || value === undefined || key === "skills_match" || key === "currency")
+      return [];
+    if (key === "salary_min")
+      return [`from ${String(saved.currency ?? "")} ${String(value)}`.trim()];
+    if (key === "q") return [`“${String(value)}”`];
+    return (Array.isArray(value) ? value : [value]).map((v) => String(v).replace(/_/g, " "));
+  });
+  return words.join(", ") || "All open jobs";
+}
+
+const FILTER_LABELS: Record<string, Record<string, string>> = {
+  work_mode: WORK_MODE_LABELS,
+  employment_type: EMPLOYMENT_TYPE_LABELS,
+  seniority: SENIORITY_LABELS,
+  job_function: JOB_FUNCTION_LABELS,
+};
+
+export type ActiveFilter = { key: string; value: string; text: string; without: string };
+
+/** Every filter in a query, in words, with the URL that removes just that one. */
+export function activeFilters(query: URLSearchParams): ActiveFilter[] {
+  const out: ActiveFilter[] = [];
+  for (const [key, value] of query) {
+    if (["limit", "cursor", "sort", "currency", "company_id"].includes(key)) continue;
+    const rest = new URLSearchParams();
+    for (const [k, v] of query) {
+      if (k === key && v === value) continue;
+      if (key === "salary_min" && k === "currency") continue;
+      rest.append(k, v);
+    }
+    const labels = FILTER_LABELS[key];
+    const text = labels
+      ? (label(labels, value) ?? value)
+      : key === "q"
+        ? `“${value}”`
+        : key === "salary_min"
+          ? `From ${query.get("currency") ?? ""} ${value}`
+          : key === "posted_within_days"
+            ? value === "1"
+              ? "Last 24 hours"
+              : `Last ${value} days`
+            : value;
+    out.push({ key, value, text, without: pageHref("/jobs", rest, null) });
+  }
+  return out;
 }

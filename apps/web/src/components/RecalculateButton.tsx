@@ -19,7 +19,7 @@ export function RecalculateButton({
     <span className="row">
       <button
         type="button"
-        className="button button--small"
+        className="button button--secondary button--small"
         disabled={busy}
         onClick={async () => {
           setBusy(true);

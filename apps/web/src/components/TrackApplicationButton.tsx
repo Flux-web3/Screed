@@ -28,7 +28,10 @@ export function TrackApplicationButton({
         className="button button--small button--secondary"
         href={`/applications/${existing.application_id}`}
       >
-        Application: {statusLabel(existing.status)}
+        <span>
+          <span className="job-bar__long">Application: </span>
+          {statusLabel(existing.status)}
+        </span>
       </Link>
     );
   }
@@ -56,10 +59,16 @@ export function TrackApplicationButton({
           }
         }}
       >
-        {fromSaved ? "Mark as applied" : "Track application"}
+        {fromSaved ? (
+          "Mark as applied"
+        ) : (
+          <span>
+            Track<span className="job-bar__long"> application</span>
+          </span>
+        )}
       </button>
       <span aria-live="polite" className="small">
-        {error ? <span style={{ color: "var(--color-danger)" }}>{error}</span> : null}
+        {error ? <span className="error-text">{error}</span> : null}
       </span>
     </span>
   );

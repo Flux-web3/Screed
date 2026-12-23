@@ -3,8 +3,10 @@ import Link from "next/link";
 import { AlertSettingsForm } from "@/components/AlertSettingsForm";
 import { Pagination } from "@/components/Pagination";
 import { SourceCredit } from "@/components/SourceCredit";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
-import { formatDateTime, humanize } from "@/lib/format";
+import { When } from "@/components/When";
+import { humanize } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
@@ -32,34 +34,32 @@ export default async function NotificationsPage({
   ]);
   return (
     <>
-      <h1>Job alerts</h1>
+      <PageHead
+        title="Job alerts"
+        lede="SCREED messages you on Telegram when an open job clears your minimum score. Every alert is listed below."
+      />
       <AlertSettingsForm settings={settings} telegramLinked={telegram.linked} />
-      <section aria-labelledby="history-title" style={{ marginTop: 32 }}>
+      <section className="stack section-gap" aria-labelledby="history-title">
         <h2 id="history-title">Alert history</h2>
         {history.items.length === 0 ? (
-          <p className="card">No alerts yet.</p>
+          <p className="muted">No alerts yet. They appear here once SCREED sends the first one.</p>
         ) : (
           <>
-            <div style={{ overflowX: "auto" }}>
-              <table className="card" style={{ width: "100%", borderCollapse: "collapse" }}>
+            <div
+              className="panel panel--flush table-wrap"
+              role="region"
+              aria-labelledby="history-title"
+              tabIndex={0}
+            >
+              <table className="table--stack">
                 <caption className="visually-hidden">Your alerts, newest first</caption>
                 <thead>
                   <tr>
-                    <th scope="col" style={{ textAlign: "left" }}>
-                      Job
-                    </th>
-                    <th scope="col" style={{ textAlign: "left" }}>
-                      Type
-                    </th>
-                    <th scope="col" style={{ textAlign: "left" }}>
-                      Score
-                    </th>
-                    <th scope="col" style={{ textAlign: "left" }}>
-                      Status
-                    </th>
-                    <th scope="col" style={{ textAlign: "left" }}>
-                      When
-                    </th>
+                    <th scope="col">Job</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Score</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">When</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -80,9 +80,13 @@ export default async function NotificationsPage({
                           <div className="small muted">Changed: {item.changes.join(", ")}</div>
                         ) : null}
                       </td>
-                      <td>{item.score}</td>
+                      <td className="num" data-label="Score">
+                        {item.score}
+                      </td>
                       <td>{humanize(item.status)}</td>
-                      <td>{formatDateTime(item.sent_at ?? item.scheduled_at)}</td>
+                      <td>
+                        <When iso={item.sent_at ?? item.scheduled_at} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

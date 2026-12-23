@@ -46,19 +46,18 @@ export function SaveSearchButton({
         Name for this search
       </label>
       <input
+        className="grow"
         id="saved-search-name"
         value={name}
         maxLength={80}
         required
         onChange={(event) => setName(event.target.value)}
       />
-      <button type="submit" className="button button--small" disabled={busy}>
+      <button type="submit" className="button button--secondary" disabled={busy}>
         Save search
       </button>
       <span role="status" className="small">
-        {message ? (
-          <span style={error ? { color: "var(--color-danger)" } : undefined}>{message}</span>
-        ) : null}
+        {message ? <span className={error ? "error-text" : undefined}>{message}</span> : null}
         {needsSignIn ? (
           <>
             {" "}

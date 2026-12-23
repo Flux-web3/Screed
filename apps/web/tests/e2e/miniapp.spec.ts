@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { alert, expectAccessible, mock } from "./helpers";
+import { alert, expectAccessible, jobId, mock, signIn } from "./helpers";
 
 /**
  * The real telegram-web-app.js is blocked; a stub WebApp object provides
@@ -130,4 +130,108 @@ test("Mini App shell: tab bar and the More hub @mobile", async ({ page }) => {
   await page.getByRole("link", { name: /Interview prep/ }).click();
   await page.waitForURL("**/prep");
   await expectAccessible(page);
+});
+
+/** Telegram's script arrives after the page, as it does for real, and records every call. */
+async function lateTelegram(page: Pick<Page, "route" | "addInitScript">) {
+  await page.route("https://telegram.org/**", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = (window.__tg = []);
+        const button = (name) => {
+          const handlers = new Set();
+          return {
+            show: () => calls.push(name + ":show"),
+            hide: () => calls.push(name + ":hide"),
+            onClick: (h) => handlers.add(h),
+            offClick: (h) => handlers.delete(h),
+            press: () => handlers.forEach((h) => h()),
+            setParams: (p) => { window.__main = { ...window.__main, ...p }; },
+          };
+        };
+        window.Telegram = { WebApp: {
+          initData: "signed", colorScheme: "light",
+          themeParams: { bg_color: "#ffffff", secondary_bg_color: "#efeff4", section_bg_color: "#ffffff" },
+          ready() {}, expand() {}, onEvent() {},
+          openLink: (url) => calls.push("open:" + url),
+          BackButton: button("back"), SettingsButton: button("settings"), MainButton: button("main"),
+        } };`,
+    }),
+  );
+  await page.addInitScript(() => sessionStorage.setItem("screed:miniapp", "1"));
+}
+
+type Stub = {
+  __tg: string[];
+  __main?: { text?: string; is_visible?: boolean };
+  Telegram: { WebApp: Record<"MainButton" | "BackButton" | "SettingsButton", { press(): void }> };
+};
+
+for (const [name, older] of [
+  ["", false],
+  [", on a phone without the Navigation API", true],
+] as const) {
+  test(`Mini App: Back still works on the page the bot opened${name} @mobile`, async ({
+    page,
+    context,
+  }) => {
+    if (older) {
+      await context.addInitScript(() =>
+        Object.defineProperty(window, "navigation", { value: undefined }),
+      );
+    }
+    await signIn(page);
+    await lateTelegram(context);
+    // A bot message opens the job in a new window, with nothing behind it.
+    const opened = context.waitForEvent("page");
+    await page.evaluate((url) => void window.open(url, "_blank", "noopener"), `/jobs/${jobId(1)}`);
+    const app = await opened;
+    await expect(app.locator("html")).toHaveAttribute("data-miniapp", "true");
+    expect(await app.evaluate(() => window.history.length)).toBe(1);
+    const back = () =>
+      app.evaluate(() => (window as unknown as Stub).Telegram.WebApp.BackButton.press());
+
+    await app.getByRole("link", { name: "Example Payments Ltd" }).first().click();
+    await app.waitForURL("**/companies/**");
+    await expect(app.getByRole("heading", { level: 1 })).toHaveText("Example Payments Ltd");
+    await back();
+    await app.waitForURL(`**/jobs/${jobId(1)}`);
+    await expect(app.locator("#job-apply")).toBeAttached();
+    await back();
+    await app.waitForURL("**/matches");
+  });
+}
+
+test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page }) => {
+  await signIn(page);
+  await lateTelegram(page);
+  await page.goto(`/jobs/${jobId(1)}`);
+  const calls = () => page.evaluate(() => (window as unknown as Stub).__tg);
+  const main = () => page.evaluate(() => (window as unknown as Stub).__main);
+
+  // The main action moves to Telegram's button; the page keeps the rest.
+  await expect.poll(main).toEqual({
+    text: "Apply on the original posting",
+    is_active: true,
+    is_visible: true,
+  });
+  await expect(page.locator("#job-apply")).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "SCREED" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  const href = await page.locator("#job-apply").getAttribute("href");
+  await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.MainButton.press());
+  expect(await calls()).toContain(`open:${href}`);
+
+  // Back works on the first page too, although Telegram's script came late.
+  expect(await calls()).toContain("back:show");
+  await expect(page.locator("html")).toHaveAttribute("data-tg-grouped", "true");
+  await expectAccessible(page);
+
+  await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.SettingsButton.press());
+  await page.waitForURL("**/account");
+  await expect.poll(async () => (await main())?.is_visible).toBe(false);
+  await expect(page.getByRole("navigation", { name: "SCREED" })).toBeVisible();
+  await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.BackButton.press());
+  await page.waitForURL(`**/jobs/${jobId(1)}`);
 });

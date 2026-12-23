@@ -1,74 +1,89 @@
 import Link from "next/link";
 
 import { DocumentCreateButton } from "@/components/DocumentCreate";
+import { Icon } from "@/components/Icon";
+import { EmptyState } from "@/components/States";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
+import type { CareerDocument } from "@/lib/api/types";
 import { KIND_LABELS } from "@/lib/documents";
+import { formatDate } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Documents" };
 
+function DocumentRow({ doc }: { doc: CareerDocument }) {
+  return (
+    <li className="item">
+      <Icon name="documents" />
+      <div className="item__main">
+        <Link className="item__title" href={`/documents/${doc.id}`}>
+          {doc.title}
+        </Link>
+        <p className="small muted">
+          {doc.job_title
+            ? `For ${doc.job_title}${doc.company_name ? ` at ${doc.company_name}` : ""}`
+            : "General version"}
+          . Version {doc.latest_version}, updated {formatDate(doc.updated_at)}
+        </p>
+      </div>
+      <span className="badge">{KIND_LABELS[doc.kind] ?? doc.kind}</span>
+    </li>
+  );
+}
+
 export default async function DocumentsPage() {
   await requireLinkedAccount("/documents");
   const documents = await me.documents();
+  const active = documents.filter((d) => d.status !== "archived");
+  const archived = documents.filter((d) => d.status === "archived");
   return (
-    <div className="stack" style={{ gap: 20 }}>
-      <div>
-        <h1>Documents</h1>
-        <p className="small muted">
-          Tailored resumes and cover letters, built from your own profile. Private to you: never
-          shared, never sent to Telegram, and every version is kept.
-        </p>
-      </div>
-
-      <section className="card stack" aria-labelledby="h-new" style={{ gap: 8 }}>
-        <h2 id="h-new" style={{ fontSize: "1.1rem", margin: 0 }}>
-          Start a document
-        </h2>
-        <p className="small muted" style={{ margin: 0 }}>
-          For a specific job, open one of your <Link href="/applications">applications</Link> and
-          create it there. Or start a general version:
-        </p>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <DocumentCreateButton body={{ kind: "resume" }} label="New general resume" />
-          <DocumentCreateButton
-            body={{ kind: "cover_letter" }}
-            label="New general cover letter"
-            className="button button--secondary"
-          />
-        </div>
-      </section>
-
-      <section className="stack" aria-labelledby="h-list" style={{ gap: 8 }}>
-        <h2 id="h-list" style={{ fontSize: "1.1rem", margin: 0 }}>
-          Your documents
-        </h2>
-        {documents.length === 0 ? (
-          <p className="small muted">
-            No documents yet. Documents only use what your <Link href="/profile">profile</Link>{" "}
-            records, so complete it first, then open an application to create a tailored resume or
-            cover letter.
+    <>
+      <PageHead
+        title="Documents"
+        lede="Tailored resumes and cover letters, built from your own profile. Private to you: never shared, never sent to Telegram, and every version is kept."
+        actions={
+          <>
+            <DocumentCreateButton
+              body={{ kind: "cover_letter" }}
+              label="New general cover letter"
+              className="button button--secondary"
+            />
+            <DocumentCreateButton body={{ kind: "resume" }} label="New general resume" />
+          </>
+        }
+      />
+      {documents.length === 0 ? (
+        <EmptyState title="No documents yet">
+          <p>
+            Documents only use what your <Link href="/profile">profile</Link> records, so complete
+            it first. Then open one of your <Link href="/applications">applications</Link> to create
+            a resume or cover letter tailored to that job.
           </p>
-        ) : (
-          <ul
-            className="stack"
-            style={{ gap: 8, listStyle: "none", padding: 0 }}
-            aria-label="Documents"
-          >
-            {documents.map((d) => (
-              <li key={d.id} className="card">
-                <Link href={`/documents/${d.id}`}>
-                  <strong>{d.title}</strong>
-                </Link>
-                <div className="small muted">
-                  {KIND_LABELS[d.kind]} · version {d.latest_version} · updated{" "}
-                  {new Date(d.updated_at).toLocaleDateString()}
-                  {d.job_title ? ` · for ${d.job_title}` : " · general"}
-                </div>
-              </li>
+        </EmptyState>
+      ) : (
+        <div className="stack">
+          <p className="small muted">
+            To tailor one to a specific job, open the <Link href="/applications">application</Link>{" "}
+            and create it there.
+          </p>
+          <ul className="panel panel--flush rows" aria-label="Documents">
+            {active.map((d) => (
+              <DocumentRow key={d.id} doc={d} />
             ))}
           </ul>
-        )}
-      </section>
-    </div>
+          {archived.length ? (
+            <details>
+              <summary>Archived ({archived.length})</summary>
+              <ul className="panel panel--flush rows" aria-label="Archived documents">
+                {archived.map((d) => (
+                  <DocumentRow key={d.id} doc={d} />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      )}
+    </>
   );
 }

@@ -42,7 +42,7 @@ export function ResumeActions({ resume }: { resume: ResumeDetail }) {
   }
 
   return (
-    <section className="card stack" aria-label="Manage this import">
+    <section className="panel" aria-label="Manage this import">
       <div className="row">
         <button
           className="button button--small button--secondary"

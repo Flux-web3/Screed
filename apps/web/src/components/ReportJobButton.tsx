@@ -20,7 +20,7 @@ export function ReportJobButton({ jobId }: { jobId: string }) {
     return (
       <button
         type="button"
-        className="button button--small button--secondary"
+        className="button button--small button--ghost"
         onClick={() => setOpen(true)}
       >
         Report a problem

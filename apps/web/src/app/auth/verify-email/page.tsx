@@ -15,7 +15,7 @@ export default async function VerifyEmailPage({
 }) {
   const { token } = await searchParams;
   return (
-    <section className="card" style={{ maxWidth: 480, margin: "0 auto" }}>
+    <section className="panel auth auth--solo">
       <h1>Verify your email</h1>
       {token ? (
         <VerifyEmail token={token} />

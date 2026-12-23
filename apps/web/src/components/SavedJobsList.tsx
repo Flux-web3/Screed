@@ -34,9 +34,9 @@ export function SavedJobsList({
     });
   }, [items, text, status]);
   return (
-    <>
-      <div className="card row" role="search" aria-label="Filter saved jobs">
-        <div className="field" style={{ flex: 2, marginBottom: 0 }}>
+    <div className="stack">
+      <div className="toolbar" role="search" aria-label="Filter saved jobs">
+        <div className="field">
           <label htmlFor="saved-filter">Filter</label>
           <input
             id="saved-filter"
@@ -46,7 +46,7 @@ export function SavedJobsList({
             placeholder="Title, company, skill"
           />
         </div>
-        <div className="field" style={{ flex: 1, marginBottom: 0 }}>
+        <div className="field">
           <label htmlFor="saved-status">Status</label>
           <select
             id="saved-status"
@@ -59,28 +59,33 @@ export function SavedJobsList({
           </select>
         </div>
       </div>
-      <p className="muted" role="status" aria-live="polite" style={{ marginTop: 16 }}>
+      <p className="muted" role="status" aria-live="polite">
         {visible.length} of {items.length} saved job{items.length === 1 ? "" : "s"} shown.
       </p>
-      <ul className="list-plain job-list">
-        {visible.map((item) => (
-          <li key={item.job.id}>
-            <JobCardClient job={item.job} now={now}>
-              <p className="small muted" style={{ marginTop: 8 }}>
-                Saved {formatDate(item.saved_at)}
-              </p>
-              <span className="row">
-                <SaveJobButton jobId={item.job.id} initiallySaved />
-                <TrackApplicationButton
-                  jobId={item.job.id}
-                  fromSaved
-                  existing={applications[item.job.id] ?? null}
-                />
-              </span>
-            </JobCardClient>
-          </li>
-        ))}
-      </ul>
-    </>
+      {visible.length ? (
+        <ul className="list-plain job-list">
+          {visible.map((item) => (
+            <li key={item.job.id}>
+              <JobCardClient
+                job={item.job}
+                now={now}
+                actions={
+                  <>
+                    <SaveJobButton jobId={item.job.id} initiallySaved />
+                    <TrackApplicationButton
+                      jobId={item.job.id}
+                      fromSaved
+                      existing={applications[item.job.id] ?? null}
+                    />
+                  </>
+                }
+              >
+                <p className="small muted">Saved {formatDate(item.saved_at)}</p>
+              </JobCardClient>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
