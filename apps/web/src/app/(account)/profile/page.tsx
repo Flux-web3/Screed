@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { ProfileIntroForm } from "@/components/ProfileIntroForm";
-import { HexProgress, PageHead, Panel, Tick } from "@/components/ui";
+import { Meter, PageHead, Score, Panel, Tick } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import type { Completeness } from "@/lib/profile";
@@ -40,16 +40,15 @@ export default async function ProfilePage() {
       <div className="split">
         <div className="stack">
           <Panel title="Profile completeness" id="completeness-title">
-            <div className="score-row">
-              <HexProgress value={c.score} label={`${c.score} out of 100`} size={104} />
-              <div className="stack stack--tight">
-                <p>
-                  <b>
-                    {done} of {c.sections.length} sections complete
-                  </b>
-                </p>
-                <p className="small muted">{c.explanation}</p>
-              </div>
+            <div className="profile-score">
+              <Score label="Profile completeness" value={c.score} text="out of 100" large />
+              <Meter
+                label="Sections complete"
+                value={done}
+                max={c.sections.length}
+                text={`${done} of ${c.sections.length} sections complete`}
+              />
+              <p className="small muted">{c.explanation}</p>
             </div>
             <ul className="rows" aria-label="Sections">
               {c.sections.map((s) => (

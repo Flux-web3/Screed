@@ -110,7 +110,7 @@ export function StarAnswerEditor({
 
   const notes = asNotes(answer?.feedback);
   const editor = (
-    <form className="panel form" onSubmit={(e) => void submit(e)} aria-label="STAR answer">
+    <form className="form" onSubmit={(e) => void submit(e)} aria-label="STAR answer">
       {questionText && (
         <p className="onboard__why">
           <span className="small">Question</span>

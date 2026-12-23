@@ -16,11 +16,11 @@ import {
   statusLabel,
 } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
-import { formatDate, formatDateTime, humanize } from "@/lib/format";
+import { formatDate, humanize } from "@/lib/format";
 
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
-import { DateLeaf } from "./ui";
+import { DateLeaf, When } from "./When";
 
 type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
 
@@ -82,7 +82,7 @@ function InterviewRow({
         <div>
           <strong>
             {INTERVIEW_KIND_LABELS[interview.kind] ?? interview.kind},{" "}
-            {formatDateTime(interview.scheduled_at)}
+            <When iso={interview.scheduled_at} />
           </strong>
           <p className="small muted">
             {[
@@ -123,6 +123,41 @@ function InterviewRow({
         ) : null}
       </div>
     </li>
+  );
+}
+
+/** What is due on this application, before anything there is to fill in. */
+function NextUp({ app, closed }: { app: ApplicationDetail; closed: boolean }) {
+  if (closed) return null;
+  const nextAt = app.next_interview_at ? new Date(app.next_interview_at).getTime() : null;
+  const interview = app.interviews.find(
+    (i) => i.status === "scheduled" && new Date(i.scheduled_at).getTime() === nextAt,
+  );
+  return (
+    <section className="next next--slim" aria-labelledby="app-next">
+      <h2 id="app-next">What is next</h2>
+      {interview ? (
+        <p>
+          <b>
+            {INTERVIEW_KIND_LABELS[interview.kind] ?? interview.kind} interview,{" "}
+            <When mid iso={interview.scheduled_at} />
+          </b>
+        </p>
+      ) : null}
+      {app.next_follow_up_at ? (
+        <p>
+          <b>
+            Follow up <When mid iso={app.next_follow_up_at} />
+          </b>
+          {app.follow_up_note ? <span className="muted">: {app.follow_up_note}</span> : null}
+        </p>
+      ) : null}
+      {!interview && !app.next_follow_up_at ? (
+        <p className="muted">
+          Nothing is scheduled. Set a follow-up date below so this application does not go quiet.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -176,6 +211,32 @@ export function ApplicationDetailView({
             </div>
           </div>
         </div>
+        <section className="app-status" aria-label="Status">
+          <StageTrack
+            status={app.status}
+            reached={app.events.flatMap((e) =>
+              [e.from_status, e.to_status].filter((v) => v != null),
+            )}
+          />
+          <div className="row status-row">
+            <label htmlFor="detail-status">Current status</label>
+            <select
+              id="detail-status"
+              value={app.status}
+              disabled={busy}
+              onChange={(e) => send("", "PATCH", { status: e.target.value })}
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {statusLabel(s)}
+                </option>
+              ))}
+            </select>
+            <span className="small muted">
+              since <When mid iso={app.status_changed_at} />
+            </span>
+          </div>
+        </section>
       </header>
 
       <div aria-live="polite">
@@ -183,31 +244,9 @@ export function ApplicationDetailView({
         {done && !error ? <p className="visually-hidden">{done}</p> : null}
       </div>
 
-      <Section title="Status">
-        <StageTrack
-          status={app.status}
-          reached={app.events.flatMap((e) => [e.from_status, e.to_status].filter((v) => v != null))}
-        />
-        <div className="row status-row">
-          <label htmlFor="detail-status">Current status</label>
-          <select
-            id="detail-status"
-            value={app.status}
-            disabled={busy}
-            onChange={(e) => send("", "PATCH", { status: e.target.value })}
-          >
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {statusLabel(s)}
-              </option>
-            ))}
-          </select>
-          <span className="small muted">since {formatDateTime(app.status_changed_at)}</span>
-        </div>
-      </Section>
-
       <div className="split">
-        <div className="stack">
+        <div className="stack stack--loose">
+          <NextUp app={app} closed={closed} />
           <Section title="Interviews">
             {app.interviews.length === 0 ? <p className="small muted">No interviews yet.</p> : null}
             <ul className="rows">
@@ -349,7 +388,7 @@ export function ApplicationDetailView({
               {app.reminders.map((r) => (
                 <li key={r.id} className="item">
                   <span className="item__main">
-                    {formatDateTime(r.remind_at)}
+                    <When iso={r.remind_at} />
                     <span className="muted">
                       {[humanize(r.kind), r.status, r.note].filter(Boolean).join(", ")}
                     </span>
@@ -368,30 +407,33 @@ export function ApplicationDetailView({
               ))}
             </ul>
             {!closed ? (
-              <form
-                className="row row--end"
-                onSubmit={async (e: FormEvent<HTMLFormElement>) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = formValues(form);
-                  const at = v.remind_at ? localInputToIso(v.remind_at) : null;
-                  if (!at) return;
-                  if (await send("/reminders", "POST", { remind_at: at, note: v.note }))
-                    form.reset();
-                }}
-              >
-                <div className="field">
-                  <label htmlFor="r-at">Custom reminder</label>
-                  <input id="r-at" name="remind_at" type="datetime-local" required />
-                </div>
-                <div className="field grow">
-                  <label htmlFor="r-note">Note</label>
-                  <input id="r-note" name="note" maxLength={200} />
-                </div>
-                <button className="button button--secondary" type="submit" disabled={busy}>
-                  Add reminder
-                </button>
-              </form>
+              <details>
+                <summary>Set a custom reminder</summary>
+                <form
+                  className="row row--end"
+                  onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const v = formValues(form);
+                    const at = v.remind_at ? localInputToIso(v.remind_at) : null;
+                    if (!at) return;
+                    if (await send("/reminders", "POST", { remind_at: at, note: v.note }))
+                      form.reset();
+                  }}
+                >
+                  <div className="field">
+                    <label htmlFor="r-at">Remind me at</label>
+                    <input id="r-at" name="remind_at" type="datetime-local" required />
+                  </div>
+                  <div className="field grow">
+                    <label htmlFor="r-note">Note</label>
+                    <input id="r-note" name="note" maxLength={200} />
+                  </div>
+                  <button className="button button--secondary" type="submit" disabled={busy}>
+                    Add reminder
+                  </button>
+                </form>
+              </details>
             ) : null}
           </Section>
 
@@ -416,27 +458,6 @@ export function ApplicationDetailView({
                 });
               }}
             >
-              <div className="grid-2">
-                {(
-                  [
-                    ["company_name", "Company", app.company_name, "text"],
-                    ["job_title", "Job title", app.job_title, "text"],
-                    ["application_url", "URL", app.application_url, "url"],
-                    ["applied_on", "Application date", app.applied_on, "date"],
-                    ["location", "Location", app.location, "text"],
-                    ["source", "Source", app.source, "text"],
-                    ["contact_name", "Contact", app.contact_name, "text"],
-                    ["contact_email", "Contact email", app.contact_email, "email"],
-                    ["contact_phone", "Contact phone", app.contact_phone, "tel"],
-                    ["recruiter_name", "Recruiter", app.recruiter_name, "text"],
-                  ] as const
-                ).map(([name, label, value, type]) => (
-                  <div className="field" key={name}>
-                    <label htmlFor={`e-${name}`}>{label}</label>
-                    <input id={`e-${name}`} name={name} type={type} defaultValue={value ?? ""} />
-                  </div>
-                ))}
-              </div>
               <div className="field">
                 <label htmlFor="e-notes">Private notes</label>
                 <textarea
@@ -450,12 +471,38 @@ export function ApplicationDetailView({
                   Only you can see notes; they are never sent in reminders.
                 </span>
               </div>
+              <details>
+                <summary>Job and contact details</summary>
+                <div className="grid-2">
+                  {(
+                    [
+                      ["company_name", "Company", app.company_name, "text"],
+                      ["job_title", "Job title", app.job_title, "text"],
+                      ["application_url", "URL", app.application_url, "url"],
+                      ["applied_on", "Application date", app.applied_on, "date"],
+                      ["location", "Location", app.location, "text"],
+                      ["source", "Source", app.source, "text"],
+                      ["contact_name", "Contact", app.contact_name, "text"],
+                      ["contact_email", "Contact email", app.contact_email, "email"],
+                      ["contact_phone", "Contact phone", app.contact_phone, "tel"],
+                      ["recruiter_name", "Recruiter", app.recruiter_name, "text"],
+                    ] as const
+                  ).map(([name, label, value, type]) => (
+                    <div className="field" key={name}>
+                      <label htmlFor={`e-${name}`}>{label}</label>
+                      <input id={`e-${name}`} name={name} type={type} defaultValue={value ?? ""} />
+                    </div>
+                  ))}
+                </div>
+              </details>
               <button className="button" type="submit" disabled={busy}>
                 Save details
               </button>
             </form>
           </Section>
-
+        </div>
+        <div className="stack stack--loose">
+          {children}
           <Section title="History">
             <ol className="timeline" aria-label="Application history">
               {app.events.map((event) => (
@@ -470,7 +517,7 @@ export function ApplicationDetailView({
                       : ""}
                   </div>
                   <div className="muted">
-                    {formatDateTime(event.created_at)},{" "}
+                    <When iso={event.created_at} />,{" "}
                     {event.actor === "you" ? "by you" : "by SCREED"}
                     {event.via !== "web" ? ` via ${event.via}` : ""}
                   </div>
@@ -478,7 +525,6 @@ export function ApplicationDetailView({
               ))}
             </ol>
           </Section>
-
           <Section title="Delete">
             <p className="small muted">
               Deletes this application with its history, interviews and reminders.
@@ -496,7 +542,6 @@ export function ApplicationDetailView({
             </button>
           </Section>
         </div>
-        <div className="stack">{children}</div>
       </div>
     </div>
   );

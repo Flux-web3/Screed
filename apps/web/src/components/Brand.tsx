@@ -38,7 +38,7 @@ export function Brand({ href = "/", label = "SCREED home" }: { href?: string; la
   return (
     <Link href={href} className="brand" aria-label={label}>
       <BrandMark />
-      SCREED
+      <span className="brand__word">SCREED</span>
     </Link>
   );
 }

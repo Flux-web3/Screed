@@ -1,19 +1,22 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { Funnel } from "@/components/Funnel";
+import { Agenda } from "@/components/Agenda";
+import { CareerMap } from "@/components/CareerMap";
 import { Icon } from "@/components/Icon";
 import { JobCard } from "@/components/JobCard";
 import { MatchBadge } from "@/components/MatchPanel";
+import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
-import { DateLeaf, HexProgress, Meter, PageHead, Panel, Stage, Tick } from "@/components/ui";
+import { Meter, PageHead, Panel, Stage } from "@/components/ui";
+import { When } from "@/components/When";
 import { me } from "@/lib/api/server";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { careerMap } from "@/lib/career-map";
+import { formatDate } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
-import { nextActions } from "@/lib/next-actions";
+import { nextActions, type NextAction } from "@/lib/next-actions";
 import { setupProgress, setupSteps } from "@/lib/onboarding";
 import type { Completeness } from "@/lib/profile";
-import { progressText } from "@/lib/prep";
 import type { RawParams } from "@/lib/search";
 
 export const metadata = { title: "Dashboard" };
@@ -35,12 +38,13 @@ export default async function DashboardPage({
     if (MATCH_PARAMS.includes(key)) for (const v of [value ?? []].flat()) old.append(key, v);
   if (old.size) redirect(`/matches?${old.toString()}`);
 
-  const [preferences, profile, applications, prep, saved] = await Promise.all([
+  const [preferences, profile, applications, prep, saved, documents] = await Promise.all([
     soft(me.preferences()),
     soft(me.profileOverview()),
     soft(me.applicationOverview()),
     soft(me.prep()),
     soft(me.saved(new URLSearchParams({ limit: "4" }))),
+    soft(me.documents()),
   ]);
   const target = preferences?.find((p) => p.is_default) ?? preferences?.[0] ?? null;
   const matches = target
@@ -59,7 +63,8 @@ export default async function DashboardPage({
       )
     : null;
   const progress = setup ? setupProgress(setup) : null;
-  const actions = nextActions({
+  const nextSetup = setup?.find((s) => !s.done);
+  const [lead, ...more] = nextActions({
     applications,
     prep,
     profile,
@@ -68,18 +73,23 @@ export default async function DashboardPage({
     topMatch: matches?.items[0] ?? null,
     now,
   });
-  const [lead, ...more] = actions;
-  const failed = [preferences, profile, applications, prep, saved].some((part) => part === null);
+  const failed = [preferences, profile, applications, prep, saved, documents].some(
+    (part) => part === null,
+  );
 
   return (
     <>
       <PageHead
         title="Dashboard"
-        lede="Your search at a glance, and the most useful thing to do next."
         actions={
-          <Link className="button button--secondary" href="/jobs">
-            Search jobs
-          </Link>
+          <>
+            <Link className="button button--secondary wide-only" href="/jobs">
+              Search jobs
+            </Link>
+            <Link className="button button--secondary" href="/applications/new">
+              Add application
+            </Link>
+          </>
         }
       />
       {failed ? (
@@ -88,44 +98,38 @@ export default async function DashboardPage({
         </p>
       ) : null}
       <div className="dash">
-        <div className="dash__col">
-          <section className="next" aria-labelledby="next-title">
-            <h2 id="next-title">Next step</h2>
-            {lead ? (
-              <div className="next__lead">
-                <div>
-                  <p className="next__title">{lead.title}</p>
-                  <p>{lead.detail}</p>
-                </div>
-                <Link className="button" href={lead.href}>
-                  {lead.cta}
-                </Link>
-              </div>
-            ) : (
-              <div className="next__lead">
-                <div>
-                  <p className="next__title">You are up to date</p>
-                  <p>No interviews, follow-ups or profile gaps are waiting for you.</p>
-                </div>
-                <Link className="button" href="/jobs">
-                  Search jobs
-                </Link>
-              </div>
-            )}
-            {more.length ? (
-              <ul className="next__more" aria-label="After that">
-                {more.slice(0, 3).map((action) => (
-                  <li key={action.key}>
-                    <Link href={action.href}>
-                      {action.title}
-                      <Icon name="chevron" small />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </section>
+        <section className="next" aria-labelledby="next-title">
+          <div className="next__lead">
+            <div>
+              <h2 id="next-title">Next step</h2>
+              <p className="next__title">{lead ? lead.title : "You are up to date"}</p>
+              <p className="muted">
+                {lead ? (
+                  <ActionDetail action={lead} />
+                ) : (
+                  "No interviews, follow-ups or profile gaps are waiting for you."
+                )}
+              </p>
+            </div>
+            <Link className="button" href={lead ? lead.href : "/jobs"}>
+              {lead ? lead.cta : "Search jobs"}
+            </Link>
+          </div>
+          {more.length ? (
+            <ol className="next__more" aria-label="After that">
+              {more.slice(0, 3).map((action) => (
+                <li key={action.key}>
+                  <Link href={action.href}>
+                    <span>{action.title}</span>
+                    <Icon name="chevron" small />
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
 
+        <div className="dash__main">
           <Panel
             title="Applications"
             id="pipeline-title"
@@ -139,11 +143,11 @@ export default async function DashboardPage({
                 <Link href="/applications">add one you made elsewhere</Link>.
               </p>
             ) : (
-              <Funnel byStatus={applications.by_status} />
+              <StageStrip byStatus={applications.by_status} />
             )}
           </Panel>
 
-          <section className="stack stack--tight" aria-labelledby="matches-title">
+          <section className="panel" aria-labelledby="matches-title">
             <div className="section-head">
               <h2 id="matches-title">Best matches</h2>
               {matches?.items.length ? <Link href="/matches">All matches</Link> : null}
@@ -167,6 +171,7 @@ export default async function DashboardPage({
                     <JobCard
                       job={match.job}
                       now={now}
+                      compact
                       match={<MatchBadge score={match.score} category={match.category} />}
                     />
                   </li>
@@ -187,7 +192,15 @@ export default async function DashboardPage({
           </section>
         </div>
 
-        <div className="dash__col">
+        <aside className="dash__side" aria-label="Schedule and progress">
+          <Panel title="Coming up" id="agenda-title">
+            {applications === null ? (
+              <Unavailable />
+            ) : (
+              <Agenda overview={applications} prep={prep} now={now} limit={4} />
+            )}
+          </Panel>
+
           {setup && progress && !progress.complete ? (
             <Panel title="Finish setting up" id="setup-title">
               <Meter
@@ -195,106 +208,26 @@ export default async function DashboardPage({
                 value={progress.done}
                 max={progress.total}
                 text={`${progress.done} of ${progress.total} steps done`}
+                hideLabel
               />
-              <ul className="checklist">
-                {setup.map((step) => (
-                  <li key={step.key} className="with-tick">
-                    <Tick status={step.done ? "done" : "missing"} />
-                    <span className={step.done ? "muted" : undefined}>
-                      {step.label}
-                      <span className="visually-hidden">{step.done ? " (done)" : " (to do)"}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Link className="button button--secondary" href="/onboarding">
+              <p className="small muted">
+                {progress.done} of {progress.total} steps done
+              </p>
+              {nextSetup ? <p className="small">Next: {nextSetup.title}.</p> : null}
+              <Link className="button button--secondary button--small" href="/onboarding">
                 Continue setup
               </Link>
             </Panel>
           ) : null}
 
-          <Panel
-            title="Upcoming interviews"
-            id="interviews-title"
-            action={<Link href="/prep">Preparation</Link>}
-          >
-            {applications === null ? (
-              <Unavailable />
-            ) : applications.upcoming_interviews.length ? (
-              <ul className="rows">
-                {applications.upcoming_interviews.slice(0, 3).map((interview) => {
-                  const plan = prep?.plans.find(
-                    (p) => p.application_id === interview.application_id,
-                  );
-                  return (
-                    <li key={interview.id} className="with-when">
-                      <DateLeaf iso={interview.scheduled_at} />
-                      <div>
-                        <Link
-                          className="item__title"
-                          href={
-                            plan ? `/prep/${plan.id}` : `/applications/${interview.application_id}`
-                          }
-                        >
-                          {interview.company_name}
-                        </Link>
-                        <p className="small muted">
-                          {interview.job_title}, {formatDateTime(interview.scheduled_at)}
-                        </p>
-                        {plan ? <p className="small muted">{progressText(plan.progress)}</p> : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="small muted">
-                None scheduled. Add interview dates to an application and they appear here.
-              </p>
-            )}
-          </Panel>
+          <CareerMap areas={careerMap({ completeness, documents, applications, prep })} />
 
-          {completeness ? (
+          {saved?.items.length ? (
             <Panel
-              title="Profile"
-              id="profile-title"
-              action={<Link href="/profile">Open profile</Link>}
+              title="Saved jobs"
+              id="saved-title"
+              action={<Link href="/saved">All saved</Link>}
             >
-              <div className="score-row">
-                <HexProgress
-                  value={completeness.score}
-                  label={`Profile ${completeness.score} percent complete`}
-                  size={76}
-                >
-                  {completeness.score}%
-                </HexProgress>
-                <p className="small muted">
-                  {completeness.improvements.length
-                    ? "The more complete your profile, the more requirements SCREED can check for you."
-                    : "Every section is complete."}
-                </p>
-              </div>
-              {completeness.improvements.length ? (
-                <ul className="rows small">
-                  {completeness.improvements.slice(0, 3).map((item) => (
-                    <li key={item.label}>
-                      <Link href={item.action}>{item.label}</Link>
-                      <div className="muted">{item.detail}</div>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </Panel>
-          ) : null}
-
-          <Panel
-            title="Saved jobs"
-            id="saved-title"
-            action={saved?.items.length ? <Link href="/saved">All saved</Link> : undefined}
-          >
-            {saved === null ? (
-              <Unavailable />
-            ) : saved.items.length ? (
               <ul className="rows small">
                 {saved.items.map(({ job }) => (
                   <li key={job.id}>
@@ -309,10 +242,8 @@ export default async function DashboardPage({
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="small muted">Jobs you save while browsing are kept here.</p>
-            )}
-          </Panel>
+            </Panel>
+          ) : null}
 
           {applications?.recently_updated.length ? (
             <Panel title="Recent activity" id="recent-title">
@@ -333,8 +264,22 @@ export default async function DashboardPage({
               </ul>
             </Panel>
           ) : null}
-        </div>
+        </aside>
       </div>
+    </>
+  );
+}
+
+function ActionDetail({ action }: { action: NextAction }) {
+  return (
+    <>
+      {action.at ? (
+        <>
+          {action.overdue ? "Due " : null}
+          <When mid={action.overdue} iso={action.at} />.{" "}
+        </>
+      ) : null}
+      {action.detail}
     </>
   );
 }

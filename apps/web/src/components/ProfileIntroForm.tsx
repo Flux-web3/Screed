@@ -37,7 +37,7 @@ export function ProfileIntroForm({ profile }: { profile: ProfileOut }) {
   }
 
   return (
-    <form className="panel form" onSubmit={(e) => void submit(e)} aria-label="Headline and summary">
+    <form className="form" onSubmit={(e) => void submit(e)} aria-label="Headline and summary">
       <div className="field">
         <label htmlFor="p-headline">Headline</label>
         <input

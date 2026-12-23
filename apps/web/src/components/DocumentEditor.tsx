@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { CareerDocumentDetail, DocAnalysis, DocContent, DocLine } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
@@ -14,7 +14,9 @@ import {
   move,
   toInput,
 } from "@/lib/documents";
+import { useMiniApp } from "@/lib/use-miniapp";
 
+import { DocPreview } from "./DocPreview";
 import { PageHead } from "./ui";
 
 let counter = 0;
@@ -39,6 +41,13 @@ export function DocumentEditor({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  // Telegram asks before closing the Mini App while there is something unsaved.
+  const telegram = useMiniApp();
+  useEffect(() => {
+    if (!dirty || !telegram) return;
+    telegram.enableClosingConfirmation?.();
+    return () => telegram.disableClosingConfirmation?.();
+  }, [dirty, telegram]);
   const [analysis, setAnalysis] = useState<DocAnalysis | null>(null);
 
   const claimsByLine = new Map<string, string[]>();
@@ -204,7 +213,7 @@ export function DocumentEditor({
         </section>
       )}
 
-      <div className="split">
+      <div className="split split--doc">
         <section className="stack" aria-labelledby="h-content">
           <div>
             <h2 id="h-content">{letter ? "Letter" : "Resume"} content</h2>
@@ -251,7 +260,7 @@ export function DocumentEditor({
                 {section.title}
                 {section.included === false ? " (hidden)" : ""}
               </legend>
-              <div className="row">
+              <div className="row doc-section__bar">
                 <label className="check grow">
                   <input
                     type="checkbox"
@@ -405,7 +414,11 @@ export function DocumentEditor({
           ))}
         </section>
 
-        <div className="stack">
+        <div className="stack stack--loose">
+          <details className="doc-preview" open>
+            <summary>Preview</summary>
+            <DocPreview content={content} letter={letter} />
+          </details>
           {doc.suggestions.length > 0 && (
             <section className="panel" aria-labelledby="h-suggest">
               <h2 id="h-suggest">Suggestions</h2>
@@ -576,7 +589,7 @@ export function DocumentEditor({
         </div>
       </div>
       {!readOnly && (
-        <div className="panel save-bar" data-dirty={dirty}>
+        <div className="panel panel--box save-bar" data-dirty={dirty}>
           <div className="row row--end">
             <label className="field grow">
               <span>Version note (optional)</span>

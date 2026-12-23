@@ -1,10 +1,19 @@
-/** Illustrations for the landing page. They show how SCREED works and never
- *  imitate a real listing, employer or result: every one is captioned as an example. */
+/**
+ * The product, shown on the landing page. These are SCREED's own components' styles
+ * with made-up content: every one is captioned as an example, is `inert`, and never
+ * imitates a real listing, employer or result.
+ */
+import type { ReactNode } from "react";
+
+import { AREAS } from "@/lib/account-nav";
+
 import { BrandMark } from "./Brand";
-import { HexProgress, Tick } from "./ui";
+import { CareerHexagon } from "./CareerMap";
+import { Icon } from "./Icon";
+import { Score, Tick, Track } from "./ui";
 
 const EDGE = "M220 40 350 115V265L220 340 90 265V115z";
-const STAGES = [
+const JOURNEY = [
   { x: 220, y: 40, label: "Profile", sub: "what you can do", tx: 220, ty: 82, anchor: "middle" },
   { x: 350, y: 115, label: "Discover", sub: "approved sources", tx: 326, ty: 119, anchor: "end" },
   { x: 350, y: 265, label: "Match", sub: "with reasons", tx: 326, ty: 244, anchor: "end" },
@@ -38,7 +47,7 @@ export function JourneyHexagon() {
         stroke="url(#journey-edge)"
         strokeWidth="3"
       />
-      {STAGES.map((stage) => (
+      {JOURNEY.map((stage) => (
         <g key={stage.label}>
           <path
             d={`M${stage.x} ${stage.y - 15}l13 7.5v15l-13 7.5-13-7.5v-15z`}
@@ -61,6 +70,165 @@ export function JourneyHexagon() {
   );
 }
 
+function Example({
+  caption,
+  className = "",
+  children,
+}: {
+  caption: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <figure className={`example ${className}`.trim()}>
+      <div className="example__view" inert>
+        {children}
+      </div>
+      <figcaption>{caption}</figcaption>
+    </figure>
+  );
+}
+
+const STAGES = [
+  ["applied", "Applied", 4],
+  ["assessment", "Assessment", 1],
+  ["interview", "Interview", 2],
+  ["offer", "Offer", 1],
+] as const;
+
+function Stages() {
+  return (
+    <ul className="stage-strip__open">
+      {STAGES.map(([stage, name, count]) => (
+        <li key={stage}>
+          <span data-stage={stage}>
+            <b className="num">{count}</b> {name}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ExampleJob({
+  initials,
+  title,
+  facts,
+  score,
+  meaning,
+  why,
+}: {
+  initials: string;
+  title: string;
+  facts: string;
+  score: number;
+  meaning: "strong" | "partial";
+  why?: string;
+}) {
+  return (
+    <div className="job-card" data-compact="true">
+      <span className="monogram">{initials}</span>
+      <div className="job-card__body">
+        <p className="job-card__title">
+          <b>{title}</b>
+        </p>
+        <p className="small muted">{facts}</p>
+        {why ? <p className="small job-card__why">{why}</p> : null}
+      </div>
+      <div className="job-card__aside">
+        <Score
+          label="Example match score"
+          value={score}
+          text={meaning === "strong" ? "Strong match" : "Partial match"}
+          tone={meaning}
+        />
+      </div>
+    </div>
+  );
+}
+
+const MAP = [
+  ["profile", "Profile", true],
+  ["skills", "Skills", true],
+  ["targets", "Job targets", true],
+  ["documents", "Documents", true],
+  ["applications", "Applications", true],
+  ["prep", "Interview prep", false],
+] as const;
+
+/** The dashboard, as a signed-in person sees it. */
+export function WorkspacePreview() {
+  return (
+    <Example
+      className="preview"
+      caption="The SCREED workspace, with example data. Not real jobs or employers."
+    >
+      <div className="preview__side">
+        <span className="brand">
+          <BrandMark />
+          SCREED
+        </span>
+        {AREAS.map((area, i) => (
+          <span key={area.key} data-current={i === 0}>
+            <Icon name={area.key} />
+            {area.label}
+          </span>
+        ))}
+      </div>
+      <div className="preview__sheet">
+        <div className="next">
+          <div className="next__lead">
+            <div>
+              <p className="small muted">Next step</p>
+              <p className="next__title">Prepare for your interview at Example Studio</p>
+              <p className="muted">Tomorrow, 14:30. 2 preparation tasks left.</p>
+            </div>
+            <span className="button">Continue preparing</span>
+          </div>
+        </div>
+        <div className="preview__cols">
+          <div className="stack">
+            <p>
+              <b>Applications</b>
+            </p>
+            <Stages />
+            <p className="preview__gap">
+              <b>Best matches</b>
+            </p>
+            <div className="job-list">
+              <ExampleJob
+                initials="ES"
+                title="Product Designer"
+                facts="Example Studio · Remote · Full-time"
+                score={86}
+                meaning="strong"
+              />
+              <ExampleJob
+                initials="SC"
+                title="UX Researcher"
+                facts="Sample Company · Lagos · Hybrid"
+                score={71}
+                meaning="partial"
+              />
+            </div>
+          </div>
+          <div className="preview__map">
+            <CareerHexagon areas={MAP.map(([key, , done]) => ({ key, done }))} />
+            <ul className="list-plain small">
+              {MAP.map(([key, name, done]) => (
+                <li key={key} className="with-tick">
+                  <Tick status={done ? "done" : "missing"} />
+                  {name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </Example>
+  );
+}
+
 export function MatchDemo() {
   const rows = [
     ["done", "✓", "Your target title appears in the job title"],
@@ -69,15 +237,15 @@ export function MatchDemo() {
     ["missing", "?", "Salary: the listing does not say"],
   ] as const;
   return (
-    <figure className="demo">
-      <div className="score-row">
-        <HexProgress value={78} label="Example match score" size={84} />
-        <div>
-          <b>Why this score</b>
-          <p className="small muted">Four checks, each stated in plain words</p>
-        </div>
-      </div>
-      <ul className="list-plain stack stack--tight small">
+    <Example caption="Example of a match explanation. Not a real listing.">
+      <ExampleJob
+        initials="ES"
+        title="Product Designer"
+        facts="Example Studio · Remote · Full-time"
+        score={86}
+        meaning="strong"
+      />
+      <ul className="list-plain example__reasons">
         {rows.map(([status, mark, text]) => (
           <li key={text} className="with-tick">
             <Tick status={status}>{mark}</Tick>
@@ -85,32 +253,38 @@ export function MatchDemo() {
           </li>
         ))}
       </ul>
-      <figcaption>Example of a match explanation. Not a real listing.</figcaption>
-    </figure>
+    </Example>
   );
 }
 
+const CARDS = {
+  applied: [
+    ["UX Researcher", "Sample Company", "5 days"],
+    ["Visual Designer", "Demo & Co", "2 days"],
+  ],
+  assessment: [["Design Lead", "Placeholder Ltd", "1 day"]],
+  interview: [["Product Designer", "Example Studio", "Tomorrow, 14:30"]],
+  offer: [["Service Designer", "Specimen Group", "today"]],
+} as const;
+
 export function PipelineDemo() {
-  const lanes = [
-    ["applied", "Applied", 3],
-    ["assessment", "Assessment", 1],
-    ["interview", "Interview", 2],
-    ["offer", "Offer", 1],
-  ] as const;
   return (
-    <figure className="demo">
-      <div className="demo-lanes" aria-hidden="true">
-        {lanes.map(([stage, name, cards]) => (
-          <div key={stage} data-stage={stage}>
-            {name}
-            {Array.from({ length: cards }, (_, i) => (
-              <i key={i} data-active={i === 0 ? "" : undefined} />
+    <Example caption="Example of the pipeline board, with made-up applications.">
+      <div className="example__board">
+        {STAGES.map(([stage, name]) => (
+          <div key={stage} className="board__col" data-stage={stage}>
+            <p className="board__title">{name}</p>
+            {CARDS[stage].map(([title, company, note]) => (
+              <div key={title} className="app-card">
+                <b>{title}</b>
+                <span className="muted">{company}</span>
+                <span className="muted">{note}</span>
+              </div>
             ))}
           </div>
         ))}
       </div>
-      <figcaption>Example of the pipeline board, with placeholder cards.</figcaption>
-    </figure>
+    </Example>
   );
 }
 
@@ -123,17 +297,15 @@ export function PrepDemo() {
     ["missing", "Plan what you will ask them"],
   ] as const;
   return (
-    <figure className="demo">
-      <div className="score-row">
-        <HexProgress value={3} max={5} label="Example: 3 of 5 tasks done" size={84}>
-          3/5
-        </HexProgress>
-        <div>
-          <b>Interview plan</b>
-          <p className="small muted">Built from the listing and your own record</p>
-        </div>
+    <Example caption="Example of a preparation plan.">
+      <div className="stack stack--tight">
+        <p className="row row--between">
+          <b>Interview plan: Product Designer</b>
+          <span className="small muted">3 of 5 tasks done</span>
+        </p>
+        <Track value={3} max={5} />
       </div>
-      <ul className="list-plain stack stack--tight small">
+      <ul className="list-plain example__reasons">
         {tasks.map(([status, text]) => (
           <li key={text} className="with-tick">
             <Tick status={status} />
@@ -141,36 +313,59 @@ export function PrepDemo() {
           </li>
         ))}
       </ul>
-      <figcaption>Example of a preparation plan.</figcaption>
-    </figure>
+      <p className="example__question">
+        <span className="small muted">Likely question</span>
+        <br />
+        <b>Tell me about a time you changed a design after research.</b>
+      </p>
+    </Example>
   );
 }
 
 export function TelegramDemo() {
   return (
-    <figure className="demo demo--bare">
-      <div className="phone" aria-hidden="true">
-        <div className="phone__screen">
-          <b>SCREED</b>
-          <div className="bubble">
-            <b>New match</b>
-            <br />
-            Job title, company and score, with the reasons and a link to the listing.
-          </div>
-          <div className="bubble">
-            <b>Interview tomorrow</b>
-            <br />
-            Two preparation tasks are still open.
-          </div>
-          <div className="bubble">
-            <b>Follow-up due</b>
-            <br />
-            You asked to be reminded about this application.
-          </div>
-          <span className="button button--small">Open SCREED</span>
+    <Example
+      className="example--phones"
+      caption="Examples of alerts you can turn on, and of the Mini App."
+    >
+      <div className="phone">
+        <p className="phone__bar">SCREED bot</p>
+        <div className="bubble">
+          <b>New match</b>
+          <br />
+          The job, its score and the reasons, with a link to the listing.
+        </div>
+        <div className="bubble">
+          <b>Interview tomorrow</b>
+          <br />
+          Two preparation tasks are still open.
+        </div>
+        <div className="bubble">
+          <b>Follow-up due</b>
+          <br />
+          You asked to be reminded about this application.
         </div>
       </div>
-      <figcaption>Example of the kinds of message you can turn on.</figcaption>
-    </figure>
+      <div className="phone">
+        <p className="phone__bar">SCREED</p>
+        <p className="small muted">Next step</p>
+        <p>
+          <b>Prepare for your interview at Example Studio</b>
+        </p>
+        <Track value={3} max={5} />
+        <p className="small muted">3 of 5 tasks done</p>
+        <div className="phone__list">
+          {STAGES.map(([stage, name, count]) => (
+            <p key={stage} className="row row--between">
+              <span className="stage" data-stage={stage}>
+                {name}
+              </span>
+              <span className="num">{count}</span>
+            </p>
+          ))}
+        </div>
+        <span className="button button--telegram">Continue preparing</span>
+      </div>
+    </Example>
   );
 }

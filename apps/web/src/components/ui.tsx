@@ -1,6 +1,6 @@
 /** Shared building blocks. No state: usable from server and client components. */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { statusLabel } from "@/lib/applications";
 
@@ -69,79 +69,53 @@ export function Panel({
   );
 }
 
-// One lap of the hexagon, clockwise from the top, measured as 100 units.
-const HEX = "M50 6 94 31v50L50 106 6 81V31z";
+const MOST_SEGMENTS = 60;
 
 /**
- * SCREED's measure. The outline fills in proportion to `value`. Only pass
- * numbers the API returned or counts of the user's own records.
+ * SCREED's progress: a slanted channel in which each segment is one real thing
+ * (a step, a task, a skill). Only pass counts of the user's own records, or
+ * numbers the API returned.
  */
-export function HexProgress({
-  value,
-  max = 100,
-  label,
-  size = 72,
-  children,
-}: {
-  value: number;
-  max?: number;
-  label: string;
-  size?: number;
-  children?: ReactNode;
-}) {
-  const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
-  const gradient = `hex-${label.replace(/\W+/g, "-")}-${size}`;
+export function Track({ value, max, half = 0 }: { value: number; max: number; half?: number }) {
+  const segments = Math.min(MOST_SEGMENTS, Math.max(1, max));
+  const scale = max > 0 ? segments / max : 0;
+  const on = Math.round(Math.min(value, max) * scale);
+  const part = on + Math.round(Math.min(half, Math.max(0, max - value)) * scale);
   return (
-    <span
-      className="hex"
-      style={{ "--size": `${size}px` } as React.CSSProperties}
-      role="img"
-      aria-label={label}
+    <div
+      className="track"
+      data-dense={segments > 24}
+      style={{ "--n": segments } as React.CSSProperties}
     >
-      <svg viewBox="0 0 100 112" fill="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="var(--signal)" />
-            <stop offset="0.55" stopColor="#3A6BFF" />
-            <stop offset="1" stopColor="#8B3DFF" />
-          </linearGradient>
-        </defs>
-        <path className="hex__track" d={HEX} strokeWidth="7" strokeLinejoin="round" />
-        {share > 0 ? (
-          <path
-            className="hex__fill"
-            d={HEX}
-            pathLength={100}
-            stroke={`url(#${gradient})`}
-            strokeWidth="7"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            style={{ strokeDashoffset: 100 - share * 100 }}
-          />
-        ) : null}
-      </svg>
-      <span className="hex__value" aria-hidden="true">
-        {children ?? value}
-      </span>
-    </span>
+      {Array.from({ length: segments }, (_, i) => (
+        <i
+          key={i}
+          style={{ "--i": i } as React.CSSProperties}
+          data-on={i < on ? "full" : i < part ? "half" : undefined}
+        />
+      ))}
+    </div>
   );
 }
 
+/** A named, counted progress channel. */
 export function Meter({
   value,
   max,
+  half,
   label,
   text,
   hideLabel = false,
 }: {
   value: number;
   max: number;
+  /** Counted but not settled, e.g. skills read from a resume and not confirmed. */
+  half?: number;
   label: string;
   /** The value in words, e.g. "3 of 5 tasks done". */
   text: string;
   hideLabel?: boolean;
 }) {
-  const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
     <div className="meter">
       {hideLabel ? null : (
@@ -151,7 +125,6 @@ export function Meter({
         </div>
       )}
       <div
-        className="meter__bar"
         role="progressbar"
         aria-label={label}
         aria-valuemin={0}
@@ -159,7 +132,7 @@ export function Meter({
         aria-valuenow={Math.min(value, max)}
         aria-valuetext={text}
       >
-        <span style={{ width: `${share * 100}%` }} />
+        <Track value={value} max={max} half={half} />
       </div>
     </div>
   );
@@ -182,16 +155,48 @@ export function Stage({ status }: { status: string }) {
   );
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "UTC" });
-const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const HEXAGON = "M20 2.5 36 11.75v18.5L20 39.5 4 30.25v-18.5z";
 
-/** A small calendar leaf. The full date is always written next to it. */
-export function DateLeaf({ iso }: { iso: string }) {
-  const date = new Date(iso);
+/** A real score out of 100 drawn on the hexagon, with what it means beside it. */
+export function Score({
+  value,
+  label,
+  text,
+  tone,
+  large = false,
+}: {
+  value: number;
+  /** What is scored, for screen readers. */
+  label: string;
+  text: string | null;
+  tone?: string | null;
+  large?: boolean;
+}) {
+  const id = useId();
   return (
-    <div className="when" aria-hidden="true">
-      <b>{DAY.format(date)}</b>
-      {MONTH.format(date)}
-    </div>
+    <span className={`score ${large ? "score--large" : ""}`} data-tone={tone ?? undefined}>
+      <span className="score__hex" role="img" aria-label={`${label} ${value} out of 100`}>
+        <svg viewBox="0 0 40 42" fill="none" strokeWidth={large ? 3 : 3.4} aria-hidden="true">
+          <defs>
+            <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="var(--stage-applied)" />
+              <stop offset="0.5" stopColor="var(--accent)" />
+              <stop offset="1" stopColor="var(--stage-offer)" />
+            </linearGradient>
+          </defs>
+          <path d={HEXAGON} stroke="var(--track)" />
+          <path
+            className="score__fill"
+            d={HEXAGON}
+            pathLength={100}
+            stroke={`url(#${id})`}
+            strokeDasharray="100"
+            strokeDashoffset={100 - Math.max(0, Math.min(100, value))}
+          />
+        </svg>
+        <b>{value}</b>
+      </span>
+      {text}
+    </span>
   );
 }

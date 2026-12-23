@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { SetupSteps } from "@/components/SetupSteps";
 import { TelegramLinkPanel } from "@/components/TelegramLinkPanel";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireAccount } from "@/lib/guard";
 import { setupSteps } from "@/lib/onboarding";
@@ -43,27 +44,31 @@ export default async function TelegramPage({
     ...s,
     done: false,
   }));
+  if (!onboarding)
+    return (
+      <div className="stack narrow">
+        <PageHead
+          title="Telegram"
+          lede="Link Telegram to receive job alerts and to open SCREED as a Telegram Mini App."
+        />
+        <TelegramLinkPanel status={status} next={next} />
+      </div>
+    );
   return (
-    <div className="stack narrow">
-      {onboarding ? (
-        <div className="setup-lead">
-          <SetupSteps steps={steps} current="connect" links={false} />
-        </div>
-      ) : null}
-      <h1>{onboarding ? "Connect Telegram to continue" : "Telegram"}</h1>
-      {onboarding ? (
-        <div className="stack" data-testid="telegram-onboarding">
-          <p>
+    <div className="onboard">
+      <aside className="onboard__rail" aria-label="Your setup">
+        <SetupSteps steps={steps} current="connect" links={false} />
+      </aside>
+      <div className="onboard__step">
+        <header className="stack stack--tight" data-testid="telegram-onboarding">
+          <h1>Connect Telegram to continue</h1>
+          <p className="onboard__why">
             SCREED sends job alerts only on Telegram, so your account needs a linked Telegram
             account before you can use your dashboard, preferences and saved searches.
           </p>
-        </div>
-      ) : (
-        <p className="muted">
-          Link Telegram to receive job alerts and to open SCREED as a Telegram Mini App.
-        </p>
-      )}
-      <TelegramLinkPanel status={status} next={next} />
+        </header>
+        <TelegramLinkPanel status={status} next={next} />
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { MatchDetail } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 
-import { HexProgress, Tick } from "./ui";
+import { Score, Tick } from "./ui";
 
 type Evaluation = {
   score?: number;
@@ -15,27 +15,27 @@ type Evaluation = {
   notes?: string[];
 };
 
-/** Score and category together: the number is never shown without its meaning. */
+/**
+ * Score and category together: the number is never shown without its meaning. The
+ * hexagon's outline is the score itself, out of 100.
+ */
 export function MatchBadge({
   score,
   category,
-  size = 52,
+  large = false,
 }: {
   score: number;
   category: string | null | undefined;
-  size?: number;
+  large?: boolean;
 }) {
-  const tone =
-    category === "strong"
-      ? "badge--strong"
-      : category === "partial"
-        ? "badge--partial"
-        : "badge--closed";
   return (
-    <span className="match-line">
-      <HexProgress value={score} label={`Match score ${score} out of 100`} size={size} />
-      <span className={`badge ${tone}`}>{label(CATEGORY_LABELS, category)}</span>
-    </span>
+    <Score
+      label="Match score"
+      value={score}
+      text={label(CATEGORY_LABELS, category)}
+      tone={category}
+      large={large}
+    />
   );
 }
 
@@ -46,11 +46,11 @@ export function MatchPanel({ match }: { match: MatchDetail }) {
   const category = evaluation.category ?? match.stored?.category;
   return (
     <section className="panel" aria-labelledby="match-title">
-      <h2 id="match-title">Your match</h2>
+      <h2 id="match-title">Why it matches</h2>
       {score === undefined ? (
         <p className="badge">{label(CATEGORY_LABELS, category)}</p>
       ) : (
-        <MatchBadge score={score} category={category} size={76} />
+        <MatchBadge score={score} category={category} large />
       )}
       {evaluation.summary ? <p className="small">{evaluation.summary}</p> : null}
       <Explanation evaluation={evaluation} />

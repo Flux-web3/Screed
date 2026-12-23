@@ -2,7 +2,9 @@ import Link from "next/link";
 
 import type { SetupStep, StepKey } from "@/lib/onboarding";
 
-/** The setup steps as a track: done, current, still to come. */
+import { Tick } from "./ui";
+
+/** The setup steps: a list beside the question on desktop, a channel above it on phones. */
 export function SetupSteps({
   steps,
   current,
@@ -13,29 +15,29 @@ export function SetupSteps({
   links?: boolean;
 }) {
   return (
-    <ol className="steps steps--compact" aria-label="Setup steps">
+    <ol className="setup" aria-label="Setup steps" style={{ "--n": steps.length } as object}>
       {steps.map((step, index) => {
         const isCurrent = step.key === current;
+        const state = step.done ? "Done" : step.optional ? "Optional" : "To do";
         const content = (
           <>
-            <span className="steps__node" aria-hidden="true">
-              {step.done ? "✓" : index + 1}
-            </span>
-            <span>
-              {step.label}
-              <span className="visually-hidden">
-                {step.done ? " (done)" : step.optional ? " (optional)" : " (to do)"}
-              </span>
-            </span>
+            <Tick status={step.done ? "done" : "todo"}>{step.done ? "✓" : index + 1}</Tick>
+            <span>{step.label}</span>
+            <span className="setup__state">{state}</span>
           </>
         );
         return (
           <li
             key={step.key}
-            data-state={isCurrent ? "current" : step.done ? "done" : "todo"}
+            data-done={step.done}
             aria-current={isCurrent ? "step" : undefined}
+            style={{ "--i": index } as object}
           >
-            {links ? <Link href={`/onboarding?step=${step.key}`}>{content}</Link> : content}
+            {links ? (
+              <Link href={`/onboarding?step=${step.key}`}>{content}</Link>
+            ) : (
+              <div>{content}</div>
+            )}
           </li>
         );
       })}

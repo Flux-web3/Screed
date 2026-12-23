@@ -37,7 +37,7 @@ export function AuthPage({
           ))}
         </ul>
       </aside>
-      <section className="auth panel">
+      <section className="auth">
         <h1>{title}</h1>
         {lede ? <p className="auth__lead">{lede}</p> : null}
         {children}

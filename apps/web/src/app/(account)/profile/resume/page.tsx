@@ -2,8 +2,8 @@ import Link from "next/link";
 
 import { ResumeUpload } from "@/components/ResumeUpload";
 import { PageHead, Panel } from "@/components/ui";
+import { When } from "@/components/When";
 import { me } from "@/lib/api/server";
-import { formatDateTime } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Resume import" };
@@ -39,7 +39,7 @@ export default async function ResumesPage() {
                         {r.label || r.filename}
                       </Link>
                       <div className="small muted">
-                        {r.file_type.toUpperCase()}, {formatDateTime(r.created_at)}
+                        {r.file_type.toUpperCase()}, <When iso={r.created_at} />
                         {r.status === "parsed" ? `, ${r.counts.pending} items to review` : ""}
                       </div>
                     </div>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import type { ApplicationRate } from "@/lib/api/types";
-import { Funnel } from "@/components/Funnel";
+import { StageStrip } from "@/components/StageStrip";
 import { Meter, PageHead } from "@/components/ui";
 import { rateText } from "@/lib/applications";
 import { formatDate } from "@/lib/format";
@@ -90,7 +90,7 @@ export default async function AnalyticsPage({
           <section className="panel" aria-label="Totals">
             <h2>Applications</h2>
             <p className="figure">{data.total}</p>
-            <Funnel byStatus={data.by_status} />
+            <StageStrip byStatus={data.by_status} />
           </section>
           <div className="grid-2">
             <section className="panel" aria-label="Now">

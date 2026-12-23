@@ -107,6 +107,9 @@ export const AREAS: Area[] = [
 const within = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
+/** Pages a tab opens. There is nothing above them to go back to. */
+export const TAB_ROOTS = ["/dashboard", "/matches", "/applications", "/prep", "/more"];
+
 export function areaFor(pathname: string): Area | null {
   return AREAS.find((area) => area.match.some((m) => within(pathname, m))) ?? null;
 }
@@ -128,7 +131,7 @@ export function isWorkspace(pathname: string, signedIn: boolean): boolean {
 
 /** The "More" hub: everything, grouped by what it is for. */
 export const HUB_GROUPS: { label: string; areas: Area["key"][] }[] = [
-  { label: "Discover", areas: ["discover"] },
-  { label: "Career", areas: ["applications", "prep", "documents", "profile"] },
+  { label: "Career", areas: ["profile", "documents", "applications", "prep"] },
   { label: "Settings", areas: ["settings"] },
+  { label: "Discover", areas: ["discover"] },
 ];

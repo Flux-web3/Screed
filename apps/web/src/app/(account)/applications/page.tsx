@@ -1,13 +1,13 @@
 import Link from "next/link";
 
+import { Agenda } from "@/components/Agenda";
 import { ApplicationPipeline } from "@/components/ApplicationPipeline";
-import { Funnel } from "@/components/Funnel";
+import { Pop } from "@/components/Pop";
+import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
-import { DateLeaf, PageHead, Panel } from "@/components/ui";
-import type { ApplicationOut } from "@/lib/api/types";
+import { PageHead } from "@/components/ui";
 import { STATUSES, statusLabel } from "@/lib/applications";
 import { me } from "@/lib/api/server";
-import { formatDateTime } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import type { RawParams } from "@/lib/search";
 
@@ -18,26 +18,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function text(raw: RawParams, key: string, max = 100): string {
   const value = raw[key];
   return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-function FollowUps({ title, items }: { title: string; items: ApplicationOut[] }) {
-  if (!items.length) return null;
-  return (
-    <Panel title={title} id={title.toLowerCase().replace(/\W+/g, "-")}>
-      <ul className="rows small">
-        {items.map((a) => (
-          <li key={a.id}>
-            <Link className="item__title" href={`/applications/${a.id}`}>
-              {a.company_name}
-            </Link>
-            <div className="muted">
-              {a.job_title}, {formatDateTime(a.next_follow_up_at)}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  );
 }
 
 export default async function ApplicationsPage({
@@ -68,9 +48,6 @@ export default async function ApplicationsPage({
     query.set("sort", filters.sort);
   const [page, overview] = await Promise.all([me.applications(query), me.applicationOverview()]);
   const filtered = [...query.keys()].some((k) => k !== "limit" && k !== "sort");
-  const moreFilters = ["location", "source", "applied_from", "applied_to"].some((k) =>
-    query.has(k),
-  );
   const attention =
     overview.upcoming_interviews.length +
       overview.overdue_follow_ups.length +
@@ -82,11 +59,14 @@ export default async function ApplicationsPage({
     next.set("view", v);
     return `/applications?${next.toString()}`;
   };
+  const active = ["status", "location", "source", "applied_from", "applied_to"].filter((k) =>
+    query.has(k),
+  ).length;
+  const now = new Date();
   return (
     <>
       <PageHead
         title="Applications"
-        lede="Every application, its stage and what is due."
         actions={
           <Link className="button" href="/applications/new">
             Add application
@@ -115,70 +95,58 @@ export default async function ApplicationsPage({
         </EmptyState>
       ) : (
         <div className="stack">
-          <Funnel byStatus={overview.by_status} label="Pipeline summary" />
+          {/* On a wide board the columns already say this. */}
+          <div className={view === "board" ? "narrow-only" : undefined}>
+            <StageStrip
+              byStatus={overview.by_status}
+              current={query.get("status") ?? ""}
+              label="Pipeline summary"
+            />
+          </div>
           {attention ? (
-            <div className="grid-2">
-              {overview.upcoming_interviews.length ? (
-                <Panel title="Upcoming interviews" id="upcoming-title">
-                  <ul className="rows">
-                    {overview.upcoming_interviews.map((i) => (
-                      <li key={i.id} className="with-when">
-                        <DateLeaf iso={i.scheduled_at} />
-                        <div className="small">
-                          <Link className="item__title" href={`/applications/${i.application_id}`}>
-                            {i.company_name}
-                          </Link>
-                          <p className="muted">
-                            {i.job_title}, {formatDateTime(i.scheduled_at)}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-              ) : null}
-              <FollowUps title="Overdue follow-ups" items={overview.overdue_follow_ups} />
-              <FollowUps title="Follow-ups this week" items={overview.follow_ups_due_soon} />
-            </div>
+            <section className="due-strip" aria-labelledby="due-title">
+              <h2 id="due-title">Coming up</h2>
+              <Agenda overview={overview} now={now} limit={6} />
+            </section>
           ) : null}
 
-          <form className="stack stack--tight" role="search" aria-label="Filter applications">
+          <form className="toolbar-line" role="search" aria-label="Filter applications">
             <input type="hidden" name="view" value={view} />
-            <div className="toolbar">
-              <div className="field">
-                <label htmlFor="app-q">Company or title</label>
-                <input id="app-q" name="q" type="search" defaultValue={filters.q} maxLength={100} />
-              </div>
-              <div className="field">
-                <label htmlFor="app-status">Status</label>
-                <select id="app-status" name="status" defaultValue={query.get("status") ?? ""}>
-                  <option value="">All</option>
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabel(s)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="app-sort">Sort</label>
-                <select id="app-sort" name="sort" defaultValue={query.get("sort") ?? "updated"}>
-                  <option value="updated">Recently updated</option>
-                  <option value="applied">Application date</option>
-                  <option value="company">Company</option>
-                  <option value="follow_up">Next follow-up</option>
-                </select>
-              </div>
-              <div className="row">
-                <button className="button button--secondary" type="submit">
-                  Apply filters
-                </button>
-                {filtered ? <Link href={`/applications?view=${view}`}>Clear</Link> : null}
-              </div>
+            <div className="field toolbar-line__search">
+              <label htmlFor="app-q" className="visually-hidden">
+                Company or title
+              </label>
+              <input
+                id="app-q"
+                name="q"
+                type="search"
+                defaultValue={filters.q}
+                maxLength={100}
+                placeholder="Company or title"
+              />
             </div>
-            <details open={moreFilters}>
-              <summary>More filters</summary>
-              <div className="toolbar">
+            <Pop label={active ? `Filters (${active})` : "Filters"} active={active > 0}>
+              <div className="grid-2 grid-2--even">
+                <div className="field">
+                  <label htmlFor="app-status">Status</label>
+                  <select id="app-status" name="status" defaultValue={query.get("status") ?? ""}>
+                    <option value="">All</option>
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabel(s)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="app-sort">Sort</label>
+                  <select id="app-sort" name="sort" defaultValue={query.get("sort") ?? "updated"}>
+                    <option value="updated">Recently updated</option>
+                    <option value="applied">Application date</option>
+                    <option value="company">Company</option>
+                    <option value="follow_up">Next follow-up</option>
+                  </select>
+                </div>
                 <div className="field">
                   <label htmlFor="app-location">Location</label>
                   <input
@@ -216,26 +184,33 @@ export default async function ApplicationsPage({
                   />
                 </div>
               </div>
-            </details>
+              <button className="button button--small" type="submit">
+                Apply filters
+              </button>
+            </Pop>
+            {filtered ? (
+              <Link className="small" href={`/applications?view=${view}`}>
+                Clear
+              </Link>
+            ) : null}
+            <div className="toolbar-line__end row">
+              <p className="muted small" role="status">
+                {page.total} shown
+              </p>
+              <nav aria-label="View" className="segmented">
+                <Link href={viewHref("board")} aria-current={view === "board" ? "page" : undefined}>
+                  Board
+                </Link>
+                <Link href={viewHref("list")} aria-current={view === "list" ? "page" : undefined}>
+                  List
+                </Link>
+              </nav>
+            </div>
           </form>
-
-          <div className="row row--between">
-            <p className="muted small" role="status">
-              {page.total} shown
-            </p>
-            <nav aria-label="View" className="segmented">
-              <Link href={viewHref("board")} aria-current={view === "board" ? "page" : undefined}>
-                Board
-              </Link>
-              <Link href={viewHref("list")} aria-current={view === "list" ? "page" : undefined}>
-                List
-              </Link>
-            </nav>
-          </div>
           {page.items.length === 0 ? (
             <p className="notice">No applications match these filters.</p>
           ) : (
-            <ApplicationPipeline items={page.items} view={view} now={new Date().toISOString()} />
+            <ApplicationPipeline items={page.items} view={view} now={now.toISOString()} />
           )}
         </div>
       )}

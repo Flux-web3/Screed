@@ -7,7 +7,10 @@ import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
+import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
+import { NativeAction } from "@/components/NativeAction";
+import { Pop } from "@/components/Pop";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
 import { PrepStartButton } from "@/components/PrepStartButton";
@@ -101,6 +104,7 @@ export default async function JobPage({ params }: Props) {
               ) : null}
               {posted ? <span className="small muted">{posted}</span> : null}
             </p>
+            <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
           </div>
         </div>
@@ -111,41 +115,71 @@ export default async function JobPage({ params }: Props) {
               : "This listing has not been re-confirmed recently and may be closed."}
           </p>
         ) : null}
-        <JobFacts job={job} />
-        <div className="row">
-          {job.apply_url && job.status !== "closed" ? (
-            <a
-              className="button"
-              href={job.apply_url}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-            >
-              Apply on the original posting
+      </header>
+
+      <div className="job-bar" role="group" aria-label="Actions for this job">
+        {job.apply_url && job.status !== "closed" ? (
+          <a
+            id="job-apply"
+            className="button"
+            href={job.apply_url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+          >
+            <span>
+              Apply<span className="job-bar__long"> on the original posting</span>
               <span className="visually-hidden"> (opens in a new tab)</span>
-            </a>
-          ) : null}
-          {signedIn ? (
-            <>
-              <SaveJobButton jobId={job.id} initiallySaved={saved} />
-              <TrackApplicationButton jobId={job.id} existing={application} />
+            </span>
+          </a>
+        ) : null}
+        {job.apply_url && job.status !== "closed" ? (
+          <NativeAction target="job-apply" text="Apply on the original posting" />
+        ) : null}
+        {signedIn ? (
+          <>
+            <SaveJobButton jobId={job.id} initiallySaved={saved} />
+            <TrackApplicationButton jobId={job.id} existing={application} />
+            <PrepStartButton
+              className="button button--secondary wide-only"
+              target={
+                application ? { application_id: application.application_id } : { job_id: job.id }
+              }
+            />
+            <Pop
+              className="pop--end"
+              panelClassName="menu"
+              label={
+                <>
+                  <span className="job-bar__long">More</span>
+                  <Icon name="dots" />
+                  <span className="visually-hidden">actions</span>
+                </>
+              }
+            >
               <PrepStartButton
-                className="button button--secondary button--small"
+                className="button button--ghost button--small narrow-only"
                 target={
                   application ? { application_id: application.application_id } : { job_id: job.id }
                 }
               />
               <ReportJobButton jobId={job.id} />
-            </>
-          ) : (
-            <Link className="button button--secondary" href={`/login?next=/jobs/${job.id}`}>
-              Sign in to save this job
-            </Link>
-          )}
-        </div>
-      </header>
+            </Pop>
+          </>
+        ) : (
+          <Link className="button button--secondary" href={`/login?next=/jobs/${job.id}`}>
+            Sign in to save this job
+          </Link>
+        )}
+      </div>
 
-      <div className="split">
-        <div className="panel prose measure-body">
+      <div className="job-layout" data-fit={Boolean(match || fit)}>
+        {match || fit ? (
+          <aside className="job-layout__fit" aria-label="How this job fits you">
+            {match ? <MatchPanel match={match} /> : null}
+            {fit ? <CareerFitPanel fit={fit} /> : null}
+          </aside>
+        ) : null}
+        <div className="prose measure-body job-layout__text">
           {job.description ? (
             <section aria-labelledby="desc" className="prose">
               <h2 id="desc">Description</h2>
@@ -171,9 +205,7 @@ export default async function JobPage({ params }: Props) {
             ) : null,
           )}
         </div>
-        <aside className="stack" aria-label="Job summary">
-          {match ? <MatchPanel match={match} /> : null}
-          {fit ? <CareerFitPanel fit={fit} /> : null}
+        <aside className="stack job-layout__facts" aria-label="Job summary">
           <section className="panel">
             <h2>Details</h2>
             <dl className="deflist">

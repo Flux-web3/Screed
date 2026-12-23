@@ -126,7 +126,7 @@ export function PracticeRunner({ initial }: { initial: PracticeSessionDetail }) 
       {current && (
         <form
           key={current.position}
-          className="panel form"
+          className="form"
           aria-label={`Question ${index + 1} of ${session.total}`}
           onSubmit={(e) => {
             e.preventDefault();

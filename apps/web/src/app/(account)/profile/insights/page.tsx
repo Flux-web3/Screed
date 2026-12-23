@@ -22,6 +22,7 @@ export default async function InsightsPage() {
             label="In-demand skills you have confirmed"
             value={gaps.skills.filter((s) => s.status === "confirmed").length}
             max={gaps.skills.length}
+            half={gaps.skills.filter((s) => s.status === "unconfirmed").length}
             text={`${gaps.skills.filter((s) => s.status === "confirmed").length} of ${gaps.skills.length}`}
           />
         ) : null}

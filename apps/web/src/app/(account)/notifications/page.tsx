@@ -5,7 +5,8 @@ import { Pagination } from "@/components/Pagination";
 import { SourceCredit } from "@/components/SourceCredit";
 import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
-import { formatDateTime, humanize } from "@/lib/format";
+import { When } from "@/components/When";
+import { humanize } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
@@ -83,7 +84,9 @@ export default async function NotificationsPage({
                         {item.score}
                       </td>
                       <td>{humanize(item.status)}</td>
-                      <td>{formatDateTime(item.sent_at ?? item.scheduled_at)}</td>
+                      <td>
+                        <When iso={item.sent_at ?? item.scheduled_at} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

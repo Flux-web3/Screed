@@ -7,6 +7,7 @@ import {
   PipelineDemo,
   PrepDemo,
   TelegramDemo,
+  WorkspacePreview,
 } from "@/components/Landing";
 import { SearchBar } from "@/components/SearchBar";
 import { capabilities, searchJobs, sessionToken } from "@/lib/api/server";
@@ -114,19 +115,37 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <div id="how">
-        {CHAPTERS.map(({ title, body, Demo }, index) => (
-          <section key={title} className={`chapter ${index % 2 ? "chapter--flip" : ""}`}>
-            <div className="chapter__text">
-              <h2>{title}</h2>
-              {body.map((text) => (
-                <p key={text}>{text}</p>
-              ))}
-            </div>
-            <Demo />
-          </section>
-        ))}
-      </div>
+      <section className="landing-block stack stack--loose" aria-labelledby="workspace-title">
+        <div className="stack stack--tight">
+          <h2 id="workspace-title" className="landing-title">
+            Open it, and know what to do next
+          </h2>
+          <p className="muted">
+            Your dashboard starts with the one step that matters most today. Your applications, best
+            matches and preparation sit right below it.
+          </p>
+        </div>
+        <WorkspacePreview />
+      </section>
+
+      <section id="how" className="path" aria-labelledby="how-title">
+        <h2 id="how-title" className="landing-title">
+          One path, from the first search to the offer
+        </h2>
+        <ol>
+          {CHAPTERS.map(({ title, body, Demo }) => (
+            <li key={title}>
+              <div className="path__text">
+                <h3>{title}</h3>
+                {body.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+              </div>
+              <Demo />
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <section className="stack landing-block" aria-labelledby="latest">
         <div className="section-head">

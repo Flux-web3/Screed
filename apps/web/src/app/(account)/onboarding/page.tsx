@@ -5,9 +5,9 @@ import { PreferenceManager } from "@/components/PreferenceManager";
 import { ProfileIntroForm } from "@/components/ProfileIntroForm";
 import { RecordEditor } from "@/components/RecordEditor";
 import { ResumeUpload } from "@/components/ResumeUpload";
+import { NativeAction } from "@/components/NativeAction";
 import { SetupSteps } from "@/components/SetupSteps";
 import { SkillsManager } from "@/components/SkillsManager";
-import { Meter } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import { currentStep, neighbours, setupProgress, setupSteps, type StepKey } from "@/lib/onboarding";
@@ -43,54 +43,69 @@ export default async function OnboardingPage({
 
   return (
     <div className="onboard">
-      <div className="stack">
-        <Meter
-          label="Your setup"
-          value={progress.done}
-          max={progress.total}
-          text={`${progress.done} of ${progress.total} required steps done`}
-        />
-        <SetupSteps steps={steps} current={step.key} />
-      </div>
-
-      <header className="stack stack--tight">
-        <p className="small muted">
-          Step {steps.indexOf(step) + 1} of {steps.length}
-          {step.optional ? ", optional" : ""}
+      <aside className="onboard__rail" aria-label="Your setup">
+        <p className="onboard__count">
+          {progress.done} of {progress.total} required steps done
         </p>
-        <h1>{step.title}</h1>
-        <p className="onboard__why">{step.why}</p>
-      </header>
+        <SetupSteps steps={steps} current={step.key} />
+        <p className="small muted">
+          Saved as you go. Leave whenever you like and continue from the same place.
+        </p>
+      </aside>
 
-      <StepBody step={step.key} />
+      <div className="onboard__step">
+        <header className="stack stack--tight">
+          <p className="small muted">
+            Step {steps.indexOf(step) + 1} of {steps.length}
+            {step.optional ? ", optional" : ""}
+          </p>
+          <h1>{step.title}</h1>
+          <p className="onboard__why">{step.why}</p>
+        </header>
 
-      <nav className="onboard__nav" aria-label="Setup">
-        {previous ? (
-          <Link className="button button--ghost" href={`/onboarding?step=${previous.key}`}>
-            Back
+        <StepBody step={step.key} />
+
+        <nav className="onboard__nav" aria-label="Setup">
+          {previous ? (
+            <Link className="button button--secondary" href={`/onboarding?step=${previous.key}`}>
+              Back
+            </Link>
+          ) : null}
+          <Link className="button button--ghost" href="/dashboard">
+            Finish later
           </Link>
-        ) : (
-          <span />
-        )}
-        <Link className="button button--ghost" href="/dashboard">
-          Finish later
-        </Link>
-        {next ? (
-          <Link
-            className={`button ${step.done ? "" : "button--secondary"}`}
-            href={`/onboarding?step=${next.key}`}
-          >
-            {step.done ? "Continue" : "Skip for now"}
-          </Link>
-        ) : (
-          <Link className="button" href={progress.complete ? "/matches" : "/dashboard"}>
-            {progress.complete ? "See your matches" : "Go to your dashboard"}
-          </Link>
-        )}
-      </nav>
-      <p className="small muted">
-        Everything you save here is kept in your profile and can be changed there at any time.
-      </p>
+          {next ? (
+            <Link
+              id="setup-next"
+              className={`button ${step.done ? "" : "button--secondary"}`}
+              href={`/onboarding?step=${next.key}`}
+            >
+              {step.done ? "Continue" : "Skip for now"}
+            </Link>
+          ) : (
+            <Link
+              id="setup-next"
+              className="button"
+              href={progress.complete ? "/matches" : "/dashboard"}
+            >
+              {progress.complete ? "See your matches" : "Go to your dashboard"}
+            </Link>
+          )}
+        </nav>
+        <NativeAction
+          key={step.key}
+          target="setup-next"
+          text={
+            next
+              ? step.done
+                ? "Continue"
+                : "Skip for now"
+              : progress.complete
+                ? "See your matches"
+                : "Go to your dashboard"
+          }
+        />
+      </div>
     </div>
   );
 }

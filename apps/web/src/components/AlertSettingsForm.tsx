@@ -5,7 +5,7 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import type { AlertSettingsOut } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
-import { formatDateTime } from "@/lib/format";
+import { When } from "./When";
 
 import { Status } from "./States";
 
@@ -174,7 +174,7 @@ export function AlertSettingsForm({
           {paused ? (
             <>
               <p className="notice notice--warning">
-                Alerts are paused until {formatDateTime(settings.paused_until)}.
+                Alerts are paused until <When mid iso={settings.paused_until} />.
               </p>
               <button
                 type="button"

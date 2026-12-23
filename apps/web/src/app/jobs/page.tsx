@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
 import { SaveSearchButton } from "@/components/SaveSearchButton";
-import { ActiveFilters, SearchFilters, SearchHead } from "@/components/SearchFilters";
+import { ActiveFilters, SearchFilters } from "@/components/SearchFilters";
 import { EmptyState, ErrorState, LoadingList } from "@/components/States";
 import { Meter, PageHead } from "@/components/ui";
 import { me, searchJobs, sessionToken } from "@/lib/api/server";
@@ -38,6 +38,7 @@ function FitLine({ counts }: { counts?: FitCounts[string] }) {
         label="Listed skills in your profile"
         value={counts.confirmed}
         max={counts.total}
+        half={counts.unconfirmed}
         text={text}
         hideLabel
       />
@@ -50,24 +51,21 @@ export default async function JobsPage({ searchParams }: Props) {
   const query = jobQuery(await searchParams);
   return (
     <>
-      <PageHead
-        title="Find jobs"
-        lede="Open jobs from approved sources. Every listing links to the original posting."
-      />
-      <SearchHead key={`head-${query}`} query={query} />
-      <div className="split split--start">
-        <aside aria-label="Filters">
-          <SearchFilters key={`filters-${query}`} query={query} />
-        </aside>
+      <PageHead title="Find jobs" />
+      <div className="stack">
+        <SearchFilters key={`filters-${query}`} query={query} />
+        <ActiveFilters query={query} />
         <section aria-labelledby="results-title" className="stack">
           <h2 id="results-title" className="visually-hidden">
             Results
           </h2>
-          <ActiveFilters query={query} />
           <Suspense key={query.toString()} fallback={<LoadingList label="Loading jobs" />}>
             <Results query={query} />
           </Suspense>
         </section>
+        <p className="small muted">
+          Open jobs from approved sources. Every listing links to the original posting.
+        </p>
       </div>
     </>
   );
@@ -128,7 +126,7 @@ async function Results({ query }: { query: URLSearchParams }) {
         </>
       ) : null}
       {page && filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
-        <div className="panel">
+        <div className="panel panel--box">
           <h3>Get told about new jobs like these</h3>
           <SaveSearchButton
             query={savedSearchQuery(query)}

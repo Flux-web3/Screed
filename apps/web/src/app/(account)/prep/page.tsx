@@ -3,10 +3,10 @@ import Link from "next/link";
 import { PlanProgress } from "@/components/PlanProgress";
 import { PrepStartButton } from "@/components/PrepStartButton";
 import { EmptyState } from "@/components/States";
-import { DateLeaf, HexProgress, PageHead, Panel } from "@/components/ui";
+import { Meter, PageHead, Panel } from "@/components/ui";
+import { DateLeaf, When } from "@/components/When";
 import { me } from "@/lib/api/server";
 import { INTERVIEW_KIND_LABELS } from "@/lib/applications";
-import { formatDate, formatDateTime } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { progressText } from "@/lib/prep";
 
@@ -49,25 +49,28 @@ export default async function PrepPage() {
             ) : (
               <ul className="rows" aria-label="Your plans">
                 {active.map((p) => (
-                  <li key={p.id} className="score-row">
-                    <HexProgress
-                      size={54}
-                      value={p.progress.tasks_done}
-                      max={p.progress.tasks_total}
-                      label={`${p.title}: ${progressText(p.progress)}`}
-                    >
-                      {p.progress.tasks_done}/{p.progress.tasks_total}
-                    </HexProgress>
-                    <div className="grow">
+                  <li key={p.id} className="plan-row">
+                    <div>
                       <Link className="item__title" href={`/prep/${p.id}`}>
                         {p.title}
                       </Link>
                       <p className="small muted">
                         {progressText(p.progress)}, {p.progress.answered} of {p.progress.questions}{" "}
                         questions answered
-                        {p.interview ? `. Interview ${formatDate(p.interview.scheduled_at)}` : ""}
+                        {p.interview ? (
+                          <>
+                            . Interview <When mid iso={p.interview.scheduled_at} />
+                          </>
+                        ) : null}
                       </p>
                     </div>
+                    <Meter
+                      value={p.progress.tasks_done}
+                      max={p.progress.tasks_total}
+                      label={`Checklist for ${p.title}`}
+                      text={progressText(p.progress)}
+                      hideLabel
+                    />
                   </li>
                 ))}
               </ul>
@@ -106,7 +109,7 @@ export default async function PrepPage() {
                         <strong className="item__title">{u.job_title}</strong>
                         <p className="muted">
                           {u.company_name}, {INTERVIEW_KIND_LABELS[u.kind] ?? u.kind},{" "}
-                          {formatDateTime(u.scheduled_at)}
+                          <When iso={u.scheduled_at} />
                         </p>
                       </div>
                       {u.plan_id && u.progress ? (

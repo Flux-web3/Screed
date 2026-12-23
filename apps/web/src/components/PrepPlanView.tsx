@@ -6,11 +6,12 @@ import { useState, type FormEvent } from "react";
 
 import type { PracticeSessionDetail, PrepPlanDetail, StarAnswer } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { CATEGORIES, EVIDENCE_LABELS, SKILL_STATUS, progressText } from "@/lib/prep";
 
 import { PracticeOptions } from "./PracticeStart";
-import { HexProgress, PageHead, Tick } from "./ui";
+import { PageHead, Tick, Track } from "./ui";
+import { When } from "./When";
 
 /** A preparation plan: requirements, evidence, checklist, questions and practice. */
 export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers: StarAnswer[] }) {
@@ -120,14 +121,16 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
           title={plan.title}
           crumbs={[{ href: "/prep", label: "Interview preparation" }]}
           lede={
-            [
-              plan.interview ? `Interview ${formatDateTime(plan.interview.scheduled_at)}` : null,
-              // The plan's own title usually names the role already.
-              plan.title.includes(plan.job_title) ? null : `For ${plan.job_title}`,
-              plan.status === "archived" ? "Archived" : null,
-            ]
-              .filter(Boolean)
-              .join(". ") || undefined
+            <>
+              {plan.interview ? (
+                <>
+                  Interview <When mid iso={plan.interview.scheduled_at} />.{" "}
+                </>
+              ) : null}
+              {/* The plan's own title usually names the role already. */}
+              {plan.title.includes(plan.job_title) ? null : `For ${plan.job_title}. `}
+              {plan.status === "archived" ? "Archived." : null}
+            </>
           }
           actions={
             <>
@@ -147,40 +150,28 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
             </>
           }
         />
-        <div className="panel prep-progress">
-          <HexProgress
-            size={78}
-            value={tasks_done}
-            max={tasks_total}
-            label={progressText(plan.progress)}
-          >
-            {tasks_done}/{tasks_total}
-          </HexProgress>
-          <div className="stack stack--tight" role="group" aria-label="Checklist progress">
-            <ol className="steps" aria-label="Preparation stages">
-              {stages.map((stage, index) => (
-                <li
-                  key={stage.href}
-                  data-state={stage.done ? "done" : index === nextStage ? "current" : "todo"}
-                  aria-current={index === nextStage ? "step" : undefined}
-                >
-                  <a href={stage.href}>
-                    <span className="steps__node" aria-hidden="true">
-                      {stage.done ? "✓" : index + 1}
-                    </span>
-                    <span>
-                      {stage.label}
-                      {stage.done ? <span className="visually-hidden"> (done)</span> : null}
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ol>
-            <p className="small muted">
-              {progressText(plan.progress)}, {answered} of {questions} questions with an answer,{" "}
-              {practice_sessions} practice session{practice_sessions === 1 ? "" : "s"}
+        <div className="prep-progress">
+          <div role="group" aria-label="Checklist progress" className="stack stack--tight">
+            <Track value={tasks_done} max={tasks_total} />
+            <p className="small">
+              <b>{progressText(plan.progress)}</b>
+              <span className="muted">
+                , {answered} of {questions} questions with an answer, {practice_sessions} practice
+                session{practice_sessions === 1 ? "" : "s"}
+              </span>
             </p>
           </div>
+          <ol className="prep-stages" aria-label="Preparation stages">
+            {stages.map((stage, index) => (
+              <li key={stage.href} aria-current={index === nextStage ? "step" : undefined}>
+                <a href={stage.href}>
+                  <Tick status={stage.done ? "done" : "todo"}>{stage.done ? "✓" : index + 1}</Tick>
+                  {stage.label}
+                  {stage.done ? <span className="visually-hidden"> (done)</span> : null}
+                </a>
+              </li>
+            ))}
+          </ol>
         </div>
       </header>
 
@@ -392,7 +383,7 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
               </p>
             )}
             {plan.skills.length > 0 && (
-              <div>
+              <div className="stack stack--tight">
                 <h3>Skills in the listing</h3>
                 <ul className="explain" aria-label="Skills in the listing">
                   {plan.skills.map((s) => (
@@ -422,7 +413,7 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
               </div>
             )}
             {(req.responsibilities?.length ?? 0) > 0 && (
-              <div>
+              <div className="stack stack--tight">
                 <h3>Key responsibilities</h3>
                 <ul className="small">
                   {req.responsibilities!.slice(0, 8).map((line) => (
@@ -432,7 +423,7 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
               </div>
             )}
             {(req.required?.length ?? 0) > 0 && (
-              <div>
+              <div className="stack stack--tight">
                 <h3>Required</h3>
                 <ul className="small">
                   {req.required!.slice(0, 8).map((line) => (

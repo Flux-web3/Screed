@@ -1,10 +1,10 @@
 import Link from "next/link";
 
 import { PlanProgress } from "@/components/PlanProgress";
+import { When } from "@/components/When";
 import { PrepStartButton } from "@/components/PrepStartButton";
 import type { ApplicationDetail, PrepPlan } from "@/lib/api/types";
 import { INTERVIEW_KIND_LABELS } from "@/lib/applications";
-import { formatDateTime } from "@/lib/format";
 
 /** Preparation for this application: plans, progress and the next interview. */
 export function ApplicationPrep({ app, plans }: { app: ApplicationDetail; plans: PrepPlan[] }) {
@@ -19,7 +19,7 @@ export function ApplicationPrep({ app, plans }: { app: ApplicationDetail; plans:
       <h2 id="prep-title">Interview preparation</h2>
       {next && (
         <p className="small">
-          Next interview: {formatDateTime(next.scheduled_at)} (
+          Next interview: <When mid iso={next.scheduled_at} /> (
           {INTERVIEW_KIND_LABELS[next.kind] ?? next.kind})
         </p>
       )}

@@ -39,6 +39,28 @@ const PATHS = {
       <circle cx="9" cy="17" r="2" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20.5 20.5-4.6-4.6" />
+    </>
+  ),
+  dots: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth="2.6" />,
+  account: (
+    <>
+      <path d="M12 3 20 7.6v8.8L12 21l-8-4.6V7.6z" />
+      <circle cx="12" cy="10" r="2.4" />
+      <path d="M7.8 17c.8-2 2.3-3 4.2-3s3.4 1 4.2 3" />
+    </>
+  ),
+  exit: <path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" />,
+  alerts: (
+    <>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
+      <path d="M10 21h4" />
+    </>
+  ),
+  telegram: <path d="m21 4-3 16-6-4.5L9 18l-.5-5L18 6 6 12l-3.5-1.4z" />,
   more: <path d="M4 7h16M4 12h16M4 17h16" />,
   chevron: <path d="m9 6 6 6-6 6" />,
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,

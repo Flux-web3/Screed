@@ -7,10 +7,56 @@ import type {
   PrepOverview,
   ProfileOverview,
 } from "./api/types";
-import { formatDate, formatDateTime } from "./format";
 import type { Completeness } from "./profile";
 
-export type NextAction = { key: string; title: string; detail: string; cta: string; href: string };
+export type NextAction = {
+  key: string;
+  title: string;
+  detail: string;
+  /** A moment the detail starts with, shown in the reader's own time zone. */
+  at?: string;
+  overdue?: boolean;
+  cta: string;
+  href: string;
+};
+
+export type AgendaItem = {
+  key: string;
+  kind: "interview" | "follow_up";
+  at: string;
+  overdue: boolean;
+  applicationId: string;
+  company: string;
+  role: string;
+  interviewKind?: string;
+};
+
+/** Interviews and follow-ups together, by date. */
+export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
+  const items: AgendaItem[] = overview.upcoming_interviews.map((i) => ({
+    key: `interview-${i.id}`,
+    kind: "interview",
+    at: i.scheduled_at,
+    overdue: false,
+    applicationId: i.application_id,
+    company: i.company_name,
+    role: i.job_title,
+    interviewKind: i.kind,
+  }));
+  for (const app of [...overview.overdue_follow_ups, ...overview.follow_ups_due_soon]) {
+    if (!app.next_follow_up_at) continue;
+    items.push({
+      key: `follow-up-${app.id}`,
+      kind: "follow_up",
+      at: app.next_follow_up_at,
+      overdue: new Date(app.next_follow_up_at) < now,
+      applicationId: app.id,
+      company: app.company_name,
+      role: app.job_title,
+    });
+  }
+  return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+}
 
 const SOON = 7 * 86_400_000;
 
@@ -41,11 +87,11 @@ export function nextActions({
     actions.push({
       key: `interview-${interview.id}`,
       title: `Prepare for your interview at ${interview.company_name}`,
-      detail: `${formatDateTime(interview.scheduled_at)}. ${
+      at: interview.scheduled_at,
+      detail:
         left === null
           ? "You have no preparation plan for it yet."
-          : `${left} preparation task${left === 1 ? "" : "s"} left.`
-      }`,
+          : `${left} preparation task${left === 1 ? "" : "s"} left.`,
       cta: plan ? "Continue preparing" : "Open application",
       href: plan ? `/prep/${plan.id}` : `/applications/${interview.application_id}`,
     });
@@ -54,7 +100,9 @@ export function nextActions({
     actions.push({
       key: `follow-up-${app.id}`,
       title: `Follow up with ${app.company_name}`,
-      detail: `${app.job_title}. This was due ${formatDate(app.next_follow_up_at)}.`,
+      at: app.next_follow_up_at ?? undefined,
+      overdue: true,
+      detail: `${app.job_title}.`,
       cta: "Open application",
       href: `/applications/${app.id}`,
     });

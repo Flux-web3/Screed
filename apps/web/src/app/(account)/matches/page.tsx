@@ -3,14 +3,16 @@ import Link from "next/link";
 import { JobCard } from "@/components/JobCard";
 import { Explanation, MatchBadge } from "@/components/MatchPanel";
 import { Pagination } from "@/components/Pagination";
+import { Pop } from "@/components/Pop";
 import { RecalculateButton } from "@/components/RecalculateButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
 import { EmptyState, ErrorState } from "@/components/States";
 import { PageHead } from "@/components/ui";
+import { When } from "@/components/When";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
 import type { PreferenceOut, RecommendationPage } from "@/lib/api/types";
-import { CATEGORY_LABELS, formatDateTime, label } from "@/lib/format";
+import { CATEGORY_LABELS, label } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
@@ -79,80 +81,91 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   );
   const now = new Date();
   const state = page?.matching ?? selected.matching;
+  const narrowed = categories.length + (query.has("min_score") ? 1 : 0);
   return (
     <>
       <PageHead
         title="Matches"
-        lede={`Open jobs ranked against “${selected.name}”. Every score is explained.`}
-      />
-      <form method="get" action="/matches" className="panel" aria-label="Filter matches">
-        <div className="toolbar">
-          <div className="field">
-            <label htmlFor="preference_id">Preference profile</label>
-            <select id="preference_id" name="preference_id" defaultValue={selected.id}>
-              {preferences.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.is_default ? " (default)" : ""}
-                  {!p.is_active ? " (inactive)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="sort">Sort by</label>
-            <select id="sort" name="sort" defaultValue={sort}>
-              <option value="score">Best match</option>
-              <option value="recent">Most recent</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="min_score">Minimum score</label>
-            <input
-              id="min_score"
-              name="min_score"
-              type="number"
-              min={0}
-              max={100}
-              defaultValue={query.get("min_score") ?? ""}
-            />
-          </div>
-        </div>
-        <fieldset>
-          <legend>Match category</legend>
-          <div className="checks">
-            {CATEGORIES.map((category) => (
-              <label key={category}>
-                <input
-                  type="checkbox"
-                  name="category"
-                  value={category}
-                  defaultChecked={categories.includes(category)}
-                />
-                {label(CATEGORY_LABELS, category)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div>
-          <button className="button button--secondary" type="submit">
-            Apply
-          </button>
-        </div>
-      </form>
-
-      <div className="row status-line">
-        <p className="muted small">
-          {state.status === "current"
-            ? `Matches are up to date${state.computed_at ? ` (calculated ${formatDateTime(state.computed_at)})` : ""}.`
+        lede={
+          state.status === "current"
+            ? "Open jobs ranked against your preferences, best first."
             : state.status === "stale"
               ? "Your matches are out of date."
               : state.status === "inactive"
                 ? "This profile is inactive."
-                : "Matches have not been calculated yet."}
+                : "Matches have not been calculated yet."
+        }
+        actions={
+          state.status !== "inactive" ? <RecalculateButton preferenceId={selected.id} /> : null
+        }
+      />
+      <form method="get" action="/matches" className="toolbar-line" aria-label="Filter matches">
+        <div className="field field--inline">
+          <label htmlFor="preference_id">Ranked for</label>
+          <select id="preference_id" name="preference_id" defaultValue={selected.id}>
+            {preferences.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.is_default ? " (default)" : ""}
+                {!p.is_active ? " (inactive)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Pop label={narrowed ? `Filters (${narrowed})` : "Filters"} active={narrowed > 0}>
+          <fieldset>
+            <legend>Match category</legend>
+            <div className="checks">
+              {CATEGORIES.map((category) => (
+                <label key={category}>
+                  <input
+                    type="checkbox"
+                    name="category"
+                    value={category}
+                    defaultChecked={categories.includes(category)}
+                  />
+                  {label(CATEGORY_LABELS, category)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid-2 grid-2--even">
+            <div className="field">
+              <label htmlFor="min_score">Minimum score</label>
+              <input
+                id="min_score"
+                name="min_score"
+                type="number"
+                min={0}
+                max={100}
+                defaultValue={query.get("min_score") ?? ""}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="sort">Sort by</label>
+              <select id="sort" name="sort" defaultValue={sort}>
+                <option value="score">Best match</option>
+                <option value="recent">Most recent</option>
+              </select>
+            </div>
+          </div>
+          <button className="button button--small" type="submit">
+            Apply filters
+          </button>
+        </Pop>
+        {preferences.length > 1 ? (
+          <button className="button button--secondary button--small" type="submit">
+            Show
+          </button>
+        ) : null}
+        <p className="muted small toolbar-line__end">
+          {state.computed_at ? (
+            <>
+              Calculated <When mid iso={state.computed_at} />
+            </>
+          ) : null}
         </p>
-        {state.status !== "inactive" ? <RecalculateButton preferenceId={selected.id} /> : null}
-      </div>
+      </form>
 
       {error ? <ErrorState message={error} /> : null}
       {page && page.items.length === 0 ? (
@@ -185,6 +198,9 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
                     </>
                   }
                 >
+                  {match.matched.length ? (
+                    <p className="small job-card__why">{match.matched.slice(0, 2).join(" · ")}</p>
+                  ) : null}
                   <details>
                     <summary>Why this match?</summary>
                     <div className="stack">

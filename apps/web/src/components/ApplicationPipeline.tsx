@@ -7,8 +7,10 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ApplicationOut } from "@/lib/api/types";
 import { JOB_STATE_LABELS, STATUSES, statusLabel } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { daysSince, formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
+
+import { When } from "./When";
 
 type Move = (app: ApplicationOut, status: string) => Promise<void>;
 type DragProps = {
@@ -36,38 +38,39 @@ function Card({
   const overdue = app.next_follow_up_at && app.next_follow_up_at < now;
   return (
     <article
+      data-stage={app.status}
       className={`app-card ${row ? "app-card--row" : ""}`}
       aria-label={`${app.job_title} at ${app.company_name}`}
       {...drag}
     >
-      <div className="stack stack--tight">
-        <div>
-          <h3>
-            <Link href={`/applications/${app.id}`} draggable={false}>
-              {app.job_title}
-            </Link>
-          </h3>
-          <p>{app.company_name}</p>
-        </div>
-        <p className="small muted">
-          Applied {formatDate(app.applied_on)}
-          {row && app.location ? `, ${app.location}` : ""}
-          {row && app.source ? `, via ${app.source}` : ""}
-        </p>
+      <div className="app-card__main">
+        <h3>
+          <Link href={`/applications/${app.id}`} draggable={false}>
+            {app.job_title}
+          </Link>
+        </h3>
+        <p>{app.company_name}</p>
+        {row ? (
+          <p className="small muted">
+            Applied {formatDate(app.applied_on)}
+            {app.location ? `, ${app.location}` : ""}
+            {app.source ? `, via ${app.source}` : ""}
+          </p>
+        ) : null}
         {app.job_state && app.job_state.state !== "active" ? (
           <span className="badge badge--closed tag--fit">
             {JOB_STATE_LABELS[app.job_state.state]}
           </span>
         ) : null}
         {app.next_interview_at ? (
-          <p className="stage" data-stage="interview">
-            Interview {formatDateTime(app.next_interview_at)}
+          <p className="app-card__due">
+            Interview <When mid iso={app.next_interview_at} />
           </p>
         ) : null}
         {app.next_follow_up_at ? (
-          <p className={overdue ? "due" : undefined}>
+          <p className={overdue ? "app-card__due due" : "app-card__due"}>
             {overdue ? "Follow-up overdue: " : "Follow up "}
-            {formatDateTime(app.next_follow_up_at)}
+            <When mid iso={app.next_follow_up_at} />
           </p>
         ) : null}
       </div>
@@ -88,6 +91,10 @@ function Card({
             </option>
           ))}
         </select>
+        <span className="app-card__age">
+          <span className="visually-hidden">In this stage: </span>
+          {daysSince(app.status_changed_at, new Date(now))}
+        </span>
       </div>
     </article>
   );
@@ -186,6 +193,7 @@ export function ApplicationPipeline({
               aria-labelledby={`col-${status}`}
               className="board__col"
               data-stage={status}
+              data-empty={column.length === 0}
               data-over={over === status}
               onDragOver={(event) => {
                 if (!dragging) return;

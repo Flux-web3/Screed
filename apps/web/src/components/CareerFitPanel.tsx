@@ -15,6 +15,7 @@ export function CareerFitPanel({ fit }: { fit: CareerFit }) {
           label="Listed skills you have confirmed"
           value={fit.counts.confirmed}
           max={fit.skills.length}
+          half={fit.counts.unconfirmed}
           text={`${fit.counts.confirmed} of ${fit.skills.length}`}
         />
       ) : null}

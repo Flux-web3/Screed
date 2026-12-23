@@ -2,8 +2,8 @@ import Link from "next/link";
 
 import { PracticeStart } from "@/components/PracticeStart";
 import { PageHead, Panel } from "@/components/ui";
+import { When } from "@/components/When";
 import { me } from "@/lib/api/server";
-import { formatDateTime } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Practice" };
@@ -17,7 +17,7 @@ export default async function PracticePage() {
         title="Practice"
         lede="Answer in writing, one question at a time, then rate yourself against a fixed rubric. SCREED never scores you."
       />
-      <div className="split split--start">
+      <div className="split">
         <PracticeStart plans={overview.plans.map((p) => ({ id: p.id, title: p.title }))} />
         <Panel title="History" id="h-history">
           {sessions.length === 0 ? (
@@ -31,7 +31,7 @@ export default async function PracticePage() {
                       {s.title}
                     </Link>
                     <p className="small muted">
-                      {formatDateTime(s.created_at)}, {s.answered} of {s.total} answered
+                      <When iso={s.created_at} />, {s.answered} of {s.total} answered
                     </p>
                   </div>
                   <span className={`badge ${s.status === "completed" ? "badge--strong" : ""}`}>
