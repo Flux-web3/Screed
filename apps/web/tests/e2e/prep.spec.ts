@@ -47,8 +47,6 @@ test("prepare from a job: grounded questions, checklist, STAR answer, practice @
   const notes = page.getByRole("region", { name: "Coaching notes" });
   await expect(notes).toContainText("Still to write");
   await expect(notes).toContainText("Say which steps you took");
-  // From the top: a checkbox scrolled half under the sticky tabs measures too small.
-  await page.evaluate(() => scrollTo(0, 0));
   await expectAccessible(page);
 
   // Practice the plan, one question at a time.

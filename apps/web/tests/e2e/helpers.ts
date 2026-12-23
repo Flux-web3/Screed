@@ -40,7 +40,17 @@ export const open = (page: Page, label: string | RegExp) =>
   page.locator("details.pop > summary").filter({ hasText: label, visible: true }).click();
 
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */
+/**
+ * No axe violation anywhere on the page. The window is made as tall as the page first:
+ * axe measures the part of a control that a fixed bar leaves uncovered, so otherwise the
+ * result for target size would depend on where the page happens to be scrolled.
+ */
 export async function expectAccessible(page: Page) {
+  const size = page.viewportSize();
+  if (size) {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+  }
   const violations = async () => {
     // Next.js streams metadata after the body, so wait for the title before axe looks.
     await expect(page).toHaveTitle(/\S/);
@@ -55,6 +65,7 @@ export async function expectAccessible(page: Page) {
   // A refresh after saving replaces the title and can leave it out for an instant
   // while axe looks. Only then, look again; a page without a title still fails.
   if (found.length === 1 && found[0] === "document-title: html") found = await violations();
+  if (size) await page.setViewportSize(size);
   expect(found).toEqual([]);
 }
 
