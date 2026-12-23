@@ -7,9 +7,9 @@ The SCREED website and Telegram Mini App: one Next.js + React + TypeScript appli
 ## What it does
 
 - Public: landing page, job search with every filter, sort and cursor pagination the API offers, job details with the original apply link and company pages, registration, sign-in, sign-out, password reset and email verification.
-- Signed in: a dashboard with the next useful step, guided setup, and an application pipeline (board or list), documents and interview preparation.
+- Signed in: a dashboard with the next useful step, guided setup, and a career map, an application pipeline (board or list), documents and interview preparation.
 - Discovery and settings: recommendations with explanations (filter by profile, category and score), preference profiles (create, edit, activate/deactivate, default, recalculate, delete, limit 5), saved jobs including closed ones (filter by text and status), job alert settings with pause/resume and history, Telegram linking status and journey, profile, data export and account deletion.
-- Mini App (`/miniapp`): reads Telegram's signed `initData`, has the server verify it, signs in the linked account and opens the page named by the start parameter. It handles Telegram's theme (keeping WCAG contrast), safe areas, viewport, `ready`/`expand` and the Back button. In a normal browser it explains how to open it from Telegram and links to the website.
+- Mini App (`/miniapp`): reads Telegram's signed `initData`, has the server verify it, signs in the linked account and opens the page named by the start parameter. It handles Telegram's theme (keeping WCAG contrast), safe areas, viewport, `ready`/`expand` and the Back, Settings and main buttons. In a normal browser it explains how to open it from Telegram and links to the website.
 
 The design system, themes, navigation and accessibility rules are in [docs/DESIGN_SYSTEM.md](../../docs/DESIGN_SYSTEM.md).
 

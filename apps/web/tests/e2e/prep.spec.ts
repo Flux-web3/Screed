@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { alert, expectAccessible, jobId, mock, signIn } from "./helpers";
+import { alert, expectAccessible, jobId, mock, signIn, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -13,8 +13,10 @@ test("empty preparation explains how to start @mobile", async ({ page }) => {
 
 test("prepare from a job: grounded questions, checklist, STAR answer, practice @mobile", async ({
   page,
+  isMobile,
 }) => {
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  if (isMobile) await open(page, "actions"); // behind the last button of the bar on phones
   await page.getByRole("button", { name: "Prepare for interview" }).click();
   await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
 
@@ -45,6 +47,8 @@ test("prepare from a job: grounded questions, checklist, STAR answer, practice @
   const notes = page.getByRole("region", { name: "Coaching notes" });
   await expect(notes).toContainText("Still to write");
   await expect(notes).toContainText("Say which steps you took");
+  // From the top: a checkbox scrolled half under the sticky tabs measures too small.
+  await page.evaluate(() => scrollTo(0, 0));
   await expectAccessible(page);
 
   // Practice the plan, one question at a time.

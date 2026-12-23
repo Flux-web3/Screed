@@ -4,10 +4,10 @@ One stylesheet, `apps/web/src/app/globals.css`, holds the whole system. Componen
 
 ## Principles
 
-1. **Progress is the main thing on the page.** People come to see where things stand and what to do next. Progress has one shape, the hexagon from the SCREED mark.
+1. **Progress is the main thing on the page.** People come to see where things stand and what to do next. It has two shapes, both from the SCREED mark: a slanted track for steps, and the hexagon for one whole.
 2. **Only real numbers.** A progress value, count or score is shown only when the API returns it or it follows directly from what the API returns. With nothing to show, the page says so.
-3. **Rows, not a card for everything.** Related items share one panel with dividers.
-4. **The brand gradient means progress.** It appears on the mark, on progress fills and on the landing hero, not as decoration.
+3. **One sheet, not a pile of cards.** Content sits on a single sheet; sections are split by space and a hairline. A box is for something you can pick up, open or fill in.
+4. **The brand gradient means progress.** It appears on the mark, on progress and scores, and on the two navy moments (landing hero, "Next step"), not as decoration.
 5. **Plain words.** Buttons name the action. Status is never shown by colour alone.
 
 ## Tokens
@@ -32,7 +32,7 @@ One stylesheet, `apps/web/src/app/globals.css`, holds the whole system. Componen
 
 The device setting decides unless the visitor chooses Light or Dark. The choice is kept in the `screed_theme` cookie, so the server renders the right theme straight away. Inside Telegram, Telegram's own colours replace the neutral and action tokens, each only if it passes a contrast check (`lib/telegram.ts`).
 
-The landing hero and the dashboard's "Next step" panel use `.stage-navy`: brand navy in both themes.
+The landing hero (`.stage-navy`) and the "Next step" panel (`.next`) are brand navy in both themes. One navy moment per page at most.
 
 ## Navigation
 
@@ -40,8 +40,8 @@ The landing hero and the dashboard's "Next step" panel use `.stage-navy`: brand 
 
 | Width | Navigation |
 | --- | --- |
-| 900px and up | Sidebar with areas, section tabs on top |
-| Below 900px, and always in the Mini App | Bottom tab bar (Home, Discover, Applications, Prepare, More), section tabs on top |
+| 900px and up | Sidebar with search (Ctrl K), areas and the Account menu; section tabs on top |
+| Below 900px, and always in the Mini App | Bottom tab bar (Home, Discover, Applications, Prepare, More), section tabs and search on top |
 
 Signed-out visitors get the public header on `/jobs` and `/companies`; signed-in ones stay in the workspace.
 
@@ -51,11 +51,17 @@ Signed-out visitors get the public header on `/jobs` and `/companies`; signed-in
 | --- | --- |
 | Page title, summary, actions, way back | `PageHead` |
 | A group of related things | `Panel`, or `.panel`; lists inside use `.rows` and `.item` |
-| Score or share of a whole | `HexProgress` (always with a text label) |
-| Linear progress | `Meter` |
+| Score out of 100 | `Score`, or `MatchBadge` for a match (always with its meaning in words) |
+| Steps or tasks done | `Track`; `Meter` adds the label and count |
+| The six career areas | `CareerMap` |
 | Yes, no, unknown | `Tick` |
-| Steps in a fixed order | `SetupSteps`, `StageTrack`, `PlanProgress` (`.steps`) |
-| Applications by stage | `Funnel` |
+| Steps in a fixed order | `SetupSteps`, `StageTrack` |
+| Applications by stage, as a filter | `StageStrip` |
+| What is due, by date | `Agenda` |
+| A date and time, in the reader's time zone | `When`, `DateLeaf` |
+| Secondary actions and filters | `Pop` (a `<details>`: Escape and a click outside close it) |
+| Jump anywhere | `CommandMenu` |
+| The main action of a focused screen | `NativeAction` (Telegram's main button in the Mini App) |
 | A job | `JobCard` |
 | Nothing here, failed, loading | `EmptyState`, `ErrorState`, `LoadingList` |
 | Icon | `Icon` |
@@ -77,4 +83,4 @@ WCAG 2.2 AA is the floor. `tests/e2e/experience.spec.ts` opens every workspace p
 
 ## Mini App
 
-The same pages with Telegram's colours, no website chrome, tabs that stay under Telegram's header, safe-area padding at top and bottom, the Back button and light haptics. It is a mode, not a second frontend (`:root[data-miniapp]`, section 10 of the stylesheet).
+The same pages with Telegram's colours, no website chrome, tabs that stay under Telegram's header, safe-area padding at top and bottom, and light haptics. Telegram's Back, Settings and main buttons are used: `NativeAction` hands a screen's main action to Telegram and hides the tab bar while it does. If Telegram sends a section colour, content becomes grouped sections as in Telegram's own settings. It is a mode, not a second frontend (`:root[data-miniapp]`, section 10 of the stylesheet).

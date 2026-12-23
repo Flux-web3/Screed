@@ -62,6 +62,9 @@ test("tailored resume for an application: sources, edits, checks, versions, subm
   await page
     .getByRole("textbox", { name: /Software Engineer — Example Ltd, line 3/ })
     .fill("Ran the weekly release");
+  // The preview follows what is typed, before anything is saved.
+  const preview = page.getByRole("region", { name: "Preview" });
+  await expect(preview).toContainText("Ran the weekly release");
   await page.getByLabel("Version note (optional)").fill("Tailored");
   await page.getByRole("button", { name: "Save as new version" }).click();
   await expect(page.getByRole("status")).toContainText("Saved as a new version.");
@@ -78,6 +81,7 @@ test("tailored resume for an application: sources, edits, checks, versions, subm
 
   // Hide a section, then reorder.
   await page.getByRole("checkbox", { name: "Include Experience", exact: true }).uncheck();
+  await expect(preview).not.toContainText("Ran the weekly release");
   await page.getByRole("button", { name: "Move Experience up" }).click();
   await page.getByRole("button", { name: "Save as new version" }).click();
   await expect(page.getByRole("list", { name: "Changes from your profile" })).toContainText(

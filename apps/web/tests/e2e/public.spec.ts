@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, jobId, mock } from "./helpers";
+import { expectAccessible, jobId, mock, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -49,6 +49,7 @@ test("search lists jobs, filters by keyword and paginates with the API cursor", 
 
 test("work arrangement filter is sent to the API", async ({ page }) => {
   await page.goto("/jobs?work_mode=remote");
+  await open(page, "Arrangement (1)");
   await expect(page.getByRole("checkbox", { name: "Remote" })).toBeChecked();
   const cards = page.locator(".job-list > li");
   await expect(cards.first()).toContainText("Remote");

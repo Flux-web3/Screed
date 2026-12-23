@@ -12,14 +12,14 @@ test account; plus a read of the components, the API types and the tests.
 
 | # | Problem | Effect on a job seeker |
 |---|---------|------------------------|
-| 1 | The landing hero was a dark box with a decorative hexagon diagram, cramped labels and five competing calls to action. No product in sight. | A visitor could not tell what SCREED looks like or does until several screens down. |
+| 1 | The landing page showed no product until several screens down. (The hero itself was strong and stays; see section 4.) | A visitor could not tell what SCREED looks like. |
 | 2 | Every page was a title, a grey subtitle and a stack of equally weighted bordered cards. | Nothing said what to look at first. |
 | 3 | Five hues at once, and a rainbow pipeline bar in which colour had no order. | Colour carried no information. |
 | 4 | On Applications the board sat under a summary bar, two cards and a filter form, scrolled sideways on a laptop, and put a full-size select on each card. | The most used screen opened on its controls, not its content. |
 | 5 | Matches and search opened on a filter form (a full screen on a phone). | Results were below the fold. |
 | 6 | A job page offered five buttons of equal weight; Apply scrolled away. | The main action was hard to find again after reading. |
 | 7 | An application opened on forms. What is due came after them. | "What do I do next?" was the last thing answered. |
-| 8 | The dashboard led with a heavy box and many cards; skills and readiness were not visible. | Counts, not direction. |
+| 8 | Below its "Next step" panel the dashboard was many equal cards; skills and readiness were not visible. | Counts, not direction. |
 | 9 | Progress was drawn five ways (a percentage, a fraction in a hexagon, a thin bar, numbered nodes, ticks). | No shared sense of "how far am I". |
 | 10 | Times were raw UTC strings ("8 Jan 2027, 13:30 UTC"). | People had to do arithmetic to know when an interview is. |
 | 11 | The document editor was a form; the document itself could only be seen by downloading it. | Editing blind. |
@@ -34,7 +34,7 @@ Read or viewed directly unless marked otherwise.
 |--------|-----------------|----------|
 | Linear, [A calmer interface for a product in motion](https://linear.app/now/behind-the-latest-design-refresh) and [changelog, 12 March 2026](https://linear.app/changelog/2026-03-12-ui-refresh) | "Don't compete for attention you haven't earned"; structure "felt, not seen": dimmer sidebar, compact tabs, fewer separators. | A quiet frame around one content sheet; sections split by space and a hairline, not boxes. |
 | Linear, [How we redesigned the Linear UI](https://linear.app/now/how-we-redesigned-the-linear-ui) | Reduce noise, align, raise hierarchy and density. | One strong element per screen; everything else steps back. |
-| Home pages of Linear, Attio, Notion, Ashby and Huntr | Each shows its real interface in the first screen, with one or two calls to action and neutral primary buttons. | The landing page opens with the workspace itself, built from the same components, labelled as example data. |
+| Home pages of Linear, Attio, Notion, Ashby and Huntr | Each shows its real interface in the first screen, with one or two calls to action and neutral primary buttons. | The workspace itself, built from the same components and labelled as example data, comes directly after the hero. |
 | Huntr, [The job board](https://help.huntr.co/en/articles/13413245-the-job-board) | The board is the first thing on the page; compact cards; dragging plus a menu. | Board first, filters in one line, status menu quiet until used. |
 | Ashby, [Candidate pipeline](https://docs.ashbyhq.com/candidate-pipeline) and [activity statuses](https://docs.ashbyhq.com/understanding-candidate-activity-statuses) | A strip of stages with counts that doubles as the filter; status says whose turn it is. | The stage strip, on the dashboard and above the board. |
 | Greenhouse, [Visual Candidate Pipeline](https://support.greenhouse.io/hc/en-us/articles/4874727408795-Visual-Candidate-Pipeline) | Days in stage, highlighted when action is due. | Cards show days in stage, and warn only when a follow-up is overdue. |
@@ -55,20 +55,41 @@ tests were carried out; the judgements above are expert review.
 
 1. **One sheet.** Navigation lives on a quiet frame. Content sits on a single
    sheet. A box is used only for something you can pick up, open or fill in.
-2. **Colour is earned.** Ink, white and cool greys do the work. The brand gradient
-   appears where something has progressed, and nowhere else. A warning colour means
+2. **Colour is earned.** Ink, white and cool greys do the work. Blue is the main
+   action. The brand gradient appears where something has progressed, in a score, and
+   in the two navy moments: the landing hero and the next step. A warning colour means
    something is overdue or needs checking.
 3. **One progress language.** The channel cut through the SCREED mark becomes a
-   slanted, segmented track. Each segment is one real thing: a setup step, a
-   checklist task, a stage. The closed hexagon is kept for the one place where six
-   real areas come together: the career map on the dashboard.
+   slanted, segmented track for things you do in steps: a setup step, a checklist
+   task, a stage. The closed hexagon is for one whole: a score out of 100, or the six
+   areas of the career map.
 4. **What next, then what is.** Every workspace page answers "what do I do now?"
    before showing its records.
 5. **The tool in front, controls behind.** Results and boards open the page;
    filters fold into one line.
 6. **The same product in Telegram,** using Telegram's own buttons and colours.
 
-## 4. Every measure and where it comes from
+## 4. Previous build or this one, page by page
+
+The owner asked for the stronger version of each page, not the newer one. Both were
+compared side by side at desktop and phone width.
+
+| Page or part | Kept | Why |
+|--------------|------|-----|
+| Landing hero | **Previous** | The headline, search and journey hexagon say what SCREED is, in its own visual voice. The replacement was a cleaner but more ordinary product page. |
+| Landing below the hero | This build | Shows the real interface, then the journey with working examples. |
+| Main button colour | **Previous** (brand blue) | The replacement, dark ink, was neutral to the point of anonymous. |
+| Match score | **Previous** (hexagon) in the new right-hand column | Easier to scan than a plain number, and recognisably SCREED. |
+| Dashboard, "Next step" | **Previous** look (navy, brand edge, white button), new layout with the steps after it | The pastel replacement did not hold the page. |
+| Rest of the dashboard | This build | Stages, agenda, setup and career map replace equal cards. |
+| Onboarding | This build | One question at a time, with a list that shows every step's state. |
+| Find jobs, matches | This build | Results open the page; filters fold into one line. |
+| Job page | This build | Apply stays in reach; on a phone the match comes before the description. |
+| Applications, application page | This build | Board first, days in stage, what is due before the forms. |
+| Preparation, documents, profile, settings | This build | Checklist progress, live document preview, one sheet instead of stacked cards. |
+| Mini App | This build | Telegram's own buttons, colours and grouped sections. |
+
+## 5. Every measure and where it comes from
 
 | Shown | Source | Rule |
 |-------|--------|------|
@@ -83,7 +104,7 @@ tests were carried out; the judgements above are expert review.
 | Skills in demand | Open jobs with the target titles | Says how many jobs it is based on, and warns when there are few. |
 | Response rates | Analytics endpoint | Withheld by the API on small samples. |
 
-## 5. Limits of the current API
+## 6. Limits of the current API
 
 Documented rather than worked around:
 

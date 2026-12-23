@@ -35,6 +35,10 @@ export async function signIn(
   else await page.waitForURL(`**/telegram?next=${encodeURIComponent(next)}`);
 }
 
+/** Open a menu or a filter panel by its label. */
+export const open = (page: Page, label: string | RegExp) =>
+  page.locator("details.pop > summary").filter({ hasText: label, visible: true }).click();
+
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */
 export async function expectAccessible(page: Page) {
   const violations = async () => {

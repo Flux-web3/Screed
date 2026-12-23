@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, signIn } from "./helpers";
+import { expectAccessible, jobId, mock, signIn, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -45,11 +45,13 @@ test("guided setup shows real progress and can be left and resumed @mobile", asy
 
 test("the theme choice applies at once and is kept on the next page", async ({ page }) => {
   await signIn(page);
+  await open(page, "Account");
   const theme = page.getByRole("group", { name: "Theme" });
   await theme.getByRole("button", { name: "Dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.goto("/jobs");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await open(page, "Account");
   await theme.getByRole("button", { name: "Match device theme" }).click();
   await page.goto("/jobs");
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
@@ -84,6 +86,62 @@ test("a search can be saved, muted, opened again and deleted", async ({ page }) 
   await page.goto("/searches");
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No saved searches yet")).toBeVisible();
+});
+
+test("a search in the command menu reaches pages, jobs and your own applications", async ({
+  page,
+}) => {
+  await signIn(page);
+  await call(page, "me/applications", "POST", {
+    company_name: "Hooli Example",
+    job_title: "Staff Engineer",
+    status: "applied",
+  });
+  await page.keyboard.press("Control+k");
+  const menu = page.getByRole("dialog");
+  await expect(menu).toBeVisible();
+  await page.keyboard.type("hooli");
+  await expect(menu.getByText("Staff Engineer, Hooli Example")).toBeVisible();
+  await expect(menu.getByText("Search jobs for “hooli”")).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/applications\/[0-9a-f-]{36}$/);
+
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("a filter panel in a search closes with Escape and gives focus back", async ({ page }) => {
+  await page.goto("/jobs");
+  await open(page, "Seniority");
+  const senior = page.getByRole("checkbox", { name: "Senior" });
+  await senior.check();
+  await page.keyboard.press("Escape");
+  await expect(senior).toBeHidden();
+  await expect(page.locator("summary", { hasText: "Seniority" })).toBeFocused();
+});
+
+test("an application lights up its side of the career map and its stage", async ({ page }) => {
+  await signIn(page);
+  const map = page.getByRole("region", { name: "Career map" });
+  await expect(map).toContainText("0 of 6 areas in place");
+  await call(page, "me/applications", "POST", {
+    company_name: "Hooli Example",
+    job_title: "Staff Engineer",
+    status: "interview",
+  });
+  await page.reload();
+  await expect(map).toContainText("1 of 6 areas in place");
+  await expect(
+    map.getByRole("link", { name: /Applications \(in place\).*1 tracked/ }),
+  ).toBeVisible();
+  await expect(map.getByRole("link", { name: /Interview prep \(not yet\)/ })).toBeVisible();
+
+  const stages = page.getByRole("list", { name: "Applications by stage" });
+  await stages.getByRole("link", { name: "1 Interview" }).click();
+  await expect(page).toHaveURL(/status=interview/);
+  await expect(page.getByRole("link", { name: "Staff Engineer" })).toBeVisible();
 });
 
 test("an application moves between stages by drag and by keyboard", async ({ page }) => {

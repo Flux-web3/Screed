@@ -169,6 +169,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   expect(accepted.status()).toBe(200);
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
+  await page.locator("details.pop > summary", { hasText: "Account" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
@@ -197,6 +198,7 @@ test("search lists real API results, filters, paginates and opens details", asyn
   for (const title of titles) expect(title).toMatch(/Platform Engineer/);
 
   await page.goto("/jobs?work_mode=on_site");
+  await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();
   await expect(page.getByRole("checkbox", { name: "On-site" })).toBeChecked();
   const cards = page.locator(".job-list > li");
   expect(await cards.count()).toBeGreaterThan(0);
@@ -474,6 +476,7 @@ test("searches can be saved, managed and isolated; listings can be reported", as
   // Report a listing from its detail page.
   await page.goto("/jobs?q=designer");
   await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-bar summary").click();
   await page.getByRole("button", { name: "Report a problem" }).click();
   await page.getByLabel("Reason").selectOption("expired");
   await page.getByRole("button", { name: "Send report" }).click();

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { alert, expectAccessible, jobId, mock, PASSWORD, signIn } from "./helpers";
+import { alert, expectAccessible, jobId, mock, PASSWORD, signIn, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -44,6 +44,7 @@ test("register, sign in, sign out", async ({ page, context }) => {
     "tok-",
   );
 
+  await open(page, "Account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
@@ -171,6 +172,7 @@ test("recommendations explain matches, filter and link to details", async ({ pag
   await expect(items.first()).toContainText(/title/i);
   await expectAccessible(page);
 
+  await open(page, "Filters");
   await page.getByLabel("Minimum score").fill("80");
   await page.getByRole("button", { name: /Apply|Update|Filter/ }).click();
   await expect(page).toHaveURL(/min_score=80/);
@@ -330,6 +332,7 @@ test("without bot configuration, unlinked users are held at an explained gate", 
   await page.getByRole("button", { name: "Export my data" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
   await expectAccessible(page);
+  await open(page, "Account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });

@@ -53,6 +53,7 @@ Website ──► "Continue with Telegram" ┘        (UserIdentity provider=tel
 - An app shell: website chrome hidden and Telegram theme tokens applied.
 - A bottom tab bar: Home, Discover, Applications, Prepare, More.
 - The `/more` hub lists every area.
+- Focused screens (setup, a job) put their main action on Telegram's main button.
 
 **Website**
 - Telegram-first home page and sign-in ("Continue with Telegram").
