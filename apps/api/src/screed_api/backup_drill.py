@@ -18,7 +18,8 @@ public one, in three steps so that a failed check never costs the backup:
   without the owner's private key. The key is deleted with the drill.
 * **Isolated:** the drill restores only into ``restore_check`` on the runner itself
   and is not given production's address.
-* **Read-only:** ``create`` refuses a database role that could change anything.
+* **Cannot change SCREED's data:** ``create`` refuses a database role with any
+  privilege to do so. What PostgreSQL still allows it is in docs/SECURITY.md.
 * **Bounded:** a dump that would pass the per-backup or the 31-day transfer limit is
   refused before it starts. The price of a run is an upper bound, and a run without a
   record counts as the largest one allowed.
@@ -280,8 +281,8 @@ _UNCOVERED = {
 
 
 def require_safe_source(url: str) -> None:
-    """A direct connection as a role that can read and nothing else, to a database whose
-    whole contents the checksums and the transfer estimate cover."""
+    """A direct connection as a role without any privilege we could take away but reading
+    (docs/SECURITY.md, "The backup role"), to a database whose whole contents the checksums and the transfer estimate cover."""
     if "-pooler" in _location(url)[0]:
         raise DrillError("configuration: use Neon's direct URL, not the pooled one")
     engine = recovery._connect(url)
@@ -291,8 +292,8 @@ def require_safe_source(url: str) -> None:
             excess = [k for k, sql in _EXCESS.items() if connection.scalar(text(sql)) is not False]
             if excess:
                 raise DrillError(
-                    f"configuration: the backup role {', '.join(excess)}; use the read-only role"
-                    " (python -m screed_api.db.roles backup-grants)"
+                    f"configuration: the backup role {', '.join(excess)}; if nobody changed"
+                    " it on purpose, its password may be stolen (docs/RECOVERY.md, section 7)"
                 )
             found = [
                 k for k, sql in _UNCOVERED.items() if connection.scalar(text(sql)) is not False

@@ -51,7 +51,7 @@ python -m screed_api.recovery verify                 # integrity report (read-on
 | `ingestion` | `failing_enabled_sources`, `disabled_sources` |
 | `notifications` | queue by status, `due_backlog_oldest_seconds`, `stale_leases`, sent and failed in the last 24 h |
 | `database` | `database`, `migrations` (`ok`, `pending`, `ahead`, `not_migrated`, `unknown`), `current_revision`, `expected_revision` |
-| `storage` | `database_bytes`, the 8 largest tables (bytes and estimated rows), the exact `source_runs` count (that table is never pruned) |
+| `storage` | `database_bytes` (all databases of the server), `large_objects` (SCREED has none), the 8 largest tables (bytes and estimated rows), the exact `source_runs` count (that table is never pruned) |
 
 `verify` reads every row of every table. On a large production database, run it on a restored copy or a Neon branch, not on the primary during peak use.
 
@@ -369,7 +369,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 | Secret | Rotate by | Side effects |
 |---|---|---|
 | Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
-| `BACKUP_DATABASE_URL` (role `screed_backup`) | `ALTER ROLE screed_backup PASSWORD '…'` in Neon's SQL Editor, then the secret in the private repository. | None: only backups use it. It can read all data, so treat it as a data breach. |
+| `BACKUP_DATABASE_URL` (role `screed_backup`) | Planned: "Changing the backup password" below. Suspicious: "The backup password was changed or stolen" below. | None for SCREED: only backups use it. |
 | The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
 | `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
@@ -381,6 +381,48 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 | User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
 
 Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.
+
+### Changing the backup password
+
+Every three months, together with the restore rehearsal, and whenever somebody loses access to the private repository.
+
+1. Neon Console → *Roles* → `screed_backup` → *Reset password*. (A password typed into the SQL Editor stays in its history.)
+2. Put the new direct URL into the secret `BACKUP_DATABASE_URL` of the private repository.
+3. Open sessions survive a new password. End them, in the SQL Editor as `screed_owner`: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_backup'`.
+4. Run the backup workflow by hand and wait for all three jobs.
+
+### The backup password was changed or stolen
+
+Signs: the backup fails to connect although nobody changed the password; it refuses because the role "owns a database object" or "is not read-only by default"; the monitor reports `large_objects_found` or `database_size_high`; Neon shows transfer or compute that the API and worker do not explain.
+
+The thief could read everything: **treat it as a data breach**. Records cannot have been changed with this role. The role is removed and made again, because a new password would leave its sessions, settings and objects behind.
+
+1. **Lock it out.** Neon SQL Editor, database `screed`, as `screed_owner`:
+   ```sql
+   ALTER ROLE screed_backup NOLOGIN;
+   GRANT screed_backup TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+   SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_backup';
+   ```
+2. **Look, then remove.** The first query says how many things it owns in which database; note the answer. `DROP OWNED` deletes only what the role itself owns, which should be nothing, and its grants:
+   ```sql
+   SELECT coalesce(d.datname, 'shared') AS database, s.classid::regclass AS kind, count(*)
+     FROM pg_shdepend s LEFT JOIN pg_database d ON d.oid = s.dbid
+     WHERE s.refobjid = 'screed_backup'::regrole AND s.deptype = 'o' GROUP BY 1, 2;
+   DROP OWNED BY screed_backup;
+   DROP ROLE screed_backup;
+   ```
+   If `DROP ROLE` answers "objects in database postgres" (or `template1`), connect there with `psql` as `screed_owner`, run the `DROP OWNED` line, and repeat `DROP ROLE` here.
+3. **Get the space back** if there were large objects. This works even when the storage is full:
+   ```sql
+   VACUUM pg_largeobject, pg_largeobject_metadata;
+   ```
+4. **Create the role again:** step 3 of `ops/backup-repository/README.md`. Update the secret and run the backup by hand.
+5. **Find the leak** before the schedule goes on again: who can read or push to the private repository, its recent runs and commits, and GitHub's security log. If you cannot find it, set `SCREED_BACKUP_ENABLED` to `false`.
+6. If the transfer or compute limit suspended the project, only the next month or a paid plan brings it back.
+
+Earlier backups stay good: they are encrypted to a key this password does not give access to.
+
+### After any rotation
 
 **Data-loss risks**
 - No data loss.
@@ -568,7 +610,8 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 |---|---|
 | Backup, restore, verify round trip through the real CLI. Covers users, credentials, sessions, preferences, saved jobs, Telegram channel, notifications and transitions, sources, runs, listings, jobs, companies, schedules with a held lease, task runs, heartbeats, rate-limit window and audit events. After restore: identical checksums, 69 keys checked, sign-in and saved jobs work, the held lease is honoured then reclaimed, `alembic upgrade head` is a no-op and `alembic check` passes. | `test_recovery_postgres.py::test_backup_restore_round_trip_preserves_everything` |
 | Restore refuses a non-empty target, a missing file and a missing target; backup refuses to overwrite | `::test_restore_refuses_a_database_that_has_tables` |
-| Automated backup with real `pg_dump`, `pg_restore` and `age`: read-only role, encrypted, reopened, restored and compared; another session writing throughout; a target with another language and time zone; public repository, writing role, transfer limit, failed dump, damaged or swapped file and lost rows all refused or reported | `test_backup_postgres.py`, `test_operations_unit.py` |
+| Automated backup with real `pg_dump`, `pg_restore` and `age`: restricted role, encrypted, reopened, restored and compared; another session writing throughout; a target with another language and time zone; public repository, writing role, transfer limit, failed dump, damaged or swapped file and lost rows all refused or reported | `test_backup_postgres.py`, `test_operations_unit.py` |
+| The backup role cannot change SCREED's data; what it can do is noticed; the clean-up of section 7 works as written, run by an owner who is no superuser | `test_backup_role_postgres.py` |
 | A truncated dump leaves the target empty, and the intact dump still restores | `::test_truncated_dump_restores_nothing` |
 | `verify` detects lost rows, orphaned foreign keys and unvalidated constraints | `::test_verify_detects_lost_rows_orphans_and_unvalidated_constraints` |
 | Upgrade from base and from each of 0001–0007 converges to a schema identical to a fresh install, with seeded rows preserved, integrity ok and `alembic check` clean | `test_migration_resilience_postgres.py::test_upgrade_from_every_previous_revision_converges_and_keeps_data` (8 cases) |

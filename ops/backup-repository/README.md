@@ -30,13 +30,13 @@ Neon's free plan can undo mistakes for 6 hours and holds everything in one accou
 | Encrypted dump and manifest | Artifacts of the private repository, at most 35 days | You. Useless without the private key |
 | Private key | Offline, two places. **Never on GitHub** | You |
 | Public key | Repository variable | Not secret: it can only encrypt |
-| Database URL of `screed_backup` | Repository secret | Workflows of the private repository. The role can read everything and change nothing |
+| Database URL of `screed_backup` | Repository secret | Workflows of the private repository. The role reads everything and cannot change SCREED's data; it is not strictly read-only |
 | Logs | Private repository | Totals only: no table counts, rows, host names or keys |
 | Manifest (row counts, checksums) | Inside the encrypted file | You |
 
 Anyone who can push to the private repository can read its secrets, so keep it to yourself: no collaborators, two-factor sign-in on. GitHub Free has no environments with approval for private repositories.
 
-What the role `screed_backup` can and cannot do was tested statement by statement: `docs/SECURITY.md`, "The backup role".
+What the role `screed_backup` can and cannot do, and what a stolen password could still cause: `docs/SECURITY.md`, "The backup role". Changing the password, and what to do if it was stolen: `docs/RECOVERY.md`, section 7.
 
 ## The pinned tool
 
@@ -72,11 +72,11 @@ Each step is yours: they create accounts, keys and a database role, which nobody
    age-keygen -o screed-backup.key     # prints the public key, age1...
    ```
    Keep `screed-backup.key` offline in **two** places, such as a password manager and a USB stick. Without it no backup can ever be opened.
-3. **Read-only database role**, in Neon's SQL Editor on `production`, database `screed`, as `screed_owner`. This changes production (a new login role; no table or row).
+3. **Database role**, in Neon's SQL Editor on `production`, database `screed`, as `screed_owner`. This changes production (a new login role; no table or row).
    ```sql
-   CREATE ROLE screed_backup LOGIN PASSWORD '<a long random password>';
+   CREATE ROLE screed_backup NOLOGIN PASSWORD '<any long throwaway password>';
    ```
-   Then run the statements printed by `python -m screed_api.db.roles backup-grants`. They give read access and take away what every PostgreSQL role gets by default; `screed_app` keeps exactly what it had. Run them again whenever the backup says that the role can do too much. Do not create the role on Neon's *Roles* page: roles made there can write to every table, and the backup refuses them.
+   On Neon's *Roles* page choose *Reset password* for it, so the real password is never in the editor's history. Then run `ALTER ROLE screed_backup LOGIN;` and the statements printed by `python -m screed_api.db.roles backup-grants`. They give read access and take away what every PostgreSQL role gets by default; `screed_app` keeps exactly what it had. Run them again whenever the backup says that the role can do too much. Do not *create* the role on the *Roles* page: roles made there can write to every table, and the backup refuses them.
 4. **Private repository.** Create `screed-backups` with visibility **Private** and copy `.github/workflows/backup.yml` from this folder into it, at the same path. In *Settings → Billing → Budgets*, make sure the Actions budget is $0.
 5. **Secrets and variables** (*Settings → Secrets and variables → Actions*, repository level):
 
@@ -91,9 +91,10 @@ Each step is yours: they create accounts, keys and a database role, which nobody
    | `SCREED_BACKUP_MONTHLY_TRANSFER_MB` | variable, optional | All backups of any 31 days: 2500 (at most 3500) |
 
 6. **Prove it once by hand.** Set the variable `SCREED_BACKUP_ENABLED` to `true`, open *Actions → SCREED backup → Run workflow*, and wait for every step to pass. Then restore that file yourself with your own key (`docs/RECOVERY.md`, section 1, path B). Until you have done this, you do not have a backup you can rely on.
+   *Optional, recommended once this works:* back up from a **read replica**, so that the stored URL cannot be used to write at all. Neon Console → *Branches* → `production` → *Add Read Replica*, smallest size. Put the replica's direct host into `BACKUP_DATABASE_URL` and run the workflow again. Neon Free allows 3; it sleeps when unused and adds a few minutes of compute a day. The same password still works on the main address, so keep it just as safe. This was tested on plain PostgreSQL, not on Neon: go back to the main host if the run fails.
 7. **Leave it on.** The daily schedule is now active. To stop it, set `SCREED_BACKUP_ENABLED` to `false` and pause the heartbeat check.
 
-Every three months, and after changing the key, repeat the restore with your own key. The daily check proves everything except that *you* still have it.
+Every three months, and after changing the key, repeat the restore with your own key and change the database password. The daily check proves everything except that *you* still have it.
 
 ## Limits
 

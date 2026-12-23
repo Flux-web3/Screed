@@ -6,8 +6,8 @@
 # public repository: anyone signed in to GitHub can download a public repository's
 # artifacts. The tool asks GitHub and refuses unless the repository is private.
 #
-# Repository secrets    BACKUP_DATABASE_URL     direct (unpooled) URL of the read-only
-#                                               role screed_backup
+# Repository secrets    BACKUP_DATABASE_URL     direct (unpooled) URL of the role
+#                                               screed_backup
 #                       BACKUP_HEARTBEAT_URL    ping URL of the heartbeat check
 # Repository variables  SCREED_TOOL_REF         full commit id of the reviewed tool.
 #                                               Required: there is no default

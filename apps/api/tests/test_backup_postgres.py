@@ -42,7 +42,7 @@ def as_role(url: str, role: str = ROLE) -> str:
 
 @pytest.fixture()
 def source(pg_engine, pg_session_factory) -> Iterator[str]:
-    """The seeded database, reached as the read-only role the runbook creates."""
+    """The seeded database, reached as the backup role the runbook creates."""
     ingest(pg_session_factory, "fixture_board_a")  # that fixture also empties the tables
     with pg_engine.begin() as conn:
         owner = conn.scalar(text("SELECT current_user"))

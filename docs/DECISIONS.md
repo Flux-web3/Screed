@@ -380,7 +380,7 @@ The old workflow would have kept nothing: its restore test needed a Neon branch,
 - **The stored file is what gets tested.** Each run adds a key of its own, reopens the downloaded file with it, restores into PostgreSQL on the runner and compares every row. The owner's private key never leaves the owner. No Neon branch or API key.
 - **One snapshot** for dump and checksums. Checksums use byte order, UTC and fixed formats: Neon sorts by `C.UTF-8` and the runner by `en_US`, so the old ones would have called a perfect restore damaged.
 - **Limits are checked before the dump**, against an upper bound: 100 MB a backup, 2.5 GB in any 31 days. Neon Free suspends the database beyond 5 GB. The first version added up the text of the rows and was up to 46% too low. An attempt without a record counts as the largest allowed.
-- **A read-only role is enforced** and was attacked statement by statement; what PostgreSQL still allows it is listed in `SECURITY.md`. The manifest is encrypted too, and logs carry no counts, rows or hosts.
+- **The backup role cannot change SCREED's data**, and the tool refuses one that could. It is not strictly read-only: no Neon customer can stop a role from creating large objects or changing its own password. The leftovers, the options we checked and the clean-up are in `SECURITY.md` and `RECOVERY.md` section 7; admin health now watches every database and reports large objects. The manifest is encrypted too, and logs carry no counts, rows or hosts.
 - **The tool is pinned** to a full commit id that the owner reviewed. There is no default: following `main` would let any merge run code beside the database's address.
 
 ### D-094 — The worker says how it runs; a check that could not be made is a problem

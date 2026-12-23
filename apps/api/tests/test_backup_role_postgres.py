@@ -1,23 +1,28 @@
-"""The backup role can read everything and change nothing (docs/SECURITY.md).
+"""The backup role cannot change SCREED's data (docs/SECURITY.md, "The backup role").
 
 Two attackers are tried against real PostgreSQL with the statements the owner runs:
 the tool's own session, and somebody who stole the password and first switches the
 role's read-only default off. The second one can still do four things PostgreSQL gives
-every role; none touches SCREED's data, and the next backup refuses to run after them.
+every role, so the role is not strictly read-only. None touches SCREED's data, and the
+next backup refuses to run after them. The clean-up in docs/RECOVERY.md is run as written.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from test_backup_postgres import ROLE, source  # noqa: F401 - fixture
+from test_release_postgres import health
 
 from screed_api import backup_drill, recovery
-from screed_api.db.roles import backup_statements
+from screed_api.db.roles import BACKUP_CONNECTIONS, backup_statements
 
 pytestmark = pytest.mark.postgres
 
@@ -65,6 +70,24 @@ CHANGES = {
     "replication slot": "SELECT pg_create_physical_replication_slot('intruder')",
     "publication": "CREATE PUBLICATION intruder",
     "server file": "COPY jobs TO '/tmp/intruder'",
+    "own a table": "ALTER TABLE jobs OWNER TO {role}",
+    "own a sequence": "ALTER SEQUENCE {sequence} OWNER TO {role}",
+    "own the schema": "ALTER SCHEMA public OWNER TO {role}",
+    "own the database": "ALTER DATABASE {database} OWNER TO {role}",
+    "own a large object": "ALTER LARGE OBJECT {lob} OWNER TO {role}",
+    "own everything": "REASSIGN OWNED BY {owner} TO {role}",
+    "join the owner": "GRANT {owner} TO {role}",
+    "join a writing role": "GRANT pg_write_all_data TO {role}",
+    "open its data to others": "GRANT {role} TO pg_monitor",
+    "owner's default privileges": "ALTER DEFAULT PRIVILEGES FOR ROLE {owner}"
+    " GRANT ALL ON TABLES TO {role}",
+    "owner's password": "ALTER ROLE {owner} PASSWORD 'x'",
+    "its own attributes": "ALTER ROLE {role} CREATEROLE",
+    "its own connection limit": "ALTER ROLE {role} CONNECTION LIMIT 100",
+    "its own expiry": "ALTER ROLE {role} VALID UNTIL 'infinity'",
+    "rename the owner": "ALTER ROLE {owner} RENAME TO intruder",
+    "event trigger": "CREATE EVENT TRIGGER intruder ON ddl_command_start"
+    " EXECUTE FUNCTION suppress_redundant_updates_trigger()",
 }
 
 #: PostgreSQL's gifts to every role. They need the read-only default switched off, reach
@@ -88,6 +111,7 @@ def names(pg_engine: Engine) -> Iterator[dict[str, str]]:
             ),
             "owner": f'"{connection.scalar(text("SELECT current_user"))}"',
             "database": f'"{pg_engine.url.database}"',
+            "role": ROLE,
         }
     yield names
     with pg_engine.begin() as connection:
@@ -255,7 +279,6 @@ def test_every_stray_privilege_is_refused_and_the_grants_repair_what_they_can(
     with pg_engine.begin() as connection:
         connection.execute(text("SELECT lo_unlink(oid) FROM pg_largeobject_metadata"))
     backup_drill.require_safe_source(source)  # exactly the documented grants: accepted
-    names = {**names, "role": ROLE}
     repair = backup_statements(
         ROLE, names["owner"].strip('"'), database=pg_engine.url.database, app_role=None
     )
@@ -279,6 +302,134 @@ def test_every_stray_privilege_is_refused_and_the_grants_repair_what_they_can(
             run(repair)
         backup_drill.require_safe_source(source)
     assert missed == {}
+
+
+def test_what_is_hidden_in_another_database_is_noticed(
+    source,  # noqa: F811
+    pg_engine,
+    pg_session_factory,
+) -> None:
+    """Every login role may connect to ``postgres``, which a dump of SCREED never sees."""
+    elsewhere = {"database": "postgres"}
+    engine = thief(make_url(source).set(**elsewhere).render_as_string(hide_password=False))
+    owner = create_engine(pg_engine.url.set(**elsewhere))
+    try:
+        assert "large_objects_found" not in health(pg_session_factory)["reasons"]
+        assert attempt(engine, OWN_THINGS["a new large object"]) is None
+        with pytest.raises(backup_drill.DrillError, match="owns a database object"):
+            backup_drill.require_safe_source(source)
+        assert "large_objects_found" in health(pg_session_factory)["reasons"]
+    finally:
+        engine.dispose()
+        with owner.begin() as connection:
+            connection.execute(text(f"DROP OWNED BY {ROLE}"))
+        owner.dispose()
+
+
+def test_the_grants_undo_settings_planted_for_one_database(source, pg_engine) -> None:  # noqa: F811
+    engine = thief(source)
+    planted = f'ALTER ROLE CURRENT_USER IN DATABASE "{pg_engine.url.database}" SET '
+    assert attempt(engine, planted + "default_transaction_read_only = off") is None
+    engine.dispose()
+    with pytest.raises(backup_drill.DrillError, match="not read-only by default"):
+        backup_drill.require_safe_source(source)
+    with pg_engine.begin() as connection:
+        me = connection.scalar(text("SELECT current_user"))
+        for statement in backup_statements(
+            ROLE, me, database=pg_engine.url.database, app_role=None
+        ):
+            connection.exec_driver_sql(statement)
+        limit = text("SELECT rolconnlimit FROM pg_roles WHERE rolname = :r")
+        assert connection.scalar(limit, {"r": ROLE}) == BACKUP_CONNECTIONS
+    backup_drill.require_safe_source(source)
+
+
+def runbook() -> list[list[str]]:
+    """The SQL blocks of docs/RECOVERY.md, "The backup password was changed or stolen"."""
+    page = (Path(__file__).parents[3] / "docs/RECOVERY.md").read_text(encoding="utf-8")
+    section = page.split("### The backup password was changed or stolen")[1].split("\n### ")[0]
+    blocks = re.findall(r"```sql\n(.*?)```", section, re.S)
+    code = [re.sub(r"--.*", "", re.sub(r"^ +", "", b, flags=re.M)) for b in blocks]
+    return [[s.strip() for s in b.split(";") if s.strip()] for b in code]
+
+
+def test_the_owner_recovers_from_a_stolen_and_changed_password(pg_engine) -> None:
+    """As on Neon: the owner is no superuser and got the role by creating it."""
+    suffix = uuid4().hex[:8]
+    owner, app, database = f"owner_{suffix}", f"app_{suffix}", f"rescue_{suffix}"
+    admin = pg_engine.execution_options(isolation_level="AUTOCOMMIT")
+
+    def url(role: str, password: str, name: str = database) -> str:
+        changed = pg_engine.url.set(username=role, password=password, database=name)
+        return changed.render_as_string(hide_password=False)
+
+    def run(name: str, statements: list[str]) -> None:
+        engine = create_engine(url(owner, "o", name), isolation_level="AUTOCOMMIT")
+        try:
+            with engine.connect() as connection:
+                for statement in statements:
+                    connection.exec_driver_sql(re.sub(r"\bscreed_backup\b", ROLE, statement))
+        finally:
+            engine.dispose()
+
+    def stored() -> int:
+        with create_engine(url(owner, "o")).connect() as connection:
+            return connection.scalar(text("SELECT pg_total_relation_size('pg_largeobject')"))
+
+    def create(password: str) -> str:
+        run(database, [f"CREATE ROLE {ROLE} LOGIN PASSWORD '{password}'"])
+        run(database, backup_statements(ROLE, owner, database=database, app_role=app))
+        backup_drill.require_safe_source(url(ROLE, password))
+        return url(ROLE, password)
+
+    with admin.connect() as connection:
+        connection.execute(text(f"CREATE ROLE {owner} LOGIN CREATEROLE PASSWORD 'o'"))
+        connection.execute(text(f"CREATE ROLE {app} LOGIN PASSWORD 'a'"))
+        connection.execute(text(f"CREATE DATABASE {database} OWNER {owner}"))
+    held = None
+    try:
+        run(database, ["CREATE TABLE kept (id int)", "INSERT INTO kept VALUES (1)"])
+        engine = thief(create("first"))
+        fill = "SELECT lo_from_bytea(0, decode(string_agg(md5(g::text), ''), 'hex'))"
+        assert attempt(engine, f"{fill} FROM generate_series(1, 262144) g") is None  # 4 MB
+        assert stored() > 4 * 1024**2
+        for what in ("its own default privileges", "its own settings", "its own password"):
+            assert attempt(engine, OWN_THINGS[what]) is None
+        there = thief(url(ROLE, "backup-test-only", "postgres"))
+        assert attempt(there, OWN_THINGS["a new large object"]) is None
+        there.dispose()
+        held = engine.connect()  # a new password alone would leave this session open
+        assert held.scalar(text("SELECT count(*) FROM kept")) == 1
+
+        lock_out, remove, give_back = runbook()
+        run(database, lock_out)
+        with pytest.raises(DBAPIError):
+            held.scalar(text("SELECT 1"))
+        *look_and_drop, drop_role = remove
+        run(database, look_and_drop)
+        with pytest.raises(DBAPIError, match="in database postgres"):  # as the page says
+            run(database, [drop_role])
+        run("postgres", [s for s in look_and_drop if s.startswith("DROP OWNED")])
+        run(database, [drop_role])
+        run(database, give_back)
+        assert stored() < 1024**2
+        create("second")
+        for old in ("first", "backup-test-only"):
+            with pytest.raises(DBAPIError):
+                create_engine(url(ROLE, old)).connect()
+        run(database, ["DELETE FROM kept"])  # the owner's own rights are intact
+    finally:
+        if held is not None:
+            held.invalidate()
+        elsewhere = create_engine(pg_engine.url.set(database="postgres"))
+        with elsewhere.begin() as connection:  # whatever a failed run left there
+            if connection.scalar(text("SELECT to_regrole(:r)"), {"r": ROLE}):
+                connection.execute(text(f"DROP OWNED BY {ROLE}"))
+        elsewhere.dispose()
+        with admin.connect() as connection:
+            connection.execute(text(f"DROP DATABASE {database} WITH (FORCE)"))
+            for role in (ROLE, app, owner):
+                connection.execute(text(f"DROP ROLE IF EXISTS {role}"))
 
 
 def test_contents_the_checks_do_not_cover_are_refused(source, pg_engine, names) -> None:  # noqa: F811

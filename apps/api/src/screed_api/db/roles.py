@@ -10,7 +10,8 @@ so no credential passes through it.
     python -m screed_api.db.roles backup-grants --owner-role screed_owner
 
 Create ``screed_backup`` with SQL, not in the Neon console: Neon gives console
-roles write access to everything, and the backup refuses such a role.
+roles write access to everything, and the backup refuses such a role. It cannot change
+SCREED's data, but it is not strictly read-only: docs/SECURITY.md, "The backup role".
 """
 
 from __future__ import annotations
@@ -18,6 +19,9 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+
+#: A backup needs two; a stolen password must not use up all of the server's.
+BACKUP_CONNECTIONS = 5
 
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
@@ -66,7 +70,10 @@ def backup_statements(
         f"REVOKE TEMPORARY ON DATABASE {db} FROM PUBLIC",
         f"REVOKE ALL ON DATABASE {db} FROM {role}",
         f"GRANT CONNECT ON DATABASE {db} TO {role}",
+        # The role may change its own settings; it may not raise its own connection limit.
+        f"ALTER ROLE {role} IN DATABASE {db} RESET ALL",
         f"ALTER ROLE {role} RESET ALL",
+        f"ALTER ROLE {role} CONNECTION LIMIT {BACKUP_CONNECTIONS}",
         f"ALTER ROLE {role} SET default_transaction_read_only = on",
         f"REVOKE CREATE ON SCHEMA {sch} FROM PUBLIC",
         f"REVOKE ALL ON SCHEMA {sch} FROM {role}",
@@ -93,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     grants.add_argument("--app-role", default="screed_app")
     grants.add_argument("--owner-role", default="screed_owner")
     grants.add_argument("--schema", default="public")
-    backup = sub.add_parser("backup-grants", help="print the GRANTs for the read-only backup role")
+    backup = sub.add_parser("backup-grants", help="print the GRANTs for the backup role")
     backup.add_argument("--backup-role", default="screed_backup")
     backup.add_argument("--owner-role", default="screed_owner")
     backup.add_argument("--app-role", default="screed_app")

@@ -591,6 +591,14 @@ STORAGE = text(
     ORDER BY bytes DESC, c.relname LIMIT :limit
     """
 )
+#: SCREED stores none, but no login role can be kept from creating them
+#: (docs/SECURITY.md, "The backup role"). Owners are recorded for every database at once.
+LARGE_OBJECTS = text(
+    """
+    SELECT EXISTS (SELECT 1 FROM pg_largeobject_metadata) OR EXISTS (
+        SELECT 1 FROM pg_shdepend WHERE classid = 'pg_largeobject'::regclass AND deptype = 'o')
+    """
+)
 
 
 def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, Any]:
@@ -601,7 +609,8 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
     docs/RECOVERY.md, retention), so its exact count is reported separately.
     """
     return {
-        "database_bytes": db.scalar(text("SELECT pg_database_size(current_database())")),
+        "database_bytes": db.scalar(text(f"SELECT {capacity.TOTAL_BYTES}")),
+        "large_objects": db.scalar(LARGE_OBJECTS),
         "largest_tables": [
             {"table": name, "bytes": size, "rows_estimate": rows}
             for name, size, rows in db.execute(STORAGE, {"limit": STORAGE_TOP_TABLES})
@@ -757,6 +766,8 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         storage = storage_snapshot(db, settings, now)
         if storage["database_bytes"] > settings.ops_database_size_warn_mb * 1024 * 1024:
             reasons.append("database_size_high")
+        if storage["large_objects"]:
+            reasons.append("large_objects_found")
         if capacity.is_low(storage["forecast"]):
             reasons.append("database_capacity_low")
     status_value = "failing" if failing else "degraded" if reasons else "ok"

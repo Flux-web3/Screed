@@ -274,7 +274,8 @@ Batch 10 adds:
   - `unapproved_source_ran`: a live source not approved now has a run in the last 24 h;
   - `fixture_source_ran_in_production`: a fixture run in the last 24 h, with `ENVIRONMENT=production`.
 - **Growth and error detection** (degraded):
-  - `database_size_high`: the database is larger than `OPS_DATABASE_SIZE_WARN_MB` (default 750; Neon Free allows 1 GB per project);
+  - `database_size_high`: all databases together are larger than `OPS_DATABASE_SIZE_WARN_MB` (default 750; Neon Free allows 1 GB per project). This includes Neon's own `postgres` and templates, which count too;
+  - `large_objects_found`: somebody stored a PostgreSQL large object, in any database. SCREED never does (`SECURITY.md`, "The backup role");
   - `database_capacity_low`: at the measured growth, storage would run out (within 21 days without job retention, or ever with it). See `storage.forecast` (D-072);
   - `api_server_errors`: at least `OPS_API_ERROR_THRESHOLD` (default 10) 5xx responses in the last 15 minutes in the API process that answered. This is per process and resets on restart. Counts are in the response's `api` block.
 - **The deployed commit** in `/health/live` and the website's `/healthz`.
@@ -303,6 +304,7 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
+| `large_objects_found` | degraded | Treat the backup password as stolen: `RECOVERY.md` section 7, "The backup password was changed or stolen". Its query names the owner; another role as owner means that role's password. |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
 | `worker_runs_missing` | failing | Scheduled worker: no batch **finished** within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), killed mid-run, or skipped by GitHub. Run it manually to recover. |
 | `ingestion_stale`                                                                   | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task.                                                                                           |
@@ -359,6 +361,8 @@ Order: deploy the API that has `/v1/admin/telegram/webhook`; let one worker batc
 - GitHub also e-mails about failed runs, and disables schedules in a public repository after 60 days without activity. The heartbeat notices that too.
 
 **What this does not catch quickly.** GitHub starts the hourly schedule 4 to 8 hours apart. For outages within minutes, add two free UptimeRobot checks (every 5 minutes) on `/health/live` and the website's `/healthz`. Do not point them at `/health/ready` or admin health: each request would keep the database awake and use up Neon's compute hours. Vercel may challenge an outside checker; if it does, leave its protection on and rely on the monitor.
+
+**How soon a misuse of the backup password is noticed.** The backup runs daily and its heartbeat alerts after 12 hours' grace. The monitor checks storage each time it runs, which GitHub starts 4 to 8 hours apart. Neither is on yet: turn the monitor on before or together with the backups.
 
 **Backups.** Set-up, settings, access and limits: `ops/backup-repository/README.md`. Restoring: `RECOVERY.md` section 1. Backups never run in, or upload to, the public repository; the tool refuses.
 
