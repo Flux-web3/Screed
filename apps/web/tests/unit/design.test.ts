@@ -71,6 +71,12 @@ it("every class a component uses exists in the stylesheet", () => {
   expect(missing).toEqual([]);
 });
 
+it("a button never changes its text colour on hover, so it stays readable mid-transition", () => {
+  const hovers = [...css.matchAll(/\.button[\w-]*:hover[^{]*\{([^}]*)\}/g)].map((m) => m[1]!);
+  expect(hovers.length).toBeGreaterThan(3);
+  for (const rules of hovers) expect(rules).not.toMatch(/(^|\s)color:/);
+});
+
 it("an unknown theme cookie falls back to the device theme", () => {
   expect([undefined, "", "blue", "light", "dark"].map(parseTheme)).toEqual([
     "system",

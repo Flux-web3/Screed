@@ -817,9 +817,9 @@ main {
   border-color: var(--danger);
   color: var(--danger);
 }
+/* Never inverts on hover: white text over a red still fading in cannot be read. */
 .button--danger:hover {
-  background: var(--danger);
-  color: var(--on-danger);
+  background: var(--danger-soft);
 }
 .button--telegram {
   background: #0c6ea8;
