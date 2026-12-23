@@ -898,14 +898,13 @@ textarea {
   border-radius: var(--r-control);
   background: var(--surface);
   color: var(--text);
-  font: inherit;
+  font-family: inherit;
+  font-size: var(--fs-md);
+  font-weight: 400;
+  line-height: inherit;
   transition:
     border-color var(--fast),
     box-shadow var(--fast);
-}
-label :is(input, select, textarea) {
-  font-weight: 400;
-  font-size: var(--fs-md);
 }
 input:is([type="date"], [type="time"], [type="datetime-local"]) {
   max-height: 41px;
@@ -2296,8 +2295,9 @@ tbody tr:last-child > * {
 }
 .counts > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--s4);
+  gap: 0 var(--s4);
   padding: var(--s2) 0;
 }
 .counts > div + div {

@@ -189,6 +189,9 @@ test("search lists real API results, filters, paginates and opens details", asyn
   await page.getByLabel("Keywords").fill("platform engineer");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=platform/);
+  // Results stream in after the page itself.
+  await expect(page.getByRole("list", { name: "Active filters" })).toContainText("platform");
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);
   for (const title of titles) expect(title).toMatch(/Platform Engineer/);
@@ -200,7 +203,7 @@ test("search lists real API results, filters, paginates and opens details", asyn
   for (const text of await cards.allInnerTexts()) expect(text).toMatch(/On-site/i);
 
   await page.goto("/jobs?q=product+designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
   // Fixture data is labelled synthetic and never published as JobPosting data.
   await expect(page.getByText("Synthetic test data — not a real job").first()).toBeVisible();
@@ -342,7 +345,7 @@ test("account export contains the account's data; deletion needs the password", 
 }) => {
   const email = await newAccount(page, "export", "/jobs");
   await page.goto("/jobs?q=product+designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
 
@@ -470,7 +473,7 @@ test("searches can be saved, managed and isolated; listings can be reported", as
 
   // Report a listing from its detail page.
   await page.goto("/jobs?q=designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
   await page.getByRole("button", { name: "Report a problem" }).click();
   await page.getByLabel("Reason").selectOption("expired");
   await page.getByRole("button", { name: "Send report" }).click();
