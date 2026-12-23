@@ -218,13 +218,15 @@ test("preferences drive real recommendations; jobs can be saved and unsaved", as
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(statusText(page)).toHaveText("Profile created.");
 
-  await page.goto("/dashboard");
+  await page.goto("/matches");
   await page.getByRole("button", { name: "Recalculate matches" }).click();
   await expect(statusText(page)).toContainText(/Updated: \d+ match/);
   const items = page.locator(".job-list > li");
   await expect(items.first()).toBeVisible();
   await expect(items.first()).toContainText("Platform Engineer");
-  await expect(items.first()).toContainText(/\d+\/100/);
+  await expect(
+    items.first().getByRole("img", { name: /^Match score \d+ out of 100$/ }),
+  ).toBeVisible();
 
   await items.first().getByRole("link").first().click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Platform Engineer");

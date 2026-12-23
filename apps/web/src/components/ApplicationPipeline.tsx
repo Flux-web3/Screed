@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import type { ApplicationOut } from "@/lib/api/types";
 import { JOB_STATE_LABELS, STATUSES, statusLabel } from "@/lib/applications";
@@ -78,7 +78,8 @@ function Card({
         <select
           id={`status-${app.id}`}
           value={app.status}
-          disabled={busy}
+          // Not `disabled`: that would drop keyboard focus in the middle of a move.
+          aria-busy={busy}
           onChange={(event) => void move(app, event.target.value)}
         >
           {STATUSES.map((s) => (
@@ -118,8 +119,17 @@ export function ApplicationPipeline({
   const [over, setOver] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
+  // A card that changes column is a new element: give the keyboard its menu back.
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (refocus.current && document.activeElement === document.body)
+      document.getElementById(refocus.current)?.focus();
+  }, [moved]);
+
   const move: Move = async (app, status) => {
-    if (status === app.status) return;
+    if (busy || status === app.status) return;
+    const menu = `status-${app.id}`;
+    refocus.current = document.activeElement?.id === menu ? menu : null;
     setBusy(app.id);
     setMessage(null);
     setMoved({ on: items, to: { ...pending, [app.id]: status } });

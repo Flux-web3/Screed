@@ -25,8 +25,8 @@ test("register, sign in, sign out", async ({ page, context }) => {
 
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // A new account has no Telegram yet: it lands on the onboarding screen.
-  await page.waitForURL("**/telegram");
+  // A new account has no Telegram yet: it links first, then continues to guided setup.
+  await page.waitForURL("**/telegram?next=%2Fonboarding");
   await expect(page.getByRole("heading", { name: "Connect Telegram to continue" })).toBeVisible();
   // Product pages stay closed until Telegram is linked.
   await page.goto("/dashboard");
@@ -163,7 +163,7 @@ test("recommendations explain matches, filter and link to details", async ({ pag
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("status")).toHaveText("Profile created.");
 
-  await page.goto("/dashboard");
+  await page.goto("/matches");
   const items = page.locator(".job-list > li");
   await expect(items).toHaveCount(3);
   await expect(items.first()).toContainText("90");

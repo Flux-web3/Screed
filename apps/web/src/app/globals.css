@@ -98,7 +98,7 @@
   --muted: var(--tg-hint, #a2aed4);
   --link: var(--tg-link, #8fb0ff);
   --primary: var(--tg-button, #3461f0);
-  --primary-hover: #4a76ff;
+  --primary-hover: #2b55de;
   --accent-soft: #16245a;
   --signal: #18e0ff;
   --track: #1e2750;
@@ -130,7 +130,7 @@
     --muted: #a2aed4;
     --link: #8fb0ff;
     --primary: #3461f0;
-    --primary-hover: #4a76ff;
+    --primary-hover: #2b55de;
     --accent-soft: #16245a;
     --signal: #18e0ff;
     --track: #1e2750;
@@ -1415,6 +1415,12 @@ dialog .field {
   margin-bottom: var(--s4);
 }
 
+/* Scroll areas contain their hidden labels, which would otherwise widen the page. */
+.table-wrap,
+.board,
+.section-nav {
+  position: relative;
+}
 .table-wrap {
   overflow-x: auto;
 }
@@ -1732,6 +1738,12 @@ tbody tr:last-child > * {
 }
 .job-card__title {
   font-size: 1rem;
+}
+/* 24px targets (WCAG 2.5.8): these two links sit directly above one another. */
+.job-card__title a,
+.job-card__company a {
+  display: inline-block;
+  min-height: 24px;
 }
 .job-card__title a {
   color: var(--text);
@@ -3055,9 +3067,9 @@ figure {
 
 /* 11 --- motion ---------------------------------------------------------------------------- */
 
+/* No fade: text must be readable from its first frame. */
 @keyframes rise {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
 }

@@ -140,6 +140,7 @@ test("private pages are not indexable and redirect to sign-in", async ({ page, r
 });
 
 test("mobile navigation opens and closes @mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const toggle = page.getByRole("button", { name: /Menu/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

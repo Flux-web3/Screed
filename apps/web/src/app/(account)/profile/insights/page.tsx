@@ -49,7 +49,7 @@ export default async function InsightsPage() {
             {gaps.skills.length === 0 ? (
               <p className="muted small">These jobs do not list specific skills.</p>
             ) : (
-              <div className="table-wrap">
+              <div className="table-wrap" role="region" aria-label="Skills in demand" tabIndex={0}>
                 <table>
                   <thead>
                     <tr>
