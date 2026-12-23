@@ -43,7 +43,7 @@ describe("career map", () => {
     const areas = careerMap({
       ...none,
       documents: [{ status: "archived" }] as unknown as CareerDocument[],
-      applications: { total: 2 } as unknown as ApplicationOverview,
+      applications: { total: 1, archived: 1 } as unknown as ApplicationOverview,
       prep: {
         answers: 0,
         plans: [{ id: "p", progress: { tasks_done: 0, tasks_total: 5 } }],

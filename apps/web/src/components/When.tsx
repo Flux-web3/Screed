@@ -2,7 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 
-import { dayMonth, formatDateTime, relativeDateTime } from "@/lib/format";
+import { dayMonth, formatDate, formatDateTime, relativeDateTime } from "@/lib/format";
+
+/** The local calendar day as a date that formats as itself (dates format in UTC). */
+function localDay(iso: string): string {
+  const d = new Date(iso);
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString();
+}
 
 const never = () => () => {};
 /** False on the server and for the first render, so both draw the same text. */
@@ -32,6 +38,12 @@ export function When({
       {inBrowser ? relativeDateTime(iso, new Date(), mid) : formatDateTime(iso)}
     </time>
   );
+}
+
+/** The day of a moment, in the reader's own time zone. */
+export function Day({ iso }: { iso: string }) {
+  const inBrowser = useInBrowser();
+  return <time dateTime={iso}>{formatDate(inBrowser ? localDay(iso) : iso)}</time>;
 }
 
 /** A small calendar leaf. The full date is always written next to it. */

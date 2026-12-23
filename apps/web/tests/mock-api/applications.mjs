@@ -1,7 +1,17 @@
 // In-memory application workspace for the mock API (synthetic data only).
 import * as F from "./fixtures.mjs";
 
-const STATUSES = ["applied", "assessment", "interview", "offer", "rejected", "withdrawn"];
+const UNSENT = ["interested", "preparing"];
+const CLOSED = ["rejected", "withdrawn"];
+const STATUSES = [
+  ...UNSENT,
+  "applied",
+  "assessment",
+  "interview",
+  "offer",
+  "rejected",
+  "withdrawn",
+];
 const RESPONSE = ["assessment", "interview", "offer", "rejected"];
 let seq = 0;
 const uuid = (prefix) => `00000000-0000-4000-${prefix}-${String(++seq).padStart(12, "0")}`;
@@ -41,9 +51,20 @@ function out(app) {
   return { ...rest, job_state: jobState(app), next_interview_at: next ?? null };
 }
 
-export function detail(app) {
+const isOver = (app) => Boolean(app.archived_at) || CLOSED.includes(app.status);
+
+export function detail(app, apps = []) {
   return {
     ...out(app),
+    other_attempts: apps
+      .filter((a) => a !== app && a.job_id && a.job_id === app.job_id)
+      .map(({ id, status, applied_on, archived_at, created_at }) => ({
+        id,
+        status,
+        applied_on,
+        archived_at,
+        created_at,
+      })),
     interviews: app.interviews,
     events: [...app.events].reverse(),
     reminders: app.reminders,
@@ -52,6 +73,7 @@ export function detail(app) {
 }
 
 function event(app, kind, extra = {}) {
+  const at = now();
   app.events.push({
     id: uuid("e000"),
     kind,
@@ -60,17 +82,32 @@ function event(app, kind, extra = {}) {
     details: {},
     via: "web",
     actor: "you",
-    created_at: now(),
+    note: null,
+    occurred_at: at,
+    created_at: at,
     ...extra,
   });
 }
 
-function setStatus(app, status) {
+function setStatus(app, status, body = {}) {
   if (status === app.status) return;
-  event(app, "status_changed", { from_status: app.status, to_status: status });
+  const at = body.occurred_at ?? now();
+  event(app, "status_changed", {
+    from_status: app.status,
+    to_status: status,
+    note: body.status_note ?? null,
+    ...(body.occurred_at ? { occurred_at: at } : {}),
+  });
   app.status = status;
-  app.status_changed_at = now();
-  if (!app.first_response_at && RESPONSE.includes(status)) app.first_response_at = now();
+  app.status_changed_at = at;
+  if (UNSENT.includes(status)) {
+    app.applied_on = app.submission_channel = app.confirmation_reference = null;
+    app.first_response_at = null;
+  } else if (!app.applied_on && !CLOSED.includes(status)) {
+    app.applied_on = at.slice(0, 10);
+  }
+  if (app.applied_on && !app.first_response_at && RESPONSE.includes(status))
+    app.first_response_at = at;
 }
 
 const FIELDS = [
@@ -80,6 +117,8 @@ const FIELDS = [
   "location",
   "source",
   "applied_on",
+  "submission_channel",
+  "confirmation_reference",
   "contact_name",
   "contact_email",
   "contact_phone",
@@ -101,9 +140,10 @@ export function handleApplications(u, method, path, url, body, send, error) {
   if (path === "/v1/me/applications" && method === "GET") {
     const q = (url.searchParams.get("q") || "").toLowerCase();
     const statuses = url.searchParams.getAll("status");
-    let items = apps.filter(
-      (a) => !q || `${a.company_name} ${a.job_title}`.toLowerCase().includes(q),
-    );
+    const archived = url.searchParams.get("archived") === "true";
+    let items = apps
+      .filter((a) => Boolean(a.archived_at) === archived)
+      .filter((a) => !q || `${a.company_name} ${a.job_title}`.toLowerCase().includes(q));
     const counts = {};
     for (const a of items) counts[a.status] = (counts[a.status] || 0) + 1;
     if (statuses.length) items = items.filter((a) => statuses.includes(a.status));
@@ -113,17 +153,20 @@ export function handleApplications(u, method, path, url, body, send, error) {
   }
   if (path === "/v1/me/applications" && method === "POST") {
     let { job_id, from_saved, confirm_distinct, ...values } = body || {};
-    void confirm_distinct;
     let job = null;
     if (job_id) {
       job = F.JOBS.find((j) => j.id === job_id);
       if (!job) return (error(404, "Job not found"), true);
       if (from_saved && !u.saved.has(job_id)) return (error(404, "Saved job not found"), true);
-      const existing = apps.find((a) => a.job_id === job_id);
-      if (existing) {
+      const mine = apps.filter((a) => a.job_id === job_id);
+      const existing = mine.find((a) => !isOver(a)) ?? mine.at(-1);
+      if (existing && !(isOver(existing) && confirm_distinct)) {
+        const before = isOver(existing);
         send(409, {
-          detail: "You already track an application for this job",
-          code: "already_tracked",
+          detail: before
+            ? "You applied for this job before"
+            : "You already track an application for this job",
+          code: before ? "previous_attempt" : "already_tracked",
           existing_application_id: existing.id,
         });
         return true;
@@ -150,6 +193,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
       }
     }
     const t = now();
+    const unsent = UNSENT.includes(values.status);
     const app = {
       id: uuid("a000"),
       job_id: job ? job.id : null,
@@ -158,7 +202,10 @@ export function handleApplications(u, method, path, url, body, send, error) {
       application_url: values.application_url ?? null,
       location: values.location ?? null,
       source: values.source ?? null,
-      applied_on: values.applied_on ?? t.slice(0, 10),
+      applied_on: unsent ? null : (values.applied_on ?? t.slice(0, 10)),
+      submission_channel: values.submission_channel ?? null,
+      confirmation_reference: values.confirmation_reference ?? null,
+      archived_at: null,
       status: values.status ?? "applied",
       status_changed_at: t,
       first_response_at: null,
@@ -178,18 +225,20 @@ export function handleApplications(u, method, path, url, body, send, error) {
     };
     event(app, "created", { to_status: app.status });
     apps.push(app);
-    send(201, detail(app));
+    send(201, detail(app, apps));
     return true;
   }
   if (path === "/v1/me/applications/overview") {
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const live = apps.filter((a) => !a.archived_at);
+    for (const a of live) by_status[a.status] = (by_status[a.status] || 0) + 1;
     const t = now();
-    const open = apps.filter((a) => !["rejected", "withdrawn"].includes(a.status));
+    const open = live.filter((a) => !CLOSED.includes(a.status));
     send(200, {
-      total: apps.length,
+      total: live.length,
+      archived: apps.length - live.length,
       by_status,
-      upcoming_interviews: apps.flatMap((a) =>
+      upcoming_interviews: live.flatMap((a) =>
         a.interviews
           .filter((i) => i.status === "scheduled" && i.scheduled_at >= t)
           .map((i) => ({ ...i, company_name: a.company_name, job_title: a.job_title })),
@@ -200,28 +249,30 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_ups_due_soon: open
         .filter((a) => a.next_follow_up_at && a.next_follow_up_at >= t)
         .map(out),
-      recently_updated: [...apps].reverse().slice(0, 5).map(out),
+      recently_updated: [...live].reverse().slice(0, 5).map(out),
     });
     return true;
   }
   if (path === "/v1/me/applications/analytics") {
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
-    const interviewed = apps.filter((a) => ["interview", "offer"].includes(a.status)).length;
-    const responded = apps.filter((a) => a.first_response_at).length;
+    const sent = apps.filter((a) => a.applied_on);
+    for (const a of sent) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const interviewed = sent.filter((a) => ["interview", "offer"].includes(a.status)).length;
+    const responded = sent.filter((a) => a.first_response_at).length;
     send(200, {
       range: { start: url.searchParams.get("start"), end: url.searchParams.get("end") },
-      total: apps.length,
+      total: sent.length,
       by_status,
-      over_time: apps.length ? [{ week: "2026-12-14", applications: apps.length }] : [],
-      interview_rate: rate(interviewed, apps.length),
-      offer_rate: rate(by_status.offer || 0, apps.length),
-      response_rate: rate(responded, apps.length),
+      over_time: sent.length ? [{ week: "2026-12-14", applications: sent.length }] : [],
+      interview_rate: rate(interviewed, sent.length),
+      offer_rate: rate(by_status.offer || 0, sent.length),
+      response_rate: rate(responded, sent.length),
       average_days_to_response: null,
       responses_measured: responded,
       upcoming_interviews: 0,
       outstanding_follow_ups: 0,
       definitions: {
+        applications: "Applications you marked as sent, including archived ones.",
         interview_rate: "Applications that reached Interview or Offer, divided by all.",
         offer_rate: "Applications at Offer, divided by all.",
         response_rate: "Applications the employer answered, divided by those old enough.",
@@ -235,9 +286,13 @@ export function handleApplications(u, method, path, url, body, send, error) {
     const ids = url.searchParams.getAll("job_id");
     send(
       200,
-      apps
-        .filter((a) => a.job_id && ids.includes(a.job_id))
-        .map((a) => ({ job_id: a.job_id, application_id: a.id, status: a.status })),
+      ids.flatMap((id) => {
+        const mine = apps.filter((a) => a.job_id === id);
+        const a = mine.find((x) => !isOver(x)) ?? mine.at(-1);
+        if (!a) return [];
+        const archived = Boolean(a.archived_at);
+        return [{ job_id: id, application_id: a.id, status: a.status, archived }];
+      }),
     );
     return true;
   }
@@ -246,13 +301,26 @@ export function handleApplications(u, method, path, url, body, send, error) {
     if (!app) return (error(404, "Application not found"), true);
     const rest = m[2] || "";
     const t = now();
-    if (!rest && method === "GET") return (send(200, detail(app)), true);
+    if ((rest === "/archive" || rest === "/restore") && method === "POST") {
+      const archive = rest === "/archive";
+      if (archive !== Boolean(app.archived_at)) {
+        app.archived_at = archive ? t : null;
+        event(app, archive ? "archived" : "restored");
+      }
+      return (send(200, detail(app, apps)), true);
+    }
+    if (app.archived_at && !["GET", "DELETE"].includes(method)) {
+      send(409, { detail: "Restore this application to change it", code: "archived" });
+      return true;
+    }
+    if (!rest && method === "GET") return (send(200, detail(app, apps)), true);
     if (!rest && method === "DELETE") {
       u.applications = apps.filter((a) => a !== app);
       send(204);
       return true;
     }
     if (!rest && method === "PATCH") {
+      if (body.status) setStatus(app, body.status, body);
       const changed = FIELDS.filter((f) => f in body && body[f] !== app[f]);
       for (const f of changed) app[f] = body[f];
       if (changed.length) event(app, "details_updated", { details: { fields: changed } });
@@ -260,7 +328,6 @@ export function handleApplications(u, method, path, url, body, send, error) {
         app.notes = body.notes;
         event(app, "note_updated", { details: { cleared: !app.notes } });
       }
-      if (body.status) setStatus(app, body.status);
       if ("next_follow_up_at" in body && body.next_follow_up_at !== app.next_follow_up_at) {
         app.next_follow_up_at = body.next_follow_up_at;
         app.follow_up_note = body.follow_up_note ?? null;
@@ -280,7 +347,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
           });
       }
       app.updated_at = t;
-      return (send(200, detail(app)), true);
+      return (send(200, detail(app, apps)), true);
     }
     if (rest === "/follow-up" && method === "POST") {
       if (!app.next_follow_up_at) {
@@ -294,7 +361,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
       app.follow_up_note = body.follow_up_note ?? null;
       app.reminders = app.reminders.filter((r) => r.kind !== "follow_up");
       app.updated_at = t;
-      return (send(200, detail(app)), true);
+      return (send(200, detail(app, apps)), true);
     }
     if (rest === "/interviews" && method === "POST") {
       app.interviews.push({
@@ -312,9 +379,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
         updated_at: t,
       });
       event(app, "interview_scheduled");
-      if (["applied", "assessment"].includes(app.status)) setStatus(app, "interview");
+      if ([...UNSENT, "applied", "assessment"].includes(app.status)) setStatus(app, "interview");
       app.updated_at = t;
-      return (send(201, detail(app)), true);
+      return (send(201, detail(app, apps)), true);
     }
     if ((m = rest.match(/^\/interviews\/([0-9a-f-]{36})$/)) && method === "PATCH") {
       const interview = app.interviews.find((i) => i.id === m[1]);
@@ -328,7 +395,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
             ? "interview_cancelled"
             : "interview_updated",
       );
-      return (send(200, detail(app)), true);
+      return (send(200, detail(app, apps)), true);
     }
     if (rest === "/reminders" && method === "POST") {
       app.reminders.push({
@@ -343,14 +410,14 @@ export function handleApplications(u, method, path, url, body, send, error) {
         sent_at: null,
       });
       event(app, "reminder_added");
-      return (send(201, detail(app)), true);
+      return (send(201, detail(app, apps)), true);
     }
     if ((m = rest.match(/^\/reminders\/([0-9a-f-]{36})$/)) && method === "DELETE") {
       const r = app.reminders.find((x) => x.id === m[1]);
       if (!r) return (error(404, "Reminder not found"), true);
       r.status = "cancelled";
       event(app, "reminder_cancelled");
-      return (send(200, detail(app)), true);
+      return (send(200, detail(app, apps)), true);
     }
   }
   return (error(404, "Not Found"), true);

@@ -1,5 +1,7 @@
 /** Shared labels and helpers for the application workspace. */
 export const STATUSES = [
+  "interested",
+  "preparing",
   "applied",
   "assessment",
   "interview",
@@ -7,17 +9,41 @@ export const STATUSES = [
   "rejected",
   "withdrawn",
 ] as const;
-/** The stages an application moves through; the other two close it. */
-export const OPEN_STATUSES = ["applied", "assessment", "interview", "offer"] as const;
+/** Before anything was sent to the employer: such an application has no date. */
+export const UNSENT_STATUSES = ["interested", "preparing"] as const;
+/** The stages of an application that was sent; Rejected and Withdrawn close it. */
+export const SENT_STATUSES = ["applied", "assessment", "interview", "offer"] as const;
+export const OPEN_STATUSES = [...UNSENT_STATUSES, ...SENT_STATUSES] as const;
 export type ApplicationStatus = (typeof STATUSES)[number];
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  interested: "Interested",
+  preparing: "Preparing",
   applied: "Applied",
   assessment: "Assessment",
   interview: "Interview",
   offer: "Offer",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
+};
+
+export function isUnsent(status: string): boolean {
+  return (UNSENT_STATUSES as readonly string[]).includes(status);
+}
+
+export function isClosed(status: string): boolean {
+  return status === "rejected" || status === "withdrawn";
+}
+
+/** How the candidate says they applied. SCREED never submits or verifies it. */
+export const SUBMISSION_CHANNELS: Record<string, string> = {
+  company_site: "Company website",
+  job_board: "Job board",
+  email: "Email",
+  recruiter: "Recruiter",
+  referral: "Referral",
+  in_person: "In person",
+  other: "Other",
 };
 
 export const INTERVIEW_KINDS = [
@@ -51,6 +77,8 @@ export const EVENT_LABELS: Record<string, string> = {
   reminder_added: "Reminder added",
   reminder_cancelled: "Reminder cancelled",
   materials_updated: "Resume and materials updated",
+  archived: "Archived",
+  restored: "Restored from the archive",
 };
 
 const FOLLOW_UP_CHANNEL_LABELS: Record<string, string> = {
@@ -82,6 +110,13 @@ export const JOB_STATE_LABELS: Record<string, string> = {
 
 export function statusLabel(status: string): string {
   return STATUS_LABELS[status as ApplicationStatus] ?? status;
+}
+
+/** A chosen day → a moment on it. Midday keeps it on that day in nearby time
+ *  zones; today, or no day, means "now" and is left to the API. */
+export function dayToIso(day: string | null | undefined, now = new Date()): string | undefined {
+  if (!day || day === isoToLocalInput(now.toISOString()).slice(0, 10)) return undefined;
+  return localInputToIso(`${day}T12:00`) ?? undefined;
 }
 
 /** `datetime-local` input value (local wall time) → ISO string with offset. */

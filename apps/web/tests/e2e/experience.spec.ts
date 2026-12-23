@@ -91,7 +91,7 @@ test("stage labels stay inside their slanted segments on small phones", async ({
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/dashboard");
-    await expect(page.locator(".stage-strip__open a")).toHaveCount(4);
+    await expect(page.locator(".stage-strip__open a")).toHaveCount(6);
     const room = await page.locator(".stage-strip__open a").evaluateAll((links) =>
       links.map((link) => {
         const box = link.getBoundingClientRect();

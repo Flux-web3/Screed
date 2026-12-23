@@ -27,7 +27,8 @@ export default async function ApplicationsPage({
 }) {
   await requireLinkedAccount("/applications");
   const raw = await searchParams;
-  const view = text(raw, "view") === "list" ? "list" : "board";
+  const wanted = text(raw, "view");
+  const view = wanted === "list" || wanted === "archived" ? wanted : "board";
   const query = new URLSearchParams({ limit: "200" });
   const filters = {
     q: text(raw, "q"),
@@ -46,7 +47,9 @@ export default async function ApplicationsPage({
   if (DATE.test(filters.applied_to)) query.set("applied_to", filters.applied_to);
   if (["updated", "applied", "company", "follow_up"].includes(filters.sort))
     query.set("sort", filters.sort);
-  const [page, overview] = await Promise.all([me.applications(query), me.applicationOverview()]);
+  const request = new URLSearchParams(query);
+  if (view === "archived") request.set("archived", "true");
+  const [page, overview] = await Promise.all([me.applications(request), me.applicationOverview()]);
   const filtered = [...query.keys()].some((k) => k !== "limit" && k !== "sort");
   const attention =
     overview.upcoming_interviews.length +
@@ -73,7 +76,7 @@ export default async function ApplicationsPage({
           </Link>
         }
       />
-      {overview.total === 0 ? (
+      {overview.total + overview.archived === 0 ? (
         <EmptyState title="Track your first application">
           <p>
             Keep every application in one place: status, contacts, interviews and follow-ups. Open a
@@ -81,8 +84,8 @@ export default async function ApplicationsPage({
             application you made elsewhere.
           </p>
           <p className="small">
-            Saving a job never marks it as applied. Reminders for follow-ups and interviews go to
-            your linked Telegram account.
+            Saving or tracking a job never marks it as applied: you say when you applied. Reminders
+            for follow-ups and interviews go to your linked Telegram account.
           </p>
           <span className="row">
             <Link className="button" href="/applications/new">
@@ -96,13 +99,15 @@ export default async function ApplicationsPage({
       ) : (
         <div className="stack">
           {/* On a wide board the columns already say this. */}
-          <div className={view === "board" ? "narrow-only" : undefined}>
-            <StageStrip
-              byStatus={overview.by_status}
-              current={query.get("status") ?? ""}
-              label="Pipeline summary"
-            />
-          </div>
+          {view !== "archived" ? (
+            <div className={view === "board" ? "narrow-only" : undefined}>
+              <StageStrip
+                byStatus={overview.by_status}
+                current={query.get("status") ?? ""}
+                label="Pipeline summary"
+              />
+            </div>
+          ) : null}
           {attention ? (
             <section className="due-strip" aria-labelledby="due-title">
               <h2 id="due-title">Coming up</h2>
@@ -204,13 +209,31 @@ export default async function ApplicationsPage({
                 <Link href={viewHref("list")} aria-current={view === "list" ? "page" : undefined}>
                   List
                 </Link>
+                {overview.archived || view === "archived" ? (
+                  <Link
+                    href={viewHref("archived")}
+                    aria-current={view === "archived" ? "page" : undefined}
+                  >
+                    Archived <span className="num">{overview.archived}</span>
+                  </Link>
+                ) : null}
               </nav>
             </div>
           </form>
           {page.items.length === 0 ? (
-            <p className="notice">No applications match these filters.</p>
+            <p className="notice">
+              {filtered
+                ? "No applications match these filters."
+                : view === "archived"
+                  ? "Nothing is archived."
+                  : "Nothing is in progress. Archived applications keep their history."}
+            </p>
           ) : (
-            <ApplicationPipeline items={page.items} view={view} now={now.toISOString()} />
+            <ApplicationPipeline
+              items={page.items}
+              view={view === "board" ? "board" : "list"}
+              now={now.toISOString()}
+            />
           )}
         </div>
       )}

@@ -185,10 +185,16 @@ def miniapp_button(web_url: str | None, start: str, label: str) -> dict[str, Any
     }
 
 
-def follow_up_buttons(application_id: UUID) -> list[dict[str, Any]]:
-    """What can be done about a follow-up that is due (handled by the bot)."""
+def due_buttons(application_id: UUID, *, unsent: bool = False) -> list[dict[str, Any]]:
+    """What can be done about an application that is due (handled by the bot): a
+    follow-up, or applying at all when it is not sent yet."""
+    done = (
+        {"text": "I applied", "callback_data": f"appset:{application_id}:applied"}
+        if unsent
+        else {"text": "Follow-up sent", "callback_data": f"fusent:{application_id}"}
+    )
     return [
-        {"text": "Follow-up sent", "callback_data": f"fusent:{application_id}"},
+        done,
         {"text": "In 3 days", "callback_data": f"fuin3:{application_id}"},
     ]
 
@@ -217,7 +223,12 @@ def job_keyboard(
         label = f"Application: {application[1].capitalize()}"
         rows.append([{"text": label, "callback_data": f"app:{application[0]}"}])
     else:
-        rows.append([{"text": "I applied to this job", "callback_data": f"track:{job.id}"}])
+        rows.append(
+            [
+                {"text": "I applied", "callback_data": f"track:{job.id}"},
+                {"text": "Preparing to apply", "callback_data": f"plan:{job.id}"},
+            ]
+        )
     return {"inline_keyboard": rows}
 
 

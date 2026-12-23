@@ -454,6 +454,7 @@
                 "type": "null"
               }
             ],
+            "description": "The day you applied. Today when a status needs one and it is empty.",
             "title": "Applied On"
           },
           "company_name": {
@@ -471,9 +472,21 @@
           },
           "confirm_distinct": {
             "default": false,
-            "description": "Create a manual application even though a similar one exists (a different application to the same company and title).",
+            "description": "Create it even though there is a similar manual application, or an earlier attempt at this job that is closed or archived.",
             "title": "Confirm Distinct",
             "type": "boolean"
+          },
+          "confirmation_reference": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Reference"
           },
           "contact_email": {
             "anyOf": [
@@ -618,6 +631,8 @@
           "status": {
             "default": "applied",
             "enum": [
+              "interested",
+              "preparing",
               "applied",
               "assessment",
               "interview",
@@ -627,6 +642,27 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "submission_channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "company_site",
+                  "job_board",
+                  "email",
+                  "recruiter",
+                  "referral",
+                  "in_person",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How you applied. SCREED does not submit or verify applications.",
+            "title": "Submission Channel"
           }
         },
         "title": "ApplicationCreate",
@@ -646,13 +682,43 @@
             "title": "Application Url"
           },
           "applied_on": {
-            "format": "date",
-            "title": "Applied On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied On"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "company_name": {
             "title": "Company Name",
             "type": "string"
+          },
+          "confirmation_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Reference"
           },
           "contact_email": {
             "anyOf": [
@@ -806,6 +872,13 @@
             ],
             "title": "Notes"
           },
+          "other_attempts": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "title": "Other Attempts",
+            "type": "array"
+          },
           "profile_version": {
             "anyOf": [
               {
@@ -882,6 +955,17 @@
             "title": "Status Changed At",
             "type": "string"
           },
+          "submission_channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Channel"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -897,6 +981,8 @@
           "location",
           "source",
           "applied_on",
+          "submission_channel",
+          "confirmation_reference",
           "status",
           "status_changed_at",
           "first_response_at",
@@ -907,8 +993,10 @@
           "notes",
           "next_follow_up_at",
           "follow_up_note",
+          "archived_at",
           "created_at",
           "updated_at",
+          "other_attempts",
           "interviews",
           "events",
           "reminders",
@@ -996,13 +1084,43 @@
             "title": "Application Url"
           },
           "applied_on": {
-            "format": "date",
-            "title": "Applied On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied On"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "company_name": {
             "title": "Company Name",
             "type": "string"
+          },
+          "confirmation_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Reference"
           },
           "contact_email": {
             "anyOf": [
@@ -1207,6 +1325,17 @@
             "title": "Status Changed At",
             "type": "string"
           },
+          "submission_channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Channel"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -1222,6 +1351,8 @@
           "location",
           "source",
           "applied_on",
+          "submission_channel",
+          "confirmation_reference",
           "status",
           "status_changed_at",
           "first_response_at",
@@ -1232,6 +1363,7 @@
           "notes",
           "next_follow_up_at",
           "follow_up_note",
+          "archived_at",
           "created_at",
           "updated_at"
         ],
@@ -1294,6 +1426,7 @@
                 "type": "null"
               }
             ],
+            "description": "The day you applied. Today when a status needs one and it is empty.",
             "title": "Applied On"
           },
           "company_name": {
@@ -1308,6 +1441,18 @@
               }
             ],
             "title": "Company Name"
+          },
+          "confirmation_reference": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Reference"
           },
           "contact_email": {
             "anyOf": [
@@ -1407,6 +1552,19 @@
             ],
             "title": "Notes"
           },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the status changed, if that was before now.",
+            "title": "Occurred At"
+          },
           "recruiter_name": {
             "anyOf": [
               {
@@ -1435,6 +1593,8 @@
             "anyOf": [
               {
                 "enum": [
+                  "interested",
+                  "preparing",
                   "applied",
                   "assessment",
                   "interview",
@@ -1449,9 +1609,94 @@
               }
             ],
             "title": "Status"
+          },
+          "status_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A note kept with this status change.",
+            "title": "Status Note"
+          },
+          "submission_channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "company_site",
+                  "job_board",
+                  "email",
+                  "recruiter",
+                  "referral",
+                  "in_person",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How you applied. SCREED does not submit or verify applications.",
+            "title": "Submission Channel"
           }
         },
         "title": "ApplicationUpdate",
+        "type": "object"
+      },
+      "Attempt": {
+        "properties": {
+          "applied_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied On"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "applied_on",
+          "archived_at",
+          "created_at"
+        ],
+        "title": "Attempt",
         "type": "object"
       },
       "CareerDocumentDetailOut": {
@@ -3041,6 +3286,22 @@
             "title": "Kind",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
           "to_status": {
             "anyOf": [
               {
@@ -3065,6 +3326,8 @@
           "details",
           "via",
           "actor",
+          "note",
+          "occurred_at",
           "created_at"
         ],
         "title": "EventOut",
@@ -3625,6 +3888,10 @@
             "title": "Application Id",
             "type": "string"
           },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
           "job_id": {
             "format": "uuid",
             "title": "Job Id",
@@ -3638,7 +3905,8 @@
         "required": [
           "job_id",
           "application_id",
-          "status"
+          "status",
+          "archived"
         ],
         "title": "JobApplicationStatus",
         "type": "object"
@@ -5106,6 +5374,10 @@
       },
       "Overview": {
         "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "integer"
+          },
           "by_status": {
             "additionalProperties": {
               "type": "integer"
@@ -5148,6 +5420,7 @@
         },
         "required": [
           "total",
+          "archived",
           "by_status",
           "upcoming_interviews",
           "overdue_follow_ups",
@@ -12084,6 +12357,8 @@
                 {
                   "items": {
                     "enum": [
+                      "interested",
+                      "preparing",
                       "applied",
                       "assessment",
                       "interview",
@@ -12168,6 +12443,18 @@
                 }
               ],
               "title": "Source"
+            }
+          },
+          {
+            "description": "Only archived applications, instead of the pipeline.",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only archived applications, instead of the pipeline.",
+              "title": "Archived",
+              "type": "boolean"
             }
           },
           {
@@ -12690,6 +12977,65 @@
         ]
       }
     },
+    "/v1/me/applications/{application_id}/archive": {
+      "post": {
+        "operationId": "archive_application_v1_me_applications__application_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set an application aside, keeping its history",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
     "/v1/me/applications/{application_id}/follow-up": {
       "post": {
         "description": "SCREED sends nothing to the employer; this records what the user did.",
@@ -13113,6 +13459,68 @@
           }
         },
         "summary": "Cancel a pending reminder",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/{application_id}/restore": {
+      "post": {
+        "operationId": "restore_application_v1_me_applications__application_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Another application for the same job is open"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring an archived application back",
         "tags": [
           "applications"
         ]

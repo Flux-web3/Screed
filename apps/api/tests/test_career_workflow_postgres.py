@@ -274,7 +274,7 @@ def test_track_update_and_follow_up_from_the_bot(env: AppEnv) -> None:
     [job] = env.jobs(1)
     env.callback(f"save:{job}")
     env.callback(f"job:{job}")
-    env.callback(buttons(env)["I applied to this job"])
+    env.callback(buttons(env)["I applied"])
     text = env.telegram.texts(1001)[-1]
     assert "Status: Applied" in text and "does not apply for you" in text
     [app] = env.client.get(APPS, headers=ada).json()["items"]
@@ -308,7 +308,15 @@ def test_track_update_and_follow_up_from_the_bot(env: AppEnv) -> None:
 
     env.callback(f"appmove:{app['id']}")
     options = buttons(env)
-    assert set(options) == {"Assessment", "Interview", "Offer", "Rejected", "Withdrawn"}
+    assert set(options) == {
+        "Interested",
+        "Preparing",
+        "Assessment",
+        "Interview",
+        "Offer",
+        "Rejected",
+        "Withdrawn",
+    }
     env.callback(options["Rejected"])
     assert "Status: Rejected" in env.telegram.texts(1001)[-1]
     assert env.reminder_rows(status="pending") == []
@@ -567,4 +575,5 @@ def test_every_button_is_valid_and_has_a_handler(env: AppEnv) -> None:
         assert checked < 200
     actions = {data.split(":")[0] for data in seen}
     assert {"app", "appmove", "appset", "fusent", "fuin3", "fuin7", "track", "save"} <= actions
+    assert {"plan", "again", "apparch", "appback"} <= actions
     assert "app" in starts and "applications" in starts

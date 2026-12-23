@@ -500,10 +500,14 @@ test("application workspace against the real API: track, history, ownership", as
   await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
   const appUrl = page.url();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+  await expect(page.locator(".job-hero")).toContainText("Not sent");
+  await page.getByLabel("How you applied").first().selectOption("company_site");
+  await page.getByRole("button", { name: "I applied" }).click();
+  await expect(page.locator(".job-hero")).toContainText("company website");
   await page.getByLabel("Current status").selectOption("interview");
-  await expect(page.getByRole("list", { name: "Application history" })).toContainText(
-    "Applied → Interview",
-  );
+  const history = page.getByRole("list", { name: "Application history" });
+  await expect(history).toContainText("Preparing → Applied");
+  await expect(history).toContainText("Applied → Interview");
   const id = appUrl.split("/").pop() as string;
   const again = await proxy(page, "me/applications", {
     method: "POST",
@@ -513,6 +517,18 @@ test("application workspace against the real API: track, history, ownership", as
   expect(again.body.existing_application_id).toBe(id);
   const exported = await proxy(page, "me/export");
   expect(exported.body.applications).toHaveLength(1);
+
+  // Closed, set aside, and tried again: both attempts are kept.
+  await page.getByLabel("Current status").selectOption("rejected");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "This application is archived" })).toBeVisible();
+  await page.getByRole("button", { name: "Apply again" }).click();
+  await expect(page).not.toHaveURL(appUrl);
+  await expect(page.getByRole("region", { name: "Other attempts at this job" })).toContainText(
+    "Rejected (archived)",
+  );
+  expect((await proxy(page, "me/applications?archived=true")).body.total).toBe(1);
+  expect((await proxy(page, "me/applications/analytics")).body.total).toBe(1);
 
   // Another user cannot open it.
   const other = await browser.newPage();

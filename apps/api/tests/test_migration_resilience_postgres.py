@@ -27,6 +27,7 @@ from recovery_support import (
     session_factory,
 )
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from screed_api import recovery
 from screed_api.config import Settings
@@ -54,6 +55,7 @@ REVISIONS = (
     "0014_career_documents",
     "0015_telegram_login",
     "0016_remote_eligibility",
+    "0017_application_stages",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -182,6 +184,40 @@ def test_downgrade_and_reupgrade_of_additive_migrations(head_schema: dict[str, A
         assert seeded_rows(url) == before
         # The downgrade dropped 0007's column, so its values are gone (documented).
         assert scalar(url, "SELECT disabled_reason FROM sources") is None
+
+
+def test_application_stages_migrate_and_never_lose_a_users_history() -> None:
+    """0017 accepts every older application as it is, enforces its own rules, and
+    refuses to go back while it holds something 0016 has no place for."""
+    app = (
+        "INSERT INTO applications (user_id, job_id, company_name, job_title, applied_on, status, "
+        "status_changed_at, created_at, updated_at, dedupe_key) VALUES ('00000000-0000-4000-8000-000000000004', "
+        "'00000000-0000-4000-8000-000000000003', 'Probe Co', 'Engineer', {day}, '{status}', "
+        "now(), now(), now(), 'probe co|engineer')"
+    )
+    with scratch_database("screed_stages") as url:
+        alembic(url, "upgrade", "0016_remote_eligibility")
+        seed_at(url, "0016_remote_eligibility")
+        execute(url, app.format(day="'2026-01-05'", status="rejected"))
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT status || applied_on FROM applications") == "rejected2026-01-05"
+        # What the previous release writes is still valid, so it can keep running.
+        execute(url, app.format(day="'2026-02-01'", status="applied"))
+        for day, status in (("'2026-02-02'", "interview"), ("NULL", "preparing")):
+            with pytest.raises(IntegrityError):  # a second open attempt at the same job
+                execute(url, app.format(day=day, status=status))
+        execute(url, "UPDATE applications SET archived_at = now() WHERE status = 'applied'")
+        with pytest.raises(IntegrityError):  # sent, but no date
+            execute(url, app.format(day="NULL", status="applied"))
+        execute(url, app.format(day="NULL", status="preparing"))
+        refused = alembic(url, "downgrade", "0016_remote_eligibility", check=False)
+        assert refused.returncode != 0 and "cannot hold" in refused.stderr
+        assert revision(url) == HEAD
+        assert scalar(url, "SELECT count(*) FROM applications") == 3
+        execute(url, "DELETE FROM applications WHERE archived_at IS NOT NULL OR applied_on IS NULL")
+        alembic(url, "downgrade", "0016_remote_eligibility")
+        assert scalar(url, "SELECT status || applied_on FROM applications") == "rejected2026-01-05"
+        alembic(url, "upgrade", "head")
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

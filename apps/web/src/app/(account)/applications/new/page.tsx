@@ -11,7 +11,7 @@ export default async function NewApplicationPage() {
       <PageHead
         title="Add an application"
         crumbs={[{ href: "/applications", label: "Applications" }]}
-        lede="For an application you made outside SCREED. For a job listed here, open it and choose “Track application” so the listing stays linked."
+        lede="For a job you found outside SCREED, whether you have applied or are about to. For a job listed here, open it and choose “Track application” so the listing stays linked."
       />
       <ApplicationForm today={new Date().toISOString().slice(0, 10)} />
     </div>

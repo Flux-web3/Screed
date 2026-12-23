@@ -1,6 +1,6 @@
 # Career management: audit (CM-01) and build plan
 
-Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file.
+Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file; batch 2 is on the same branch. Neither is merged or deployed.
 
 Evidence labels: **tested** means a test against real PostgreSQL shows it; **read** means it was read in the code and not run.
 
@@ -10,7 +10,7 @@ All of it is owned by a user, behind `/v1/me`, and served by one codebase to the
 
 | Capability | Tables (migration) | API | Web and Mini App | Bot |
 | --- | --- | --- | --- | --- |
-| Applications and stages | `applications`, `application_events` (0011, 0012) | `/v1/me/applications`, `/{id}`, `/overview`, `/by-job` | `/applications`, `/applications/new`, `/applications/[id]` | `/applications`, `/workspace` |
+| Applications and stages | `applications`, `application_events` (0011, 0012, 0017) | `/v1/me/applications`, `/{id}`, `/{id}/archive`, `/{id}/restore`, `/overview`, `/by-job` | `/applications`, `/applications/new`, `/applications/[id]` | `/applications`, `/workspace` |
 | Saved jobs | `saved_jobs` (0004) | `/v1/me/saved-jobs` | `/saved`, save buttons | `/saved`, Save button |
 | Contacts and notes | columns on `applications` (0011) | `PATCH /{id}` | application detail | never shown, by design |
 | Follow-ups and reminders | `application_reminders` (0011) | `PATCH /{id}`, `/{id}/follow-up` (batch 1), `/{id}/reminders` | "What is next", Follow-up, Reminders | `/followups`, reminder messages |
@@ -67,20 +67,20 @@ flowchart LR
 
 ## 3. Requirements against the code
 
-State after batch 1. "Partial" says what is missing.
+State after batch 2. "Partial" says what is missing.
 
 | Requirement | State | Missing |
 | --- | --- | --- |
 | Free, private record including outside applications | Met | |
 | Job and application are separate; saved is not applied | Met | |
-| More than one attempt at the same role | **Gap** | `uq_applications_user_job` allows one per job, ever |
+| More than one attempt at the same role | Met in batch 2 | one open attempt at a time, by design |
 | Capture from a SCREED job or by hand | Met | |
 | Capture from a pasted link, screenshot or document, with review | **Gap** | nothing exists (CM-03) |
-| Submission channel and confirmation reference | **Gap** | no columns |
-| Interested and Preparing stages | **Gap** | the first stage is Applied; Track application on a job therefore records it as applied today |
+| Submission channel and confirmation reference | Met in batch 2 | recorded on the website and Mini App, not in chat |
+| Interested and Preparing stages | Met in batch 2 | |
 | Board, list, filters, search | Met | |
-| Note and real date on a status change | **Gap** | history has only the time it was recorded |
-| Archive | **Gap** | only permanent deletion |
+| Note and real date on a status change | Met in batch 2 | the bot records the change as made now, without a note |
+| Archive | Met in batch 2 | |
 | Append-only history | Partial | the user cannot log a call, email or assessment |
 | Several contacts for one application | Partial | one contact and one recruiter name |
 | Follow-up with outcome and channel | Met in batch 1 | |
@@ -92,7 +92,7 @@ State after batch 1. "Partial" says what is missing.
 | Offers: amount, deadline, comparison | **Gap** | only a stage (CM-07) |
 | Analytics with denominators and sample sizes | Partial | no time in stage, no split by source or channel, offer rate counts only applications now at Offer |
 | Calendar page | **Gap** | the agenda lists upcoming items only |
-| Same workflow on website, Mini App and bot | Met in batch 1 for tracking, status and follow-ups | adding an outside application opens the Mini App form |
+| Same workflow on website, Mini App and bot | Met for tracking, status, follow-ups, archive and applying again | adding an outside application opens the Mini App form |
 | Export and deletion | Met in batch 1 | |
 
 ## 4. Verified gaps
@@ -105,14 +105,28 @@ Each row was first shown by a failing test on `main`.
 | 2 | The same for an interview reminder within 24 hours of the interview | Fixed |
 | 3 | Turning reminders off and on sends old follow-ups again | Fixed |
 | 4 | A reminder the user cancelled returns after any edit | Fixed |
-| 5 | A second application for the same job is refused, even after a rejection | Open: needs a migration, batch 2 |
+| 5 | A second application for the same job is refused, even after a rejection | Fixed in batch 2 |
 | 6 | The export leaves out the resume used, the profile version and whether an interview was reached | Fixed |
 | 7 | The bot's "Open workspace" opens the website, where the user may not be signed in | Fixed |
 | 8 | The bot cannot track a job or change an application | Fixed |
 
 Gaps 1 to 4 have not reached users: `APPLICATION_REMINDERS_ENABLED` is off by default and the production worker workflow does not set it. They had to be fixed before it is turned on.
 
-Two smaller points, **read** and not run: when two listings are merged, preparation plans and documents keep pointing at the old listing; and an active save is not moved if the user once saved and unsaved the surviving listing (`catalogue/duplicates.py`). That file is also changed by the open source-expansion pull request, so it waits for batch 2.
+Two smaller gaps in merging listings (`catalogue/duplicates.py`) are fixed in batch 2: preparation plans and documents kept pointing at the old listing, and an active save was lost if the user had once saved and unsaved the surviving listing. The open source-expansion pull request changes the same file, so whichever merges second needs a careful update.
+
+### Audit of the bot's buttons
+
+| Point | Finding |
+| --- | --- |
+| Registration | The webhook already asks for `message` and `callback_query`, so new buttons need no new registration |
+| Who may press | The secret header is checked first (401 without it); private chats only; a disabled account is refused; an application is found only together with its owner |
+| Repeated delivery | Telegram's `update_id` is stored once; a repeat is answered and ignored |
+| Failed reply | The reply is sent after the change is stored, so a Telegram failure does not undo it |
+| Links | `/miniapp?start=…` chooses a page only; it never signs anyone in or grants access |
+
+Three defects were found by tests and fixed: two simultaneous taps on "I applied" gave an error to one of them; two simultaneous changes could overwrite each other; a double tap on "In a week" recorded two follow-ups.
+
+**Automated:** everything in the table, against real PostgreSQL with a fake Telegram. **Only the real bot can show:** how the buttons look, that a workspace button opens the right Mini App page, the short confirmation on a tap, real double taps, and reminder messages. That is section 7. It has not been done.
 
 Security: no way to read or change another user's records was found.
 
@@ -128,24 +142,61 @@ No migration, no new setting, no new table, no new dependency.
 - History shows whether a change came from the website, the Mini App or the bot.
 - Export is complete (gap 6).
 
-## 6. What comes next, in order
+## 6. Batch 2: from interested to closed, and again
 
-Each batch is usable on its own on all three surfaces.
+One migration, `0017_application_stages`. No new table, setting or dependency.
+
+- **Stages before sending.** Interested and Preparing have no applied date and are never counted as applied, in analytics or anywhere else. "Track application" on a job now starts at Preparing; "Mark as applied" and the bot's "I applied" record it as sent.
+- **Marking as applied** asks for the date, how it was sent and a confirmation reference. All are optional; the date is today in the user's own time zone.
+- **A status change can carry a note and the real date.** History shows both the date it happened and who recorded it from where.
+- **Archive** takes an application out of the pipeline and stops its reminders. It cannot be changed until it is restored. Nothing is deleted.
+- **Apply again** starts a new attempt once the last one is rejected, withdrawn or archived. Each attempt keeps its own history and links to the others. The database allows one open attempt per job.
+- **Scheduling an interview on an unsent application** moves it to Interview and dates it today, because an interview means it was sent. The date can be corrected.
+- **Bot:** "Preparing to apply" on a job, Archive, Restore and Apply again on an application.
+
+Tested end to end: prepare, apply, be rejected, archive, apply again (`test_application_stages_postgres.py`, `applications.spec.ts`, `integration/app.spec.ts`).
+
+## 7. Release and live test
+
+Not started. Nothing here may run without the owner's approval.
+
+### Before the release
+
+1. The release gates of the open pull requests that go first are closed, and this branch is updated on top of them.
+2. All five required checks pass on the exact commit on `main`.
+3. `release preflight` reads `0016_remote_eligibility` and no other pending migration than 0017 (and any from the releases before it).
+4. A Neon restore point named after the commit exists. The free plan keeps six hours of history.
+5. `SCREED_ALERTS_ENABLED` and `APPLICATION_REMINDERS_ENABLED` are still off.
+6. The owner starts and approves *Deploy to production (manual)*.
+
+### Rolling back
+
+The previous release still runs on the new schema until someone stores an unsent, archived or second application. After that it can fail on those rows, so fix forward. The downgrade refuses while such rows exist rather than lose them. Restoring the restore point loses everything written since and needs the owner's approval.
+
+### Live test, on the owner's account only
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | `/jobs`, open a job, tap Preparing to apply | The application card, status Preparing, not sent |
+| 2 | Tap Preparing to apply twice, quickly | One application |
+| 3 | Tap the workspace button | The Mini App opens on that application, signed in |
+| 4 | In the Mini App, mark it as applied with a channel | The card in the bot shows Applied and today's date |
+| 5 | Record a follow-up as sent, then In a week | One follow-up a week from now |
+| 6 | Change the status to Rejected, archive, restore, apply again | Two attempts, each with its own history |
+| 7 | `/applications` and `/workspace` on the website and the bot | The same counts |
+| 8 | Delete the test applications | Gone from all three surfaces |
+
+For each step, keep the time and compare it with the rows in `applications` and `application_events`. A screen alone is not evidence that the change was stored. Reminder messages are tested separately, once the owner approves turning them on.
+
+## 8. What comes next, in order
+
+Each batch is usable on its own on all three surfaces. Batches 1 and 2 are built; the next is 3.
 
 | Batch | Package | Content | Needs |
 | --- | --- | --- | --- |
-| 2 | CM-02 | Interested and Preparing stages; submission channel and confirmation reference; note and real date on a status change; archive; second attempt for one job; merge fixes from section 4 | One migration. After the source-expansion pull request, which changes `duplicates.py` |
 | 3 | CM-08, first part | Time in stage; results by source and channel with sample sizes; offer rate from history; follow-up results | Batch 2 for channel. No migration |
 | 4 | CM-04 | Log calls, emails and assessments with their real date; several contacts | One migration (`application_contacts`) |
 | 5 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 4 |
 | 6 | CM-07 | Interview round, time zone and self-review; offers with deadline and comparison | One migration |
 | 7 | CM-03 | Capture from a link or file, reviewed before saving | A decision on fetching links the user pastes |
 | 8 | CM-06, CM-08 rest | Research notes with source and date; calendar page | |
-
-### Batch 2 in detail
-
-1. **Migration.** Add `interested` and `preparing` to the status check. Allow `applied_on` to be empty only while the status is one of those, or when the application was closed before being sent. Add `submission_channel`, `confirmation_reference`, `archived_at`; add `occurred_at` and `note` to `application_events`. Replace `uq_applications_user_job` with one that covers only open, unarchived applications. Existing rows keep their values; the downgrade must refuse while rows use the new stages.
-2. **Service.** Moving to Applied asks for the date and channel. `status_for_jobs` returns the latest attempt. Analytics count only applications with an applied date.
-3. **Website and Mini App.** Track application starts at Preparing; "Mark as applied" asks for the date. Archived view next to the board.
-4. **Bot.** "I applied" stays one tap; add "Preparing to apply".
-5. **Accepted when** a user can save, prepare, apply, be rejected, archive and apply again to one job with both attempts in the history, on all three surfaces; and nothing recorded as Preparing is counted as applied.

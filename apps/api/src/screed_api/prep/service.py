@@ -381,6 +381,7 @@ def upcoming(db: Session, user_id: UUID, now: datetime) -> list[dict[str, Any]]:
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at > now,
             ApplicationInterview.scheduled_at <= now + timedelta(days=UPCOMING_DAYS),
+            Application.archived_at.is_(None),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(20)

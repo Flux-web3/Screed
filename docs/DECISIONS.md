@@ -346,6 +346,15 @@ From the CM-01 audit (`docs/CAREER_MANAGEMENT.md`). (D-079 is used by an open pu
 - **Workspace buttons open the Mini App**, where the user is signed in, not the website in a browser.
 - **History names the surface** (website, Mini App or bot) from the session, not from anything the client sends.
 
+### D-081 — An application begins before it is sent, and can be made again
+Batch 2 of `docs/CAREER_MANAGEMENT.md`, migration 0017.
+- **Interested and Preparing are not applied.** They have no applied date, and the database refuses a sent application without one. Analytics count only sent applications.
+- **Tracking a job starts at Preparing.** Before, opening a job and choosing Track application recorded it as applied today, which was often untrue.
+- **One open attempt per job, any number of closed ones.** Apply again creates a new record instead of reopening the old one, so the first attempt's dates and outcome survive.
+- **Archive is reversible and read-only.** Deleting stays separate and permanent.
+- **"Today" is the user's own day**, from the time zone in their alert settings.
+- **The downgrade refuses** while rows use the new options. Losing a user's history silently is worse than a blocked rollback.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

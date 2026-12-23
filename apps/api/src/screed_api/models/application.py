@@ -33,9 +33,29 @@ from sqlalchemy.types import Uuid
 from screed_api.db.base import Base
 from screed_api.db.types import JSONDocument
 
-APPLICATION_STATUSES = ("applied", "assessment", "interview", "offer", "rejected", "withdrawn")
+#: Stages before anything was sent to the employer: such an application has no date.
+UNSENT_STATUSES = ("interested", "preparing")
+APPLICATION_STATUSES = (
+    *UNSENT_STATUSES,
+    "applied",
+    "assessment",
+    "interview",
+    "offer",
+    "rejected",
+    "withdrawn",
+)
 #: Statuses after which reminders stop (the process is over for this application).
 CLOSED_STATUSES = ("rejected", "withdrawn")
+#: How the candidate says they applied. SCREED never submits or verifies it.
+SUBMISSION_CHANNELS = (
+    "company_site",
+    "job_board",
+    "email",
+    "recruiter",
+    "referral",
+    "in_person",
+    "other",
+)
 INTERVIEW_KINDS = ("phone", "video", "onsite", "technical", "assessment", "other")
 INTERVIEW_STATUSES = ("scheduled", "completed", "cancelled")
 EVENT_KINDS = (
@@ -52,6 +72,8 @@ EVENT_KINDS = (
     "reminder_added",
     "reminder_cancelled",
     "materials_updated",
+    "archived",
+    "restored",
 )
 REMINDER_KINDS = ("follow_up", "interview", "custom")
 REMINDER_STATUSES = (
@@ -89,13 +111,24 @@ class Application(Base):
     __tablename__ = "applications"
     __table_args__ = (
         CheckConstraint(_in("status", APPLICATION_STATUSES), name="valid_status"),
-        # One application per user per linked vacancy.
+        CheckConstraint(
+            "applied_on IS NOT NULL OR " + _in("status", (*UNSENT_STATUSES, *CLOSED_STATUSES)),
+            name="sent_has_date",
+        ),
+        CheckConstraint(
+            "submission_channel IS NULL OR " + _in("submission_channel", SUBMISSION_CHANNELS),
+            name="valid_channel",
+        ),
+        # One open attempt per user per linked vacancy; closed and archived ones stay.
         Index(
-            "uq_applications_user_job",
+            "uq_applications_user_open_job",
             "user_id",
             "job_id",
             unique=True,
-            postgresql_where=text("job_id IS NOT NULL"),
+            postgresql_where=text(
+                "job_id IS NOT NULL AND archived_at IS NULL "
+                "AND status NOT IN ('rejected', 'withdrawn')"
+            ),
         ),
         Index("ix_applications_user_updated", "user_id", "updated_at", "id"),
         Index(
@@ -128,7 +161,11 @@ class Application(Base):
     location: Mapped[str | None] = mapped_column(String(200))
     #: Where the opportunity was found ("SCREED" for linked jobs, free text otherwise).
     source: Mapped[str | None] = mapped_column(String(100))
-    applied_on: Mapped[date] = mapped_column(Date, nullable=False)
+    #: The day the candidate applied. Empty until then.
+    applied_on: Mapped[date | None] = mapped_column(Date)
+    submission_channel: Mapped[str | None] = mapped_column(String(16))
+    #: What the employer's site gave the candidate, as typed. Not verified.
+    confirmation_reference: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     #: First move away from "applied" other than withdrawing: the employer responded.
@@ -150,13 +187,16 @@ class Application(Base):
     next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     follow_up_note: Mapped[str | None] = mapped_column(String(500))
     dedupe_key: Mapped[str] = mapped_column(String(520), nullable=False)
+    #: Set aside by the user: kept with its history, out of the pipeline, read-only.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ApplicationEvent(Base):
-    """Append-only history. ``details`` names changed fields and dates, never
-    the text of notes (the user sees the current note on the application)."""
+    """Append-only history. ``details`` names changed fields and dates, never the
+    text of the application's notes. ``note`` is what the user wrote about this one
+    change; it is shown only in the signed-in app and in their export."""
 
     __tablename__ = "application_events"
     __table_args__ = (
@@ -180,6 +220,9 @@ class ApplicationEvent(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False, default=dict)
     #: "web", "miniapp", "telegram" or "system".
     via: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'web'"))
+    note: Mapped[str | None] = mapped_column(String(500))
+    #: When it happened, if the user gave another moment than when they recorded it.
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

@@ -41,6 +41,8 @@ describe("frontend constants match the API contract", () => {
       ["/v1/me/applications/{application_id}", "get"],
       ["/v1/me/applications/{application_id}", "patch"],
       ["/v1/me/applications/{application_id}", "delete"],
+      ["/v1/me/applications/{application_id}/archive", "post"],
+      ["/v1/me/applications/{application_id}/restore", "post"],
       ["/v1/me/applications/{application_id}/interviews", "post"],
       ["/v1/me/applications/{application_id}/interviews/{interview_id}", "patch"],
       ["/v1/me/applications/{application_id}/reminders", "post"],

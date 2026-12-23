@@ -23,8 +23,14 @@ test("track a job, change status, schedule an interview and see the history @mob
   await expect(page.getByText("Listing active")).toBeVisible();
   await expect(page.getByRole("link", { name: "Job on SCREED" })).toBeVisible();
 
-  await page.getByLabel("Current status").selectOption("assessment");
+  // Tracking a job does not say it was applied to: the user records that.
+  const status = page.getByLabel("Current status");
+  await expect(status).toHaveValue("preparing");
+  await page.getByRole("button", { name: "I applied" }).click();
+  await expect(status).toHaveValue("applied");
+  await status.selectOption("assessment");
   const history = page.getByRole("list", { name: "Application history" });
+  await expect(history).toContainText("Preparing → Applied");
   await expect(history).toContainText("Applied → Assessment");
 
   await page.getByText("Schedule an interview").click();
@@ -109,10 +115,88 @@ test("convert a saved job, analytics withhold small-sample rates", async ({ page
   await expectAccessible(page);
 });
 
+test("prepare, apply, be rejected, archive and apply again @mobile", async ({ page }) => {
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  const first = page.url();
+  const header = page.locator(".job-hero");
+  const history = page.getByRole("list", { name: "Application history" });
+  await expect(header).toContainText("Not sent");
+  await expect(
+    page.getByRole("list", { name: "Application stages" }).getByRole("listitem"),
+  ).toHaveCount(6);
+  await expectAccessible(page);
+
+  await page.goto("/applications/analytics");
+  await expect(page.getByText("No applications in this range yet")).toBeVisible();
+
+  await page.goto(first);
+  const record = page.getByRole("form", { name: "Record that you applied" });
+  await record.getByLabel("Date you applied").fill("2026-12-01");
+  await record.getByLabel("How you applied").selectOption("company_site");
+  await record.getByLabel("Confirmation reference").fill("REF-7");
+  await record.getByRole("button", { name: "I applied" }).click();
+  await expect(header).toContainText("Applied 1 Dec 2026, company website, reference REF-7");
+
+  await page.getByText("Change it with a note or an earlier date").click();
+  const change = page.getByRole("form", { name: "Change status" });
+  await change.getByLabel("New status").selectOption("rejected");
+  await change.getByLabel("Day it happened").fill("2026-12-10");
+  await change.getByLabel("Note about this change").fill("They hired internally");
+  await expectAccessible(page);
+  await change.getByRole("button", { name: "Save change" }).click();
+  await expect(history).toContainText("They hired internally");
+  await expect(history).toContainText("On 10 Dec 2026, recorded");
+
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "This application is archived" })).toBeVisible();
+  await expect(page.getByLabel("Current status")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save details" })).toBeDisabled();
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: "Apply again" }).click();
+  await expect(page).not.toHaveURL(first);
+  await expect(page.getByLabel("Current status")).toHaveValue("preparing");
+  const others = page.getByRole("region", { name: "Other attempts at this job" });
+  await expect(others.getByRole("link")).toHaveText("Rejected (archived), applied 1 Dec 2026");
+
+  await page.goto("/applications?view=list");
+  await expect(page.getByRole("list", { name: "Applications" }).locator("> li")).toHaveCount(1);
+  await page.getByRole("link", { name: "Archived 1" }).click();
+  await expect(page.getByRole("list", { name: "Applications" })).toContainText("1 Dec 2026");
+  await expectAccessible(page);
+  await page.goto(first);
+  await expect(page.getByRole("link", { name: "Open your current attempt" })).toBeVisible();
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("heading", { name: "This application is closed" })).toBeVisible();
+});
+
+test("a job found elsewhere can be tracked before applying", async ({ page }) => {
+  await signIn(page, "ada@example.com", "/applications/new");
+  await page.getByLabel("Company *").fill("Initech");
+  await page.getByLabel("Job title *").fill("Analyst");
+  await expect(page.getByLabel("Application date")).toBeVisible();
+  await page.getByLabel("Status").selectOption("interested");
+  await expect(page.getByLabel("Application date")).toHaveCount(0);
+  await expect(page.getByLabel("How you applied")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  await expect(page.locator(".job-hero")).toContainText("Not sent");
+  // On the board it is moved to Applied like any other card, and gets a date.
+  await page.goto("/applications");
+  await page.getByLabel("Status of Analyst at Initech").selectOption("applied");
+  await expect(page.getByText("Analyst moved to Applied.")).toBeVisible();
+  await page.goto("/applications?view=list");
+  await expect(page.locator(".app-card")).toContainText(/Applied \d/);
+});
+
 test("record a follow-up, then reschedule the interview @mobile", async ({ page }) => {
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
   await page.getByRole("button", { name: "Track application" }).click();
   await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "I applied" }).click();
+  await expect(page.getByLabel("Current status")).toHaveValue("applied");
   const next = page.getByRole("region", { name: "What is next" });
   const history = page.getByRole("list", { name: "Application history" });
   await expect(next.getByRole("button", { name: "I followed up" })).toHaveCount(0);

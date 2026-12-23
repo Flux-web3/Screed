@@ -40,7 +40,8 @@ export function Agenda({
             <DateLeaf iso={item.at} />
             <div>
               <Link className="item__title" href={`/applications/${item.applicationId}`}>
-                {item.kind === "interview" ? "Interview" : "Follow up"}: {item.company}
+                {item.kind === "interview" ? "Interview" : item.unsent ? "Apply" : "Follow up"}:{" "}
+                {item.company}
               </Link>
               <p className="small muted">
                 {item.overdue ? <span className="due">Overdue since </span> : null}

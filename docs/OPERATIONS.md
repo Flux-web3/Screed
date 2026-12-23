@@ -373,7 +373,7 @@ alerts. There is no second scheduler.
 - Each reminder is claimed under a lease (`FOR UPDATE SKIP LOCKED`); a lease
   left by a crashed worker is retried after `NOTIFY_LEASE_SECONDS`.
 - At claim time a reminder is cancelled, never sent, when the application was
-  deleted, rejected or withdrawn, the interview is no longer upcoming, the user
+  deleted, archived, rejected or withdrawn, the interview is no longer upcoming, the user
   turned reminders off (`reminders_enabled` in alert settings), the account is
   not active or no Telegram channel is active. Reminders more than 48 hours late
   expire.

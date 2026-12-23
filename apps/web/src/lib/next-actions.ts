@@ -7,6 +7,7 @@ import type {
   PrepOverview,
   ProfileOverview,
 } from "./api/types";
+import { isUnsent } from "./applications";
 import type { Completeness } from "./profile";
 
 export type NextAction = {
@@ -29,6 +30,8 @@ export type AgendaItem = {
   company: string;
   role: string;
   interviewKind?: string;
+  /** The application is not sent yet, so what is due is applying. */
+  unsent?: boolean;
 };
 
 /** Interviews and follow-ups together, by date. */
@@ -53,6 +56,7 @@ export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
       applicationId: app.id,
       company: app.company_name,
       role: app.job_title,
+      unsent: isUnsent(app.status),
     });
   }
   return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
@@ -99,7 +103,9 @@ export function nextActions({
   for (const app of applications?.overdue_follow_ups ?? []) {
     actions.push({
       key: `follow-up-${app.id}`,
-      title: `Follow up with ${app.company_name}`,
+      title: isUnsent(app.status)
+        ? `Finish applying to ${app.company_name}`
+        : `Follow up with ${app.company_name}`,
       at: app.next_follow_up_at ?? undefined,
       overdue: true,
       detail: `${app.job_title}.`,

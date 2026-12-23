@@ -424,6 +424,8 @@ _APPLICATION_COLUMNS = (
     "location",
     "source",
     "applied_on",
+    "submission_channel",
+    "confirmation_reference",
     "status",
     "status_changed_at",
     "first_response_at",
@@ -437,6 +439,7 @@ _APPLICATION_COLUMNS = (
     "follow_up_note",
     "resume_document_id",
     "profile_version",
+    "archived_at",
     "created_at",
     "updated_at",
 )
@@ -526,7 +529,21 @@ def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None
         assert row is not None
         row["events"] = [
             {
-                **(_columns(e, ("kind", "from_status", "to_status", "via", "created_at")) or {}),
+                **(
+                    _columns(
+                        e,
+                        (
+                            "kind",
+                            "from_status",
+                            "to_status",
+                            "via",
+                            "note",
+                            "occurred_at",
+                            "created_at",
+                        ),
+                    )
+                    or {}
+                ),
                 "details": e.details,
             }
             for e in db.scalars(

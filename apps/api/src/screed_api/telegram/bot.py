@@ -42,14 +42,14 @@ from screed_api.models import (
     User,
     UserNotificationSettings,
 )
-from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
+from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES, UNSENT_STATUSES
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
     credit_html,
+    due_buttons,
     esc,
     explanation_text,
-    follow_up_buttons,
     job_detail,
     miniapp_button,
     salary_text,
@@ -606,14 +606,14 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
     counts = dict(
         ctx.session.execute(
             select(Application.status, func.count())
-            .where(Application.user_id == ctx.user.id)
+            .where(Application.user_id == ctx.user.id, Application.archived_at.is_(None))
             .group_by(Application.status)
         ).all()
     )
     if not counts:
         ctx.say(
-            "You are not tracking any applications yet. Find a job with /jobs and choose"
-            " <b>I applied to this job</b>, or add one you made elsewhere.",
+            "You have no applications in progress. Find a job with /jobs and choose"
+            " <b>I applied</b> or <b>Preparing to apply</b>, or add one you made elsewhere.",
             _workspace_markup(ctx.settings, add=True),
         )
         return
@@ -624,7 +624,7 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
     recent = list(
         ctx.session.scalars(
             select(Application)
-            .where(Application.user_id == ctx.user.id)
+            .where(Application.user_id == ctx.user.id, Application.archived_at.is_(None))
             .order_by(Application.updated_at.desc(), Application.id.desc())
             .limit(LIST_LIMIT)
         )
@@ -649,6 +649,7 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
             ApplicationInterview.user_id == ctx.user.id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at >= ctx.now,
+            Application.archived_at.is_(None),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(LIST_LIMIT)
@@ -678,6 +679,7 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
             Application.next_follow_up_at.is_not(None),
             Application.next_follow_up_at < ctx.now + timedelta(days=7),
             Application.status.not_in(CLOSED_STATUSES),
+            Application.archived_at.is_(None),
         )
         .order_by(Application.next_follow_up_at)
         .limit(LIST_LIMIT)
@@ -702,14 +704,19 @@ def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) ->
     """One application: where it stands and what is due. Notes, contacts and
     documents stay in the signed-in app and are never sent in chat."""
     eff = schedule.effective(ctx.session.get(UserNotificationSettings, app.user_id), ctx.settings)
-    closed = app.status in CLOSED_STATUSES
+    archived, over = app.archived_at is not None, applications.is_over(app)
+    unsent = app.status in UNSENT_STATUSES
     lines = [heading, ""] if heading else []
     lines += [
         f"<b>{esc(app.job_title[:200])}</b>",
         esc(app.company_name),
-        f"Status: {esc(app.status.capitalize())}",
-        f"Applied: {app.applied_on.strftime('%d %b %Y')}",
+        f"Status: {esc(app.status.capitalize())}{' (archived)' if archived else ''}",
+        f"Applied: {app.applied_on.strftime('%d %b %Y')}" if app.applied_on else "Not sent",
     ]
+    attempts = applications.attempts(ctx.session, app.user_id, [app.job_id]) if app.job_id else {}
+    others = [a for found in attempts.values() for a in found if a.id != app.id]
+    if others:
+        lines.append(f"Other attempts at this job: {len(others)}")
     interview_at = ctx.session.scalar(
         select(func.min(ApplicationInterview.scheduled_at)).where(
             ApplicationInterview.application_id == app.id,
@@ -720,13 +727,24 @@ def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) ->
     if interview_at is not None:
         lines.append(f"Interview: {esc(_when(interview_at, eff))}")
     rows: list[list[dict[str, Any]]] = []
-    if not closed and app.next_follow_up_at is not None:
+    if not over and app.next_follow_up_at is not None:
         overdue = " ⚠️ overdue" if app.next_follow_up_at < ctx.now else ""
-        lines.append(f"Follow-up: {esc(_when(app.next_follow_up_at, eff))}{overdue}")
-        rows.append(follow_up_buttons(app.id))
-    elif not closed:
+        label = "Reminder" if unsent else "Follow-up"
+        lines.append(f"{label}: {esc(_when(app.next_follow_up_at, eff))}{overdue}")
+        rows.append(due_buttons(app.id, unsent=unsent))
+    elif not over and unsent:
+        rows.append(due_buttons(app.id, unsent=True))
+    elif not over:
         rows.append([{"text": "Follow up in a week", "callback_data": f"fuin7:{app.id}"}])
-    rows.append([{"text": "Update status", "callback_data": f"appmove:{app.id}"}])
+    if archived:
+        rows.append([{"text": "Restore", "callback_data": f"appback:{app.id}"}])
+    else:
+        manage = [{"text": "Update status", "callback_data": f"appmove:{app.id}"}]
+        if over:
+            manage.append({"text": "Archive", "callback_data": f"apparch:{app.id}"})
+        rows.append(manage)
+    if over and app.job_id and not any(not applications.is_over(a) for a in others):
+        rows.append([{"text": "I applied again", "callback_data": f"again:{app.job_id}"}])
     ctx.say(
         "\n".join(lines),
         _workspace_markup(ctx.settings, f"app_{app.id}", "Open application", first=rows),
@@ -737,24 +755,29 @@ def _when(moment: datetime, eff: schedule.EffectiveSettings) -> str:
     return moment.astimezone(eff.tz).strftime("%a %d %b, %H:%M ") + eff.timezone
 
 
-def _track_job(ctx: _Ctx, job: Job) -> tuple[str, str]:
-    """The user says they applied. Returns the callback answer and outcome."""
+def _track_job(ctx: _Ctx, job: Job, action: str) -> tuple[str, str]:
+    """The user says they applied, or are about to. Returns the callback answer and
+    outcome. Another attempt at a job is only made with its own button."""
     assert ctx.user is not None
-    eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
+    status = "preparing" if action == "plan" else "applied"
     try:
         app = applications.create(
             ctx.session,
             ctx.settings,
             ctx.user.id,
-            NewApplication(applied_on=ctx.now.astimezone(eff.tz).date()),
+            NewApplication(status=status),
             ctx.now,
             job=job,
+            allow_similar=action == "again",
             via="telegram",
         )
     except ApplicationError as error:
         assert error.existing_id is not None
         _say_application(ctx, applications.get_owned(ctx.session, ctx.user.id, error.existing_id))
-        return "You already track this one", "application_exists"
+        before = error.code == "previous_attempt"
+        return "You applied before" if before else "You already track this one", (
+            "application_exists"
+        )
     _say_application(ctx, app, "✅ Added to your applications. SCREED does not apply for you.")
     return "Added to your applications", "application_tracked"
 
@@ -771,9 +794,32 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         if not _UUID.match(raw):
             raise LookupError
         reading = action in ("app", "appmove")
-        app = applications.get_owned(ctx.session, ctx.user.id, UUID(raw), lock=not reading)
+        if reading:
+            app = applications.get_owned(ctx.session, ctx.user.id, UUID(raw))
+        else:
+            app = applications.for_change(
+                ctx.session,
+                ctx.user.id,
+                UUID(raw),
+                archived_too=action in ("apparch", "appback"),
+            )
+        if action in ("apparch", "appback"):
+            applications.set_archived(
+                ctx.session,
+                ctx.settings,
+                app,
+                action == "apparch",
+                ctx.now,
+                actor=ctx.user.id,
+                via="telegram",
+            )
     except LookupError:
         return "This application is no longer available.", "application_missing"
+    except ApplicationError as error:
+        return f"{error}.", f"application_{error.code}"
+    if action in ("apparch", "appback"):
+        _say_application(ctx, app)
+        return "Archived" if action == "apparch" else "Restored", "application_archive"
     if action == "app":
         _say_application(ctx, app)
         return None, "application_detail"
@@ -786,7 +832,7 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         ctx.say(
             f"<b>{esc(app.job_title[:200])}</b> · {esc(app.company_name)}\n"
             f"Now: {esc(app.status.capitalize())}. Move it to:",
-            {"inline_keyboard": [options[:3], options[3:]]},
+            {"inline_keyboard": [options[i : i + 3] for i in range(0, len(options), 3)]},
         )
         return None, "application_status_menu"
     if action == "appset":
@@ -794,15 +840,18 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
             return None, "unknown_callback"
         changed = status != app.status
         if changed:
-            applications.update_application(
-                ctx.session,
-                ctx.settings,
-                app,
-                {"status": status},
-                ctx.now,
-                actor=ctx.user.id,
-                via="telegram",
-            )
+            try:
+                applications.update_application(
+                    ctx.session,
+                    ctx.settings,
+                    app,
+                    {"status": status},
+                    ctx.now,
+                    actor=ctx.user.id,
+                    via="telegram",
+                )
+            except ApplicationError as error:  # another attempt at the job is open
+                return f"{error}.", f"application_{error.code}"
         _say_application(ctx, app)
         label = status.capitalize()
         return (f"Moved to {label}" if changed else f"Already {label}"), "application_status"
@@ -843,7 +892,16 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
     return "Follow-up date set", "follow_up_set"
 
 
-APPLICATION_ACTIONS = ("app", "appmove", "appset", "fusent", *FOLLOW_UP_DAYS)
+APPLICATION_ACTIONS = (
+    "app",
+    "appmove",
+    "appset",
+    "apparch",
+    "appback",
+    "fusent",
+    *FOLLOW_UP_DAYS,
+)
+JOB_TRACK_ACTIONS = ("track", "plan", "again")
 
 
 def _cmd_workspace(ctx: _Ctx, _: str) -> None:
@@ -1191,7 +1249,7 @@ def _on_callback(
             answer, result.outcome = "Cancelled", "unlink_cancelled"
     elif action in APPLICATION_ACTIONS:
         answer, result.outcome = _on_application(ctx, action, value)
-    elif action in ("job", "why", "save", "track"):
+    elif action in ("job", "why", "save", *JOB_TRACK_ACTIONS):
         job = _visible_job(ctx, value)
         if job is None:
             answer, result.outcome = "This job is no longer available.", "job_missing"
@@ -1213,17 +1271,13 @@ def _on_callback(
                 .order_by(JobMatch.score.desc())
                 .limit(1)
             )
-            tracked = session.execute(
-                select(Application.id, Application.status).where(
-                    Application.user_id == user.id, Application.job_id == job.id
-                )
-            ).first()
+            tracked = applications.status_for_jobs(session, user.id, [job.id]).get(job.id)
             detail = job_detail(
                 card,
                 score=score,
                 web_url=settings.public_web_url,
                 saved=saved,
-                application=(tracked.id, tracked.status) if tracked else None,
+                application=(tracked["application_id"], tracked["status"]) if tracked else None,
             )
             ctx.say(detail.text, detail.reply_markup)
             result.outcome = "job_detail"
@@ -1241,8 +1295,8 @@ def _on_callback(
                 card = load_cards(session, [job.id])[job.id]
                 ctx.say(explanation_text(card, explanation))
                 result.outcome = "explanation"
-        elif action == "track":
-            answer, result.outcome = _track_job(ctx, job)
+        elif action in JOB_TRACK_ACTIONS:
+            answer, result.outcome = _track_job(ctx, job, action)
         else:
             session.execute(
                 pg_insert(SavedJob)

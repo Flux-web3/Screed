@@ -830,6 +830,23 @@ export interface paths {
         patch: operations["update_application_v1_me_applications__application_id__patch"];
         trace?: never;
     };
+    "/v1/me/applications/{application_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set an application aside, keeping its history */
+        post: operations["archive_application_v1_me_applications__application_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}/follow-up": {
         parameters: {
             query?: never;
@@ -930,6 +947,23 @@ export interface paths {
         post?: never;
         /** Cancel a pending reminder */
         delete: operations["cancel_reminder_v1_me_applications__application_id__reminders__reminder_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived application back */
+        post: operations["restore_application_v1_me_applications__application_id__restore_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2274,16 +2308,21 @@ export interface components {
         ApplicationCreate: {
             /** Application Url */
             application_url?: string | null;
-            /** Applied On */
+            /**
+             * Applied On
+             * @description The day you applied. Today when a status needs one and it is empty.
+             */
             applied_on?: string | null;
             /** Company Name */
             company_name?: string | null;
             /**
              * Confirm Distinct
-             * @description Create a manual application even though a similar one exists (a different application to the same company and title).
+             * @description Create it even though there is a similar manual application, or an earlier attempt at this job that is closed or archived.
              * @default false
              */
             confirm_distinct: boolean;
+            /** Confirmation Reference */
+            confirmation_reference?: string | null;
             /** Contact Email */
             contact_email?: string | null;
             /** Contact Name */
@@ -2317,19 +2356,25 @@ export interface components {
              * @default applied
              * @enum {string}
              */
-            status: "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            status: "interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            /**
+             * Submission Channel
+             * @description How you applied. SCREED does not submit or verify applications.
+             */
+            submission_channel?: ("company_site" | "job_board" | "email" | "recruiter" | "referral" | "in_person" | "other") | null;
         };
         /** ApplicationDetail */
         ApplicationDetail: {
             /** Application Url */
             application_url: string | null;
-            /**
-             * Applied On
-             * Format: date
-             */
-            applied_on: string;
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
             /** Company Name */
             company_name: string;
+            /** Confirmation Reference */
+            confirmation_reference: string | null;
             /** Contact Email */
             contact_email: string | null;
             /** Contact Name */
@@ -2367,6 +2412,8 @@ export interface components {
             next_interview_at?: string | null;
             /** Notes */
             notes: string | null;
+            /** Other Attempts */
+            other_attempts: components["schemas"]["Attempt"][];
             /** Profile Version */
             profile_version?: number | null;
             /** Recruiter Name */
@@ -2388,6 +2435,8 @@ export interface components {
              * Format: date-time
              */
             status_changed_at: string;
+            /** Submission Channel */
+            submission_channel: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -2435,13 +2484,14 @@ export interface components {
         ApplicationOut: {
             /** Application Url */
             application_url: string | null;
-            /**
-             * Applied On
-             * Format: date
-             */
-            applied_on: string;
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
             /** Company Name */
             company_name: string;
+            /** Confirmation Reference */
+            confirmation_reference: string | null;
             /** Contact Email */
             contact_email: string | null;
             /** Contact Name */
@@ -2492,6 +2542,8 @@ export interface components {
              * Format: date-time
              */
             status_changed_at: string;
+            /** Submission Channel */
+            submission_channel: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -2513,10 +2565,15 @@ export interface components {
         ApplicationUpdate: {
             /** Application Url */
             application_url?: string | null;
-            /** Applied On */
+            /**
+             * Applied On
+             * @description The day you applied. Today when a status needs one and it is empty.
+             */
             applied_on?: string | null;
             /** Company Name */
             company_name?: string | null;
+            /** Confirmation Reference */
+            confirmation_reference?: string | null;
             /** Contact Email */
             contact_email?: string | null;
             /** Contact Name */
@@ -2533,12 +2590,46 @@ export interface components {
             next_follow_up_at?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * Occurred At
+             * @description When the status changed, if that was before now.
+             */
+            occurred_at?: string | null;
             /** Recruiter Name */
             recruiter_name?: string | null;
             /** Source */
             source?: string | null;
             /** Status */
-            status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            /**
+             * Status Note
+             * @description A note kept with this status change.
+             */
+            status_note?: string | null;
+            /**
+             * Submission Channel
+             * @description How you applied. SCREED does not submit or verify applications.
+             */
+            submission_channel?: ("company_site" | "job_board" | "email" | "recruiter" | "referral" | "in_person" | "other") | null;
+        };
+        /** Attempt */
+        Attempt: {
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
         };
         /** CareerDocumentDetailOut */
         CareerDocumentDetailOut: {
@@ -3097,6 +3188,13 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
             /** To Status */
             to_status: string | null;
             /** Via */
@@ -3281,6 +3379,8 @@ export interface components {
              * Format: uuid
              */
             application_id: string;
+            /** Archived */
+            archived: boolean;
             /**
              * Job Id
              * Format: uuid
@@ -3724,6 +3824,8 @@ export interface components {
         };
         /** Overview */
         Overview: {
+            /** Archived */
+            archived: number;
             /** By Status */
             by_status: {
                 [key: string]: number;
@@ -6592,11 +6694,13 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
-                status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
+                status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
                 applied_from?: string | null;
                 applied_to?: string | null;
                 location?: string | null;
                 source?: string | null;
+                /** @description Only archived applications, instead of the pipeline. */
+                archived?: boolean;
                 sort?: "updated" | "applied" | "company" | "follow_up";
                 limit?: number;
                 offset?: number;
@@ -6870,6 +6974,39 @@ export interface operations {
             };
         };
     };
+    archive_application_v1_me_applications__application_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     finish_follow_up_v1_me_applications__application_id__follow_up_post: {
         parameters: {
             query?: never;
@@ -7085,6 +7222,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApplicationDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_application_v1_me_applications__application_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Another application for the same job is open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

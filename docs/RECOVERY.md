@@ -349,21 +349,21 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 - Neon shows unknown connections.
 
 **Safe diagnostic commands**
-- Render and Neon access logs.
+- Vercel and Neon access logs, and the GitHub Actions run history.
 - `security_audit_events` (sign-ins, password changes, lockouts; no secrets stored).
 - `git log -S '<fragment>'` to find a committed secret (never paste the full secret anywhere).
 
-**Recovery steps.** Rotate the exposed secret first, then investigate. All values live only in Render or Neon and the password manager.
+**Recovery steps.** Rotate the exposed secret first, then investigate. Values belong only in Vercel, Neon, GitHub environment secrets and a password manager; never in a shared document, issue or chat. Vercel applies a changed variable only to a new deployment: run the deploy workflow again after changing one. GitHub secrets apply from the next run.
 
 | Secret | Rotate by | Side effects |
 |---|---|---|
-| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
-| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
-| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
-| `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
-| `RATE_LIMIT_HASH_SECRET` | New value, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
-| `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
-| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Render. | Email delivery pauses. |
+| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password. `screed_app`: update `DATABASE_URL` on Vercel `screed-api` and `WORKER_DATABASE_URL` in GitHub `production-worker`. `screed_owner`: update `DATABASE_DIRECT_URL` in GitHub `production` and `production-backup`. Redeploy the API. | The API cannot reach the database until it is redeployed. The worker waits out the outage (section 4). |
+| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Vercel `screed-api`, redeploy; set the same value as `SCREED_ADMIN_TOKEN` in GitHub `production-monitor`. | The old token works until the redeploy. The monitor fails until both match. |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token on Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
+| `TELEGRAM_WEBHOOK_SECRET` | New value on Vercel `screed-api` and GitHub `production`, redeploy, then re-register the webhook with the Telegram workflow. | Updates rejected until both sides match. Re-registering needs approval. |
+| `RATE_LIMIT_HASH_SECRET` | New value on Vercel `screed-api` and GitHub `production-worker`, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
+| `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value on Vercel (`screed-api` and `screed`), redeploy both. | Until both match, every visitor shares one rate-limit budget. |
+| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Vercel. | Email delivery pauses. |
 | User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
 
 Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.

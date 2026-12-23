@@ -34,9 +34,9 @@ from screed_api.models import (
     User,
     UserNotificationSettings,
 )
-from screed_api.models.application import CLOSED_STATUSES
+from screed_api.models.application import CLOSED_STATUSES, UNSENT_STATUSES
 from screed_api.notifications import schedule
-from screed_api.notifications.render import esc, follow_up_buttons, miniapp_button
+from screed_api.notifications.render import due_buttons, esc, miniapp_button
 from screed_api.notifications.service import mark_channel_unreachable
 from screed_api.telegram.client import (
     BLOCKED,
@@ -112,7 +112,8 @@ def render(
         if prep is not None:
             lines.append(f"Preparation: {prep[1]} of {prep[2]} checklist tasks done")
     elif reminder.kind == "follow_up":
-        lines = ["🔔 <b>Follow-up due</b>", head]
+        unsent = app.status in UNSENT_STATUSES
+        lines = [f"🔔 <b>{'Not sent yet' if unsent else 'Follow-up due'}</b>", head]
         if reminder.note:
             lines.append(esc(reminder.note))
     else:
@@ -131,7 +132,9 @@ def keyboard(
     """What to do about it. Pages open in the Mini App, where the user is signed
     in; a plain link would open a browser that may not be."""
     web = settings.public_web_url
-    rows = [follow_up_buttons(app.id)] if reminder.kind == "follow_up" else []
+    rows = []
+    if reminder.kind == "follow_up":
+        rows.append(due_buttons(app.id, unsent=app.status in UNSENT_STATUSES))
     pages = [miniapp_button(web, f"app_{app.id}", "Open application")]
     if prep is not None:
         pages.append(miniapp_button(web, f"prep_{prep[0]}", "Open preparation plan"))
@@ -252,6 +255,8 @@ def claim(
         reason = None
         if app is None:
             reason = "application_deleted"
+        elif app.archived_at is not None:
+            reason = "application_archived"
         elif app.status in CLOSED_STATUSES:
             reason = f"application_{app.status}"
         elif users.get(r.user_id) != "active":

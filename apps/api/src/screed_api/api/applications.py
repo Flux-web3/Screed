@@ -31,13 +31,27 @@ from screed_api.models import (
 from screed_api.models.application import (
     APPLICATION_STATUSES,
     INTERVIEW_KINDS,
+    SUBMISSION_CHANNELS,
 )
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
-Status = Literal["applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
+Status = Literal[
+    "interested",
+    "preparing",
+    "applied",
+    "assessment",
+    "interview",
+    "offer",
+    "rejected",
+    "withdrawn",
+]
+Channel = Literal[
+    "company_site", "job_board", "email", "recruiter", "referral", "in_person", "other"
+]
 InterviewKind = Literal["phone", "video", "onsite", "technical", "assessment", "other"]
 assert set(Status.__args__) == set(APPLICATION_STATUSES)  # type: ignore[attr-defined]
+assert set(Channel.__args__) == set(SUBMISSION_CHANNELS)  # type: ignore[attr-defined]
 assert set(InterviewKind.__args__) == set(INTERVIEW_KINDS)  # type: ignore[attr-defined]
 
 
@@ -55,7 +69,14 @@ class _Fields(BaseModel):
     application_url: HttpUrl | None = None
     location: str | None = Field(default=None, max_length=200)
     source: str | None = Field(default=None, max_length=100)
-    applied_on: date | None = None
+    applied_on: date | None = Field(
+        default=None,
+        description="The day you applied. Today when a status needs one and it is empty.",
+    )
+    submission_channel: Channel | None = Field(
+        default=None, description="How you applied. SCREED does not submit or verify applications."
+    )
+    confirmation_reference: str | None = Field(default=None, max_length=200)
     contact_name: str | None = Field(default=None, max_length=200)
     contact_email: str | None = Field(default=None, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
     contact_phone: str | None = Field(default=None, max_length=50)
@@ -75,13 +96,21 @@ class ApplicationCreate(_Fields):
     status: Status = "applied"
     confirm_distinct: bool = Field(
         default=False,
-        description="Create a manual application even though a similar one exists "
-        "(a different application to the same company and title).",
+        description="Create it even though there is a similar manual application, or an earlier "
+        "attempt at this job that is closed or archived.",
     )
 
 
 class ApplicationUpdate(_Fields):
     status: Status | None = None
+    status_note: str | None = Field(
+        default=None, max_length=500, description="A note kept with this status change."
+    )
+    occurred_at: datetime | None = Field(
+        default=None, description="When the status changed, if that was before now."
+    )
+
+    _when = field_validator("occurred_at")(_aware)
 
 
 class InterviewIn(BaseModel):
@@ -140,7 +169,9 @@ class ApplicationOut(BaseModel):
     application_url: str | None
     location: str | None
     source: str | None
-    applied_on: date
+    applied_on: date | None
+    submission_channel: str | None
+    confirmation_reference: str | None
     status: str
     status_changed_at: datetime
     first_response_at: datetime | None
@@ -151,6 +182,7 @@ class ApplicationOut(BaseModel):
     notes: str | None
     next_follow_up_at: datetime | None
     follow_up_note: str | None
+    archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
     job_state: JobState | None = None
@@ -188,6 +220,9 @@ class EventOut(BaseModel):
     details: dict[str, Any]
     via: str
     actor: Literal["you", "system"]
+    note: str | None
+    #: When it happened; the same as ``created_at`` unless the user said otherwise.
+    occurred_at: datetime
     created_at: datetime
 
 
@@ -205,7 +240,19 @@ class ReminderOut(BaseModel):
     sent_at: datetime | None
 
 
+class Attempt(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: str
+    applied_on: date | None
+    archived_at: datetime | None
+    created_at: datetime
+
+
 class ApplicationDetail(ApplicationOut):
+    #: The user's other applications for the same job, latest first.
+    other_attempts: list[Attempt]
     interviews: list[InterviewOut]
     events: list[EventOut]
     reminders: list[ReminderOut]
@@ -224,7 +271,9 @@ class UpcomingInterview(InterviewOut):
 
 
 class Overview(BaseModel):
+    #: Applications in the pipeline; ``archived`` ones are counted apart.
     total: int
+    archived: int
     by_status: dict[str, int]
     upcoming_interviews: list[UpcomingInterview]
     overdue_follow_ups: list[ApplicationOut]
@@ -258,19 +307,29 @@ class JobApplicationStatus(BaseModel):
     job_id: UUID
     application_id: UUID
     status: str
+    archived: bool
 
 
 # --- helpers ---------------------------------------------------------------------------------
 
 
-def _owned(db: DbDep, user_id: UUID, application_id: UUID, *, lock: bool = False) -> Application:
+def _owned(db: DbDep, user_id: UUID, application_id: UUID) -> Application:
     try:
-        return service.get_owned(db, user_id, application_id, lock=lock)
+        return service.get_owned(db, user_id, application_id)
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Application not found") from None
 
 
-def _conflict(error: ApplicationError) -> JSONResponse:
+def _for_change(
+    db: DbDep, user_id: UUID, application_id: UUID, *, archived_too: bool = False
+) -> Application:
+    try:
+        return service.for_change(db, user_id, application_id, archived_too=archived_too)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Application not found") from None
+
+
+def conflict(error: ApplicationError) -> JSONResponse:
     """409 in the API's usual ``{detail, code}`` shape, plus the existing
     application's id so the client can open it."""
     return JSONResponse(
@@ -345,8 +404,15 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
         .order_by(ApplicationReminder.remind_at.desc())
         .limit(50)
     ).all()
+    siblings = service.attempts(db, app.user_id, [app.job_id]) if app.job_id else {}
     return ApplicationDetail(
         **base.model_dump(),
+        other_attempts=[
+            Attempt.model_validate(a)
+            for found in siblings.values()
+            for a in found
+            if a.id != app.id
+        ],
         interviews=[InterviewOut.model_validate(i) for i in interviews],
         events=[
             EventOut(
@@ -357,6 +423,8 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
                 details=e.details or {},
                 via=e.via,
                 actor="you" if e.actor_user_id == app.user_id else "system",
+                note=e.note,
+                occurred_at=e.occurred_at or e.created_at,
                 created_at=e.created_at,
             )
             for e in events
@@ -387,11 +455,17 @@ def list_applications(
     applied_to: date | None = None,
     location: Annotated[str | None, Query(max_length=100)] = None,
     source: Annotated[str | None, Query(max_length=100)] = None,
+    archived: Annotated[
+        bool, Query(description="Only archived applications, instead of the pipeline.")
+    ] = False,
     sort: Literal["updated", "applied", "company", "follow_up"] = "updated",
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> ApplicationPage:
-    conditions: list[Any] = [Application.user_id == principal.user_id]
+    conditions: list[Any] = [
+        Application.user_id == principal.user_id,
+        Application.archived_at.is_not(None) if archived else Application.archived_at.is_(None),
+    ]
     if q and q.strip():
         conditions.append(service.search_condition(q))
     if applied_from:
@@ -411,7 +485,7 @@ def list_applications(
         conditions.append(Application.status.in_(status_))
     order = {
         "updated": (Application.updated_at.desc(), Application.id.desc()),
-        "applied": (Application.applied_on.desc(), Application.id.desc()),
+        "applied": (Application.applied_on.desc().nulls_last(), Application.id.desc()),
         "company": (func.lower(Application.company_name), Application.id),
         "follow_up": (Application.next_follow_up_at.asc().nulls_last(), Application.id),
     }[sort]
@@ -448,11 +522,25 @@ def create_application(
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
             if from_saved:
                 app = service.create_from_saved(
-                    db, settings, principal.user_id, job_id, data, now, via=principal.via
+                    db,
+                    settings,
+                    principal.user_id,
+                    job_id,
+                    data,
+                    now,
+                    allow_similar=confirm,
+                    via=principal.via,
                 )
             else:
                 app = service.create(
-                    db, settings, principal.user_id, data, now, job=job, via=principal.via
+                    db,
+                    settings,
+                    principal.user_id,
+                    data,
+                    now,
+                    job=job,
+                    allow_similar=confirm,
+                    via=principal.via,
                 )
         else:
             if from_saved:
@@ -468,7 +556,7 @@ def create_application(
             )
     except ApplicationError as error:
         db.rollback()
-        return _conflict(error)  # type: ignore[return-value]
+        return conflict(error)  # type: ignore[return-value]
     except LookupError:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved job not found") from None
@@ -484,6 +572,7 @@ def get_overview(principal: PrincipalDep, db: DbDep, now: NowDep) -> Overview:
     data = service.overview(db, principal.user_id, now)
     return Overview(
         total=data["total"],
+        archived=data["archived"],
         by_status=data["by_status"],
         upcoming_interviews=[
             UpcomingInterview(
@@ -546,13 +635,56 @@ def update_application(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     values = _values(body)
-    for required in ("company_name", "job_title", "applied_on", "status"):
+    for required in ("company_name", "job_title", "status"):
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
-    service.update_application(
-        db, settings, app, values, now, actor=principal.user_id, via=principal.via
+    try:
+        service.update_application(
+            db, settings, app, values, now, actor=principal.user_id, via=principal.via
+        )
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(422, str(error)) from None
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.post(
+    "/{application_id}/archive",
+    response_model=ApplicationDetail,
+    summary="Set an application aside, keeping its history",
+)
+def archive_application(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> ApplicationDetail:
+    return _set_archived(True, application_id, principal, db, now, settings)
+
+
+@router.post(
+    "/{application_id}/restore",
+    response_model=ApplicationDetail,
+    summary="Bring an archived application back",
+    responses={409: {"description": "Another application for the same job is open"}},
+)
+def restore_application(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> ApplicationDetail:
+    return _set_archived(False, application_id, principal, db, now, settings)
+
+
+def _set_archived(
+    archived: bool,
+    application_id: UUID,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: datetime,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id, archived_too=True)
+    service.set_archived(
+        db, settings, app, archived, now, actor=principal.user_id, via=principal.via
     )
     commit(db, settings)
     return _detail(db, settings, app, now)
@@ -585,7 +717,7 @@ def finish_follow_up(
     settings: SettingsDep,
 ) -> ApplicationDetail:
     """SCREED sends nothing to the employer; this records what the user did."""
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     if body.next_follow_up_at is not None and body.next_follow_up_at <= now:
         raise HTTPException(422, "next_follow_up_at must be in the future")
     try:
@@ -603,7 +735,7 @@ def finish_follow_up(
         )
     except ApplicationError as error:
         db.rollback()
-        return _conflict(error)  # type: ignore[return-value]
+        return conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return _detail(db, settings, app, now)
 
@@ -629,7 +761,7 @@ def set_materials(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     if body.resume_document_id is not None:
         document = db.get(ResumeDocument, body.resume_document_id)
         if document is None or document.user_id != principal.user_id:
@@ -682,7 +814,7 @@ def add_interview(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     service.add_interview(
         db, settings, app, body.model_dump(), now, actor=principal.user_id, via=principal.via
     )
@@ -704,7 +836,7 @@ def update_interview(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     values = body.model_dump(exclude_unset=True)
     for required in ("scheduled_at", "kind", "status"):
         if required in values and values[required] is None:
@@ -740,7 +872,7 @@ def add_reminder(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     if body.remind_at <= now:
         raise HTTPException(422, "remind_at must be in the future")
     try:
@@ -756,7 +888,7 @@ def add_reminder(
         )
     except ApplicationError as error:
         db.rollback()
-        return _conflict(error)  # type: ignore[return-value]
+        return conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return _detail(db, settings, app, now)
 
@@ -774,7 +906,7 @@ def cancel_reminder(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id, lock=True)
+    app = _for_change(db, principal.user_id, application_id)
     try:
         service.cancel_reminder(
             db, app, reminder_id, now, actor=principal.user_id, via=principal.via
