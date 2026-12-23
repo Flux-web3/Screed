@@ -134,6 +134,19 @@ class HttpJsonClient:
             ) from None
 
     @staticmethod
+    def _asked_seconds(asked: str | None) -> float | None:
+        """``parse_retry_after``, whose failure must not hide that a wait was asked for."""
+        try:
+            return parse_retry_after(asked)
+        except ValueError as error:
+            raise ConnectorError(
+                "connector_bug",
+                f"unexpected {type(error).__name__} in connector",
+                retryable=False,
+                retry_after=asked,
+            ) from error
+
+    @staticmethod
     def _raise_for_status(response: httpx.Response, safe_url: str) -> None:
         status = response.status_code
         if status < 400:
@@ -144,7 +157,7 @@ class HttpJsonClient:
                 "rate_limited",
                 f"{safe_url} returned 429",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(asked),
+                retry_after_seconds=HttpJsonClient._asked_seconds(asked),
                 retry_after=asked,
             )
         if status in (401, 403):
@@ -160,7 +173,7 @@ class HttpJsonClient:
                 "upstream_unavailable",
                 f"{safe_url} returned {status}",
                 retryable=True,
-                retry_after_seconds=parse_retry_after(asked),
+                retry_after_seconds=HttpJsonClient._asked_seconds(asked),
                 retry_after=asked,
             )
         raise ConnectorError(

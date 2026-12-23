@@ -30,7 +30,7 @@ from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.connectors.fixture import FixtureConnector
 from screed_api.ingestion.contracts import ConnectorError
-from screed_api.ingestion.http import requested_wait
+from screed_api.ingestion.http import HttpJsonClient, requested_wait
 from screed_api.ingestion.runs import (
     NOT_BEFORE,
     SourceTooSoon,
@@ -180,6 +180,17 @@ def test_a_header_the_client_cannot_read_never_brings_a_second_request(world: Ti
     assert [ran["status"] for ran in worker.run_due().ran] == ["failed"]
     assert len(world.request_times) == 1
     assert world.not_before() == T0 + GAP
+
+
+def test_the_client_reports_a_wait_it_cannot_read() -> None:
+    """With the code and message such an answer always had, for every source."""
+    header = [(b"Retry-After", "²".encode("latin-1"))]
+    transport = httpx.MockTransport(lambda _: httpx.Response(429, headers=header))
+    with HttpJsonClient(transport=transport) as client, pytest.raises(ConnectorError) as caught:
+        client.get_json("https://example.com/jobs")
+    error = caught.value
+    assert (error.code, error.retryable, error.retry_after) == ("connector_bug", False, "²")
+    assert error.message == "unexpected ValueError in connector"
 
 
 @pytest.mark.parametrize("status", [402, 403, 500, 503])
