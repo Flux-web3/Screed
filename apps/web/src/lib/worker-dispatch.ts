@@ -9,8 +9,18 @@
  * only if there is none ask once more. Should two runs still be created, the
  * workflow's concurrency group and the task leases keep ingestion to one.
  *
+ * GitHub access comes from Vercel Connect for each trigger (github-credential.ts).
+ *
  * Runbook: docs/WORKER_SCHEDULING.md.
  */
+
+import {
+  getGitHubToken,
+  isGitHubConnector,
+  vercelIdentity,
+  type Credential,
+  type CredentialFailure,
+} from "@/lib/github-credential";
 
 /** Fixed in code, so no configuration mistake can point the token elsewhere. */
 const WORKFLOW_API = "https://api.github.com/repos/Flux-web3/Screed/actions/workflows/worker.yml";
@@ -28,8 +38,6 @@ const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 
 /** Same rule as EXECUTION_ID in apps/api/src/screed_api/worker/trigger.py. */
 const EXECUTION_ID = /^[A-Za-z0-9_-]{1,100}$/;
-/** Fine-grained tokens only: a classic token cannot be limited to one repository. */
-const FINE_GRAINED_TOKEN = /^github_pat_[A-Za-z0-9_]{20,}$/;
 
 export type Occurrence = { executionId: string; scheduledAt: Date };
 
@@ -38,8 +46,11 @@ export type Outcome =
   | "already_dispatched" // a run for this execution ID exists
   | "disabled" // SCREED_WORKER_TRIGGER_ENABLED is not "true"
   | "stale" // delivered too late; the next occurrence covers it
-  | "not_configured" // no usable token
-  | "rejected" // GitHub refused (credentials, permission, workflow, rate limit)
+  | "not_configured" // no usable connector name
+  | "credential_refused" // Vercel Connect will not issue a token until the owner acts
+  | "credential_unavailable" // Vercel Connect gave no token, even when asked again
+  | "rejected" // GitHub refused (credentials, permission, workflow)
+  | "rate_limited" // GitHub asked to slow down
   | "unconfirmed"; // no confirmation even after a second attempt
 
 const STATUS: Record<Outcome, number> = {
@@ -50,7 +61,10 @@ const STATUS: Record<Outcome, number> = {
   disabled: 503,
   stale: 503,
   not_configured: 500,
+  credential_refused: 502,
+  credential_unavailable: 503,
   rejected: 502,
+  rate_limited: 503,
   unconfirmed: 504,
 };
 
@@ -60,6 +74,8 @@ export type Result = {
   runId: number | null;
   /** Last HTTP status from GitHub, null when it never answered. */
   githubStatus: number | null;
+  /** Why Vercel Connect gave no token, null when it did. */
+  credential: CredentialFailure | null;
 };
 
 type Env = Record<string, string | undefined>;
@@ -95,7 +111,7 @@ export function parseOccurrence(headers: Headers): Occurrence | null {
   return { executionId, scheduledAt };
 }
 
-type Reply = { status: number; body: unknown };
+type Reply = { status: number; body: unknown; rateLimited: boolean };
 
 /** One GitHub call. Null means no usable answer: timeout or network failure. */
 async function call(
@@ -121,10 +137,51 @@ async function call(
       signal: AbortSignal.timeout(timeoutMs),
     });
     const body: unknown = await response.json().catch(() => null);
-    return { status: response.status, body };
+    // GitHub reports a rate limit as 429, or as 403 with one of these headers.
+    const rateLimited =
+      response.status === 429 ||
+      (response.status === 403 &&
+        (response.headers.has("retry-after") ||
+          response.headers.get("x-ratelimit-remaining") === "0"));
+    return { status: response.status, body, rateLimited };
   } catch {
     // The error is dropped on purpose: its text is not needed and is never logged.
     return null;
+  }
+}
+
+/** GitHub calls of one trigger. A token GitHub refuses with 401 is replaced once. */
+class GitHubSession {
+  failure: CredentialFailure | null = null;
+  private token = "";
+  private replaced = false;
+
+  constructor(
+    private readonly deps: Dependencies,
+    private readonly connector: string,
+    private readonly identity: string,
+  ) {}
+
+  async open(): Promise<boolean> {
+    return this.use(await getGitHubToken(this.connector, this.identity, this.deps));
+  }
+
+  async call(path: string, timeoutMs: number, payload?: unknown): Promise<Reply | null> {
+    const reply = await call(this.deps, this.token, path, timeoutMs, payload);
+    if (reply?.status !== 401 || this.replaced) return reply;
+    this.replaced = true;
+    // Repeating the call is safe: GitHub did nothing for a request it answered with 401.
+    if (!(await this.open())) return reply;
+    return call(this.deps, this.token, path, timeoutMs, payload);
+  }
+
+  private use(credential: Credential): boolean {
+    if ("failure" in credential) {
+      this.failure = credential.failure;
+      return false;
+    }
+    this.token = credential.token;
+    return true;
   }
 }
 
@@ -133,54 +190,66 @@ function runId(value: unknown): number | null {
 }
 
 /** The run already created for this occurrence; `null` run when there is none. */
-async function findRun(deps: Dependencies, token: string, occurrence: Occurrence) {
-  const reply = await call(
-    deps,
-    token,
-    "/runs?event=workflow_dispatch&per_page=50",
-    LOOKUP_TIMEOUT_MS,
-  );
+async function findRun(github: GitHubSession, occurrence: Occurrence) {
+  const reply = await github.call("/runs?event=workflow_dispatch&per_page=50", LOOKUP_TIMEOUT_MS);
   const runs = (reply?.body as { workflow_runs?: unknown } | null)?.workflow_runs;
   if (reply?.status !== 200 || !Array.isArray(runs)) {
-    return { status: reply?.status ?? null, run: null };
+    return { status: reply?.status ?? null, run: null, rateLimited: reply?.rateLimited ?? false };
   }
   // Exactly the title worker.yml gives a run (`run-name`), so no ID matches inside another.
   const title = `Scheduled worker (Vercel schedule ${occurrence.executionId})`;
   const match = (runs as { id?: unknown; display_title?: unknown }[]).find(
     (run) => run?.display_title === title,
   );
-  return { status: reply.status, run: runId(match?.id) };
+  return { status: reply.status, run: runId(match?.id), rateLimited: false };
 }
 
 export async function dispatchWorker(
   occurrence: Occurrence,
   receivedAt: Date,
+  identity: string,
   deps: Dependencies,
 ): Promise<Result> {
+  const connector = deps.env.SCREED_WORKER_GITHUB_CONNECTOR?.trim() ?? "";
+  const github = new GitHubSession(deps, connector, identity);
   const result = (
     outcome: Outcome,
     attempts = 0,
     githubStatus: number | null = null,
     run: number | null = null,
-  ): Result => ({ outcome, attempts, githubStatus, runId: run });
+  ): Result => ({ outcome, attempts, githubStatus, runId: run, credential: github.failure });
+  /** GitHub said no: name the credential as the cause when Connect would not replace it. */
+  const refused = (attempts: number, status: number | null, rateLimited: boolean) => {
+    if (rateLimited) return result("rate_limited", attempts, status);
+    if (status === 401 && github.failure) return withoutToken(attempts, status);
+    return result("rejected", attempts, status);
+  };
+  const withoutToken = (attempts = 0, status: number | null = null) =>
+    result(
+      github.failure?.kind === "refused" ? "credential_refused" : "credential_unavailable",
+      attempts,
+      status,
+    );
 
   if (deps.env.SCREED_WORKER_TRIGGER_ENABLED !== "true") return result("disabled");
   if (receivedAt.getTime() - occurrence.scheduledAt.getTime() > STALE_AFTER_MS) {
     return result("stale");
   }
-  const token = deps.env.SCREED_WORKER_DISPATCH_TOKEN?.trim() ?? "";
-  if (!FINE_GRAINED_TOKEN.test(token)) return result("not_configured");
+  if (!isGitHubConnector(connector)) return result("not_configured");
+  if (!(await github.open())) return withoutToken();
 
   // Vercel may deliver an occurrence twice. If the lookup itself fails for a
   // passing reason, dispatch anyway: a duplicate run is harmless, a missed one is not.
-  const existing = await findRun(deps, token, occurrence);
+  const existing = await findRun(github, occurrence);
   if (existing.run) return result("already_dispatched", 0, existing.status, existing.run);
-  if (existing.status === 401) return result("rejected", 0, existing.status);
+  if (existing.status === 401 || existing.rateLimited) {
+    return refused(0, existing.status, existing.rateLimited);
+  }
 
   let status: number | null = null;
   let attempts = 0;
   for (let attempt = 1; attempt <= MAX_DISPATCHES; attempt += 1) {
-    const reply = await call(deps, token, "/dispatches", DISPATCH_TIMEOUT_MS, {
+    const reply = await github.call("/dispatches", DISPATCH_TIMEOUT_MS, {
       ref: REF,
       inputs: {
         execution_id: occurrence.executionId,
@@ -195,12 +264,12 @@ export async function dispatchWorker(
       const created = runId((reply?.body as { workflow_run_id?: unknown } | null)?.workflow_run_id);
       if (created) return result("dispatched", attempt, status, created);
     } else if (status !== null && status < 500) {
-      return result("rejected", attempt, status);
+      return refused(attempt, status, reply?.rateLimited ?? false);
     }
     const accepted = status !== null && status < 300;
     for (const delay of RECONCILE_DELAYS_MS) {
       await deps.sleep(delay);
-      const { run } = await findRun(deps, token, occurrence);
+      const { run } = await findRun(github, occurrence);
       if (run) return result("dispatched", attempt, status, run);
     }
     // Accepted without naming a run: a second request would only create a duplicate.
@@ -223,7 +292,12 @@ export async function handleScheduledDispatch(
   if (!occurrence) return reply(400, { error: "not_a_schedule_run" });
 
   const receivedAt = deps.now();
-  const result = await dispatchWorker(occurrence, receivedAt, deps);
+  const result = await dispatchWorker(
+    occurrence,
+    receivedAt,
+    vercelIdentity(headers, deps.env),
+    deps,
+  );
   deps.log(
     JSON.stringify({
       event: "worker_trigger",
@@ -235,6 +309,8 @@ export async function handleScheduledDispatch(
       delay_seconds: Math.round((receivedAt.getTime() - occurrence.scheduledAt.getTime()) / 1000),
       attempts: result.attempts,
       github_status: result.githubStatus,
+      connect_status: result.credential?.status ?? null,
+      connect_error: result.credential?.code ?? null,
       github_run_id: result.runId,
       github_run_url: result.runId ? `${RUN_PAGE}/${result.runId}` : null,
     }),

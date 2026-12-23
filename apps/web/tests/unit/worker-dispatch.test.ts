@@ -7,9 +7,13 @@ import { handleScheduledDispatch, parseOccurrence, type Dependencies } from "@/l
 
 const ID = "schx_def456";
 const TITLE = `Scheduled worker (Vercel schedule ${ID})`;
-// Shaped like a fine-grained token, assembled here so no scanner mistakes it for one.
-const TOKEN = ["github", "pat", "TESTONLY".repeat(4)].join("_");
+// Shaped like the real ones, assembled here so no scanner mistakes them for real.
+const TOKEN = ["ghs", "TESTONLYFIRST".repeat(3)].join("_");
+const SECOND_TOKEN = ["ghs", "12345_TESTONLY.SECOND-token.format"].join("_");
+const IDENTITY = ["eyTESTONLY", "identity", "signature"].join(".");
+const SECRETS = [TOKEN, SECOND_TOKEN, IDENTITY];
 const NOW = "2026-12-23T08:07:12.000Z";
+const HOUR = 3_600_000;
 
 const scheduled = (changes: Record<string, string | null> = {}) => {
   const headers = new Headers({
@@ -18,6 +22,7 @@ const scheduled = (changes: Record<string, string | null> = {}) => {
     "ce-vssschedulename": "production-worker",
     "ce-vssschedulesource": "static",
     "ce-vssscheduledat": "2026-12-23T08:00:00.000Z",
+    "x-vercel-oidc-token": IDENTITY,
   });
   for (const [name, value] of Object.entries(changes)) {
     if (value === null) headers.delete(name);
@@ -26,21 +31,24 @@ const scheduled = (changes: Record<string, string | null> = {}) => {
   return headers;
 };
 
-type Step = { status: number; body?: unknown } | "timeout";
+type Step = { status: number; body?: unknown; headers?: Record<string, string> } | "timeout";
 type Call = { method: string; url: string; init: RequestInit };
+type Script = { tokens?: Step[]; lists?: Step[]; dispatches?: Step[] };
 
-/** GitHub as a script: answers for each listing of runs and each dispatch, in order. */
-function github(script: { lists?: Step[]; dispatches?: Step[] }, env: Dependencies["env"] = {}) {
+/** Vercel Connect and GitHub as a script: answers for each kind of call, in order. */
+function github(script: Script, env: Dependencies["env"] = {}) {
   const calls: Call[] = [];
   const lines: string[] = [];
   const sleeps: number[] = [];
+  const unexpected: string[] = [];
+  const tokens = [...(script.tokens ?? [issued(TOKEN)])];
   const lists = [...(script.lists ?? [])];
   const dispatches = [...(script.dispatches ?? [])];
   const overrides: Partial<Dependencies> = {
     env: {
       VERCEL_ENV: "production",
       SCREED_WORKER_TRIGGER_ENABLED: "true",
-      SCREED_WORKER_DISPATCH_TOKEN: TOKEN,
+      SCREED_WORKER_GITHUB_CONNECTOR: "github/screed-worker",
       ...env,
     },
     now: () => new Date(NOW),
@@ -49,24 +57,64 @@ function github(script: { lists?: Step[]; dispatches?: Step[] }, env: Dependenci
     fetch: async (input, init = {}) => {
       const method = init.method ?? "GET";
       calls.push({ method, url: String(input), init });
-      const step = method === "POST" ? dispatches.shift() : (lists.shift() ?? noRuns);
-      if (step === undefined) throw new Error("unexpected dispatch");
-      if (step === "timeout") throw new DOMException(`timed out ${TOKEN}`, "TimeoutError");
+      const step = String(input).startsWith(CONNECT)
+        ? tokens.shift()
+        : method === "POST"
+          ? dispatches.shift()
+          : (lists.shift() ?? noRuns);
+      if (step === undefined) {
+        unexpected.push(String(input));
+        throw new Error("unexpected call");
+      }
+      if (step === "timeout") {
+        throw new DOMException(`timed out ${SECRETS.join(" ")}`, "TimeoutError");
+      }
       const body = step.body === undefined ? null : JSON.stringify(step.body);
-      return new Response(body, { status: step.status });
+      return new Response(body, { status: step.status, headers: step.headers });
     },
   };
   return {
     calls,
     lines,
     sleeps,
-    posts: () => calls.filter((call) => call.method === "POST"),
+    tokenRequests: () => calls.filter((call) => call.url.startsWith(CONNECT)),
+    toGitHub: () => calls.filter((call) => !call.url.startsWith(CONNECT)),
+    posts: () => calls.filter((call) => call.url.endsWith("/dispatches")),
     run: async (headers = scheduled()) => {
       const response = await handleScheduledDispatch(headers, overrides);
-      return { status: response.status, body: await response.json(), text: lines.join("\n") };
+      const body = await response.json();
+      const text = lines.join("\n");
+      // Every scenario in this file: no surplus call, and no credential in a log or a reply.
+      expect(unexpected).toEqual([]);
+      const seen = [text, JSON.stringify(body), JSON.stringify([...response.headers])].join("\n");
+      for (const secret of SECRETS) expect(seen).not.toContain(secret);
+      return { status: response.status, body, text, log: text ? JSON.parse(text) : null };
     },
   };
 }
+
+const CONNECT = "https://api.vercel.com/v1/connect/token/";
+const issued = (token: string, changes: Record<string, unknown> = {}): Step => ({
+  status: 200,
+  body: {
+    token,
+    tokenId: "stk_test",
+    expiresAt: Date.parse(NOW) + HOUR,
+    connector: { id: "scl_test", type: "github", uid: "github/screed-worker" },
+    ...changes,
+  },
+});
+/** Vercel Connect's error shape; the message repeats every secret, as a careless one might. */
+const denied = (status: number, code?: string): Step => ({
+  status,
+  body: { error: { code, message: `no: ${SECRETS.join(" ")}` } },
+});
+const refusedByGitHub = (status: number, headers?: Record<string, string>): Step => ({
+  status,
+  body: { message: `no: ${SECRETS.join(" ")}` },
+  headers,
+});
+const bearer = (call: Call | undefined) => new Headers(call?.init.headers).get("authorization");
 
 const noRuns: Step = { status: 200, body: { workflow_runs: [] } };
 const listed = (id: number, title = TITLE): Step => ({
@@ -110,13 +158,166 @@ describe("who may trigger the worker", () => {
 
   it.each([
     ["missing", undefined],
-    ["a classic, account-wide token", `ghp_${"a".repeat(36)}`],
-    ["malformed", `${TOKEN}\nX-Other: 1`],
-  ])("fails without calling GitHub when the token is %s", async (_name, value) => {
-    const gh = github({}, { SCREED_WORKER_DISPATCH_TOKEN: value });
+    ["a token instead of a name", TOKEN],
+    ["another service", "slack/screed-worker"],
+    ["a path", "github/../x/y"],
+  ])("fails without any call when the connector is %s", async (_name, value) => {
+    const gh = github({}, { SCREED_WORKER_GITHUB_CONNECTOR: value });
     const { status, body } = await gh.run();
     expect([status, body.outcome]).toEqual([500, "not_configured"]);
     expect(gh.calls).toHaveLength(0);
+  });
+});
+
+describe("GitHub access through Vercel Connect", () => {
+  it("asks for this repository and Actions: write only, as the deployment", async () => {
+    const gh = github({ dispatches: [created(1)] });
+    await gh.run();
+    const [request, ...more] = gh.tokenRequests();
+    expect(more).toHaveLength(0);
+    expect(request!.url).toBe(`${CONNECT}github%2Fscreed-worker`);
+    // Exactly what @vercel/connect 3.0.7 sends for the same request.
+    expect(request!.init.body).toBe(
+      JSON.stringify({
+        subject: { type: "app" },
+        scopes: ["*"],
+        authorizationDetails: [
+          {
+            type: "github_app_installation",
+            repositories: ["Flux-web3/Screed"],
+            permissions: ["actions:write"],
+          },
+        ],
+        validityBufferMs: 300_000,
+      }),
+    );
+    expect(bearer(request)).toBe(`Bearer ${IDENTITY}`);
+    expect(request!.init.redirect).toBe("error");
+    expect(request!.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("sends the identity only to Vercel and the token only to GitHub", async () => {
+    const gh = github({ dispatches: [created(1)] });
+    await gh.run();
+    for (const call of gh.calls) {
+      const host = new URL(call.url).host;
+      expect(bearer(call)).toBe(`Bearer ${host === "api.vercel.com" ? IDENTITY : TOKEN}`);
+      expect(["api.vercel.com", "api.github.com"]).toContain(host);
+    }
+  });
+
+  it("ignores a GitHub token left in the environment", async () => {
+    const env = { SCREED_WORKER_DISPATCH_TOKEN: SECOND_TOKEN, GITHUB_TOKEN: SECOND_TOKEN };
+    const gh = github({ dispatches: [created(1)] }, env);
+    expect((await gh.run()).body.outcome).toBe("dispatched");
+    expect(gh.toGitHub().map(bearer)).toEqual(Array(2).fill(`Bearer ${TOKEN}`));
+  });
+
+  it.each([null, "", "not a token"])("asks nobody when the identity is %j", async (value) => {
+    const gh = github({});
+    const { status, body, log } = await gh.run(scheduled({ "x-vercel-oidc-token": value }));
+    expect([status, body.outcome]).toEqual([502, "credential_refused"]);
+    expect(log.connect_error).toBe("no_vercel_identity");
+    expect(gh.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["the connection was revoked", 400, "no_token"],
+    ["the app was uninstalled", 403, "connector_installation_required"],
+    ["the project or environment is not linked", 403, "forbidden"],
+    ["the connector was deleted", 404, "not_found"],
+    ["the app lacks the permission", 422, "invalid_permissions"],
+    ["the identity is not accepted", 401, "unauthorized"],
+  ])("fails at once, before GitHub, when %s", async (_name, code, error) => {
+    const gh = github({ tokens: [denied(code, error)] });
+    const { status, body, log } = await gh.run();
+    expect([status, body]).toEqual([502, { outcome: "credential_refused", run_id: null }]);
+    expect([log.connect_status, log.connect_error]).toEqual([code, error]);
+    expect(gh.toGitHub()).toHaveLength(0);
+    expect(gh.sleeps).toHaveLength(0);
+  });
+
+  it.each<[string, Step]>([
+    ["a timeout", "timeout"],
+    ["a server error", denied(503, "unavailable")],
+    ["a rate limit", denied(429, "rate_limited")],
+    ["a token that has already expired", issued(SECOND_TOKEN, { expiresAt: Date.parse(NOW) })],
+    ["a token without an expiry", issued(SECOND_TOKEN, { expiresAt: undefined })],
+  ])("asks Vercel Connect once more after %s", async (_name, first) => {
+    const gh = github({ tokens: [first, issued(TOKEN)], dispatches: [created(2)] });
+    expect((await gh.run()).body.outcome).toBe("dispatched");
+    expect(gh.sleeps).toEqual([10_000]);
+    expect(bearer(gh.posts()[0])).toBe(`Bearer ${TOKEN}`);
+
+    const still = github({ tokens: [first, first] });
+    const { status, body } = await still.run();
+    expect([status, body.outcome]).toEqual([503, "credential_unavailable"]);
+    expect(still.toGitHub()).toHaveLength(0);
+  });
+
+  it.each<[string, Step]>([
+    ["a user's token", issued(`ghu_${"a".repeat(36)}`)],
+    ["a personal access token", issued(`github_pat_${"a".repeat(40)}`)],
+    ["a token that would break the header", issued(`${TOKEN}\nX-Other: 1`)],
+    ["another kind of connector", issued(TOKEN, { connector: { type: "api-key" } })],
+    ["no token", { status: 200, body: {} }],
+    ["no JSON", { status: 200 }],
+  ])("refuses %s", async (_name, step) => {
+    const gh = github({ tokens: [step] });
+    const { status, log } = await gh.run();
+    expect([status, log.outcome]).toEqual([502, "credential_refused"]);
+    expect(log.connect_error).toBe("unexpected_token");
+    expect(gh.toGitHub()).toHaveLength(0);
+  });
+
+  it("logs no error code that could be a secret", async () => {
+    for (const code of [TOKEN, undefined, "Has Spaces", 7 as unknown as string]) {
+      const { log } = await github({ tokens: [denied(403, code)] }).run();
+      expect(log.connect_error).toBe("unknown");
+    }
+  });
+});
+
+describe("a token GitHub no longer accepts", () => {
+  const expired = refusedByGitHub(401);
+
+  it("is replaced once and the trigger continues", async () => {
+    const tokens = [issued(TOKEN), issued(SECOND_TOKEN)];
+    const atLookup = github({ tokens, lists: [expired, noRuns], dispatches: [created(3)] });
+    expect((await atLookup.run()).body).toEqual({ outcome: "dispatched", run_id: 3 });
+    expect(atLookup.toGitHub().map(bearer)).toEqual(
+      [TOKEN, SECOND_TOKEN, SECOND_TOKEN].map((token) => `Bearer ${token}`),
+    );
+    const atDispatch = github({ tokens, dispatches: [expired, created(4)] });
+    expect((await atDispatch.run()).body).toEqual({ outcome: "dispatched", run_id: 4 });
+  });
+
+  it("fails when the replacement is refused too", async () => {
+    const tokens = [issued(TOKEN), issued(SECOND_TOKEN)];
+    const gh = github({ tokens, lists: [expired, expired] });
+    const { status, log } = await gh.run();
+    expect([status, log.outcome, log.github_status]).toEqual([502, "rejected", 401]);
+    expect(gh.posts()).toHaveLength(0);
+  });
+
+  it("is never replaced twice in one trigger", async () => {
+    const tokens = [issued(TOKEN), issued(SECOND_TOKEN)];
+    const gh = github({ tokens, lists: [expired, noRuns], dispatches: [expired] });
+    expect((await gh.run()).body.outcome).toBe("rejected");
+    expect(gh.tokenRequests()).toHaveLength(2);
+  });
+
+  it.each<[string, Step[], number, string]>([
+    ["revoked", [denied(400, "no_token")], 502, "credential_refused"],
+    ["unavailable", ["timeout", "timeout"], 503, "credential_unavailable"],
+  ])("names the connection as the cause when it is %s", async (_name, replies, code, outcome) => {
+    for (const script of [{ lists: [expired] }, { dispatches: [expired] }]) {
+      const { status, log } = await github({
+        tokens: [issued(TOKEN), ...replies],
+        ...script,
+      }).run();
+      expect([status, log.outcome, log.github_status]).toEqual([code, outcome, 401]);
+    }
   });
 });
 
@@ -138,12 +339,12 @@ describe("dispatch", () => {
       },
       return_run_details: true,
     });
-    expect(new Headers(post!.init.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(bearer(post)).toBe(`Bearer ${TOKEN}`);
     expect(post!.init.redirect).toBe("error");
     expect(post!.init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("logs origin, times and run, and never the token", async () => {
+  it("logs origin, times and run", async () => {
     const ok = await github({ dispatches: [created(4711)] }).run();
     expect(JSON.parse(ok.text)).toEqual({
       event: "worker_trigger",
@@ -155,19 +356,11 @@ describe("dispatch", () => {
       delay_seconds: 432,
       attempts: 1,
       github_status: 200,
+      connect_status: null,
+      connect_error: null,
       github_run_id: 4711,
       github_run_url: "https://github.com/Flux-web3/Screed/actions/runs/4711",
     });
-    const refused: Step = { status: 401, body: { message: `bad ${TOKEN}` } };
-    for (const script of [
-      { dispatches: [created(1)] },
-      { lists: [refused] },
-      { dispatches: [refused] },
-      { lists: Array<Step>(9).fill("timeout"), dispatches: Array<Step>(2).fill("timeout") },
-    ]) {
-      const { text, body } = await github(script).run();
-      expect(text + JSON.stringify(body)).not.toContain("github_pat");
-    }
   });
 
   it("drops an occurrence delivered after the next one is due", async () => {
@@ -200,6 +393,14 @@ describe("duplicate deliveries", () => {
     expect((await gh.run()).body).toEqual({ outcome: "dispatched", run_id: 100 });
   });
 
+  it("recognises a repeat delivery that arrives after the first one dispatched", async () => {
+    const first = github({ dispatches: [created(55)] });
+    expect((await first.run()).body).toEqual({ outcome: "dispatched", run_id: 55 });
+    const repeat = github({ lists: [listed(55)] });
+    expect((await repeat.run()).body).toEqual({ outcome: "already_dispatched", run_id: 55 });
+    expect(repeat.posts()).toHaveLength(0);
+  });
+
   it("dispatches when the check for duplicates is unavailable", async () => {
     const gh = github({ lists: ["timeout"], dispatches: [created(6)] });
     expect((await gh.run()).body.outcome).toBe("dispatched");
@@ -207,12 +408,32 @@ describe("duplicate deliveries", () => {
 });
 
 describe("failures", () => {
-  it.each([401, 403, 404, 422, 429])("reports GitHub's %i once, without retrying", async (code) => {
-    const gh = github({ dispatches: [{ status: code, body: { message: "no" } }] });
+  it.each([
+    ["insufficient permissions", 403],
+    ["a repository the app cannot see", 404],
+    ["a disabled workflow", 422],
+  ])("reports %s once, without retrying", async (_name, code) => {
+    // Without the permission, GitHub refuses the lookup in the same way.
+    const no = refusedByGitHub(code);
+    const gh = github({ lists: [no], dispatches: [no] });
     const { status, body, text } = await gh.run();
     expect([status, body]).toEqual([502, { outcome: "rejected", run_id: null }]);
     expect(JSON.parse(text).github_status).toBe(code);
     expect(gh.posts()).toHaveLength(1);
+  });
+
+  it.each<[string, Step]>([
+    ["429", refusedByGitHub(429)],
+    ["403 with Retry-After", refusedByGitHub(403, { "retry-after": "60" })],
+    ["403 with no requests left", refusedByGitHub(403, { "x-ratelimit-remaining": "0" })],
+  ])("stops at a rate limit (%s)", async (_name, limited) => {
+    const atLookup = github({ lists: [limited] });
+    const { status, body } = await atLookup.run();
+    expect([status, body]).toEqual([503, { outcome: "rate_limited", run_id: null }]);
+    expect(atLookup.posts()).toHaveLength(0);
+    const atDispatch = github({ dispatches: [limited] });
+    expect((await atDispatch.run()).body.outcome).toBe("rate_limited");
+    expect(atDispatch.posts()).toHaveLength(1);
   });
 
   it("finds the run of a dispatch that timed out instead of dispatching twice", async () => {
@@ -279,8 +500,8 @@ describe("schedule configuration", () => {
     expect(existsSync(file(route))).toBe(true);
     expect(route).toBe(`src/app/${config.schedules["production-worker"].function}/route.ts`);
     expect(config.functions[route].experimentalTriggers).toEqual([{ type: "schedule/v1beta" }]);
-    // Longer than every timeout and pause of the dispatcher together (59 s).
-    expect(config.functions[route].maxDuration).toBeGreaterThanOrEqual(90);
+    // Longer than every timeout and pause of one trigger together (121 s).
+    expect(config.functions[route].maxDuration).toBeGreaterThanOrEqual(150);
   });
 
   it("matches the workflow's inputs and run name", () => {

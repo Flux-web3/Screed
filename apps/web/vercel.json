@@ -10,7 +10,7 @@
   },
   "functions": {
     "src/app/internal/dispatch-worker/route.ts": {
-      "maxDuration": 120,
+      "maxDuration": 180,
       "experimentalTriggers": [
         {
           "type": "schedule/v1beta"
