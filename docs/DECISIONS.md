@@ -381,6 +381,32 @@ Three production defects found in the release-readiness check, fixed together. N
 - **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
 - **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
 
+### D-089 — Alerts are opt-in, edited in the chat, and never a backlog
+Owner decisions: new matches of 50% and above are sent in the bot, alerts can be edited there, and they start only when the user turns them on. This confirms D-029's opt-in; connecting the bot changes nothing.
+- **Activation is the user's own act:** "Turn alerts on" in the bot, `/alerts on`, or the Alerts page. Turning them on again after turning them off is a new activation.
+- **No backlog.** A job is alerted only if SCREED found it, or saw it reopen, after the latest activation *and* within the last 24 hours (`NOTIFY_NEW_JOB_HOURS`). The first rule covers opting in. The second covers everything else that could release old jobs at once: a pause that ends, a lower minimum, edited preferences, an unblocked bot, a saved search, or the operator switching delivery on after users opted in. The first production account had 251 eligible matches when this was measured, about 11 messages. All of them stay in the app.
+- **The cost:** if the worker does not run for more than 24 hours, jobs found before that window are not alerted. They are still in the user's matches.
+- **Edited in the chat.** `/alerts`, `/settings` and "Edit alerts" under every alert open a panel whose buttons change on/off, minimum match, frequency, pause and quiet hours, updating the message in place. The typed commands and the Alerts page still offer every value.
+- **No migration.** The settings row's `created_at` now means "when alerts began" and moves on each activation. A separate column would be clearer, but its migration number would collide with #38 and #40, and nothing else reads this value.
+- `SCREED_ALERTS_ENABLED` (D-073) still decides whether the worker sends anything.
+
+### D-090 — A lost connection recovers by itself
+A link tapped without a connection used to fall back to a full page load, which left phones and the Mini App on the browser's own error page with nothing of SCREED left to recover. The web app now uses Next.js's offline support (`experimental.useOffline`): the tap waits, a notice says why, and the page opens when the connection returns. Error pages reload their data with `retry`, on request and on reconnecting. The option is marked experimental, so check it when upgrading Next.js; `tests/e2e/miniapp.spec.ts` covers it. A full page load that fails (opening the app itself with no connection) is still the browser's to report.
+
+### D-091 — A resume and cover letter for each application, two pages at most
+Owner request: a resume of at most two pages from the profile, and a personalised resume and cover letter for each application, reviewed first, as PDF.
+- **One step per application.** "Create resume and cover letter" makes both, built by the existing fixed rules from the user's own profile and the listing. Asking again changes nothing. Neither is recorded as submitted, and nothing goes to an employer.
+- **Two pages is a hard limit.** Type shrinks by up to 10% first; then the least useful lines are hidden: extra details first, older roles before recent ones. Hidden lines stay in the document and can be switched back on. If a user's own changes run over, the editor says so, offers "Fit to two pages", and files are refused until it fits. The count is the PDF's; Word files use the same type sizes, but Word lays out its own pages, so their length can differ.
+- **A way to reply.** The account's email heads new documents; the user can change or remove it.
+- **PDF in the chat, only on request.** Downloads are unreliable inside Telegram's Mini App window, so the document page there can send the PDF to the user's own bot chat. This replaces "never sent to Telegram" for documents; interview preparation keeps that promise. The file then sits in the user's Telegram history, where deleting the SCREED account does not remove it. 20 files an hour at most.
+- **No AI.** Wording from a language model would need a paid provider and would send profile data to it. That needs the owner's approval.
+
+### D-092 — A late worker run finishes what it starts
+Due tasks run most overdue first. After hours without a run everything is overdue, and matching and alerts came before the import that gives them work. In production on 23 December the 15:36 run imported 70 jobs and matched none of them; with alerts on, a new job would have taken up to four runs, 5 to 10 hours apart, to reach the user.
+- **One follow-up pass** at the end of `screed-worker batch`: matching, then queueing alerts, then sending, each only if something it depends on succeeded after it last ran. It respects the deadline, stop signals, leases and the backoff of a failed task.
+- **A profile is due for matching when a job changed after it was last matched**, not only after `MATCH_REFRESH_INTERVAL_MINUTES`.
+- This does not make GitHub start runs on time. That is #37.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

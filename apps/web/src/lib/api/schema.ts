@@ -1242,6 +1242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/documents/applications/{application_id}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a tailored resume and cover letter for an application, to review */
+        post: operations["prepare_application_v1_me_documents_applications__application_id__prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/documents/applications/{application_id}/{kind}": {
         parameters: {
             query?: never;
@@ -1290,6 +1307,23 @@ export interface paths {
         get: operations["get_analysis_v1_me_documents__document_id__analysis_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/fit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hide the least relevant lines until it fits in two pages */
+        post: operations["fit_document_v1_me_documents__document_id__fit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1358,6 +1392,27 @@ export interface paths {
         get: operations["export_version_v1_me_documents__document_id__versions__version_id__export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}/versions/{version_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a version as a PDF to your own Telegram chat
+         * @description Only on request, only to the chat of the signed-in user. Files cannot be
+         *     downloaded reliably inside Telegram's Mini App window.
+         */
+        post: operations["send_version_v1_me_documents__document_id__versions__version_id__send_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3120,6 +3175,10 @@ export interface components {
              * Format: uuid
              */
             latest_version_id: string;
+            /** Max Pages */
+            max_pages: number;
+            /** Pages */
+            pages: number;
             /** Profile Version Now */
             profile_version_now: number;
             /** Requirements */
@@ -8656,6 +8715,39 @@ export interface operations {
             };
         };
     };
+    prepare_application_v1_me_documents_applications__application_id__prepare_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     select_version_v1_me_documents_applications__application_id___kind__put: {
         parameters: {
             query?: never;
@@ -8864,6 +8956,39 @@ export interface operations {
             };
         };
     };
+    fit_document_v1_me_documents__document_id__fit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareerDocumentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     regenerate_v1_me_documents__document_id__regenerate_post: {
         parameters: {
             query?: never;
@@ -8994,6 +9119,38 @@ export interface operations {
                     "application/pdf": unknown;
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_version_v1_me_documents__document_id__versions__version_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                document_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

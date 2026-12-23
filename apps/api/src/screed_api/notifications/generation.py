@@ -35,6 +35,17 @@ alert; changes made meanwhile are coalesced, because the comparison is always
 against the last delivered snapshot. Cosmetic edits (description wording,
 formatting, URLs) change no fact and create nothing.
 
+No backlog, ever (D-089). Alerts are opt-in, and a job counts as new only if
+SCREED found it (or it reopened) both
+
+* after the user last turned alerts on (``created_at`` of the settings row), and
+* within the last ``NOTIFY_NEW_JOB_HOURS``, whatever happened since: a pause
+  that ended, a lower minimum, edited preferences, a bot that was unblocked, or
+  delivery that was switched on or came back late.
+
+Everything older stays in the app. An update alert needs a change made after
+alerts were turned on.
+
 Only matches computed (or jobs reopened) since the user's watermark
 ``generated_through`` (minus one hour of overlap) are considered; changing
 alert settings resets the watermark, so newly eligible matches are found.
@@ -98,6 +109,8 @@ CANDIDATES = text(
       AND NOT j.is_synthetic
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND j.listed_at >= :oldest_listing
+      -- Never the backlog (greatest() ignores a NULL reopened_at).
+      AND greatest(j.first_seen_at, j.reopened_at) >= greatest(s.created_at, :new_since)
       AND EXISTS (SELECT 1 FROM job_sources js
                   WHERE js.job_id = j.id AND js.missing_since IS NULL)
       AND (s.generated_through IS NULL
@@ -143,6 +156,7 @@ UPDATE_CANDIDATES = text(
     JOIN preference_profiles p ON p.id = m.preference_id AND p.user_id = m.user_id
     WHERE b.job_facts IS NOT NULL
       AND j.content_changed_at > b.sent_at
+      AND j.content_changed_at >= s.created_at
       AND (j.reopened_at IS NULL OR j.reopened_at <= b.sent_at)
       AND p.is_active
       AND coalesce((p.notifications ->> 'include_in_alerts')::boolean, true)
@@ -199,6 +213,10 @@ class GenerationResult:
         }
 
 
+def _new_since(settings: Settings, now: datetime) -> datetime:
+    return now - timedelta(hours=settings.notify_new_job_hours)
+
+
 def _eligible_users(
     session: Session, now: datetime, after: UUID | None, limit: int
 ) -> list[UserNotificationSettings]:
@@ -245,6 +263,7 @@ def generate_batch(
             "default_min": settings.notify_default_min_score,
             "model_version": DEFAULT_CONFIG.version,
             "now": now,
+            "new_since": _new_since(settings, now),
             "oldest_listing": now - timedelta(days=settings.notify_max_job_age_days),
             "overlap": WATERMARK_OVERLAP,
             "limit": limit,
@@ -329,7 +348,15 @@ def generate_batch(
     checked_searches: list[UUID] = []
     if not result.truncated:
         search_values, checked_searches, truncated = searches.saved_search_values(
-            session, settings, list(by_user), now, limit - len(values), search_row
+            session,
+            settings,
+            {
+                user_id: max(row.created_at, _new_since(settings, now))
+                for user_id, row in by_user.items()
+            },
+            now,
+            limit - len(values),
+            search_row,
         )
         result.candidates += len(search_values)
         values += search_values

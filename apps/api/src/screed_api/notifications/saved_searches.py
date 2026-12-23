@@ -4,7 +4,8 @@ Called from ``generation.generate_batch`` for the same eligible users (active,
 alerts on and not paused, an active Telegram channel), in the same transaction.
 For each saved search with alerts enabled, the catalogue query of
 ``GET /v1/jobs`` runs with the stored filters, restricted to genuine, open jobs
-with an apply link listed after the search's ``checked_through`` watermark.
+with an apply link listed after the search's ``checked_through`` watermark and
+found since the user's ``new_since`` (no backlog, see ``generation``).
 Rows use the ``first`` episode key, so a job already alerted through a
 preference profile (or another saved search) is never alerted twice:
 ``uq_notifications_user_job_episode`` makes the insert a no-op.
@@ -18,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from screed_api.api.saved_searches import to_params
@@ -32,7 +33,7 @@ PER_SEARCH_LIMIT = 20
 def saved_search_values(
     session: Session,
     settings: Settings,
-    user_ids: list[UUID],
+    new_since: dict[UUID, datetime],
     now: datetime,
     limit: int,
     build_row: Callable[..., dict[str, Any]],
@@ -41,7 +42,7 @@ def saved_search_values(
     searches = list(
         session.scalars(
             select(SavedSearch)
-            .where(SavedSearch.user_id.in_(user_ids), SavedSearch.alerts_enabled.is_(True))
+            .where(SavedSearch.user_id.in_(list(new_since)), SavedSearch.alerts_enabled.is_(True))
             .order_by(SavedSearch.user_id, SavedSearch.created_at)
         )
     )
@@ -63,6 +64,7 @@ def saved_search_values(
         duplicate = aliased(Job)
         statement = statement.where(
             Job.listed_at > search.checked_through,
+            func.greatest(Job.first_seen_at, Job.reopened_at) >= new_since[search.user_id],
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),
             ~exists().where(Notification.user_id == search.user_id, Notification.job_id == Job.id),

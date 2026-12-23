@@ -10,19 +10,28 @@ events never contain document text.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.api.telegram_webhook import telegram_client
 from screed_api.applications import service as applications
 from screed_api.documents import analysis, builder, render, service
 from screed_api.models import CareerDocument, DocumentVersion
+from screed_api.notifications.service import active_channel
+from screed_api.telegram.client import BLOCKED, TelegramError
+
+logger = logging.getLogger(__name__)
+
+#: PDFs one person can have sent to their chat in an hour.
+MAX_SENDS_PER_HOUR = 20
 
 router = APIRouter(prefix="/v1/me/documents", tags=["career documents"])
 
@@ -186,6 +195,9 @@ class DocVersionOut(BaseModel):
 
 
 class CareerDocumentDetailOut(CareerDocumentOut):
+    #: Length of ``current`` as a PDF; it can be downloaded up to ``max_pages``.
+    pages: int
+    max_pages: int
     requirements: dict[str, Any]
     current: DocVersionOut
     versions: list[DocVersionSummary]
@@ -291,6 +303,8 @@ def _detail(
     submitted = service.submitted_ids(db, document.user_id)
     return CareerDocumentDetailOut(
         **_out(db, document).model_dump(),
+        pages=render.page_count(current.content),
+        max_pages=render.MAX_PAGES,
         requirements=document.requirements or {},
         current=_version_out(current, submitted),
         versions=[
@@ -451,6 +465,23 @@ def regenerate(
     return _detail(db, document, version)
 
 
+@router.post(
+    "/{document_id}/fit",
+    response_model=CareerDocumentDetailOut,
+    summary="Hide the least relevant lines until it fits in two pages",
+)
+def fit_document(
+    document_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Any:
+    document = _doc_or_404(db, principal.user_id, document_id)
+    try:
+        version = service.fit_to_pages(db, document, now)
+    except service.DocumentError as exc:
+        return _error(exc)
+    commit(db, settings)
+    return _detail(db, document, version)
+
+
 @router.get(
     "/{document_id}/versions/{version_id}",
     response_model=CareerDocumentDetailOut,
@@ -515,6 +546,10 @@ def export_version(
         raise _not_found("Version not found")
     document, version = found
     title = document.title
+    try:
+        service.check_length(version.content)
+    except service.DocumentError as exc:
+        return _error(exc)
     if format == "pdf":
         body = render.render_pdf(version.content, title)
         media = "application/pdf"
@@ -535,7 +570,76 @@ def export_version(
     )
 
 
+@router.post(
+    "/{document_id}/versions/{version_id}/send",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Send a version as a PDF to your own Telegram chat",
+)
+def send_version(
+    document_id: UUID,
+    version_id: UUID,
+    request: Request,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> Response:
+    """Only on request, only to the chat of the signed-in user. Files cannot be
+    downloaded reliably inside Telegram's Mini App window."""
+    found = service.get_version(db, principal.user_id, document_id, version_id)
+    if found is None:
+        raise _not_found("Version not found")
+    document, version = found
+    channel = active_channel(db, principal.user_id)
+    client = telegram_client(request)
+    try:
+        service.check_length(version.content)
+        if channel is None or client is None:
+            raise service.DocumentError(
+                "Start the SCREED bot in Telegram first, then try again.", "no_active_channel", 409
+            )
+        if service.sends_in_last_hour(db, principal.user_id, now) >= MAX_SENDS_PER_HOUR:
+            raise service.DocumentError(
+                "That is a lot of files for one hour. Try again later.", "too_many_sends", 429
+            )
+    except service.DocumentError as exc:
+        return _error(exc)
+    name = render.filename(version.content, document.kind, document.job_title, "pdf")
+    body = render.render_pdf(version.content, document.title)
+    chat_id = channel.address
+    service.audit(db, principal.user_id, "send", "version", version.id, now, detail="telegram")
+    commit(db, settings)  # nothing stays locked while Telegram answers
+    try:
+        client.send_document(chat_id, name, body)
+    except TelegramError as error:
+        logger.warning("document not sent", extra={"kind": error.kind, "status": error.status})
+        message = (
+            "Telegram says the SCREED bot is blocked. Unblock it, then try again."
+            if error.kind == BLOCKED
+            else "Telegram did not accept the file. Please try again."
+        )
+        return _error(service.DocumentError(message, "telegram_failed", 502))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # --- application association ------------------------------------------------------------
+
+
+@router.post(
+    "/applications/{application_id}/prepare",
+    response_model=list[CareerDocumentOut],
+    summary="Make a tailored resume and cover letter for an application, to review",
+)
+def prepare_application(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Any:
+    try:
+        documents = service.prepare_application(db, principal.user_id, application_id, now)
+    except service.DocumentError as exc:
+        return _error(exc)
+    commit(db, settings)
+    return [_out(db, d) for d in documents]
 
 
 def _selection(db: Any, user_id: UUID, application_id: UUID) -> list[ApplicationDocumentOut]:

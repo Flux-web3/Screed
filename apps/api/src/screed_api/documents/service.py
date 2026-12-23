@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.applications import service as applications
 from screed_api.captures import service as captures
-from screed_api.documents import builder
+from screed_api.documents import builder, fit, render
 from screed_api.models import (
     Application,
     ApplicationDocument,
@@ -21,10 +21,12 @@ from screed_api.models import (
     DocumentVersion,
     Job,
     ResumeDocument,
+    User,
 )
 from screed_api.prep.service import _requirements
 
-MAX_DOCUMENTS = 100
+#: Two for each application, for up to 200 of them.
+MAX_DOCUMENTS = 400
 MAX_VERSIONS = 50
 
 
@@ -264,8 +266,67 @@ def create_document(
 def _generate(document: CareerDocument, profile: builder.Profile) -> dict[str, Any]:
     t = target(document)
     if document.kind == "cover_letter":
-        return builder.build_cover_letter(profile, t)
-    return builder.build_resume(profile, t)
+        return fit.fit(builder.build_cover_letter(profile, t))
+    return fit.fit(builder.build_resume(profile, t))
+
+
+def prepare_application(
+    db: Session, user_id: UUID, application_id: UUID, now: datetime
+) -> list[CareerDocument]:
+    """A tailored resume and cover letter for an application, each made only
+    if the application has none yet, so asking twice changes nothing."""
+    try:
+        applications.get_owned(db, user_id, application_id)
+    except LookupError:
+        raise DocumentError("Application not found", "not_found", 404) from None
+    db.get(User, user_id, with_for_update=True)  # two taps at once make one pair
+    have = {d.kind: d for d in list_documents(db, user_id, application_id=application_id)}
+    for kind in ("resume", "cover_letter"):
+        if kind not in have:
+            have[kind] = create_document(db, user_id, now, kind=kind, application_id=application_id)
+    return [have["resume"], have["cover_letter"]]
+
+
+def fit_to_pages(db: Session, document: CareerDocument, now: datetime) -> DocumentVersion:
+    """A new version of the latest one with lines hidden until it fits."""
+    previous = latest(db, document)
+    fitted = fit.fit(previous.content)
+    if fitted is previous.content:
+        return previous
+    version = _add_version(
+        db,
+        document,
+        fitted,
+        previous.profile_version,
+        now,
+        origin="edited",
+        note="Fitted to two pages",
+    )
+    audit(db, document.user_id, "fit", "version", version.id, now)
+    return version
+
+
+def check_length(content: dict[str, Any]) -> None:
+    pages = render.page_count(content)
+    if pages > render.MAX_PAGES:
+        raise DocumentError(
+            f"This version is {pages} pages long and the limit is {render.MAX_PAGES}. "
+            "Hide some lines, or use “Fit to two pages”.",
+            "too_long",
+        )
+
+
+def sends_in_last_hour(db: Session, user_id: UUID, now: datetime) -> int:
+    return (
+        db.scalar(
+            select(func.count()).where(
+                DocumentEvent.user_id == user_id,
+                DocumentEvent.action == "send",
+                DocumentEvent.created_at > now - timedelta(hours=1),
+            )
+        )
+        or 0
+    )
 
 
 def regenerate(db: Session, document: CareerDocument, now: datetime) -> DocumentVersion:
