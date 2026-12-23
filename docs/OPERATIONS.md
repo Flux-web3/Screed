@@ -199,7 +199,7 @@ Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 m
 
 Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
 
-Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
+Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_NEW_JOB_HOURS=24` (no backlog, D-089), `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
 Operator endpoints:
 
@@ -312,6 +312,9 @@ All three workflows run only for `main`, only after the owner opts in with a rep
 | Production monitor (`monitor.yml`)      | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly          | API, website and admin health; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`                                                    |
 
 When the worker runs from Actions, set `OPS_WORKER_MODE=scheduled` on the **API** service too (Render), so admin health expects recent runs instead of a live heartbeat.
+
+At the end of a batch, matching and the alert tasks run once more if jobs were imported after they
+ran (D-092), so the same task can appear twice in one run's summary.
 
 **`screed-worker batch` exit codes**
 
@@ -460,6 +463,9 @@ admin view. Other users' records answer 404.
 - Export uses only the standard library (no paid service). PDF uses the built-in Helvetica font,
   so characters outside Latin-1 print as "?"; DOCX keeps them.
 - Telegram: `/documents` sends counts only, plus a Mini App button (`start=documents`,
-  `doc_<id>`). Document content is never sent through Telegram.
+  `doc_<id>`). A PDF goes to the user's own chat only when they press "Send PDF to my chat"
+  (`POST .../versions/{id}/send`, 20 an hour), from the API with `TELEGRAM_BOT_TOKEN`.
+- Length: generated documents are fitted to two pages (`documents/fit.py`), and longer versions
+  cannot be exported or sent (`too_long`).
 - Audit: `document_events` records action, entity and export format, never content.
 - Staging activation: run `configure-menu` again so `/documents` appears in the menu.

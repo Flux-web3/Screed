@@ -431,3 +431,49 @@ for (const [param, path] of [
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expectAccessible(page);
   });
+
+test("a page tapped while the connection is lost opens once it returns @mobile", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED);
+  await page.waitForURL("**/dashboard");
+  await page.waitForLoadState("networkidle");
+  const lost = page.getByText("No connection. SCREED will carry on when it returns.");
+
+  await context.setOffline(true);
+  await page.getByRole("navigation", { name: "SCREED" }).getByText("Applications").click();
+  await expect(lost).toBeVisible();
+  // The app is still there; the browser's own error page would have no heading or tabs.
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".tabbar a")).toHaveCount(5);
+  await expectAccessible(page);
+
+  await context.setOffline(false);
+  await page.waitForURL("**/applications");
+  await expect(page.getByRole("heading", { name: "Applications", level: 1 })).toBeVisible();
+  await expect(lost).toBeHidden();
+});
+
+test("sign-in interrupted by a lost connection finishes by itself when it returns", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/telegram", (route) => route.abort("internetdisconnected"));
+  await openInTelegram(page, LINKED);
+  await expect(alert(page)).toContainText("You appear to be offline");
+  await page.unroute("**/api/auth/telegram");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForURL("**/dashboard");
+});
+
+test("Mini App: a document's PDF is sent to the chat on request @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "documents");
+  await page.waitForURL("**/documents");
+  await page.getByRole("button", { name: "New general resume" }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
+  const sent = page.waitForResponse((r) => r.url().endsWith("/send"));
+  await page.getByRole("button", { name: "Send PDF to my chat" }).click();
+  expect((await sent).status()).toBe(204);
+  await expect(page.getByRole("status")).toContainText("The PDF is in your chat");
+  await expectAccessible(page);
+});

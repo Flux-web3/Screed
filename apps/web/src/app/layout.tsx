@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { AppFrame } from "@/components/AppFrame";
+import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { TelegramBridge } from "@/components/TelegramBridge";
 import { sessionToken } from "@/lib/api/server";
 import { siteUrl } from "@/lib/config";
@@ -79,6 +80,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <AppFrame signedIn={signedIn} theme={theme}>
           {children}
         </AppFrame>
+        <ConnectionNotice />
       </body>
     </html>
   );

@@ -89,9 +89,18 @@ export function AlertSettingsForm({
         <form className="panel form" onSubmit={onSubmit} aria-labelledby="alerts-title">
           <h2 id="alerts-title">Alert settings</h2>
           <label className="check">
-            <input type="checkbox" name="enabled" defaultChecked={settings.enabled} />
+            <input
+              type="checkbox"
+              name="enabled"
+              defaultChecked={settings.enabled}
+              aria-describedby="enabled-hint"
+            />
             <span>Send me job alerts on Telegram</span>
           </label>
+          <span id="enabled-hint" className="hint">
+            Off until you turn them on. You then get new jobs only; jobs found earlier stay in your
+            matches.
+          </span>
           <label className="check">
             <input
               type="checkbox"

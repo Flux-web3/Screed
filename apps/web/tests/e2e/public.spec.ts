@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, open } from "./helpers";
+import { alert, expectAccessible, jobId, mock, open } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -161,4 +161,29 @@ test("mobile navigation opens and closes @mobile", async ({ page }) => {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("“Try again” loads a page that failed, once the server is back", async ({ page }) => {
+  await page.goto("/jobs");
+  await mock("mode", { mode: "error" });
+  await page.goto(`/jobs/${jobId(1)}`);
+  await expect(alert(page)).toBeVisible();
+  await mock("mode", { mode: "normal" });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(alert(page)).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Something went wrong");
+});
+
+test("a page that failed while offline loads by itself when the connection returns", async ({
+  page,
+  context,
+}) => {
+  await mock("mode", { mode: "error" });
+  await page.goto(`/jobs/${jobId(1)}`);
+  await expect(alert(page)).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText("No connection.")).toBeVisible();
+  await mock("mode", { mode: "normal" });
+  await context.setOffline(false);
+  await expect(alert(page)).toBeHidden();
 });

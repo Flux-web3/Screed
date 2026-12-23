@@ -41,7 +41,7 @@ export default async function DocumentsPage() {
     <>
       <PageHead
         title="Documents"
-        lede="Tailored resumes and cover letters, built from your own profile. Private to you: never shared, never sent to Telegram, and every version is kept."
+        lede="Tailored resumes and cover letters, built from your own profile. Private to you: never shared, and every version is kept. A PDF goes to your Telegram chat only when you ask for it. Two pages at most."
         actions={
           <>
             <DocumentCreateButton

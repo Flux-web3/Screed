@@ -8,7 +8,7 @@ from xml.dom import minidom
 
 from pypdf import PdfReader
 
-from screed_api.documents import builder, render
+from screed_api.documents import builder, fit, render
 
 
 def _content(n_lines: int = 3, *, kind: str = "resume") -> dict:
@@ -277,3 +277,74 @@ def test_docx_still_keeps_every_character() -> None:
     docx = render.render_docx({"header": {"name": name}, "sections": []}, "Resume")
     with zipfile.ZipFile(io.BytesIO(docx)) as z:
         assert name in z.read("word/document.xml").decode()
+
+
+# --- two pages at most ---------------------------------------------------------------
+
+
+def _long(roles: int, bullets: int) -> dict:
+    """A resume with many roles, newest first, each with its best line first."""
+    content = _content(0)
+    experience = content["sections"][1]
+    experience["entries"] = [
+        {
+            "id": f"r{r}",
+            "heading": f"Role {r}",
+            "meta": "Jan 2020 – Present",
+            "included": True,
+            "lines": [
+                {"id": f"r{r}b{b}", "text": f"Role {r} point {b} " + "word " * 20, "included": True}
+                for b in range(bullets)
+            ],
+        }
+        for r in range(roles)
+    ]
+    return content
+
+
+def _pdf(content: dict) -> PdfReader:
+    return PdfReader(io.BytesIO(render.render_pdf(content, "Resume")))
+
+
+def test_a_long_resume_is_fitted_to_two_pages_keeping_the_best_lines() -> None:
+    content = _long(8, 14)
+    assert len(_pdf(content).pages) > 2 and not render.fits(content)
+    fitted = fit.fit(content)
+    reader = _pdf(fitted)
+    assert len(reader.pages) == 2
+    text = "\n".join(p.extract_text() for p in reader.pages)
+    for role in range(8):
+        assert f"Role {role} point 0 " in text  # every role keeps its strongest line
+    assert "Ships (reliable)" in text  # and the summary
+    # Hidden, not deleted: every line is still there to switch back on.
+    lines = [i for e in fitted["sections"][1]["entries"] for i in e["lines"]]
+    assert len(lines) == 8 * 14
+    assert all(i["included"] for e in content["sections"][1]["entries"] for i in e["lines"])
+    # No more is hidden than needed, and older roles give way first.
+    shown = [sum(i["included"] for i in e["lines"]) for e in fitted["sections"][1]["entries"]]
+    assert shown == sorted(shown, reverse=True)
+    hidden = [i for i in lines if not i["included"]]
+    last = hidden and min(hidden, key=lambda i: (int(i["id"].split("b")[1]), i["id"]))
+    last["included"] = True
+    assert render.page_count(fitted) > 2
+
+
+def test_any_length_of_resume_can_be_fitted() -> None:
+    for roles, bullets in ((60, 40), (60, 0), (1, 40)):
+        assert len(_pdf(fit.fit(_long(roles, bullets))).pages) <= 2
+
+
+def test_a_resume_that_fits_is_left_alone_and_slightly_long_ones_get_smaller_type() -> None:
+    short = _long(2, 3)
+    assert fit.fit(short) is short
+    count = next(n for n in range(1, 60) if len(render._layout(_long(4, n), 1.0)) > 2)
+    slightly_long = _long(4, count)
+    assert fit.fit(slightly_long) is slightly_long
+    assert len(_pdf(slightly_long).pages) == 2
+
+
+def test_yoruba_names_keep_their_letters_in_the_pdf() -> None:
+    content = _content(0)
+    content["header"]["name"] = "Adébáyọ̀ Ṣólá Ọlátúnjí"
+    text = _pdf(content).pages[0].extract_text()
+    assert "Adébáyo Sólá Olátúnjí" in text and "?" not in text

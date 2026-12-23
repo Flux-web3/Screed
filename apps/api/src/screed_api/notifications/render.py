@@ -232,6 +232,22 @@ def job_keyboard(
     return {"inline_keyboard": rows}
 
 
+#: Opens the alert settings panel in the chat (handled by the bot).
+EDIT_ALERTS = {"text": "⚙️ Edit alerts", "callback_data": "alerts:open"}
+
+
+def _with_edit(markup: dict[str, Any]) -> dict[str, Any]:
+    return {"inline_keyboard": [*markup["inline_keyboard"], [EDIT_ALERTS]]}
+
+
+def _digest_markup(web_url: str | None) -> dict[str, Any]:
+    row: list[dict[str, Any]] = []
+    if web_url and web_url.startswith("https://"):  # Telegram opens Mini Apps over HTTPS only
+        app = {"url": f"{web_url.rstrip('/')}/miniapp?start=matches"}
+        row.append({"text": "✨ All matches", "web_app": app})
+    return {"inline_keyboard": [[*row, EDIT_ALERTS]]}
+
+
 def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
     heading = HEADINGS.get(item.kind, HEADINGS["new_match"])
     score = "" if item.kind == "saved_search" else f" · {item.score}/100"
@@ -245,7 +261,9 @@ def render_alert(item: AlertItem, *, web_url: str | None) -> OutboundMessage:
     text = "\n".join(lines)
     if text_length(text) > MAX_MESSAGE_LENGTH and reasons:
         text = "\n".join(lines[:-2])  # keep the job's facts; "Why this match?" has the rest
-    return OutboundMessage(text=text, reply_markup=job_keyboard(item.job, web_url=web_url))
+    return OutboundMessage(
+        text=text, reply_markup=_with_edit(job_keyboard(item.job, web_url=web_url))
+    )
 
 
 def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
@@ -326,7 +344,7 @@ def render_digest(
     lines = [f"<b>📬 {label}{count} {noun}{span}</b>"]
     lines += [_digest_entry(index, item, web_url) for index, item in enumerate(items, start=first)]
     lines.append("\nSend /recommendations for details or /alerts to change settings.")
-    return OutboundMessage(text="\n".join(lines))
+    return OutboundMessage(text="\n".join(lines), reply_markup=_digest_markup(web_url))
 
 
 def job_detail(
