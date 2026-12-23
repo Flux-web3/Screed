@@ -156,6 +156,23 @@ test("an expired Mini App session is cleared by the first refused request", asyn
   expect(await sessions(context)).toEqual([]);
 });
 
+for (const path of ["/api/resume", "/api/capture"]) {
+  test(`an upload to ${path} from an expired Mini App session clears it too`, async ({
+    page,
+    context,
+  }) => {
+    await openInTelegram(page, LINKED, "dashboard");
+    await page.waitForURL("**/dashboard");
+    await mock("revoke-sessions");
+    const status = await page.evaluate(async (url) => {
+      const headers = { "Content-Type": "application/pdf", "X-Screed-CSRF": "1" };
+      return (await fetch(url, { method: "POST", headers, body: "%PDF-1.4" })).status;
+    }, path);
+    expect(status).toBe(401);
+    expect(await sessions(context)).toEqual([]);
+  });
+}
+
 test("an account without a password is deleted by typing DELETE @mobile", async ({
   page,
   context,
