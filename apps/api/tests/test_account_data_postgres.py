@@ -413,3 +413,40 @@ def test_a_second_delete_that_lost_the_race_is_harmless(env: NotifyEnv) -> None:
         now: datetime = env.clock() + timedelta(seconds=1)
         service.delete_account(session, principal, password=None, confirm="DELETE", now=now)
         assert session.scalar(select(func.count()).select_from(User)) == 0
+
+
+# --- unlinking Telegram --------------------------------------------------------------------
+
+
+def test_telegram_cannot_be_unlinked_when_it_is_the_only_way_in(env: NotifyEnv) -> None:
+    """Otherwise the next Telegram sign-in opens a new account, and nobody can
+    reach, export or delete the old one."""
+    env.message("/start", tg=4242)
+    headers, user_id = telegram_account(env, 4242)
+    refused = env.client.delete("/v1/me/telegram", headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (409, "only_sign_in_method")
+    env.telegram.sent.clear()
+    env.message("/unlink", tg=4242)
+    env.callback("unlink:confirm", tg=4242)  # a button from an older message
+    assert [("only way to sign in" in t) for t in env.telegram.texts(4242)] == [True, True]
+    again, same_id = telegram_account(env, 4242)
+    assert same_id == user_id
+    assert delete_me(env, again, confirm="DELETE").status_code == 204
+
+
+@pytest.mark.parametrize("via", ["website", "bot"])
+def test_unlinking_forgets_the_telegram_id_in_webhook_records(env: NotifyEnv, via: str) -> None:
+    headers = env.user("ada@example.com")
+    env.link(headers, 1001)
+    env.message("/settings", tg=1001)
+    env.message("/start", tg=2002)
+    with env.factory() as session:
+        assert owned_rows(session, TABLES["telegram_updates"], uuid4(), "1001") >= 2
+    if via == "bot":
+        env.callback("unlink:confirm", tg=1001)
+    else:
+        assert env.client.delete("/v1/me/telegram", headers=headers).status_code == 204
+    assert env.client.get("/v1/me/telegram", headers=headers).json()["linked"] is False
+    with env.factory() as session:
+        assert owned_rows(session, TABLES["telegram_updates"], uuid4(), "1001") == 0
+        assert owned_rows(session, TABLES["telegram_updates"], uuid4(), "2002") == 1

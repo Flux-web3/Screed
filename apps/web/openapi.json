@@ -18872,6 +18872,7 @@
     },
     "/v1/me/telegram": {
       "delete": {
+        "description": "Refused (409 `only_sign_in_method`) when the account has no password.",
         "operationId": "unlink_telegram_v1_me_telegram_delete",
         "parameters": [
           {

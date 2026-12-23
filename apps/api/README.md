@@ -69,7 +69,7 @@ Tested against a mocked Telegram Bot API only; no real bot or webhook has been c
 
 - `GET /v1/me/telegram` — `{configured, linked, linked_at, username, channel_status, pending_link_expires_at}`.
 - `POST /v1/me/telegram/link` (201) → `{deep_link, code, expires_at}`; the deep link is `https://t.me/<TELEGRAM_BOT_USERNAME>?start=<code>`, valid 10 minutes, single use. 503 `telegram_unavailable` without a configured bot, 409 `already_linked`, 429 after 5 per hour.
-- `DELETE /v1/me/telegram` (204) — unlink; the account, preferences, saved jobs and history are kept; queued alerts are cancelled.
+- `DELETE /v1/me/telegram` (204) — unlink (409 when the account has no password, because Telegram is then its only sign-in); the account, preferences, saved jobs and history are kept; queued alerts are cancelled.
 - `GET|PATCH /v1/me/notifications/settings` — `enabled`, `frequency` (`immediate|daily|weekly`), `min_score`, `max_per_day`, `quiet_hours_start`/`quiet_hours_end` (`HH:MM`, both or neither), `timezone` (IANA). `null` restores the server default; `defaults` lists fields using it. Enabling requires an active Telegram link (409 `no_active_channel`).
 - `POST /v1/me/notifications/pause` `{"until": "<ISO time with zone>"}` (≤ 90 days), `POST /v1/me/notifications/resume`.
 - `GET /v1/me/notifications?status=&unread=&limit=&cursor=` (newest first; `kind` is `new_match`, `job_reopened` or `job_updated`, with `changes` listing the changed facts for updates), `GET /v1/me/notifications/{id}` (eligibility decision and status transitions), `POST /v1/me/notifications/{id}/read` (idempotent).

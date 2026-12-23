@@ -110,7 +110,7 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
   if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
-    return ((user(body.email).telegramLinked = true), send(res, 204));
+    return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
 
   if (path === "/__mock/coverage-measurable")
     return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
@@ -294,7 +294,11 @@ const server = createServer(async (req, res) => {
       status: "accepted",
     });
   }
-  if (method === "GET" && path === "/v1/me") return send(res, 200, F.account(email));
+  if (method === "GET" && path === "/v1/me") {
+    const account = F.account(email);
+    if (!account.has_password && !u.telegramLinked) account.identities = [];
+    return send(res, 200, account);
+  }
   if (method === "DELETE" && path === "/v1/me") {
     if (email === F.TELEGRAM_ACCOUNT) {
       if (body?.confirm !== "DELETE")
@@ -520,7 +524,16 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { items, next_cursor: null, limit: 20 });
   }
   if (path === "/v1/me/telegram") {
-    if (method === "DELETE") return ((u.telegramLinked = false), send(res, 204));
+    if (method === "DELETE") {
+      if (!F.account(email).has_password)
+        return error(
+          res,
+          409,
+          "Telegram is the only way to sign in to this account, so it cannot be disconnected.",
+          "only_sign_in_method",
+        );
+      return ((u.telegramLinked = false), send(res, 204));
+    }
     return send(res, 200, {
       ...F.telegramStatus(u.telegramLinked),
       configured: state.telegramConfigured,

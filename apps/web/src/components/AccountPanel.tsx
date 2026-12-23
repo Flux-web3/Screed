@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 
@@ -16,6 +17,9 @@ const SIGN_IN_AGAIN = {
     "To protect your account, deleting it needs a sign-in from the last 15 minutes. Sign in again with Telegram and you will come back to this page.",
   miniapp:
     "To protect your account, deleting it needs a sign-in from the last 15 minutes. Close SCREED, open it again from the bot, then come back to this page.",
+  // Signing in with Telegram would open a different, empty account.
+  disconnected:
+    "To protect your account, deleting it needs a recent sign-in, and this account has no way to sign in. Connect Telegram to it first and stay signed in until that is done.",
 };
 
 export function AccountPanel({ account, profile }: { account: AccountOut; profile: ProfileOut }) {
@@ -24,7 +28,7 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [signInAgain, setSignInAgain] = useState<"website" | "miniapp" | null>(null);
+  const [signInAgain, setSignInAgain] = useState<keyof typeof SIGN_IN_AGAIN | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const run = async (work: () => Promise<unknown>, success: string) => {
@@ -230,7 +234,13 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
               router.refresh();
             } catch (caught) {
               if (caught instanceof ApiError && caught.code === "reauthentication_required") {
-                setSignInAgain(telegramWebApp() ? "miniapp" : "website");
+                setSignInAgain(
+                  !account.identities.some((identity) => identity.provider === "telegram")
+                    ? "disconnected"
+                    : telegramWebApp()
+                      ? "miniapp"
+                      : "website",
+                );
               } else setDeleteError(errorMessage(caught));
             } finally {
               setDeleting(false);
@@ -291,6 +301,10 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
               >
                 Sign in again
               </button>
+            ) : signInAgain === "disconnected" ? (
+              <Link className="button" href="/telegram">
+                Connect Telegram
+              </Link>
             ) : null}
             <button
               type="button"

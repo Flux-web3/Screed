@@ -2062,7 +2062,10 @@ export interface paths {
         get: operations["telegram_status_v1_me_telegram_get"];
         put?: never;
         post?: never;
-        /** Unlink Telegram (keeps the account) */
+        /**
+         * Unlink Telegram (keeps the account)
+         * @description Refused (409 `only_sign_in_method`) when the account has no password.
+         */
         delete: operations["unlink_telegram_v1_me_telegram_delete"];
         options?: never;
         head?: never;

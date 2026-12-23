@@ -196,6 +196,37 @@ test("an old sign-in must be renewed before deleting", async ({ page, context })
   expect(await sessions(context)).toHaveLength(1);
 });
 
+test("an account with no way to sign in is told to reconnect, not signed out", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("sign-in-too-old", { value: true });
+  await mock("link-telegram", { email: "telegram@example.com", linked: false });
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  // Signing in again would open a new account and strand this one.
+  await expect(dialog.getByRole("alert")).toContainText("no way to sign in");
+  await expect(dialog.getByRole("button", { name: "Sign in again" })).toHaveCount(0);
+  await dialog.getByRole("link", { name: "Connect Telegram" }).click();
+  await page.waitForURL("**/telegram");
+  expect(await sessions(context)).toHaveLength(1);
+});
+
+test("Telegram stays connected when it is the only way to sign in", async ({ page }) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await page.goto("/telegram");
+  await page.getByRole("button", { name: "Unlink Telegram" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Unlink" }).click();
+  await expect(alert(page)).toContainText("only way to sign in");
+  await expect(page.getByRole("heading", { name: "Linked" })).toBeVisible();
+});
+
 test("if the API cannot set up the Telegram account, nothing is signed in", async ({
   page,
   context,

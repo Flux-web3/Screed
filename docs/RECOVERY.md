@@ -404,7 +404,7 @@ There are three kinds of request:
    - Copies remain in backups: Neon history up to the window, and any `pg_dump` files.
    - They age out with the retention decision. Restoring a backup restores the deleted account, so **after any restore, re-apply erasures made since the backup** (keep a log of erasure request IDs and times, not of personal data).
 3. **Restore of deleted data:** there is no self-service undo. Recovering a deleted account means extracting one user's rows from a backup or Neon branch into production. This is a manual, owner-approved data operation and is rarely appropriate.
-4. **Lost access** (forgotten password, no email provider yet): password reset needs an email provider (not configured). Until then, there is no recovery path that would not hand an account to whoever asks. Do not change passwords on request.
+4. **Lost access** (forgotten password, no email provider yet): password reset needs an email provider (not configured). Until then, there is no recovery path that would not hand an account to whoever asks. Do not change passwords on request. The same applies to deletion: the planned resolution is D-085 in `DECISIONS.md`.
 
 **Data-loss risks**
 - Erasure is permanent by design.
