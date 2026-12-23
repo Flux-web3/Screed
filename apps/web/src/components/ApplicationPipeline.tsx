@@ -108,12 +108,13 @@ export function ApplicationPipeline({
   now: string;
 }) {
   const router = useRouter();
-  // Shown at once, and dropped as soon as the server's own data arrives.
-  const [moved, setMoved] = useState<{ on: ApplicationOut[]; to: Record<string, string> }>({
-    on: items,
-    to: {},
-  });
-  const pending = moved.on === items ? moved.to : {};
+  // A move shows at once. It holds while the server still reports a status it
+  // replaced (`from`), so a late refresh from one move cannot undo the next.
+  const [moved, setMoved] = useState<Record<string, { to: string; from: string[] }>>({});
+  const shown = (app: ApplicationOut) => {
+    const entry = moved[app.id];
+    return entry?.from.includes(app.status) ? entry.to : app.status;
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -124,7 +125,7 @@ export function ApplicationPipeline({
   useEffect(() => {
     if (refocus.current && document.activeElement === document.body)
       document.getElementById(refocus.current)?.focus();
-  }, [moved]);
+  }, [moved, items]);
 
   const move: Move = async (app, status) => {
     if (busy || status === app.status) return;
@@ -132,14 +133,17 @@ export function ApplicationPipeline({
     refocus.current = document.activeElement?.id === menu ? menu : null;
     setBusy(app.id);
     setMessage(null);
-    setMoved({ on: items, to: { ...pending, [app.id]: status } });
+    const before = moved;
+    const reported = items.find((item) => item.id === app.id)?.status ?? app.status;
+    const from = [...(before[app.id]?.from ?? []), reported, app.status];
+    setMoved({ ...before, [app.id]: { to: status, from: from.filter((s) => s !== status) } });
     try {
       await api(`me/applications/${app.id}`, { method: "PATCH", body: { status } });
       haptic("success");
       setMessage({ text: `${app.job_title} moved to ${statusLabel(status)}.`, error: false });
       router.refresh();
     } catch (caught) {
-      setMoved({ on: items, to: {} });
+      setMoved(before);
       setMessage({ text: errorMessage(caught), error: true });
     } finally {
       setBusy(null);
@@ -148,7 +152,7 @@ export function ApplicationPipeline({
 
   const apps = items.map((app) => ({
     ...app,
-    status: (pending[app.id] ?? app.status) as ApplicationOut["status"],
+    status: shown(app) as ApplicationOut["status"],
   }));
   const feedback = (
     <p aria-live="polite" className={`board-feedback ${message?.error ? "error-text" : "muted"}`}>

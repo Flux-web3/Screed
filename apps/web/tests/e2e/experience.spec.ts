@@ -105,6 +105,45 @@ test("an application moves between stages by drag and by keyboard", async ({ pag
   await expect(status).toHaveValue("interview");
 });
 
+test("a late refresh from one move does not undo the next", async ({ page }) => {
+  await signIn(page);
+  await call(page, "me/applications", "POST", { company_name: "Globex", job_title: "Designer" });
+  await page.goto("/applications");
+  const status = page.getByLabel("Status of Designer at Globex");
+  // Hold the first refresh until the second move is on its way to the API.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let refreshes = 0;
+  await page.route(/\/applications\?.*_rsc=/, async (route) => {
+    if (route.request().headers()["next-router-prefetch"]) return route.continue();
+    refreshes += 1;
+    if (refreshes > 1) return route.continue();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  let finish = () => {};
+  const saving = new Promise<void>((resolve) => (finish = resolve));
+  await status.focus();
+  await status.selectOption("assessment");
+  await expect(page.getByText("Designer moved to Assessment.")).toBeVisible();
+  await expect.poll(() => refreshes).toBe(1);
+  await page.route("**/me/applications/*", async (route) => {
+    await saving;
+    await route.continue();
+  });
+  await status.selectOption("interview");
+  release();
+  await page.waitForTimeout(500);
+  await expect(status).toHaveValue("interview");
+  await expect(status).toBeFocused();
+  finish();
+  await expect(page.getByText("Designer moved to Interview.")).toBeVisible();
+  await expect.poll(() => refreshes).toBeGreaterThan(1);
+  await expect(status).toHaveValue("interview");
+  await expect(status).toBeFocused();
+});
+
 /** A populated account, so the checks below see real content and not empty states. */
 async function populate(page: Page): Promise<string[]> {
   await call(page, "me/profile", "PATCH", { display_name: "Ada Obi", headline: "Engineer" });

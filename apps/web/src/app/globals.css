@@ -2960,7 +2960,21 @@ figure {
 /* Operator console */
 .admin {
   display: grid;
+  /* Wide tables scroll in their own box instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
+}
+.admin section {
+  min-width: 0;
+}
+.admin .facts {
+  gap: var(--s3) var(--s5);
+}
+.admin .facts dt {
+  color: var(--muted);
+}
+.admin .facts dd {
+  margin: 0;
 }
 .admin-login {
   display: grid;
@@ -2975,6 +2989,39 @@ figure {
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
+}
+.admin-nav .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  list-style: none;
+  padding: 0;
+}
+.admin-nav .tabs a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+.admin-nav .tabs a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.admin-nav .tabs a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.admin-login form {
+  display: grid;
+  gap: var(--s4);
+  justify-items: start;
+  margin-top: var(--s4);
+}
+.admin-login .field {
+  width: 100%;
 }
 .admin-filters {
   display: flex;

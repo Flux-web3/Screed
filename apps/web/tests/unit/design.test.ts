@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -56,6 +57,18 @@ describe.each([
 
 it("both dark blocks (chosen and by system preference) hold the same palette", () => {
   expect(tokens(":root:not([data-theme])")).toEqual(tokens(':root[data-theme="dark"]'));
+});
+
+it("every class a component uses exists in the stylesheet", () => {
+  const src = fileURLToPath(new URL("../../src/", import.meta.url));
+  const known = new Set([...css.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]));
+  const missing = globSync("**/*.tsx", { cwd: src }).flatMap((file) =>
+    [...readFileSync(src + file, "utf8").matchAll(/className="([^"]+)"/g)]
+      .flatMap((m) => m[1]!.split(/\s+/))
+      .filter((name) => name && !known.has(name))
+      .map((name) => `${file}: ${name}`),
+  );
+  expect(missing).toEqual([]);
 });
 
 it("an unknown theme cookie falls back to the device theme", () => {
