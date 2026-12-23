@@ -247,6 +247,27 @@ If any check fails, roll back (section 9).
 Nothing is rolled back automatically. The deploy workflow's summary states the
 next step on failure.
 
+### Website-only release and rollback
+
+When the API and the schema are unchanged, run *Deploy website to production
+(manual)* from `main` with the SHA and `deploy production website`, and approve
+it. It uses the same CI gate and the same `production` approval, has no database
+credential, and stops unless the running API was built from the same API source
+as the commit. It then deploys the website, waits for `/healthz` to report the
+commit, and checks that the API is still the release it was.
+
+To roll the website back, in order of speed:
+
+1. **Vercel:** project `screed` → *Instant Rollback* → the previous production
+   deployment. On the Hobby plan only the immediately previous one is offered.
+   Nothing is rebuilt. Vercel then stops giving new production deployments the
+   public address, so **undo the rollback before the next deploy**; otherwise
+   the workflow waits 15 minutes for the new commit and fails.
+2. **GitHub:** run the same workflow with the previous commit.
+
+The API, the database and the worker stay as they are. Confirm with `/healthz`
+that the previous commit is served.
+
 ## 10. Security checklist
 
 Before launch, confirm each item. ✅ means tested in CI; 🔍 means it must be
