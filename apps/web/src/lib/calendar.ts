@@ -49,5 +49,6 @@ export const CALENDAR_LABELS: Record<CalendarItem["kind"], string> = {
   follow_up: "Follow up",
   reminder: "Reminder",
   deadline: "Last day to apply",
+  offer_deadline: "Answer the offer",
   saved_deadline: "Saved job closes",
 };

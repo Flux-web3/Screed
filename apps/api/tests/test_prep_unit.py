@@ -98,7 +98,9 @@ def test_caps_and_dedup() -> None:
 
 
 def test_suggested_tasks_mention_gaps_without_judgement() -> None:
-    tasks = questions.suggested_tasks(ctx(), has_interview=True)
+    suggested = questions.suggested_tasks(ctx(), has_interview=True)
+    assert {priority for _, priority in suggested} == {"high", "normal"}
+    tasks = [label for label, _ in suggested]
     assert "Prepare an honest answer about Kubernetes" in tasks
     assert "Prepare an honest answer about Go" in tasks
     assert any("interview time" in t for t in tasks)

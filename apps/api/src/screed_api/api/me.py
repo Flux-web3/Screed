@@ -24,6 +24,7 @@ from screed_api.api.account_schemas import (
     SessionOut,
 )
 from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.applications import offers
 from screed_api.applications.activity import contacts
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
@@ -390,6 +391,7 @@ def _export_prep(db: DbDep, user_id: UUID) -> dict[str, Any]:
         PracticeResponse,
         PracticeSession,
         PrepEvent,
+        PrepNote,
         PrepPlan,
         PrepQuestion,
         PrepTask,
@@ -405,6 +407,7 @@ def _export_prep(db: DbDep, user_id: UUID) -> dict[str, Any]:
 
     return {
         "plans": rows(PrepPlan, PrepPlan.user_id == user_id, order=PrepPlan.created_at),
+        "notes": rows(PrepNote, PrepNote.user_id == user_id, order=PrepNote.created_at),
         "tasks": rows(PrepTask, PrepTask.user_id == user_id, order=PrepTask.position),
         "questions": rows(
             PrepQuestion, PrepQuestion.user_id == user_id, order=PrepQuestion.position
@@ -439,9 +442,31 @@ _APPLICATION_COLUMNS = (
     "notes",
     "next_follow_up_at",
     "follow_up_note",
+    "employer_reply_by",
+    "no_follow_up",
+    "follow_up_draft",
     "resume_document_id",
     "profile_version",
     "archived_at",
+    "created_at",
+    "updated_at",
+)
+
+
+_OFFER_COLUMNS = (
+    "status",
+    "received_on",
+    "respond_by",
+    "amount",
+    "currency",
+    "pay_period",
+    "extra_pay",
+    "benefits",
+    "location",
+    "work_mode",
+    "employment_type",
+    "start_on",
+    "notes",
     "created_at",
     "updated_at",
 )
@@ -582,6 +607,11 @@ def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None
                     "interviewer",
                     "notes",
                     "preparation",
+                    "round",
+                    "label",
+                    "timezone",
+                    "instructions",
+                    "review",
                     "status",
                     "created_at",
                 ),
@@ -592,6 +622,7 @@ def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None
                 .order_by(ApplicationInterview.scheduled_at)
             )
         ]
+        row["offer"] = _columns(offers.get(db, app), _OFFER_COLUMNS)
         row["reminders"] = [
             _columns(r, ("kind", "remind_at", "note", "status", "sent_at", "created_at"))
             for r in db.scalars(

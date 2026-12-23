@@ -61,3 +61,48 @@ export function progressShare(p: { tasks_done: number; tasks_total: number }): n
 
 export const RULES_NOTE =
   "Suggestions come from fixed rules applied to your own text and the listing, not from AI. They never add facts, figures or experience.";
+
+/** What the comparison with the profile and the chosen resume found. */
+export const FIT_CATEGORY: Record<string, { label: string; icon: string; tick: string }> = {
+  supported: { label: "You can show this", icon: "✓", tick: "done" },
+  not_shown: {
+    label: "In your profile, not in the resume you chose",
+    icon: "◐",
+    tick: "partial",
+  },
+  partial: { label: "Partly shown", icon: "◐", tick: "partial" },
+  not_found: { label: "Not in your profile", icon: "", tick: "todo" },
+  undetermined: { label: "Rules cannot check this. Judge it yourself", icon: "?", tick: "todo" },
+};
+export const FIT_IMPORTANCE: Record<string, string> = {
+  required: "Required",
+  preferred: "Preferred",
+  listed: "Named in the listing",
+};
+
+export const NOTE_KINDS = {
+  talking_point: {
+    title: "Points to make",
+    field: "Point",
+    add: "Add a point",
+    empty: "Nothing kept yet.",
+  },
+  ask: {
+    title: "Questions to ask them",
+    field: "Question for them",
+    add: "Add a question for them",
+    empty: "Nothing kept yet.",
+  },
+  research: {
+    title: "Research",
+    field: "What you found",
+    add: "Add something you found",
+    empty: "Note what you learn about the employer, with where you found it.",
+  },
+} as const;
+
+export const PRIORITY_LABELS: Record<string, string> = {
+  high: "Do first",
+  normal: "",
+  low: "If there is time",
+};

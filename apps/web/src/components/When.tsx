@@ -1,8 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
-import { dayMonth, formatDate, formatDateTime, relativeDateTime } from "@/lib/format";
+import { clockIn, dayMonth, formatDate, formatDateTime, relativeDateTime } from "@/lib/format";
 
 /** The local calendar day as a date that formats as itself (dates format in UTC). */
 function localDay(iso: string): string {
@@ -37,6 +37,24 @@ export function When({
     <time dateTime={iso} title={inBrowser ? (formatDateTime(iso) ?? undefined) : undefined}>
       {inBrowser ? relativeDateTime(iso, new Date(), mid) : formatDateTime(iso)}
     </time>
+  );
+}
+
+/** The time now, in the browser only: null on the server and for the first render. */
+export function useNow(): number | null {
+  const [now] = useState(() => Date.now());
+  return useInBrowser() ? now : null;
+}
+
+/** The same moment as the invitation gave it, when that is not the reader's own time. */
+export function InZone({ iso, timeZone }: { iso: string; timeZone: string }) {
+  const inBrowser = useInBrowser();
+  const text = clockIn(iso, timeZone);
+  if (!inBrowser || !text || text === clockIn(iso)) return null;
+  return (
+    <p className="small muted">
+      {text} in {timeZone.replaceAll("_", " ")}
+    </p>
   );
 }
 

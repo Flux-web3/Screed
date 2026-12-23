@@ -334,15 +334,78 @@ def provider() -> QuestionProvider:
     return PROVIDERS["rules"]
 
 
-def suggested_tasks(ctx: PrepContext, has_interview: bool) -> list[str]:
-    tasks = ["Re-read the listing and note the three requirements you match best"]
+def suggested_tasks(ctx: PrepContext, has_interview: bool) -> list[tuple[str, str]]:
+    """(task, priority). What an interview would stumble over first comes first."""
+    known = bool(ctx.responsibilities or ctx.required or ctx.preferred or ctx.skills)
+    tasks = (
+        [("Re-read the listing and note the three requirements you match best", "high")]
+        if known
+        else [("Add the job description, so the plan fits this role", "high")]
+    )
     gaps = [str(s["skill"]) for s in ctx.skills if s.get("status") != "confirmed"][:3]
-    tasks += [f"Prepare an honest answer about {_clip(skill, 80)}" for skill in gaps]
+    tasks += [(f"Prepare an honest answer about {_clip(skill, 80)}", "high") for skill in gaps]
     tasks += [
-        "Draft STAR answers for at least three questions",
-        "Complete a practice session",
-        "Prepare two or three questions to ask the interviewer",
+        ("Draft STAR answers for at least three questions", "high"),
+        ("Complete a practice session", "normal"),
+        ("Note what you find out about the company, with its source", "normal"),
+        ("Prepare two or three questions to ask the interviewer", "normal"),
     ]
     if has_interview:
-        tasks.append("Confirm the interview time, format and location or link")
+        tasks.append(("Confirm the interview time, format and location or link", "high"))
     return tasks
+
+
+def talking_points(ctx: PrepContext) -> list[dict[str, Any]]:
+    """Points to make, each resting on something the user recorded themselves."""
+    out: list[dict[str, Any]] = []
+    for entry in ctx.skills:
+        evidence = [e for e in entry.get("evidence") or [] if e.get("kind") != "certification"]
+        if entry.get("status") != "confirmed" or not evidence:
+            continue
+        skill = _clip(str(entry["skill"]), 80)
+        out.append(
+            {
+                "text": f"They ask for {skill}. Show it with “{_clip(str(evidence[0]['label']))}”.",
+                "evidence": [{"kind": "job_skill", "label": skill}, _ev(evidence[0])],
+            }
+        )
+    related = set(ctx.related_experience_ids)
+    for row in ctx.experience:
+        label = row["title"] + (f" at {row['company']}" if row.get("company") else "")
+        for achievement in [a for a in row.get("achievements") or [] if a.strip()][:1]:
+            if row["id"] in related:
+                out.append(
+                    {
+                        "text": f"From {_clip(label, 120)}: “{_clip(achievement)}”.",
+                        "evidence": [
+                            {"kind": "experience", "id": row["id"], "label": _clip(label, 200)}
+                        ],
+                    }
+                )
+    return out[:6]
+
+
+def employer_questions(ctx: PrepContext) -> list[dict[str, Any]]:
+    """Questions to ask the employer. Those from the listing quote it; the rest are
+    general and say so by having no evidence."""
+    out = [
+        {
+            "text": f"The listing mentions “{_clip(line)}”. What does doing that well look like in"
+            " the first six months?",
+            "evidence": [{"kind": "responsibility", "label": _clip(line, 200)}],
+        }
+        for line in ctx.responsibilities[:2]
+    ]
+    out += [
+        {
+            "text": f"“{_clip(line)}” is listed as a plus. How would I use it in this role?",
+            "evidence": [{"kind": "listing_text", "label": _clip(line, 200)}],
+        }
+        for line in ctx.preferred[:1]
+    ]
+    general = (
+        "Who would I work with most, and how is the team organised?",
+        "How do you measure whether someone does well in this role?",
+        "What are the next steps, and when can I expect to hear from you?",
+    )
+    return out + [{"text": text, "evidence": []} for text in general]

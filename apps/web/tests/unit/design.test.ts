@@ -216,6 +216,40 @@ describe("next actions", () => {
     expect(actions[1]?.title).toBe("Check 2 vacancies you added");
   });
 
+  it("brings up offers, due suggestions, reviews and lost reminders, and nothing early", () => {
+    const at = (application_id: string, more: object) => ({
+      application_id,
+      company_name: "Acme",
+      job_title: "Engineer",
+      ...more,
+    });
+    const applications = {
+      upcoming_interviews: [],
+      overdue_follow_ups: [],
+      deadlines: [],
+      offers_to_answer: [at("o", { respond_by: "2026-12-09" })],
+      suggested_follow_ups: [
+        at("now", { due: true, reason: "You applied on 2 Nov 2026." }),
+        at("later", { due: false, reason: "Too early." }),
+      ],
+      interviews_to_review: [at("r", { id: "i9" })],
+      undelivered_reminders: [at("u", {}), at("u2", {})],
+    } as unknown as ApplicationOverview;
+    const actions = nextActions({ ...base, applications });
+    expect(actions.map((a) => a.key)).toEqual([
+      "offer-o",
+      "undelivered",
+      "suggested-now",
+      "review-i9",
+    ]);
+    expect(actions[0]?.detail).toContain("by 9 Dec 2026");
+    expect(actions[2]).toMatchObject({
+      detail: "You applied on 2 Nov 2026.",
+      href: "/applications/now#follow-up",
+    });
+    expect(actions[1]?.title).toBe("2 reminders did not reach you");
+  });
+
   it("quotes the stored score of the top match", () => {
     const topMatch = { score: 72, job: { id: "j1", title: "Engineer" } } as unknown as MatchSummary;
     expect(nextActions({ ...base, topMatch })[0]?.detail).toContain("72 out of 100");

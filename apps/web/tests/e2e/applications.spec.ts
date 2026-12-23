@@ -226,7 +226,8 @@ test("record a follow-up, then reschedule the interview @mobile", async ({ page 
   await expect(edit).toHaveCount(0);
   await expect(interviews).toContainText("with Grace");
   await expect(interviews).toContainText("15:00");
-  await expect(history).toContainText("Interview updated");
+  await expect(history).toContainText("Interview moved");
+  await expect(history).toContainText("It was planned for Mon, 4 Mar 2030, 10:30");
 
   await interviews.getByRole("button", { name: "Mark completed" }).click();
   await expect(history).toContainText("Interview completed");

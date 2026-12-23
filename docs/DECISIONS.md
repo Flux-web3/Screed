@@ -372,6 +372,25 @@ Batch 3, migration 0018.
 - **Contacts can be deleted for good.** History names only their role, so it holds no personal details after that.
 - **The calendar and the timeline are read from existing records.** Neither has a table of its own, so they cannot disagree with the application.
 
+### D-084 — A follow-up date is a suggestion with its reasons
+Batch 4 of `docs/CAREER_MANAGEMENT.md`, migration 0019.
+- **The employer's word comes first.** "Do not contact us" stops suggestions. A date they gave to answer by is waited out. Then comes the user's own date, and only then general guidance.
+- **The general guidance is 10 days after applying and 7 days after contact or an interview**, set by `FOLLOW_UP_AFTER_APPLICATION_DAYS` and `FOLLOW_UP_AFTER_CONTACT_DAYS`. After two follow-ups without an answer (`FOLLOW_UP_MAX_UNANSWERED`), SCREED stops suggesting. In a [2017 Robert Half survey in Canada](https://press.roberthalf.ca/2017-09-19-The-Art-of-Following-Up?asPDF=1), 43% of managers named one to under two weeks after applying and 19% less than a week. Such surveys are old and small, and [another](https://www.novoresume.com/career-blog/follow-up-on-job-application) found that 41% of hiring managers want no follow-up at all, so the page calls it a recommendation.
+- **Every suggestion shows its evidence**: what the user recorded, what the posting says (quoted), a date in the history, or general guidance.
+- **Nothing is scheduled until the user accepts.** A dismissed suggestion returns only when something new happened.
+- **SCREED writes a message to copy and never sends it.** It uses only recorded facts and lists what is missing. "Sent" is what the user says they did.
+
+### D-085 — Preparation shows evidence, and says when it has none
+- **Each requirement is compared with confirmed profile entries and with the resume chosen for that application.** The result is supported, in the profile but not in that resume, partly shown, or not found. What fixed rules cannot judge is left to the user.
+- **No description, no requirements.** The plan asks for the description, and says when it changed, closed or is over 30 days old.
+- **Research needs a source and a day.** Suggested points and questions come from recorded facts and are kept only when the user chooses them.
+
+### D-086 — Interviews keep their time zone, and offers are not ranked
+- **An interview time is stored in UTC with the time zone of the invitation**, and shown in both when they differ. Moving or cancelling one records the old time and the reason.
+- **Reminders due together go out as one message**, still without a daily limit. A failed one stays visible and is sent again only when the user asks.
+- **Offers are shown side by side in the user's own figures.** SCREED converts no currency, estimates no yearly pay from hourly or daily pay, and names no best offer.
+- **Pay, notes and reviews stay out of chat and out of logs.** The bot says that an offer needs an answer, not what it is worth.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

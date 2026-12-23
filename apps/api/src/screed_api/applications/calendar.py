@@ -1,5 +1,5 @@
 """Everything with a date, for the calendar: interviews, assessments, follow-ups, the
-user's own reminders, and the last days to apply. Read from the records that hold them,
+user's own reminders, and the last days to apply or to answer an offer. Read from the records that hold them,
 so the calendar can never disagree with an application."""
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from screed_api.models import (
     Application,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
     Company,
     Job,
@@ -22,6 +23,7 @@ from screed_api.models import (
 from screed_api.models.application import (
     ACTIVE_REMINDER_STATUSES,
     CLOSED_STATUSES,
+    OPEN_OFFER_STATUSES,
     UNSENT_STATUSES,
 )
 
@@ -74,6 +76,7 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
             at=interview.scheduled_at,
             detail=interview.kind,
             duration_minutes=interview.duration_minutes,
+            note=interview.label,
             done=interview.status == "completed",
         )
     for app in session.scalars(
@@ -122,6 +125,19 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
         .limit(LIMIT)
     ):
         add(app, "deadline", on=on)
+    for app, on in session.execute(
+        select(Application, ApplicationOffer.respond_by)
+        .join(ApplicationOffer, ApplicationOffer.application_id == Application.id)
+        .where(
+            mine,
+            *running,
+            ApplicationOffer.status.in_(OPEN_OFFER_STATUSES),
+            ApplicationOffer.respond_by.between(first, last),
+        )
+        .order_by(ApplicationOffer.respond_by)
+        .limit(LIMIT)
+    ):
+        add(app, "offer_deadline", on=on)
     tracked = select(Application.job_id).where(mine, Application.job_id.is_not(None))
     for job, company, on in session.execute(
         select(Job, Company.name, listed)

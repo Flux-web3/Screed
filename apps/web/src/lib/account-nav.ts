@@ -48,6 +48,7 @@ export const AREAS: Area[] = [
         label: "Calendar",
         hint: "Interviews, follow-ups and deadlines",
       },
+      { href: "/applications/offers", label: "Offers", hint: "Your offers side by side" },
       { href: "/applications/analytics", label: "Analytics", hint: "Response and interview rates" },
     ],
   },

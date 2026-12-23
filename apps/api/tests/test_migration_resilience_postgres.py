@@ -57,6 +57,7 @@ REVISIONS = (
     "0016_remote_eligibility",
     "0017_application_stages",
     "0018_capture_and_activity",
+    "0019_career_lifecycle",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -289,6 +290,85 @@ def test_contacts_move_and_activity_is_never_lost() -> None:
         execute(url, draft.format(column="", value=""))  # an unconfirmed draft expires anyway
         alembic(url, "downgrade", "0017_application_stages")
         assert scalar(url, "SELECT count(*) FROM applications") == 1
+
+
+def test_follow_up_interview_and_offer_details_are_never_lost() -> None:
+    """0019 only adds. It goes back while nothing would be lost, and refuses otherwise."""
+    user, app = "'00000000-0000-4000-8000-000000000004'", "'00000000-0000-4000-8000-000000000005'"
+    before = "0018_capture_and_activity"
+    with scratch_database("screed_lifecycle") as url:
+        alembic(url, "upgrade", before)
+        seed_at(url, before)
+        meeting = "'00000000-0000-4000-8000-000000000006'"
+        plan = "'00000000-0000-4000-8000-000000000007'"
+        reminder = (
+            "INSERT INTO application_reminders (application_id, user_id, interview_id, kind, "
+            "remind_at, deliver_at, status, created_at, updated_at) VALUES "
+            f"({app}, {user}, {{interview}}, '{{kind}}', now(), now(), 'pending', now(), now())"
+        )
+        execute(
+            url,
+            "INSERT INTO applications (id, user_id, company_name, job_title, applied_on, status, "
+            f"status_changed_at, created_at, updated_at, dedupe_key) VALUES ({app}, {user}, "
+            "'Probe Co', 'Engineer', '2026-01-05', 'interview', now(), now(), now(), 'probe|e')",
+            "INSERT INTO application_interviews (id, application_id, user_id, scheduled_at, kind, "
+            f"status, created_at, updated_at) VALUES ({meeting}, {app}, {user}, now(), 'video', "
+            "'scheduled', now(), now())",
+            reminder.format(interview=meeting, kind="interview"),
+            "INSERT INTO prep_plans (id, user_id, application_id, title, job_title, requirements, "
+            f"profile_version, status, created_at, updated_at) VALUES ({plan}, {user}, {app}, "
+            "'Plan', 'Engineer', '{}', 1, 'active', now(), now())",
+            f"INSERT INTO prep_tasks (plan_id, user_id, position, label, source, created_at, "
+            f"updated_at) VALUES ({plan}, {user}, 1, 'Read', 'user', now(), now())",
+        )
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT priority FROM prep_tasks") == "normal"
+        assert scalar(url, "SELECT no_follow_up IS NULL FROM applications") is True
+        # What the previous release writes is still accepted.
+        execute(url, reminder.format(interview="NULL", kind="follow_up"))
+        with pytest.raises(IntegrityError):  # one preparation reminder waits per interview
+            for _ in range(2):
+                execute(url, reminder.format(interview=meeting, kind="preparation"))
+        with pytest.raises(IntegrityError):  # and it always names the interview
+            execute(url, reminder.format(interview="NULL", kind="preparation"))
+        note = (
+            "INSERT INTO prep_notes (plan_id, user_id, kind, text, source, source_name, found_on, "
+            f"evidence, created_at, updated_at) VALUES ({plan}, {user}, 'research', 'Fact', "
+            "'user', {name}, '2026-01-06', '[]', now(), now())"
+        )
+        with pytest.raises(IntegrityError):  # research without a source
+            execute(url, note.format(name="NULL"))
+        kept = (
+            (
+                "UPDATE applications SET employer_reply_by = '2026-02-01'",
+                "UPDATE applications SET employer_reply_by = NULL",
+            ),
+            (
+                "UPDATE application_interviews SET round = 2",
+                "UPDATE application_interviews SET round = NULL",
+            ),
+            (
+                "INSERT INTO application_offers (application_id, user_id, status, created_at, "
+                f"updated_at) VALUES ({app}, {user}, 'open', now(), now())",
+                "DELETE FROM application_offers",
+            ),
+            (note.format(name="'Their site'"), "DELETE FROM prep_notes"),
+            (
+                "INSERT INTO application_events (application_id, user_id, kind, details, "
+                f"created_at) VALUES ({app}, {user}, 'follow_up_dismissed', '{{}}', now())",
+                "DELETE FROM application_events",
+            ),
+        )
+        for added, removed in kept:
+            execute(url, added)
+            refused = alembic(url, "downgrade", before, check=False)
+            assert refused.returncode != 0 and "cannot hold" in refused.stderr, added
+            assert revision(url) == HEAD
+            execute(url, removed)
+        # Reminders SCREED made itself do not stop it; the older kinds stay.
+        alembic(url, "downgrade", before)
+        kinds = "SELECT string_agg(kind, ' ' ORDER BY kind) FROM application_reminders"
+        assert scalar(url, kinds) == "follow_up interview"
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

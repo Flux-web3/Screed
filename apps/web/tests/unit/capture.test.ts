@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error The mock is plain JavaScript; its answers are checked against the schemas.
 import { handleApplications, handleCaptures } from "../mock-api/applications.mjs";
+// @ts-expect-error The same for preparation.
+import { handlePrep } from "../mock-api/prep.mjs";
 import type { ApplicationEventOut, CalendarItem } from "@/lib/api/types";
 import {
   ACTIVITY_LABELS,
@@ -154,5 +156,58 @@ describe("the mock workspace answers like the API", () => {
     expect(calendar.items).toHaveLength(1);
     check("Calendar", calendar);
     check("Overview", app("GET", "/overview"));
+  });
+
+  it("for follow-ups, interview rounds, offers and preparation", () => {
+    const user = { profile: { version: 1 } };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any answer, checked below
+    let last: any;
+    const send = (_status: number, body: unknown) => void (last = body);
+    const fail = (status: number, detail: string) => {
+      throw new Error(`${status} ${detail}`);
+    };
+    const app = (method: string, path: string, body?: unknown) => {
+      const url = new URL(`http://x/v1/me/applications${path}`);
+      handleApplications(user, method, url.pathname, url, body, send, fail);
+      return last;
+    };
+    const prep = (method: string, path: string, body?: unknown) => {
+      const url = new URL(`http://x/v1/me/prep${path}`);
+      handlePrep(user, method, url.pathname, url, body, send, fail);
+      return last;
+    };
+    const check = (name: string, value: unknown) => expect(schemaErrors(name, value)).toEqual([]);
+    const created = app("POST", "", {
+      company_name: "Acme",
+      job_title: "Engineer",
+      applied_on: "2026-01-05",
+    });
+    const at = `/${created.id}`;
+    expect(created.follow_up.state).toBe("suggested");
+    check("ApplicationDetail", created);
+    check("Overview", app("GET", "/overview"));
+    check("ComposedMessage", app("GET", `${at}/follow-up/message`));
+    const past = { scheduled_at: "2026-01-20T09:00:00Z", kind: "video", timezone: "Africa/Lagos" };
+    check("InterviewIn", past);
+    const round = app("POST", `${at}/interviews`, past).interviews[0];
+    check("Overview", app("GET", "/overview"));
+    app("PUT", `${at}/interviews/${round.id}/review`, { rating: 4, went_well: "Calm" });
+    app("PUT", `${at}/follow-up/draft`, { subject: "Hi", body: "Hello" });
+    check("ApplicationDetail", last);
+    app("POST", `${at}/follow-up`, { outcome: "sent", unplanned: true, channel: "email" });
+    app("POST", `${at}/activity`, { kind: "email", direction: "received" });
+    app("PUT", `${at}/offer`, { amount: "100", currency: "USD", pay_period: "month" });
+    expect(last.offer.yearly).toBe("1200");
+    check("ApplicationDetail", last);
+    app("GET", "/offers");
+    check("OfferItem", last[0]);
+    check("Overview", app("GET", "/overview"));
+
+    const plan = prep("POST", "/plans", { application_id: created.id });
+    expect(plan.listing.state).toBe("missing");
+    check("PrepPlanDetailOut", plan);
+    prep("POST", `/plans/${plan.id}/notes`, { kind: "ask", text: "Who would I work with?" });
+    check("PrepNoteOut", last);
+    check("PrepPlanDetailOut", prep("GET", `/plans/${plan.id}`));
   });
 });

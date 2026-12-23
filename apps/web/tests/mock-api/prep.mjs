@@ -39,8 +39,69 @@ function progress(p, s) {
 function planOut(u, p) {
   const s = state(u);
   const out = { ...p, progress: progress(p, s) };
-  for (const key of ["tasks", "questions", "notes", "requirements"]) delete out[key];
+  for (const key of ["tasks", "questions", "notes", "requirements", "entries"]) delete out[key];
   return out;
+}
+
+function listing(p) {
+  const asks = [...p.requirements.skills, ...p.requirements.required];
+  return asks.length
+    ? {
+        state: "current",
+        message: "Based on the listing as saved with this plan.",
+        checked_at: p.created_at,
+      }
+    : {
+        state: "missing",
+        message:
+          "There is no job description to prepare from. Add what the employer asks for; until then, only general questions are shown.",
+        checked_at: p.created_at,
+      };
+}
+
+function fit(skills, p) {
+  const items = [
+    ...skills.map((s) => ({
+      text: s.skill,
+      importance: "listed",
+      group: "skills",
+      category: { confirmed: "supported", unconfirmed: "partial" }[s.status] ?? "not_found",
+      detail: null,
+      evidence: s.evidence,
+    })),
+    ...p.requirements.required.map((text) => ({
+      text,
+      importance: "required",
+      group: "other",
+      category: "undetermined",
+      detail: null,
+      evidence: [],
+    })),
+  ];
+  return {
+    document: null,
+    items,
+    strengths: items.filter((i) => i.category === "supported").length,
+    gaps: items.filter((i) => ["partial", "not_found"].includes(i.category)).length,
+    note: "“Not found” means your profile does not show it. It is not a judgement of you.",
+  };
+}
+
+function offered(skills, p) {
+  return [
+    ...skills
+      .filter((s) => s.status === "confirmed")
+      .map((s) => ({
+        kind: "talking_point",
+        text: `Say where you used ${s.skill}.`,
+        evidence: [{ kind: "skill", label: s.skill }],
+      })),
+    {
+      kind: "ask",
+      text: "What would you want the person in this role to achieve in the first three months?",
+      evidence: [{ kind: "job", label: p.job_title }],
+    },
+  ].filter((s) => !p.entries.some((e) => e.kind === s.kind && e.text === s.text));
 }
 
 function detail(u, p) {
@@ -60,6 +121,10 @@ function detail(u, p) {
       .map((e) => ({ id: e.id, title: e.data.title, company: e.data.company ?? null })),
     tasks: p.tasks,
     questions: p.questions,
+    listing: listing(p),
+    fit: fit(skills, p),
+    entries: p.entries,
+    suggestions: offered(skills, p),
     generator: "prep-rules-1",
     generator_note:
       "Questions are built by fixed rules from this listing and your own profile, not by AI. Each one shows why it was chosen and what it is based on.",
@@ -353,9 +418,11 @@ export function handlePrep(u, method, path, url, body, send, error) {
       "Prepare two or three questions to ask the interviewer",
     ];
     if (interview) labels.push("Confirm the interview time, format and location or link");
-    p.tasks = labels.map((label) => ({
+    p.entries = [];
+    p.tasks = labels.map((label, i) => ({
       id: uuid("9a02"),
       label,
+      priority: i === 0 ? "high" : "normal",
       done: false,
       source: "suggested",
     }));
@@ -386,11 +453,48 @@ export function handlePrep(u, method, path, url, body, send, error) {
     p.profile_version = u.profile.version ?? 1;
     return send(200, detail(u, p));
   }
+  if ((m = path.match(/^\/v1\/me\/prep\/plans\/([\w-]+)\/notes(?:\/([\w-]+))?$/))) {
+    const p = plan(m[1]);
+    const note = p?.entries.find((x) => x.id === m[2]);
+    if (!p || (m[2] && !note)) return error(404, "Note not found");
+    const needsSource = (n) => n.kind === "research" && !n.source_name && !n.source_url;
+    if (method === "DELETE") {
+      p.entries = p.entries.filter((x) => x !== note);
+      return send(204, null);
+    }
+    const next = {
+      ...(note ?? {
+        id: uuid("9a05"),
+        source_name: null,
+        source_url: null,
+        found_on: null,
+        source: "user",
+        evidence: [],
+        created_at: now(),
+      }),
+      ...body,
+      updated_at: now(),
+    };
+    if (needsSource(next))
+      return send(422, {
+        detail: "Say where you found it: a link or a name.",
+        code: "source_required",
+      });
+    if (note) Object.assign(note, next);
+    else p.entries.push(next);
+    return send(note ? 200 : 201, next);
+  }
   if ((m = path.match(/^\/v1\/me\/prep\/plans\/([\w-]+)\/tasks$/)) && method === "POST") {
     const p = plan(m[1]);
     if (!p) return error(404, "Plan not found");
     if (!body.label?.trim()) return send(422, { detail: "Label is required" });
-    const t = { id: uuid("9a02"), label: body.label.trim(), done: false, source: "user" };
+    const t = {
+      id: uuid("9a02"),
+      label: body.label.trim(),
+      priority: body.priority ?? "normal",
+      done: false,
+      source: "user",
+    };
     p.tasks.push(t);
     return send(201, t);
   }

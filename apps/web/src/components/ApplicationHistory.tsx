@@ -14,7 +14,7 @@ import {
   statusLabel,
 } from "@/lib/applications";
 
-import { contactName } from "./ApplicationContacts";
+import { ContactChoice, contactName } from "./ApplicationContacts";
 import { Section, formValues, type Send } from "./application-kit";
 import { Day, When } from "./When";
 
@@ -23,6 +23,7 @@ const VIA_LABELS: Record<string, string> = { miniapp: "the Mini App", telegram: 
 /** One entry in words. Used by an application's own history and by the common timeline. */
 export function EventText({ event, contact }: { event: ApplicationEventOut; contact?: string }) {
   const fields = (event.details as { fields?: unknown }).fields;
+  const moved = (event.details as { was?: unknown }).was;
   const was = event.original_occurred_at;
   return (
     <>
@@ -32,11 +33,16 @@ export function EventText({ event, contact }: { event: ApplicationEventOut; cont
           {event.kind === "status_changed"
             ? `: ${statusLabel(event.from_status ?? "")} → ${statusLabel(event.to_status ?? "")}`
             : ""}
-          {Array.isArray(fields) ? ` (${fields.join(", ").replaceAll("_", " ")})` : ""}
+          {Array.isArray(fields) && !moved ? ` (${fields.join(", ").replaceAll("_", " ")})` : ""}
           {contact ? `, ${contact}` : ""}
         </span>
         {event.retracted ? " (taken back)" : ""}
       </div>
+      {typeof moved === "string" ? (
+        <p className="muted">
+          It was planned for <When mid iso={moved} />
+        </p>
+      ) : null}
       {event.note ? <p className="description">{event.note}</p> : null}
       <div className="muted">
         {event.occurred_at !== event.created_at ? (
@@ -82,31 +88,6 @@ export function EventText({ event, contact }: { event: ApplicationEventOut; cont
         </details>
       ) : null}
     </>
-  );
-}
-
-function ContactChoice({
-  id,
-  app,
-  value,
-}: {
-  id: string;
-  app: ApplicationDetail;
-  value?: string | null;
-}) {
-  if (!app.contacts.length) return null;
-  return (
-    <div className="field">
-      <label htmlFor={id}>With</label>
-      <select id={id} name="contact_id" defaultValue={value ?? ""}>
-        <option value="">Nobody in particular</option>
-        {app.contacts.map((c) => (
-          <option key={c.id} value={c.id}>
-            {contactName(c)}
-          </option>
-        ))}
-      </select>
-    </div>
   );
 }
 

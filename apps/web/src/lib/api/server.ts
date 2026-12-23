@@ -24,6 +24,7 @@ import type {
   JobDetail,
   JobPage,
   MatchDetail,
+  OfferItem,
   NotificationPage,
   PreferenceOut,
   ProfileOut,
@@ -192,6 +193,7 @@ export const me = {
   application: (id: string) =>
     authed<ApplicationDetail>(`/v1/me/applications/${encodeURIComponent(id)}`),
   applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
+  offers: () => authed<OfferItem[]>("/v1/me/applications/offers"),
   applicationActivity: (query: URLSearchParams) =>
     authed<ActivityPage>(`/v1/me/applications/activity?${query.toString()}`),
   captures: () => authed<CaptureOut[]>("/v1/me/captures"),

@@ -69,6 +69,8 @@ export default async function ApplicationsPage({
     overview.upcoming_interviews.length +
       overview.overdue_follow_ups.length +
       overview.follow_ups_due_soon.length +
+      overview.suggested_follow_ups.length +
+      overview.offers_to_answer.length +
       overview.deadlines.length >
     0;
   const viewHref = (v: string) => {

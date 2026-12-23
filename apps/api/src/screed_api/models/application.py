@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -34,7 +35,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from screed_api.db.base import Base
-from screed_api.db.types import JSONDocument
+from screed_api.db.types import JSONDocument, OptionalJSONDocument
 
 #: Stages before anything was sent to the employer: such an application has no date.
 UNSENT_STATUSES = ("interested", "preparing")
@@ -105,10 +106,30 @@ EVENT_KINDS = (
     "contact_updated",
     "contact_removed",
     "vacancy_updated",
+    # A suggested follow-up the user does not want, and a message they wrote for one.
+    "follow_up_dismissed",
+    "follow_up_drafted",
+    "interview_reviewed",
+    "offer_updated",
     # Replaces the date, note or contact of an earlier entry, or takes it back.
     "correction",
 )
-REMINDER_KINDS = ("follow_up", "interview", "custom")
+REMINDER_KINDS = ("follow_up", "interview", "custom", "preparation", "deadline", "offer")
+#: Reminders about one interview, and those an application has one of at a time.
+INTERVIEW_REMINDER_KINDS = ("interview", "preparation")
+OFFER_STATUSES = ("open", "negotiating", "accepted", "declined", "withdrawn")
+#: Offers that still wait for the user's answer.
+OPEN_OFFER_STATUSES = ("open", "negotiating")
+WORK_MODES = ("remote", "hybrid", "on_site")
+EMPLOYMENT_TYPES = (
+    "full_time",
+    "part_time",
+    "contract",
+    "temporary",
+    "internship",
+    "freelance",
+)
+PAY_PERIODS = ("year", "month", "week", "day", "hour")
 REMINDER_STATUSES = (
     "pending",  # waiting for its delivery time
     "processing",  # leased by a worker
@@ -229,6 +250,13 @@ class Application(Base):
     profile_version: Mapped[int | None] = mapped_column(Integer)
     next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     follow_up_note: Mapped[str | None] = mapped_column(String(500))
+    #: The day the employer said they would answer by, as the user reports it.
+    employer_reply_by: Mapped[date | None] = mapped_column(Date)
+    #: Whether the employer asked not to be contacted. NULL: the user has not said, so
+    #: what the posting says counts.
+    no_follow_up: Mapped[bool | None] = mapped_column(Boolean)
+    #: The user's own text for the next message: {subject, body, updated_at}.
+    follow_up_draft: Mapped[dict[str, Any] | None] = mapped_column(OptionalJSONDocument)
     dedupe_key: Mapped[str] = mapped_column(String(520), nullable=False)
     #: Set aside by the user: kept with its history, out of the pipeline, read-only.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -390,8 +418,14 @@ class ApplicationInterview(Base):
             "duration_minutes IS NULL OR duration_minutes BETWEEN 5 AND 1440",
             name="valid_duration",
         ),
+        CheckConstraint("round IS NULL OR round BETWEEN 1 AND 20", name="valid_round"),
         Index("ix_application_interviews_application", "application_id", "scheduled_at"),
         Index("ix_application_interviews_user_upcoming", "user_id", "status", "scheduled_at"),
+        Index(
+            "ix_application_interviews_contact",
+            "contact_id",
+            postgresql_where=text("contact_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = _pk()
@@ -405,6 +439,18 @@ class ApplicationInterview(Base):
     #: Meeting address or video link, as entered by the user.
     location: Mapped[str | None] = mapped_column(String(500))
     interviewer: Mapped[str | None] = mapped_column(String(200))
+    round: Mapped[int | None] = mapped_column(SmallInteger)
+    #: What the round is about, in the user's words ("Panel", "Hiring manager").
+    label: Mapped[str | None] = mapped_column(String(80))
+    #: The time zone the employer named (IANA). ``scheduled_at`` is always the moment.
+    timezone: Mapped[str | None] = mapped_column(String(64))
+    contact_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("application_contacts.id", ondelete="SET NULL")
+    )
+    #: What the employer asked for: documents, a task, how to join.
+    instructions: Mapped[str | None] = mapped_column(Text)
+    #: The user's look back: {rating, went_well, to_improve, questions, reviewed_at}.
+    review: Mapped[dict[str, Any] | None] = mapped_column(OptionalJSONDocument)
     notes: Mapped[str | None] = mapped_column(Text)
     preparation: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -412,10 +458,55 @@ class ApplicationInterview(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ApplicationOffer(Base):
+    """The offer an application led to, as the user enters it. One per application: a
+    better offer from the same employer changes this row, and the history says when.
+    Pay and notes are private: they are never put in a message or a log."""
+
+    __tablename__ = "application_offers"
+    __table_args__ = (
+        CheckConstraint(_in("status", OFFER_STATUSES), name="valid_status"),
+        CheckConstraint(_in("pay_period", PAY_PERIODS), name="valid_pay_period"),
+        CheckConstraint(_in("work_mode", WORK_MODES), name="valid_work_mode"),
+        CheckConstraint(_in("employment_type", EMPLOYMENT_TYPES), name="valid_employment_type"),
+        CheckConstraint("amount IS NULL OR amount >= 0", name="non_negative_amount"),
+        CheckConstraint(
+            "amount IS NULL OR (currency IS NOT NULL AND pay_period IS NOT NULL)",
+            name="amount_has_unit",
+        ),
+        Index("uq_application_offers_application", "application_id", unique=True),
+        Index("ix_application_offers_user", "user_id", "respond_by"),
+    )
+
+    id: Mapped[UUID] = _pk()
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = _user()
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    received_on: Mapped[date | None] = mapped_column(Date)
+    #: The last day to answer.
+    respond_by: Mapped[date | None] = mapped_column(Date)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    pay_period: Mapped[str | None] = mapped_column(String(8))
+    #: Bonus, equity and other pay that is not the base amount.
+    extra_pay: Mapped[str | None] = mapped_column(String(500))
+    benefits: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(200))
+    work_mode: Mapped[str | None] = mapped_column(String(16))
+    employment_type: Mapped[str | None] = mapped_column(String(16))
+    start_on: Mapped[date | None] = mapped_column(Date)
+    #: Negotiation and anything else worth remembering.
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ApplicationReminder(Base):
-    """A Telegram reminder. At most one active follow-up reminder per
-    application and one active reminder per interview; custom reminders are
-    unique per application and time, so retries never duplicate a reminder."""
+    """A Telegram reminder. At most one active reminder of a kind per application
+    (follow-up, last day to apply, offer) or per interview (interview, preparation);
+    custom reminders are unique per application and time, so retries never duplicate one."""
 
     __tablename__ = "application_reminders"
     __table_args__ = (
@@ -425,7 +516,10 @@ class ApplicationReminder(Base):
         CheckConstraint(
             "status <> 'processing' OR lease_expires_at IS NOT NULL", name="processing_has_lease"
         ),
-        CheckConstraint("(kind = 'interview') = (interview_id IS NOT NULL)", name="interview_link"),
+        CheckConstraint(
+            f"({_in('kind', INTERVIEW_REMINDER_KINDS)}) = (interview_id IS NOT NULL)",
+            name="interview_link",
+        ),
         Index(
             "uq_application_reminders_follow_up",
             "application_id",
@@ -440,6 +534,23 @@ class ApplicationReminder(Base):
             unique=True,
             postgresql_where=text(
                 "kind = 'interview' AND status IN ('pending', 'processing', 'retrying')"
+            ),
+        ),
+        Index(
+            "uq_application_reminders_preparation",
+            "interview_id",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'preparation' AND status IN ('pending', 'processing', 'retrying')"
+            ),
+        ),
+        Index(
+            "uq_application_reminders_date",
+            "application_id",
+            "kind",
+            unique=True,
+            postgresql_where=text(
+                "kind IN ('deadline', 'offer') AND status IN ('pending', 'processing', 'retrying')"
             ),
         ),
         Index(
@@ -484,6 +595,8 @@ class ApplicationReminder(Base):
     lease_owner: Mapped[str | None] = mapped_column(String(128))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: When the user asked to try a failed reminder again.
+    retried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Sanitized error code only (never message text or tokens).
     last_error_code: Mapped[str | None] = mapped_column(String(48))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -109,6 +109,18 @@ export function formatDateTime(value: string | null | undefined): string | null 
 }
 
 /** Day and month for a calendar leaf, in a time zone (the reader's own if none is given). */
+export function clockIn(iso: string, timeZone?: string): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone,
+    }).format(new Date(iso));
+  } catch {
+    return null; // a time zone this browser does not know
+  }
+}
+
 export function dayMonth(value: string, timeZone?: string): { day: string; month: string } {
   const date = new Date(value);
   const part = (options: Intl.DateTimeFormatOptions) =>

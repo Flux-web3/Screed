@@ -4,17 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import type { ApplicationDetail, InterviewOut } from "@/lib/api/types";
+import type { ApplicationDetail } from "@/lib/api/types";
 import {
-  INTERVIEW_KINDS,
   INTERVIEW_KIND_LABELS,
   JOB_STATE_LABELS,
+  REMINDER_LABELS,
   STATUSES,
   SUBMISSION_CHANNELS,
   dayToIso,
   isClosed,
   isUnsent,
-  isoToLocalInput,
   localInputToIso,
   statusLabel,
 } from "@/lib/applications";
@@ -23,246 +22,15 @@ import { formatDate, humanize } from "@/lib/format";
 
 import { ApplicationContacts } from "./ApplicationContacts";
 import { SubmissionFields } from "./ApplicationForm";
+import { ApplicationFollowUp, FollowUpActions } from "./ApplicationFollowUp";
 import { ApplicationHistory } from "./ApplicationHistory";
+import { ApplicationInterviews } from "./ApplicationInterviews";
+import { ApplicationOffer } from "./ApplicationOffer";
 import { ApplicationVacancy } from "./ApplicationVacancy";
 import { Section, formValues, useSend, type Send } from "./application-kit";
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
-import { DateLeaf, When } from "./When";
-
-/** The interview form's values as the API takes them. */
-function interviewBody(form: HTMLFormElement) {
-  const v = formValues(form);
-  return {
-    scheduled_at: v.scheduled_at ? localInputToIso(v.scheduled_at) : null,
-    kind: v.kind ?? "video",
-    duration_minutes: v.duration_minutes ? Number(v.duration_minutes) : null,
-    location: v.location,
-    interviewer: v.interviewer,
-    preparation: v.preparation,
-    notes: v.notes,
-  };
-}
-
-/** Fields shared by scheduling an interview and changing one. */
-function InterviewFields({ id, interview }: { id: string; interview?: InterviewOut }) {
-  return (
-    <>
-      <div className="grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-at`}>Date and time *</label>
-          <input
-            id={`${id}-at`}
-            name="scheduled_at"
-            type="datetime-local"
-            required
-            defaultValue={isoToLocalInput(interview?.scheduled_at)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-kind`}>Type</label>
-          <select id={`${id}-kind`} name="kind" defaultValue={interview?.kind ?? "video"}>
-            {INTERVIEW_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {INTERVIEW_KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-duration`}>Duration (minutes)</label>
-          <input
-            id={`${id}-duration`}
-            name="duration_minutes"
-            type="number"
-            min={5}
-            max={1440}
-            defaultValue={interview?.duration_minutes ?? ""}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-location`}>Location or video link</label>
-          <input
-            id={`${id}-location`}
-            name="location"
-            maxLength={500}
-            defaultValue={interview?.location ?? ""}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-who`}>Interviewer</label>
-          <input
-            id={`${id}-who`}
-            name="interviewer"
-            maxLength={200}
-            defaultValue={interview?.interviewer ?? ""}
-          />
-        </div>
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-prep`}>Preparation and questions</label>
-        <textarea
-          id={`${id}-prep`}
-          name="preparation"
-          rows={3}
-          maxLength={20000}
-          defaultValue={interview?.preparation ?? ""}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-notes`}>Notes</label>
-        <textarea
-          id={`${id}-notes`}
-          name="notes"
-          rows={2}
-          maxLength={20000}
-          defaultValue={interview?.notes ?? ""}
-        />
-      </div>
-    </>
-  );
-}
-
-/** Change or reschedule one interview; also the place for notes afterwards. */
-function InterviewEdit({
-  interview,
-  send,
-  busy,
-}: {
-  interview: InterviewOut;
-  send: Send;
-  busy: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        {interview.status === "scheduled" ? "Reschedule or edit" : "Edit or add notes"}
-      </summary>
-      {open ? (
-        <form
-          className="form"
-          aria-label="Edit interview"
-          onSubmit={async (e: FormEvent<HTMLFormElement>) => {
-            e.preventDefault();
-            const { scheduled_at, ...rest } = interviewBody(e.currentTarget);
-            if (!scheduled_at) return;
-            // The field holds whole minutes: send the time only when it was changed,
-            // because a new time also means a new reminder.
-            const moved = isoToLocalInput(scheduled_at) !== isoToLocalInput(interview.scheduled_at);
-            const body = moved ? { scheduled_at, ...rest } : rest;
-            if (await send(`/interviews/${interview.id}`, "PATCH", body)) setOpen(false);
-          }}
-        >
-          <InterviewFields id={`i-${interview.id}`} interview={interview} />
-          <button className="button button--small" type="submit" disabled={busy}>
-            Save interview
-          </button>
-        </form>
-      ) : null}
-    </details>
-  );
-}
-
-function InterviewRow({
-  interview,
-  send,
-  busy,
-}: {
-  interview: InterviewOut;
-  send: Send;
-  busy: boolean;
-}) {
-  return (
-    <li className="with-when with-when--top">
-      <DateLeaf iso={interview.scheduled_at} />
-      <div className="stack stack--tight">
-        <div>
-          <strong>
-            {INTERVIEW_KIND_LABELS[interview.kind] ?? interview.kind},{" "}
-            <When iso={interview.scheduled_at} />
-          </strong>
-          <p className="small muted">
-            {[
-              humanize(interview.status),
-              interview.duration_minutes ? `${interview.duration_minutes} min` : null,
-              interview.interviewer ? `with ${interview.interviewer}` : null,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          </p>
-        </div>
-        {interview.location ? <span className="small">Where: {interview.location}</span> : null}
-        {interview.preparation ? (
-          <span className="small description">Preparation: {interview.preparation}</span>
-        ) : null}
-        {interview.notes ? (
-          <span className="small description">Notes: {interview.notes}</span>
-        ) : null}
-        {interview.status === "scheduled" ? (
-          <span className="row">
-            <button
-              type="button"
-              className="button button--small button--secondary"
-              disabled={busy}
-              onClick={() => send(`/interviews/${interview.id}`, "PATCH", { status: "completed" })}
-            >
-              Mark completed
-            </button>
-            <button
-              type="button"
-              className="button button--small button--secondary"
-              disabled={busy}
-              onClick={() => send(`/interviews/${interview.id}`, "PATCH", { status: "cancelled" })}
-            >
-              Cancel interview
-            </button>
-          </span>
-        ) : null}
-        {interview.status !== "cancelled" ? (
-          <InterviewEdit interview={interview} send={send} busy={busy} />
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
-/** Say how the due follow-up ended. SCREED records it; it contacts nobody. */
-function FollowUpActions({ send, busy }: { send: Send; busy: boolean }) {
-  return (
-    <form
-      className="row row--end"
-      aria-label="Record this follow-up"
-      onSubmit={(e: FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        const channel = formValues(e.currentTarget).channel;
-        void send("/follow-up", "POST", { outcome: "sent", channel });
-      }}
-    >
-      <div className="field">
-        <label htmlFor="n-channel">How you followed up</label>
-        <select id="n-channel" name="channel" defaultValue="email">
-          <option value="email">Email</option>
-          <option value="phone">Phone</option>
-          <option value="message">Message</option>
-          <option value="in_person">In person</option>
-          <option value="other">Other</option>
-        </select>
-      </div>
-      <button className="button button--small" type="submit" disabled={busy}>
-        I followed up
-      </button>
-      <button
-        type="button"
-        className="button button--small button--secondary"
-        disabled={busy}
-        onClick={() => send("/follow-up", "POST", { outcome: "dismissed" })}
-      >
-        Not needed
-      </button>
-    </form>
-  );
-}
+import { When } from "./When";
 
 /** The user says they applied: when, how, and the reference they were given. */
 function MarkApplied({ send, busy }: { send: Send; busy: boolean }) {
@@ -424,10 +192,12 @@ function Finished({
 /** What is due on this application, before anything there is to fill in. */
 function NextUp({ app, send, busy }: { app: ApplicationDetail; send: Send; busy: boolean }) {
   const unsent = isUnsent(app.status);
+  const suggestion = app.follow_up.state === "suggested" ? app.follow_up.suggestion : null;
   const nextAt = app.next_interview_at ? new Date(app.next_interview_at).getTime() : null;
   const interview = app.interviews.find(
     (i) => i.status === "scheduled" && new Date(i.scheduled_at).getTime() === nextAt,
   );
+  const answering = app.offer && ["open", "negotiating"].includes(app.offer.status);
   return (
     <section className="next next--slim" aria-labelledby="app-next">
       <h2 id="app-next">What is next</h2>
@@ -455,9 +225,28 @@ function NextUp({ app, send, busy }: { app: ApplicationDetail; send: Send; busy:
       ) : null}
       {unsent ? <MarkApplied send={send} busy={busy} /> : null}
       {app.next_follow_up_at && !unsent ? <FollowUpActions send={send} busy={busy} /> : null}
-      {!interview && !app.next_follow_up_at && !unsent ? (
+      {app.offer && answering ? (
+        <p>
+          <b>
+            {app.offer.respond_by
+              ? `Answer the offer by ${formatDate(app.offer.respond_by)}`
+              : "Answer the offer"}
+          </b>
+        </p>
+      ) : null}
+      {!interview && !app.next_follow_up_at && !unsent && !answering ? (
         <p className="muted">
-          Nothing is scheduled. Set a follow-up date below so this application does not go quiet.
+          Nothing is scheduled.{" "}
+          {suggestion ? (
+            <>
+              {suggestion.due
+                ? "SCREED suggests following up now."
+                : `SCREED suggests following up on ${formatDate(suggestion.on)}.`}{" "}
+              <a href="#follow-up">See why</a>
+            </>
+          ) : (
+            app.follow_up.message
+          )}
         </p>
       ) : null}
     </section>
@@ -561,95 +350,13 @@ export function ApplicationDetailView({
             <NextUp app={app} send={send} busy={busy} />
           )}
           <fieldset className="stack stack--loose" disabled={archived}>
-            <Section title="Interviews and assessments">
-              {app.interviews.length === 0 ? (
-                <p className="small muted">No interviews or assessments yet.</p>
-              ) : null}
-              <ul className="rows">
-                {app.interviews.map((i) => (
-                  <InterviewRow key={i.id} interview={i} send={send} busy={busy} />
-                ))}
-              </ul>
-              <details>
-                <summary>Schedule an interview or assessment</summary>
-                <form
-                  className="form"
-                  onSubmit={async (e: FormEvent<HTMLFormElement>) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const body = interviewBody(form);
-                    if (!body.scheduled_at) return;
-                    const ok = await send("/interviews", "POST", body);
-                    if (ok) form.reset();
-                  }}
-                >
-                  <InterviewFields id="i" />
-                  <button className="button button--small" type="submit" disabled={busy}>
-                    Add interview
-                  </button>
-                </form>
-              </details>
-            </Section>
+            <ApplicationInterviews app={app} send={send} busy={busy} />
+
+            <ApplicationOffer app={app} send={send} busy={busy} />
 
             <ApplicationContacts app={app} send={send} busy={busy} />
 
-            <Section title="Follow-up">
-              <form
-                key={`${app.next_follow_up_at}|${app.follow_up_note}`}
-                className="row row--end"
-                onSubmit={(e: FormEvent<HTMLFormElement>) => {
-                  e.preventDefault();
-                  const v = formValues(e.currentTarget);
-                  void send("", "PATCH", {
-                    next_follow_up_at: v.next_follow_up_at
-                      ? localInputToIso(v.next_follow_up_at)
-                      : null,
-                    follow_up_note: v.follow_up_note,
-                  });
-                }}
-              >
-                <div className="field">
-                  <label htmlFor="d-follow">Next follow-up</label>
-                  <input
-                    id="d-follow"
-                    name="next_follow_up_at"
-                    type="datetime-local"
-                    defaultValue={isoToLocalInput(app.next_follow_up_at)}
-                  />
-                </div>
-                <div className="field grow">
-                  <label htmlFor="d-follow-note">Reminder note</label>
-                  <input
-                    id="d-follow-note"
-                    name="follow_up_note"
-                    maxLength={200}
-                    defaultValue={app.follow_up_note ?? ""}
-                  />
-                </div>
-                <button className="button button--secondary" type="submit" disabled={busy}>
-                  Save follow-up
-                </button>
-                {app.next_follow_up_at ? (
-                  <button
-                    type="button"
-                    className="button button--small button--secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      send("", "PATCH", { next_follow_up_at: null, follow_up_note: null })
-                    }
-                  >
-                    Clear
-                  </button>
-                ) : null}
-              </form>
-              <p className="small muted">
-                {closed
-                  ? `This application is ${archived ? "archived" : "closed"}, so no reminders are sent.`
-                  : app.reminders_active
-                    ? "You get a Telegram reminder at the follow-up time (respecting your quiet hours and pause)."
-                    : "Telegram reminders are not switched on for SCREED yet; follow-ups still show here and in /followups."}
-              </p>
-            </Section>
+            <ApplicationFollowUp app={app} send={send} busy={busy} />
 
             <Section title="Reminders">
               {app.reminders.length === 0 ? <p className="small muted">No reminders.</p> : null}
@@ -659,7 +366,13 @@ export function ApplicationDetailView({
                     <span className="item__main">
                       <When iso={r.remind_at} />
                       <span className="muted">
-                        {[humanize(r.kind), r.status, r.note].filter(Boolean).join(", ")}
+                        {[
+                          REMINDER_LABELS[r.kind] ?? humanize(r.kind),
+                          r.undelivered ? "not delivered" : r.status,
+                          r.note,
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
                       </span>
                     </span>
                     {r.status === "pending" || r.status === "retrying" ? (
@@ -670,6 +383,15 @@ export function ApplicationDetailView({
                         onClick={() => send(`/reminders/${r.id}`, "DELETE")}
                       >
                         Cancel
+                      </button>
+                    ) : r.undelivered && !closed ? (
+                      <button
+                        type="button"
+                        className="button button--small button--secondary"
+                        disabled={busy}
+                        onClick={() => send(`/reminders/${r.id}/retry`, "POST")}
+                      >
+                        Send again
                       </button>
                     ) : null}
                   </li>

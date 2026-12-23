@@ -26,16 +26,19 @@ from screed_api.models import (
     ApplicationContact,
     ApplicationEvent,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
     Company,
     Job,
     JobSource,
+    NotificationChannel,
     SavedJob,
     UserNotificationSettings,
 )
 from screed_api.models.application import (
     ACTIVE_REMINDER_STATUSES,
     CLOSED_STATUSES,
+    OPEN_OFFER_STATUSES,
     UNSENT_STATUSES,
 )
 from screed_api.notifications import schedule
@@ -43,6 +46,15 @@ from screed_api.notifications import schedule
 #: Interview reminders go out this long before the interview (or at once when
 #: the interview is booked later than that).
 INTERVIEW_REMINDER_LEAD = timedelta(hours=24)
+#: A nudge to prepare goes out earlier, when the interview is booked early enough.
+PREPARATION_REMINDER_LEAD = timedelta(hours=72)
+#: Reminders about a day (the last one to apply, or to answer an offer) go out on an
+#: earlier morning, in the user's time zone.
+DATE_REMINDER_TIME = time(9)
+DEADLINE_REMINDER_DAYS = 1
+OFFER_REMINDER_DAYS = 2
+#: These are still worth sending when their time has passed but the date has not.
+_LATE_KINDS = ("interview", "deadline", "offer")
 #: Statuses that count as an employer response.
 RESPONSE_STATUSES = ("assessment", "interview", "offer", "rejected")
 INTERVIEW_OR_LATER = ("interview", "offer")
@@ -426,6 +438,8 @@ DETAIL_FIELDS = (
     "location",
     "source",
     "deadline_on",
+    "employer_reply_by",
+    "no_follow_up",
     *SUBMISSION_FIELDS,
 )
 
@@ -542,6 +556,15 @@ def update_application(
         raise ValueError("occurred_at cannot be in the future")
     if status in UNSENT_STATUSES and any(changes.get(name) for name in SUBMISSION_FIELDS):
         raise ValueError(UNSENT_HAS_NO_SUBMISSION)
+    reason = changes.pop("follow_up_reason", None)
+    if changes.get("no_follow_up", app.no_follow_up):
+        if changes.get("next_follow_up_at"):
+            raise ValueError(
+                "You recorded that they asked not to be contacted. Change that before you set a "
+                "follow-up date"
+            )
+        if app.next_follow_up_at is not None:
+            changes["next_follow_up_at"] = changes["follow_up_note"] = None
     if changes.get("applied_on", True) is None:
         if app.applied_on is not None and status not in UNSENT_STATUSES:
             raise ValueError("applied_on cannot be empty")
@@ -579,10 +602,11 @@ def update_application(
                 now,
                 actor=actor,
                 via=via,
+                note=reason,
                 at=app.next_follow_up_at.isoformat(),
             )
         else:
-            event(session, app, "follow_up_cleared", now, actor=actor, via=via)
+            event(session, app, "follow_up_cleared", now, actor=actor, via=via, note=reason)
 
     app.updated_at = now
     sync_reminders(session, settings, app, now, renew="follow_up" if new_time else None)
@@ -600,14 +624,33 @@ def finish_follow_up(
     channel: str | None = None,
     next_at: datetime | None = None,
     next_note: str | None = None,
+    sent_at: datetime | None = None,
+    reason: str | None = None,
+    contact_id: UUID | None = None,
+    unplanned: bool = False,
     via: str = "web",
 ) -> Application:
-    """Record that the due follow-up was sent or dismissed, and optionally set the
-    next one. SCREED never contacts the employer: the user says what they did."""
+    """Record that the follow-up was sent or dismissed, and optionally set the next
+    one. SCREED never contacts the employer: the user says what they did.
+
+    ``unplanned`` lets them record one they had set no date for. Without it, a second tap
+    on an old reminder finds nothing to record."""
     due = app.next_follow_up_at
-    if due is None:
+    if due is None and not (unplanned and outcome == "sent"):
         raise ApplicationError("No follow-up is set for this application", "no_follow_up")
+    if due is None and _just_followed_up(session, app, now):
+        raise ApplicationError("You have just recorded a follow-up", "already_recorded")
+    if sent_at is not None and sent_at > now:
+        raise ValueError("sent_at cannot be in the future")
+    if contact_id is not None and not session.scalar(
+        select(func.count()).where(
+            ApplicationContact.id == contact_id, ApplicationContact.application_id == app.id
+        )
+    ):
+        raise LookupError("contact not found")
     app.next_follow_up_at, app.follow_up_note = next_at, next_note if next_at else None
+    if outcome == "sent":
+        app.follow_up_draft = None  # it has served; the next message starts afresh
     event(
         session,
         app,
@@ -615,9 +658,12 @@ def finish_follow_up(
         now,
         actor=actor,
         via=via,
+        note=reason,
+        occurred_at=sent_at if outcome == "sent" else None,
+        contact_id=contact_id,
         outcome=outcome,
         channel=channel,
-        at=due.isoformat(),
+        at=due.isoformat() if due else None,
     )
     if next_at:
         event(session, app, "follow_up_set", now, actor=actor, via=via, at=next_at.isoformat())
@@ -626,7 +672,44 @@ def finish_follow_up(
     return app
 
 
+def _just_followed_up(session: Session, app: Application, now: datetime) -> bool:
+    """The same tap twice: a follow-up recorded within the last two minutes."""
+    return bool(
+        session.scalar(
+            select(func.count()).where(
+                ApplicationEvent.application_id == app.id,
+                ApplicationEvent.kind == "follow_up_cleared",
+                ApplicationEvent.details["outcome"].as_string() == "sent",
+                ApplicationEvent.created_at > now - timedelta(minutes=2),
+            )
+        )
+    )
+
+
 # --- interviews ------------------------------------------------------------------------------
+
+
+def _own_contact(session: Session, app: Application, values: dict[str, Any]) -> None:
+    contact_id = values.get("contact_id")
+    if contact_id is not None and not session.scalar(
+        select(func.count()).where(
+            ApplicationContact.id == contact_id, ApplicationContact.application_id == app.id
+        )
+    ):
+        raise LookupError("contact not found")
+
+
+def _interview(session: Session, app: Application, interview_id: UUID) -> ApplicationInterview:
+    interview = session.scalar(
+        select(ApplicationInterview).where(
+            ApplicationInterview.id == interview_id,
+            ApplicationInterview.application_id == app.id,
+            ApplicationInterview.user_id == app.user_id,
+        )
+    )
+    if interview is None:
+        raise LookupError("interview not found")
+    return interview
 
 
 def _interview_event(interview: ApplicationInterview, what: str) -> str:
@@ -644,6 +727,7 @@ def add_interview(
     actor: UUID,
     via: str = "web",
 ) -> ApplicationInterview:
+    _own_contact(session, app, values)
     interview = ApplicationInterview(
         application_id=app.id,
         user_id=app.user_id,
@@ -664,6 +748,7 @@ def add_interview(
         interview_id=str(interview.id),
         at=interview.scheduled_at.isoformat(),
         type=interview.kind,
+        round=interview.round,
     )
     stage = "assessment" if interview.kind == "assessment" else "interview"
     earlier = (*UNSENT_STATUSES, "applied", "assessment")
@@ -684,17 +769,13 @@ def update_interview(
     now: datetime,
     *,
     actor: UUID,
+    reason: str | None = None,
     via: str = "web",
 ) -> ApplicationInterview:
-    interview = session.scalar(
-        select(ApplicationInterview).where(
-            ApplicationInterview.id == interview_id,
-            ApplicationInterview.application_id == app.id,
-            ApplicationInterview.user_id == app.user_id,
-        )
-    )
-    if interview is None:
-        raise LookupError("interview not found")
+    """``reason`` is why it moved or was cancelled; the history keeps it with the old time."""
+    interview = _interview(session, app, interview_id)
+    _own_contact(session, app, values)
+    before = interview.scheduled_at
     changed = [k for k, v in values.items() if getattr(interview, k) != v]
     for name in changed:
         setattr(interview, name, values[name])
@@ -712,12 +793,60 @@ def update_interview(
             actor=actor,
             via=via,
             interview_id=str(interview.id),
+            note=reason,
             fields=sorted(changed),
             at=interview.scheduled_at.isoformat(),
+            was=before.isoformat() if "scheduled_at" in changed else None,
         )
         app.updated_at = now
         sync_reminders(
             session, settings, app, now, renew=interview.id if "scheduled_at" in changed else None
+        )
+    return interview
+
+
+def review_interview(
+    session: Session,
+    settings: Settings,
+    app: Application,
+    interview_id: UUID,
+    review: dict[str, Any],
+    now: datetime,
+    *,
+    via: str = "web",
+) -> ApplicationInterview:
+    """Keep the user's look back at an interview that is over. It counts as completed."""
+    interview = _interview(session, app, interview_id)
+    if interview.status == "cancelled" or interview.scheduled_at > now:
+        raise ApplicationError(
+            "You can review an interview once it has taken place", "interview_not_over"
+        )
+    if interview.status == "scheduled":
+        update_interview(
+            session,
+            settings,
+            app,
+            interview_id,
+            {"status": "completed"},
+            now,
+            actor=app.user_id,
+            via=via,
+        )
+    kept = {k: v for k, v in (interview.review or {}).items() if k != "reviewed_at"}
+    if kept == review:
+        return interview
+    first = interview.review is None
+    interview.review = review | {"reviewed_at": now.isoformat()}
+    interview.updated_at = app.updated_at = now
+    if first:  # what was written is private; the history says only that it was
+        event(
+            session,
+            app,
+            "interview_reviewed",
+            now,
+            actor=app.user_id,
+            via=via,
+            interview_id=str(interview.id),
         )
     return interview
 
@@ -774,12 +903,15 @@ def _ensure(
     ).all()
     # An interview reminder that is already late is due at once, so its time is
     # the moment it was made, not ``due``.
-    remind_at = max(due, now) if kind == "interview" else due
+    late = kind in _LATE_KINDS
+    remind_at = max(due, now) if late else due
 
     def covers(r: ApplicationReminder) -> bool:
-        if kind == "interview":
-            return r.remind_at == remind_at or due <= r.remind_at <= now
-        return r.remind_at == remind_at
+        if late and due <= r.remind_at <= now:
+            return True
+        # The same morning in another time zone is still the same reminder.
+        slack = timedelta(hours=0 if kind == "interview" or not late else 14)
+        return abs(r.remind_at - remind_at) <= slack
 
     current = [r for r in rows if r.status in ACTIVE_REMINDER_STATUSES]
     # A rescheduled interview gets a new reminder even if the old time had one.
@@ -859,6 +991,14 @@ def sync_reminders(
         if interview.status != "scheduled" or interview.scheduled_at <= now:
             _cancel(session, own, f"interview_{interview.status}", now)
             continue
+        prepare_at = interview.scheduled_at - PREPARATION_REMINDER_LEAD
+        if prepare_at > now:
+            _ensure(session, app, "preparation", prepare_at, eff, now, interview_id=interview.id)
+        else:  # moved closer: the interview's own reminder is next
+            planned = and_(
+                own, ApplicationReminder.kind == "preparation", ApplicationReminder.remind_at > now
+            )
+            _cancel(session, planned, "rescheduled", now)
         _ensure(
             session,
             app,
@@ -869,6 +1009,21 @@ def sync_reminders(
             interview_id=interview.id,
             renew=renew == interview.id,
         )
+    today = now.astimezone(eff.tz).date()
+    offer = session.scalar(
+        select(ApplicationOffer).where(ApplicationOffer.application_id == app.id)
+    )
+    answer_by = offer.respond_by if offer and offer.status in OPEN_OFFER_STATUSES else None
+    apply_by = app.deadline_on if app.status in UNSENT_STATUSES else None
+    for kind, day, days_before in (
+        ("deadline", apply_by, DEADLINE_REMINDER_DAYS),
+        ("offer", answer_by, OFFER_REMINDER_DAYS),
+    ):
+        if day is None or day < today:
+            _cancel(session, and_(mine, ApplicationReminder.kind == kind), f"{kind}_over", now)
+            continue
+        morning = schedule.at_local(day - timedelta(days=days_before), DATE_REMINDER_TIME, eff.tz)
+        _ensure(session, app, kind, morning, eff, now)
     # Reminders the user set themselves come back when what stopped them is over.
     session.execute(
         update(ApplicationReminder)
@@ -991,6 +1146,60 @@ def cancel_reminder(
     )
 
 
+def retry_reminder(
+    session: Session, settings: Settings, app: Application, reminder_id: UUID, now: datetime
+) -> ApplicationReminder:
+    """Queue a reminder that Telegram did not take, or that came too late, once more."""
+    reminder = session.scalar(
+        select(ApplicationReminder)
+        .where(
+            ApplicationReminder.id == reminder_id,
+            ApplicationReminder.application_id == app.id,
+            ApplicationReminder.user_id == app.user_id,
+        )
+        .with_for_update()
+    )
+    if reminder is None:
+        raise LookupError("reminder not found")
+    if reminder.status in ACTIVE_REMINDER_STATUSES:
+        return reminder  # tapped twice, or it is being retried already
+    if not undelivered(reminder):
+        raise ApplicationError("This reminder did not fail", "reminder_not_failed")
+    if is_over(app):
+        raise ApplicationError("The application is closed; reminders are off", "application_closed")
+    if not session.scalar(
+        select(func.count()).where(
+            NotificationChannel.user_id == app.user_id,
+            NotificationChannel.channel == "telegram",
+            NotificationChannel.status == "active",
+        )
+    ):
+        raise ApplicationError(
+            "Telegram cannot reach you. Open the bot and press Start, then try again",
+            "telegram_unavailable",
+        )
+    eff = _effective(session, settings, app.user_id)
+    try:
+        with session.begin_nested():
+            reminder.status, reminder.status_reason = "pending", "retried_by_user"
+            reminder.attempt_count, reminder.last_error_code = 0, None
+            reminder.retried_at = reminder.updated_at = now
+            reminder.deliver_at = schedule.quiet_hours_end(now, eff)
+            session.flush()
+    except IntegrityError:
+        raise ApplicationError(
+            "A newer reminder for this is already planned", "reminder_replaced"
+        ) from None
+    return reminder
+
+
+def undelivered(reminder: ApplicationReminder) -> bool:
+    """Whether the user should have had this reminder and did not."""
+    return reminder.status in ("failed", "expired") or (
+        reminder.status == "cancelled" and reminder.status_reason == "no_active_channel"
+    )
+
+
 # --- overview and analytics ----------------------------------------------------------------
 
 
@@ -1085,6 +1294,37 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
         .order_by(Application.deadline_on)
         .limit(20)
     ).all()
+    to_review = session.execute(
+        select(ApplicationInterview, Application.company_name, Application.job_title)
+        .join(Application, Application.id == ApplicationInterview.application_id)
+        .where(
+            ApplicationInterview.user_id == user_id,
+            ApplicationInterview.status != "cancelled",
+            ApplicationInterview.review.is_(None),
+            ApplicationInterview.scheduled_at < now,
+            ApplicationInterview.scheduled_at > now - timedelta(days=14),
+            Application.archived_at.is_(None),
+        )
+        .order_by(ApplicationInterview.scheduled_at.desc())
+        .limit(20)
+    ).all()
+    missed = [
+        {"reminder": r, "company_name": app.company_name, "job_title": app.job_title}
+        for r, app in session.execute(
+            select(ApplicationReminder, Application)
+            .join(Application, Application.id == ApplicationReminder.application_id)
+            .where(
+                ApplicationReminder.user_id == user_id,
+                # Without Telegram there is nothing that failed; the application says so.
+                ApplicationReminder.status.in_(("failed", "expired")),
+                ApplicationReminder.updated_at > now - timedelta(days=7),
+                Application.archived_at.is_(None),
+                Application.status.not_in(CLOSED_STATUSES),
+            )
+            .order_by(ApplicationReminder.remind_at.desc())
+            .limit(20)
+        )
+    ]
     recent = session.scalars(
         select(Application)
         .where(Application.user_id == user_id, Application.archived_at.is_(None))
@@ -1098,6 +1338,10 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
         "upcoming_interviews": [
             {"interview": i, "company_name": c, "job_title": t} for i, c, t in upcoming
         ],
+        "interviews_to_review": [
+            {"interview": i, "company_name": c, "job_title": t} for i, c, t in to_review
+        ],
+        "undelivered_reminders": missed,
         "overdue_follow_ups": list(overdue),
         "follow_ups_due_soon": list(due_soon),
         "deadlines": list(deadlines),

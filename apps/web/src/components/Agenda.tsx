@@ -11,6 +11,8 @@ import { DateLeaf, When } from "./When";
 function title(item: AgendaItem): string {
   if (item.kind === "interview")
     return item.interviewKind === "assessment" ? "Assessment" : "Interview";
+  if (item.kind === "offer") return "Answer the offer";
+  if (item.kind === "suggested") return "Suggested follow-up";
   return item.kind === "deadline" || item.unsent ? "Apply" : "Follow up";
 }
 
@@ -53,7 +55,17 @@ export function Agenda({
               <p className="small muted">
                 {item.on ? (
                   <>
-                    {item.overdue ? <span className="due">Passed on </span> : "Last day is "}
+                    {item.kind === "suggested" ? (
+                      new Date(item.at) < new Date() ? (
+                        "Suggested since "
+                      ) : (
+                        "From "
+                      )
+                    ) : item.overdue ? (
+                      <span className="due">Passed on </span>
+                    ) : (
+                      "Last day is "
+                    )}
                     {formatDate(item.on)}
                   </>
                 ) : (

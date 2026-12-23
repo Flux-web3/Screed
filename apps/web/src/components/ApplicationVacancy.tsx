@@ -78,7 +78,7 @@ export function ApplicationVacancy({
     ),
   };
   return (
-    <Section title="The vacancy">
+    <Section title="The vacancy" id="vacancy">
       {saved ? (
         <p className="small muted">
           Saved {METHODS[saved.method]}, last changed <When mid iso={saved.updated_at} />. Only you
