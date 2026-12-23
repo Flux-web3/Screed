@@ -36,6 +36,73 @@ export function sessionCookieOptions(
   };
 }
 
+/** For other short-lived first-party cookies. Use `clearSession` for the session. */
 export function clearedCookieOptions(): CookieOptions {
   return { httpOnly: true, secure: secureCookies(), sameSite: "lax", path: "/", maxAge: 0 };
+}
+
+function serialize(value: string, options: CookieOptions): string {
+  return [
+    `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
+    `Path=${options.path}`,
+    options.expires ? `Expires=${options.expires.toUTCString()}` : null,
+    options.maxAge === undefined ? null : `Max-Age=${options.maxAge}`,
+    options.secure ? "Secure" : null,
+    "HttpOnly",
+    `SameSite=${options.sameSite === "none" ? "None" : "Lax"}`,
+    options.partitioned ? "Partitioned" : null,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+/**
+ * The website cookie and the Mini App cookie have the same name but are two
+ * cookies: browsers keep partitioned ones in a separate jar, and only a
+ * `Set-Cookie` with the same attributes removes one. `response.cookies` holds
+ * one entry per name, so these write the headers directly. Call them after any
+ * `response.cookies.set`, which rewrites every `Set-Cookie` header.
+ */
+function expire(headers: Headers, variant: { miniApp: boolean }): void {
+  headers.append(
+    "Set-Cookie",
+    serialize("", { ...sessionCookieOptions(new Date(0), variant), maxAge: 0 }),
+  );
+}
+
+/** Sign this browser out, however it signed in. */
+export function clearSession(headers: Headers): void {
+  expire(headers, { miniApp: false });
+  expire(headers, { miniApp: true });
+}
+
+/** Sign in, replacing a session left by the other way of signing in. */
+export function startSession(
+  headers: Headers,
+  session: { access_token: string; expires_at: string },
+  { miniApp = false }: { miniApp?: boolean } = {},
+): void {
+  // First: a browser without partitioned cookies has one jar, so this would
+  // otherwise remove the cookie set below.
+  expire(headers, { miniApp: !miniApp });
+  headers.append(
+    "Set-Cookie",
+    serialize(session.access_token, sessionCookieOptions(session.expires_at, { miniApp })),
+  );
+}
+
+/** Every session token the browser sent: it may hold one of each kind. */
+export function sessionTokens(cookieHeader: string | null): string[] {
+  const values = (cookieHeader ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${SESSION_COOKIE}=`))
+    .map((part) => {
+      try {
+        return decodeURIComponent(part.slice(SESSION_COOKIE.length + 1));
+      } catch {
+        return "";
+      }
+    });
+  return [...new Set(values.filter(Boolean))].slice(0, 4);
 }

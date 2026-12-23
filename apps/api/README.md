@@ -40,7 +40,7 @@ Authenticated routes take `Authorization: Bearer <access_token>`; none accepts a
 
 - `POST /v1/auth/register` (202, same response whether or not the email exists), `POST /v1/auth/login` → `{access_token, token_type, session_id, expires_at}`, `POST /v1/auth/logout`, `POST /v1/auth/logout-all`.
 - `POST /v1/auth/password-reset/request` (202 always), `POST /v1/auth/password-reset/confirm`, `POST /v1/auth/email-verification/request`, `POST /v1/auth/email-verification/confirm`.
-- `GET /v1/me`, `DELETE /v1/me` (body `{"password"}`), `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}`, `POST /v1/me/password`, `GET|PATCH /v1/me/profile`, `GET /v1/me/export`.
+- `GET /v1/me`, `DELETE /v1/me` (body `{"password"}`, or `{"confirm": "DELETE"}` with a sign-in from the last 15 minutes when the account has no password), `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}`, `POST /v1/me/password`, `GET|PATCH /v1/me/profile`, `GET /v1/me/export`.
 - `GET|POST /v1/me/preferences`, `GET|PUT|DELETE /v1/me/preferences/{id}`, `POST .../{id}/reset|activate|deactivate|default`, `POST .../{id}/recalculate` (rate limited per user).
 - `GET /v1/me/recommendations?preference_id=&sort=score|recent&category=&min_score=&limit=&cursor=` — current stored matches only, with `matching.status` (`current`, `stale`, `never_calculated`, `inactive`).
 - `GET /v1/me/matches/{job_id}?preference_id=` — live evaluation with the full explanation, plus the stored record and whether it is current.
@@ -69,7 +69,7 @@ Tested against a mocked Telegram Bot API only; no real bot or webhook has been c
 
 - `GET /v1/me/telegram` — `{configured, linked, linked_at, username, channel_status, pending_link_expires_at}`.
 - `POST /v1/me/telegram/link` (201) → `{deep_link, code, expires_at}`; the deep link is `https://t.me/<TELEGRAM_BOT_USERNAME>?start=<code>`, valid 10 minutes, single use. 503 `telegram_unavailable` without a configured bot, 409 `already_linked`, 429 after 5 per hour.
-- `DELETE /v1/me/telegram` (204) — unlink; the account, preferences, saved jobs and history are kept; queued alerts are cancelled.
+- `DELETE /v1/me/telegram` (204) — unlink (409 when the account has no password, because Telegram is then its only sign-in); the account, preferences, saved jobs and history are kept; queued alerts are cancelled.
 - `GET|PATCH /v1/me/notifications/settings` — `enabled`, `frequency` (`immediate|daily|weekly`), `min_score`, `max_per_day`, `quiet_hours_start`/`quiet_hours_end` (`HH:MM`, both or neither), `timezone` (IANA). `null` restores the server default; `defaults` lists fields using it. Enabling requires an active Telegram link (409 `no_active_channel`).
 - `POST /v1/me/notifications/pause` `{"until": "<ISO time with zone>"}` (≤ 90 days), `POST /v1/me/notifications/resume`.
 - `GET /v1/me/notifications?status=&unread=&limit=&cursor=` (newest first; `kind` is `new_match`, `job_reopened` or `job_updated`, with `changes` listing the changed facts for updates), `GET /v1/me/notifications/{id}` (eligibility decision and status transitions), `POST /v1/me/notifications/{id}/read` (idempotent).

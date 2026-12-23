@@ -4,7 +4,7 @@ import { apiRequest } from "@/lib/api/server";
 import type { SessionToken } from "@/lib/api/types";
 import { forbiddenUnlessSameOrigin, json, readJson, relayError } from "@/lib/route-helpers";
 import { secureCookies } from "@/lib/config";
-import { SESSION_COOKIE, clearedCookieOptions, sessionCookieOptions } from "@/lib/session";
+import { clearedCookieOptions, startSession } from "@/lib/session";
 
 /**
  * Website sign-in approved in the Telegram bot.
@@ -63,15 +63,11 @@ export async function POST(request: Request) {
     }
     const session = (await upstream.json()) as SessionToken;
     const response = json({ status: "approved", expires_at: session.expires_at });
-    response.cookies.set(
-      SESSION_COOKIE,
-      session.access_token,
-      sessionCookieOptions(session.expires_at),
-    );
     response.cookies.set(POLL_COOKIE, "", {
       ...clearedCookieOptions(),
       path: "/api/auth/telegram-login",
     });
+    startSession(response.headers, session);
     return response;
   }
   return json({ detail: "Invalid request.", code: "bad_request" }, 400);

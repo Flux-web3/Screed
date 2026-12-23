@@ -273,6 +273,18 @@ test("telegram linking journey and unlink", async ({ page }) => {
   await page.waitForURL("**/telegram?next=%2Fsaved");
 });
 
+test("a browser whose session was ended elsewhere can sign in again", async ({ page }) => {
+  await signIn(page, "ada@example.com", "/account");
+  await mock("revoke-sessions"); // as deleting the account on another device does
+  await page.goto("/account");
+  await page.waitForURL("**/login?next=%2Faccount");
+  await expect(page.getByRole("heading", { name: "Sign in to SCREED" })).toBeVisible();
+  await signIn(page, "ada@example.com", "/account");
+  // A live session still skips the form.
+  await page.goto("/login?next=/account");
+  await page.waitForURL("**/account");
+});
+
 test("account export and deletion with password confirmation", async ({ page }) => {
   await signIn(page, "ada@example.com", "/account");
   const download = page.waitForEvent("download");

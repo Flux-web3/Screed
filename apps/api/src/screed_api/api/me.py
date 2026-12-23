@@ -6,18 +6,21 @@ id, so one user cannot address another user's records.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 
+from screed_api.account_export import export_account
 from screed_api.api.account_schemas import (
+    AccountDeletion,
     AccountOut,
     IdentityOut,
     PasswordChange,
-    PasswordConfirmation,
     ProfileOut,
     ProfileUpdate,
     SessionOut,
@@ -26,26 +29,16 @@ from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, Settings
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
 from screed_api.candidate import records
-from screed_api.documents import service as documents_service
 from screed_api.models import (
-    Application,
-    ApplicationEvent,
-    ApplicationInterview,
-    ApplicationReminder,
     AuthSession,
-    JobMatch,
-    Notification,
-    NotificationChannel,
-    PreferenceProfile,
-    SavedJob,
-    SecurityAuditEvent,
     User,
     UserIdentity,
-    UserNotificationSettings,
     UserProfile,
 )
 
 router = APIRouter(prefix="/v1/me", tags=["account"])
+
+_EXPORT_CHUNK = 256 * 1024
 
 
 def _account(db: DbDep, user_id: UUID) -> AccountOut:
@@ -65,6 +58,7 @@ def _account(db: DbDep, user_id: UUID) -> AccountOut:
         email_verified=bool(email and email.verified_at),
         created_at=user.created_at,
         last_login_at=user.last_login_at,
+        has_password=service.has_password(db, user_id),
         identities=[
             IdentityOut(
                 provider=i.provider,
@@ -88,15 +82,18 @@ def get_account(principal: PrincipalDep, db: DbDep) -> AccountOut:
     summary="Permanently delete the account and all personal data",
 )
 def delete_account(
-    body: PasswordConfirmation,
+    body: AccountDeletion,
     principal: PrincipalDep,
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
 ) -> Response:
+    """An account with a password must send it. One without a password sends
+    ``confirm: "DELETE"`` from a session opened in the last 15 minutes. Every
+    session of the account ends."""
     try:
-        service.delete_account(db, principal, password=body.password, now=now)
-    except service.WrongPassword:
+        service.delete_account(db, principal, password=body.password, confirm=body.confirm, now=now)
+    except (service.WrongPassword, service.ReauthenticationRequired):
         commit(db, settings)  # keep the failed-attempt audit event
         raise
     commit(db, settings)
@@ -240,336 +237,25 @@ def update_profile(
 # --- export ---------------------------------------------------------------------------
 
 
-def _iso(value: Any) -> Any:
-    return value.isoformat() if hasattr(value, "isoformat") else value
-
-
-@router.get("/export", summary="Export all personal data held for this account (JSON)")
-def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
-    """Everything SCREED stores about the user, except secrets: password
-    hashes and token digests are never exported."""
-    user_id = principal.user_id
-    profile = _get_or_create_profile(db, user_id)
-    preferences = db.scalars(
-        select(PreferenceProfile)
-        .where(PreferenceProfile.user_id == user_id)
-        .order_by(PreferenceProfile.created_at)
-    ).all()
-    saved = db.scalars(
-        select(SavedJob).where(SavedJob.user_id == user_id).order_by(SavedJob.saved_at)
-    ).all()
-    matches = db.scalars(
-        select(JobMatch).where(JobMatch.user_id == user_id).order_by(JobMatch.computed_at)
-    ).all()
-    sessions = db.scalars(
-        select(AuthSession).where(AuthSession.user_id == user_id).order_by(AuthSession.created_at)
-    ).all()
-    events = db.scalars(
-        select(SecurityAuditEvent)
-        .where(SecurityAuditEvent.user_id == user_id)
-        .order_by(SecurityAuditEvent.created_at)
-    ).all()
-    return {
-        "account": _account(db, user_id).model_dump(mode="json"),
-        "profile": _profile_out(profile).model_dump(mode="json"),
-        "preference_profiles": [
-            {
-                "id": str(p.id),
-                "name": p.name,
-                "is_default": p.is_default,
-                "is_active": p.is_active,
-                "version": p.version,
-                "criteria": p.criteria,
-                "notifications": p.notifications,
-                "created_at": _iso(p.created_at),
-                "updated_at": _iso(p.updated_at),
-            }
-            for p in preferences
-        ],
-        "saved_jobs": [
-            {
-                "job_id": str(s.job_id),
-                "saved_at": _iso(s.saved_at),
-                "unsaved_at": _iso(s.unsaved_at),
-            }
-            for s in saved
-        ],
-        "matches": [
-            {
-                "preference_id": str(m.preference_id),
-                "job_id": str(m.job_id),
-                "score": m.score,
-                "category": m.category,
-                "computed_at": _iso(m.computed_at),
-            }
-            for m in matches
-        ],
-        "sessions": [
-            {
-                "id": str(s.id),
-                "created_at": _iso(s.created_at),
-                "last_used_at": _iso(s.last_used_at),
-                "expires_at": _iso(s.expires_at),
-                "revoked_at": _iso(s.revoked_at),
-                "client_label": s.client_label,
-            }
-            for s in sessions
-        ],
-        "security_events": [
-            {"event_type": e.event_type, "created_at": _iso(e.created_at), "details": e.details}
-            for e in events
-        ],
-        # Batch 7: alert settings, delivery channels (Telegram chat id) and alert
-        # history are personal data too. Internal delivery bookkeeping (leases,
-        # provider message ids, error text) is not.
-        "notification_settings": _columns(
-            db.get(UserNotificationSettings, user_id),
-            (
-                "enabled",
-                "paused_until",
-                "frequency",
-                "min_score",
-                "max_per_day",
-                "quiet_hours_start",
-                "quiet_hours_end",
-                "timezone",
-                "reminders_enabled",
-                "updated_at",
-            ),
-        ),
-        "notification_channels": [
-            _columns(
-                c,
-                ("channel", "address", "display_name", "status", "created_at", "last_delivered_at"),
-            )
-            for c in db.scalars(
-                select(NotificationChannel)
-                .where(NotificationChannel.user_id == user_id)
-                .order_by(NotificationChannel.created_at)
-            )
-        ],
-        "notifications": [
-            _columns(
-                n,
-                (
-                    "job_id",
-                    "kind",
-                    "channel",
-                    "score",
-                    "status",
-                    "job_facts",
-                    "created_at",
-                    "sent_at",
-                    "read_at",
-                ),
-            )
-            for n in db.scalars(
-                select(Notification)
-                .where(Notification.user_id == user_id)
-                .order_by(Notification.created_at)
-            )
-        ],
-        "applications": _export_applications(db, user_id),
-        "candidate_profile": _export_candidate(db, user_id),
-        "interview_preparation": _export_prep(db, user_id),
-        "career_documents": documents_service.export_rows(db, user_id),
-    }
-
-
-def _export_prep(db: DbDep, user_id: UUID) -> dict[str, Any]:
-    """Preparation plans with checklist and questions, STAR answers, practice
-    sessions with responses, and the audit trail (field names only)."""
-    from sqlalchemy.inspection import inspect as sa_inspect
-
-    from screed_api.models import (
-        PracticeResponse,
-        PracticeSession,
-        PrepEvent,
-        PrepPlan,
-        PrepQuestion,
-        PrepTask,
-        StarAnswer,
-    )
-
-    def rows(model: Any, *conditions: Any, order: Any) -> list[dict[str, Any]]:
-        names = [c.key for c in sa_inspect(model).mapper.column_attrs if c.key != "user_id"]
-        return [
-            {name: _iso(getattr(obj, name)) for name in names}
-            for obj in db.scalars(select(model).where(*conditions).order_by(order))
-        ]
-
-    return {
-        "plans": rows(PrepPlan, PrepPlan.user_id == user_id, order=PrepPlan.created_at),
-        "tasks": rows(PrepTask, PrepTask.user_id == user_id, order=PrepTask.position),
-        "questions": rows(
-            PrepQuestion, PrepQuestion.user_id == user_id, order=PrepQuestion.position
-        ),
-        "answers": rows(StarAnswer, StarAnswer.user_id == user_id, order=StarAnswer.created_at),
-        "practice_sessions": rows(
-            PracticeSession, PracticeSession.user_id == user_id, order=PracticeSession.created_at
-        ),
-        "practice_responses": rows(
-            PracticeResponse, PracticeResponse.user_id == user_id, order=PracticeResponse.position
-        ),
-        "change_log": rows(PrepEvent, PrepEvent.user_id == user_id, order=PrepEvent.id),
-    }
-
-
-_APPLICATION_COLUMNS = (
-    "id",
-    "job_id",
-    "company_name",
-    "job_title",
-    "application_url",
-    "location",
-    "source",
-    "applied_on",
-    "status",
-    "status_changed_at",
-    "first_response_at",
-    "contact_name",
-    "contact_email",
-    "contact_phone",
-    "recruiter_name",
-    "notes",
-    "next_follow_up_at",
-    "follow_up_note",
-    "created_at",
-    "updated_at",
+@router.get(
+    "/export",
+    response_model=dict[str, Any],
+    summary="Export all personal data held for this account (JSON)",
 )
+def export_data(principal: PrincipalDep, db: DbDep) -> StreamingResponse:
+    """Everything SCREED stores about the user. Secrets (password hash, token
+    digests) and internal bookkeeping are left out; ``account_export.OMITTED``
+    lists each such field with the reason.
 
-
-def _export_candidate(db: DbDep, user_id: UUID) -> dict[str, Any]:
-    """Structured profile, skills with evidence, imported-resume metadata and
-    any extracted items still awaiting review (the files are never stored)."""
-    from screed_api.models import ProfileChangeEvent, ResumeDocument, ResumeExtraction
-
-    def row(obj: Any, names: list[str]) -> dict[str, Any]:
-        return {name: _iso(getattr(obj, name)) for name in names}
-
-    out: dict[str, Any] = {}
-    for kind, (_, schema) in records.KINDS.items():
-        out[kind] = [
-            {"id": str(r.id), "source": r.source, **row(r, list(schema.model_fields))}
-            for r in records.list_records(db, user_id, kind)
-        ]
-    out["skills"] = [
-        {
-            "id": str(s.id),
-            "source": s.source,
-            "evidence": list(s.evidence or []),
-            "aliases": list(s.aliases or []),
-            **row(s, ["name", "proficiency", "years_experience", "last_used_on", "verification"]),
-        }
-        for s in records.list_skills(db, user_id)
-    ]
-    documents = db.scalars(
-        select(ResumeDocument)
-        .where(ResumeDocument.user_id == user_id)
-        .order_by(ResumeDocument.created_at)
-    ).all()
-    out["resumes"] = [
-        {
-            "id": str(d.id),
-            **row(
-                d,
-                [
-                    "filename",
-                    "file_type",
-                    "size_bytes",
-                    "page_count",
-                    "status",
-                    "error_code",
-                    "label",
-                    "created_at",
-                    "reviewed_at",
-                ],
-            ),
-            "pending_items": [
-                {"section": i.section, "payload": i.payload, "confidence": i.confidence}
-                for i in db.scalars(
-                    select(ResumeExtraction)
-                    .where(ResumeExtraction.resume_id == d.id)
-                    .order_by(ResumeExtraction.position)
-                )
-            ],
-        }
-        for d in documents
-    ]
-    out["change_log"] = [
-        {
-            "action": e.action,
-            "entity": e.entity,
-            "fields": e.fields,
-            "created_at": _iso(e.created_at),
-        }
-        for e in db.scalars(
-            select(ProfileChangeEvent)
-            .where(ProfileChangeEvent.user_id == user_id)
-            .order_by(ProfileChangeEvent.created_at, ProfileChangeEvent.id)
-        )
-    ]
-    return out
-
-
-def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None]:
-    """Applications with their full history, interviews and reminders.
-    Delivery bookkeeping (leases, error codes) is left out."""
-    out = []
-    for app in db.scalars(
-        select(Application).where(Application.user_id == user_id).order_by(Application.created_at)
-    ):
-        row = _columns(app, _APPLICATION_COLUMNS)
-        assert row is not None
-        row["events"] = [
-            {
-                **(_columns(e, ("kind", "from_status", "to_status", "via", "created_at")) or {}),
-                "details": e.details,
-            }
-            for e in db.scalars(
-                select(ApplicationEvent)
-                .where(ApplicationEvent.application_id == app.id)
-                .order_by(ApplicationEvent.seq)
-            )
-        ]
-        row["interviews"] = [
-            _columns(
-                i,
-                (
-                    "scheduled_at",
-                    "duration_minutes",
-                    "kind",
-                    "location",
-                    "interviewer",
-                    "notes",
-                    "preparation",
-                    "status",
-                    "created_at",
-                ),
-            )
-            for i in db.scalars(
-                select(ApplicationInterview)
-                .where(ApplicationInterview.application_id == app.id)
-                .order_by(ApplicationInterview.scheduled_at)
-            )
-        ]
-        row["reminders"] = [
-            _columns(r, ("kind", "remind_at", "note", "status", "sent_at", "created_at"))
-            for r in db.scalars(
-                select(ApplicationReminder)
-                .where(ApplicationReminder.application_id == app.id)
-                .order_by(ApplicationReminder.remind_at)
-            )
-        ]
-        out.append(row)
-    return out
-
-
-def _columns(row: Any, names: tuple[str, ...]) -> dict[str, Any] | None:
-    if row is None:
-        return None
-    values = {}
-    for name in names:
-        value = getattr(row, name)
-        values[name] = str(value) if isinstance(value, UUID) else _iso(value)
-    return values
+    Streamed: thousands of matches with their explanations pass the 4.5 MB that
+    Vercel allows a response sent in one piece."""
+    user_id = principal.user_id
+    account = _account(db, user_id).model_dump(mode="json")
+    _get_or_create_profile(db, user_id)  # the profile section is always present
+    exported = export_account(db, user_id)
+    exported["account"] = {**exported["account"], **account}
+    content = json.dumps(jsonable_encoder(exported), ensure_ascii=False).encode()
+    return StreamingResponse(
+        (content[i : i + _EXPORT_CHUNK] for i in range(0, len(content), _EXPORT_CHUNK)),
+        media_type="application/json",
+    )

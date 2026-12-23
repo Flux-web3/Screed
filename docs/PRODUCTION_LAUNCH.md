@@ -119,6 +119,7 @@ variables only to new deployments). Rotating `ADMIN_API_TOKEN` or
 3. **Configure GitHub** (section 2).
 4. **Take a restore point** (section 4, step 1).
 5. **Run** *Deploy to production (manual)* with the SHA, the restore point and `deploy production`, and approve it. In order, stopping at the first failure: configuration present; commit on `main` with every CI job green; `release preflight`; `release migrate --restore-point …`; `vercel deploy --prod` of the API from this checkout, then wait until `/health/live` reports the commit; the same for the website and `/healthz`; `release verify --expect-commit …`.
+   The API always goes first, because the website may use fields that only the new API sends. If the API step fails, the website is not deployed and the old one keeps working with either API. Do not deploy the website on its own from the Vercel dashboard ahead of the API.
 6. **Manual smoke tests** (section 8, part B).
 7. **Turn on monitoring** (section 11).
 
@@ -238,9 +239,9 @@ If any check fails, roll back (section 9).
 |---|---|
 | Deploy workflow failed **before** migration | No production change was made. Fix and rerun. |
 | Failed **during** migration | The transaction rolled back; the database is at the previous revision. The old release keeps running. See section 4. |
-| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or redeploy the previous commit from Render's history. Additive migrations keep the old code working. |
+| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or promote the previous deployment in Vercel: **website first, then API**. The workflow rolls the API back first, so for the few minutes before the website follows, account deletion is refused with an error (nothing is deleted; D-084). Additive migrations keep the old code working. |
 | Data damaged | Restore from the restore point (🔒, destructive). `RECOVERY.md` section 1. |
-| Bad environment variable | Revert it in Render, redeploy that service, `release verify`. |
+| Bad environment variable | Revert it in the Vercel project, redeploy that service, `release verify`. |
 | A source misbehaves | Kill switch: `POST /v1/admin/sources/{key}/status`. `RECOVERY.md` section 6. |
 | Credential leaked | Rotate it. `RECOVERY.md` section 7. |
 

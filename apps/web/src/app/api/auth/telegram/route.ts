@@ -1,7 +1,7 @@
 import { apiRequest } from "@/lib/api/server";
 import type { SessionToken } from "@/lib/api/types";
 import { forbiddenUnlessSameOrigin, json, readJson, relayError } from "@/lib/route-helpers";
-import { SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
+import { startSession } from "@/lib/session";
 
 /**
  * Mini App sign-in. Forwards the raw signed `initData` string to the API,
@@ -31,10 +31,6 @@ export async function POST(request: Request) {
   if (!upstream.ok) return relayError(upstream);
   const session = (await upstream.json()) as SessionToken;
   const response = json({ ok: true, expires_at: session.expires_at });
-  response.cookies.set(
-    SESSION_COOKIE,
-    session.access_token,
-    sessionCookieOptions(session.expires_at, { miniApp: true }),
-  );
+  startSession(response.headers, session, { miniApp: true });
   return response;
 }

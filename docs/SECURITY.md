@@ -43,7 +43,7 @@ Implemented in Batch 2 (interim, until accounts and roles exist): `/v1/admin/*` 
   - password-reset requests: 5 per hour per email address, whichever IP they come from;
   - Mini App sign-in: `TELEGRAM_RATE_LIMIT_PER_HOUR` (30) per client. Match recalculation is limited per user (`MATCH_RECALCULATIONS_PER_HOUR`, 6).
 - Authorization: every `/v1/me/*` route derives the user from the session; no route accepts a user id. Foreign or missing resources both answer 404. Cross-user tests cover sessions, preferences, saved jobs, recommendations, match details and recalculation.
-- Sensitive actions re-confirm the password (`POST /v1/me/password`, `DELETE /v1/me`; wrong password → 403 `wrong_password`, so clients do not mistake it for an expired session).
+- Sensitive actions re-confirm the password (`POST /v1/me/password`, `DELETE /v1/me`; wrong password → 403 `wrong_password`, so clients do not mistake it for an expired session). An account with no password (created from Telegram) deletes itself with `confirm: "DELETE"` from a session opened in the last 15 minutes, else 403 `reauthentication_required`. Telegram cannot be unlinked from such an account (D-084). Known gap: someone who forgot their password cannot delete the account until email reset works (D-085).
 - Security audit trail (`security_audit_events`): registration, logins (success/failure/blocked with reason code), session revocation, password change/reset, verification, identity linking, status changes, deletion. Details hold ids and reason codes only — never passwords, tokens, digests or email links.
 - Logging: the default `NullMailer` logs only the message kind; tests assert that passwords, session tokens, one-time tokens and their digests never reach logs. Alembic's logging setup no longer disables application loggers.
 - Operators can disable/enable an account via `POST /v1/admin/users/{id}/status` (still the interim shared admin token; per-user roles remain future work).
@@ -64,7 +64,7 @@ Implemented in Batch 2 (interim, until accounts and roles exist): `/v1/admin/*` 
   - on the website it is `SameSite=Lax` and `Secure` in production;
   - after Mini App sign-in it is `SameSite=None; Secure; Partitioned` (CHIPS), because Telegram embeds the app in a third-party frame on Telegram Web.
 
-  Tokens are never put in URLs, `localStorage`, `sessionStorage`, logs or client-visible errors. A 401 from the API clears the cookie. Sign-out revokes the API session first.
+  Tokens are never put in URLs, `localStorage`, `sessionStorage`, logs or client-visible errors. A 401 from the API clears the cookie. The website and Mini App cookies are separate in the browser although they share a name, so signing out and a 401 clear both (`clearSession` in `lib/session.ts`), and sign-out revokes every session token the browser sent. Sign-out revokes the API session first.
 - **CSRF and origin checks.** Every state-changing request to `/api/auth/*` and `/api/proxy/*` must carry `x-screed-csrf: 1`. A cross-site form cannot set that header, and a cross-origin script would need CORS, which is not offered. The request must also have an `Origin` equal to the site's own origin, or `Sec-Fetch-Site: same-origin`. Otherwise it gets 403.
 - **Proxy allow-list.** `/api/proxy/*` forwards only:
   - `me/*` (authenticated);
@@ -149,8 +149,8 @@ Reviewed against the code. Items marked *owner/legal* need approval before launc
   - Telegram user id and chat id once linked;
   - alert settings and history;
   - a security audit trail (ids and reason codes).
-- **Export:** complete for every user-owned table above (PostgreSQL tests). Passwords, token digests and internal delivery fields are excluded.
-- **Deletion:** cascades through every user-owned table, and audit events are anonymised. Deleted accounts cannot sign in (integration test).
+- **Export:** every column of every user-owned table, except those listed with a reason in `account_export.py`: the password hash, token and code digests, resume file fingerprints and internal matching and delivery fields. A test compares that list with the database models.
+- **Deletion:** cascades through every user-owned table (checked against the models by a test), and audit events and webhook records are anonymised. Deleted accounts cannot sign in (integration test).
 - **Session revocation:** single session, all sessions, and automatically on a password change or reset or an account disable.
 - **Retention:**
   - sessions and tokens: 7 days after expiry or use;

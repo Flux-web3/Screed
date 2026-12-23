@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.auth import tokens
 from screed_api.auth.errors import IdentityAlreadyLinked
-from screed_api.auth.service import audit, link_identity
+from screed_api.auth.service import audit, has_password, link_identity
 from screed_api.config import Settings
 from screed_api.models import (
     Application,
@@ -27,6 +27,7 @@ from screed_api.models import (
     NotificationChannel,
     NotificationTransition,
     TelegramLinkChallenge,
+    TelegramUpdate,
     User,
     UserIdentity,
     UserNotificationSettings,
@@ -48,6 +49,12 @@ class NotificationError(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+ONLY_SIGN_IN_METHOD = (
+    "Telegram is the only way to sign in to this account, so it cannot be disconnected. "
+    "You can turn alerts off, or delete the account on the website's account page."
+)
 
 
 # --- transition log ---------------------------------------------------------------
@@ -483,8 +490,13 @@ def link_status(session: Session, *, user_id: UUID, now: datetime) -> dict[str, 
 
 def unlink(session: Session, *, user_id: UUID, now: datetime, via: str) -> bool:
     """Remove the Telegram identity and stop deliveries. Keeps the account,
-    preferences, saved jobs and notification history."""
+    preferences, saved jobs and notification history.
+
+    Refused when Telegram is the only way to sign in: the next Telegram sign-in
+    would open a new account, and nobody could reach or delete this one."""
     identity = telegram_identity(session, user_id)
+    if identity is not None and not has_password(session, user_id):
+        raise NotificationError(ONLY_SIGN_IN_METHOD, 409, "only_sign_in_method")
     channels = session.scalars(
         select(NotificationChannel)
         .where(
@@ -509,6 +521,13 @@ def unlink(session: Session, *, user_id: UUID, now: datetime, via: str) -> bool:
         .values(status="superseded", resolved_at=now)
     )
     if identity is not None:
+        # After this, nothing ties the webhook records to the account, so a
+        # later export or deletion could not find them.
+        session.execute(
+            update(TelegramUpdate)
+            .where(TelegramUpdate.telegram_user_id == identity.provider_subject)
+            .values(telegram_user_id=None)
+        )
         session.execute(delete(UserIdentity).where(UserIdentity.id == identity.id))
     audit(session, "telegram_unlinked", user_id, now, via=via)
     return True
