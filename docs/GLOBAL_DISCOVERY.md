@@ -8,7 +8,6 @@ Per-source terms are in [SOURCES.md](SOURCES.md). A connector class is not an in
 - One live source, Jobicy. First import: 1,563 fetched, 1,563 stored, 0 rejected, 453 companies.
 - 17 jobs are open worldwide, 130 are limited to regions and 1,416 to named countries. **None names Nigeria.** 45 are open to candidates in Nigeria through "worldwide", EMEA or similar wording.
 - The database uses 39 MB of the free 1 GB, about 18 KB for each job.
-
 - **Pay is rounded by Jobicy.** Its feed gives whole numbers, so a job shown as $28.74 an hour on Jobicy is $28 here. SCREED stores what the feed says.
 - **One vacancy can appear twice inside Jobicy.** Welo Global's Swedish translation rater is listed as 163592 and 170278, posted 16 hours apart with identical text, pay and location. Jobicy gives each its own ID and page, and nothing in the feed says whether they are a repost or two openings, so both are kept. The merge rule in PR #35 (D-076) covers copies from *different* sources only.
 
@@ -110,7 +109,7 @@ Buying the same records does not give SCREED the original site's permission. Bef
 ## Build order
 Each stage is its own pull request with tests, and nothing is activated by merging a later stage.
 
-1. **Free supply.** Release PR #35, then enable one source at a time, starting with Himalayas. Check counts, duplicates and storage after each.
+1. **Free supply.** Release PR #35, then enable one source at a time, starting with Himalayas. Check counts, duplicates and storage after each. **Settle first:** Jobicy and Himalayas each ask that Apply goes through their own link. When copies from both merge into one job, the Apply button follows the primary source and the other is linked and credited under Sources. Confirm that this satisfies both before enabling the second one.
 2. **Location and eligibility.** Country of residence, preferred countries, remote only, relocation, visa sponsorship and time zone; explained reasons for every geographic decision; filters for source, category, salary and experience.
 3. **Spending guard.** A cost class for every source, a monthly maximum and a hard stop. It must exist before the first paid connector.
 4. **Licensed connector.** Only after a vendor's written answer on origin and risk, and the owner's approval; employer-direct records only, with the original source kept for each job.

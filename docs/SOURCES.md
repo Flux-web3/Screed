@@ -186,7 +186,7 @@ Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RE
 | SmartRecruiters | Posting API docs | Unclear | Requires an API key or OAuth; third-party terms not stated. |
 | Workable | Public job-board endpoints | Unclear | Per-employer boards; third-party terms not stated — same employer-permission question as Greenhouse/Lever. |
 | Jobberman, BrighterMonday | Websites | Not suitable (no API) | No public API found; scraping is out of policy. |
-| MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
+| MyJobMag | RSS/XML feeds | Unclear | Feeds exist, but the site's terms (read 2026-12-23) do not say who may use them. Needs written permission. |
 
 ## Coverage assessment
 Only Jobicy has run. On its first import (2026-12-23) it stored 1,563 jobs from 453 companies; none names Nigeria, and 45 are open to candidates there through wider regions. No coverage is claimed for any other source.
