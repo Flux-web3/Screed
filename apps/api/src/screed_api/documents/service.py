@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from screed_api.applications import service as applications
+from screed_api.captures import service as captures
 from screed_api.documents import builder
 from screed_api.models import (
     Application,
@@ -223,9 +224,13 @@ def create_document(
     job_title = (app.job_title if app else None) or (job.title if job else None)
     if job is None and app is None and base is not None:
         job_title, company = base.job_title, base.company_name
-    requirements = (
-        _requirements(job, now) if job is not None else dict(base.requirements) if base else {}
-    )
+    captured = captures.requirements(db, app, now)
+    if captured is not None:
+        requirements = captured
+    elif job is not None:
+        requirements = _requirements(job, now)
+    else:
+        requirements = dict(base.requirements) if base else {}
     label = "Cover letter" if kind == "cover_letter" else "Resume"
     document = CareerDocument(
         user_id=user_id,

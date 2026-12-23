@@ -175,6 +175,8 @@ jobs:
           tests/test_remote_eligibility_unit.py tests/test_job_operations_postgres.py
           migrations/versions/0017_application_stages.py tests/test_career_workflow_postgres.py
           tests/test_application_stages_postgres.py
+          migrations/versions/0018_capture_and_activity.py src/screed_api/captures src/screed_api/api/captures.py
+          tests/test_activity_postgres.py tests/test_capture_postgres.py tests/test_capture_extract_unit.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

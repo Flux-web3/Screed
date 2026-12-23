@@ -187,7 +187,7 @@ def test_changes_are_recorded_without_private_text(env: AppEnv) -> None:
     env.clock.advance(hours=1)
     env.patch(ada, app["id"], status="assessment", notes="secret salary 90k")
     env.clock.advance(hours=1)
-    detail = env.patch(ada, app["id"], location="Remote", recruiter_name="Grace").json()
+    detail = env.patch(ada, app["id"], location="Remote", source="Referral").json()
     kinds = [e["kind"] for e in reversed(detail["events"])]
     assert kinds == ["created", "status_changed", "note_updated", "details_updated"]
     change = next(e for e in detail["events"] if e["kind"] == "status_changed")
@@ -197,7 +197,7 @@ def test_changes_are_recorded_without_private_text(env: AppEnv) -> None:
         "you",
     )
     assert next(e for e in detail["events"] if e["kind"] == "details_updated")["details"] == {
-        "fields": ["location", "recruiter_name"]
+        "fields": ["location", "source"]
     }
     assert detail["first_response_at"] is not None
     with env.factory() as session:

@@ -56,6 +56,7 @@ REVISIONS = (
     "0015_telegram_login",
     "0016_remote_eligibility",
     "0017_application_stages",
+    "0018_capture_and_activity",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -218,6 +219,76 @@ def test_application_stages_migrate_and_never_lose_a_users_history() -> None:
         alembic(url, "downgrade", "0016_remote_eligibility")
         assert scalar(url, "SELECT status || applied_on FROM applications") == "rejected2026-01-05"
         alembic(url, "upgrade", "head")
+
+
+def test_contacts_move_and_activity_is_never_lost() -> None:
+    """0018 gives an application's contact and recruiter their own rows, leaves the old
+    columns for the release before it, and goes back only while nothing would be lost."""
+    user, app = "'00000000-0000-4000-8000-000000000004'", "'00000000-0000-4000-8000-000000000005'"
+    with scratch_database("screed_activity") as url:
+        alembic(url, "upgrade", "0017_application_stages")
+        seed_at(url, "0017_application_stages")
+        execute(
+            url,
+            "INSERT INTO applications (id, user_id, company_name, job_title, applied_on, status, "
+            "status_changed_at, created_at, updated_at, dedupe_key, contact_name, contact_email, "
+            f"recruiter_name) VALUES ({app}, {user}, 'Probe Co', 'Engineer', '2026-01-05', "
+            "'applied', now(), now(), now(), 'probe co|engineer', 'Grace (synthetic)', "
+            "'grace@example.invalid', 'Alan (synthetic)')",
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            f"VALUES ({app}, {user}, 'created', '{{}}', now())",
+        )
+        alembic(url, "upgrade", "head")
+        moved = (
+            "SELECT string_agg(role || ':' || name || ':' || coalesce(email, '-'), ' ' "
+            "ORDER BY role) FROM application_contacts"
+        )
+        assert scalar(url, moved) == (
+            "other:Grace (synthetic):grace@example.invalid recruiter:Alan (synthetic):-"
+        )
+        assert scalar(url, "SELECT contact_name FROM applications") == "Grace (synthetic)"
+        # What the previous release writes is still accepted.
+        log = (
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            f"VALUES ({app}, {user}, '{{kind}}', '{{{{}}}}', now())"
+        )
+        execute(url, log.format(kind="archived"))
+        with pytest.raises(IntegrityError):  # a correction names what it corrects
+            execute(url, log.format(kind="correction"))
+        # Moved rows alone do not stop a rollback; anything the user added since does.
+        alembic(url, "downgrade", "0017_application_stages")
+        assert scalar(url, "SELECT recruiter_name FROM applications") == "Alan (synthetic)"
+        alembic(url, "upgrade", "head")
+        draft = (
+            "INSERT INTO captured_vacancies (user_id, method, responsibilities, requirements, "
+            "preferred, skills, proposals, provenance, created_at, updated_at{column}) VALUES "
+            f"({user}, 'text', '[]', '[]', '[]', '[]', '{{{{}}}}', '{{{{}}}}', now(), now(){{value}})"
+        )
+        kept = (
+            (log.format(kind="call"), "DELETE FROM application_events WHERE kind = 'call'"),
+            (
+                "UPDATE applications SET deadline_on = '2027-01-01'",
+                "UPDATE applications SET deadline_on = NULL",
+            ),
+            (
+                "INSERT INTO application_contacts (application_id, user_id, role, name, "
+                f"created_at, updated_at) VALUES ({app}, {user}, 'other', 'New', now(), now())",
+                "DELETE FROM application_contacts WHERE name = 'New'",
+            ),
+            (
+                draft.format(column=", application_id", value=f", {app}"),
+                "DELETE FROM captured_vacancies",
+            ),
+        )
+        for added, removed in kept:
+            execute(url, added)
+            refused = alembic(url, "downgrade", "0017_application_stages", check=False)
+            assert refused.returncode != 0 and "cannot hold" in refused.stderr, added
+            assert revision(url) == HEAD
+            execute(url, removed)
+        execute(url, draft.format(column="", value=""))  # an unconfirmed draft expires anyway
+        alembic(url, "downgrade", "0017_application_stages")
+        assert scalar(url, "SELECT count(*) FROM applications") == 1
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

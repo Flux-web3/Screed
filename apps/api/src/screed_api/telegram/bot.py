@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -25,14 +25,18 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.api.search import SearchParams, build_search
+from screed_api.applications import activity, calendar
 from screed_api.applications import service as applications
 from screed_api.applications.service import ApplicationError, NewApplication
+from screed_api.captures import service as captures
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
 from screed_api.models import (
     Application,
+    ApplicationEvent,
     ApplicationInterview,
+    CapturedVacancy,
     Job,
     JobMatch,
     Notification,
@@ -82,6 +86,8 @@ HELP = (
     "/applications — your application pipeline\n"
     "/interviews — upcoming interviews\n"
     "/followups — follow-ups due\n"
+    "/calendar — the next two weeks\n"
+    "/add — add a job you found elsewhere: send its link or text\n"
     "/workspace — open the application workspace\n"
     "/profile — profile completeness and resume import\n"
     "/prep — interview preparation plans\n"
@@ -175,6 +181,12 @@ def _on_message(
     chat_id, chat_type = chat.get("id"), chat.get("type")
     text = message.get("text")
     result = BotResult(kind="message", telegram_user_id=tg_user)
+    if (
+        chat_type == "private"
+        and text is None
+        and (message.get("photo") or message.get("document"))
+    ):
+        text = "/add file"  # answered with where to upload it; the file is never downloaded
     if tg_user is None or is_bot or not isinstance(chat_id, int) or not isinstance(text, str):
         return result
     command, _, argument = text.strip().partition(" ")
@@ -238,6 +250,8 @@ def _on_message(
     elif command == "/menu":
         _cmd_menu(ctx, "")
         result.outcome = "menu"
+    elif not text.startswith("/") and _is_vacancy(message, text):
+        result.outcome = _capture(ctx, text, _hidden_link(message))
     elif not text.startswith("/"):
         # Plain text is a job search: the most natural thing to type to a job bot.
         _cmd_jobs(ctx, text.strip()[:120])
@@ -669,6 +683,202 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
     ctx.say("\n".join(lines), _workspace_markup(ctx.settings, first=buttons))
 
 
+CALENDAR_DAYS = 14
+CALENDAR_LABELS = {
+    "interview": "Interview",
+    "assessment": "Assessment",
+    "follow_up": "Follow-up",
+    "reminder": "Reminder",
+    "deadline": "Last day to apply",
+    "saved_deadline": "Saved job closes",
+}
+
+
+def _cmd_calendar(ctx: _Ctx, _: str) -> None:
+    assert ctx.user is not None
+    eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
+    found = calendar.items(
+        ctx.session, ctx.user.id, ctx.now, ctx.now + timedelta(days=CALENDAR_DAYS)
+    )
+    markup = _workspace_markup(ctx.settings, "calendar", "Open calendar", add=True)
+    if not found:
+        ctx.say(f"Nothing is planned in the next {CALENDAR_DAYS} days.", markup)
+        return
+    lines = [f"<b>The next {CALENDAR_DAYS} days</b>"]
+    for item in found[:12]:
+        when = (
+            item["at"].astimezone(eff.tz).strftime("%a %d %b, %H:%M")
+            if item.get("at")
+            else item["on"].strftime("%a %d %b")
+        )
+        lines.append(
+            f"• {esc(when)} — {CALENDAR_LABELS[item['kind']]}: {esc(item['job_title'][:80])}"
+            f" · {esc(item['company_name'][:60])}"
+        )
+    if len(found) > 12:
+        lines.append(f"and {len(found) - 12} more in the calendar.")
+    lines.append(f"Times in {esc(eff.timezone)}.")
+    ctx.say("\n".join(lines), markup)
+
+
+# --- adding a job from elsewhere --------------------------------------------------------------
+
+_LINK = re.compile(r"https?://\S+", re.I)
+#: Shorter text without a link is a search.
+VACANCY_LINES = 4
+VACANCY_CHARS = 200
+
+
+def _hidden_link(message: dict[str, Any]) -> str | None:
+    """The address behind linked words, as in a post forwarded from a channel."""
+    for entity in message.get("entities") or []:
+        if isinstance(entity, dict) and entity.get("type") == "text_link":
+            url = entity.get("url")
+            if isinstance(url, str) and _LINK.match(url):
+                return url[:2048]
+    return None
+
+
+def _is_vacancy(message: dict[str, Any], text: str) -> bool:
+    return bool(
+        _LINK.search(text)
+        or _hidden_link(message)
+        or len(text) > VACANCY_CHARS
+        or len([line for line in text.splitlines() if line.strip()]) >= VACANCY_LINES
+    )
+
+
+def _cmd_add(ctx: _Ctx, argument: str) -> None:
+    if argument and argument != "file":
+        _capture(ctx, argument, None)
+        return
+    lead = (
+        "This chat cannot read files. Open the form below to add a PDF, a Word file or a"
+        " screenshot, or paste the text of the vacancy here."
+        if argument
+        else "Send me the link or the text of a job you found elsewhere. I read the details, and"
+        " you check them before anything is saved."
+    )
+    ctx.say(lead, _workspace_markup(ctx.settings, "capture", "Add a job"))
+
+
+def _capture(ctx: _Ctx, text: str, hidden: str | None) -> str:
+    """Read a pasted or forwarded vacancy into a draft and show what was understood.
+    No application exists until the user saves it."""
+    assert ctx.user is not None
+    found = _LINK.search(text)
+    link = found[0].rstrip(".,;)") if found else hidden
+    rest = _LINK.sub("", text).strip()
+    # A few words beside a link are a remark, not a posting.
+    body = text if not link or len(rest) >= 80 or len(rest.splitlines()) >= 3 else None
+    try:
+        capture = captures.draft(
+            ctx.session,
+            ctx.user.id,
+            ctx.now,
+            method="text" if body else "url",
+            url=link,
+            text=body,
+            via="telegram",
+        )
+    except ValueError as error:
+        ctx.say(esc(str(error)), _workspace_markup(ctx.settings, "capture", "Add a job"))
+        return "capture_refused"
+    _say_capture(ctx, capture)
+    return "capture"
+
+
+def _say_capture(ctx: _Ctx, capture: CapturedVacancy) -> None:
+    def read(name: str) -> str | None:
+        value = (capture.proposals.get(name) or {}).get("value")
+        return str(value) if value else None
+
+    title, company = read("job_title"), read("company_name")
+    labels = {
+        "job_title": "Job title",
+        "company_name": "Company",
+        "location": "Location",
+        "salary_text": "Pay",
+        "deadline_on": "Last day to apply",
+        "source": "Found on",
+    }
+    lines = ["<b>This is what I could read</b>"]
+    for name in CAPTURE_SHOWN:
+        value = read(name)
+        if value:
+            unsure = capture.proposals[name]["confidence"] < UNSURE_BELOW
+            lines.append(f"{labels[name]}: {esc(value[:200])}{' (not sure)' if unsure else ''}")
+    missing = [labels[n].lower() for n in ("job_title", "company_name") if not read(n)]
+    if missing:
+        lines.append(f"I could not read the {' or the '.join(missing)}. Add it in the form.")
+    rows: list[list[dict[str, Any]]] = []
+    tracked = captures.tracked(ctx.session, capture)
+    job = captures.matching_job(ctx.session, ctx.settings, capture)
+    if tracked:
+        lines.append("\nYou already track an application like this.")
+        rows.append([{"text": "Open that application", "callback_data": f"app:{tracked[0].id}"}])
+    elif job is not None:
+        lines.append("\nSCREED already lists this job, with its full details.")
+        rows.append([{"text": "Open the job", "callback_data": f"job:{job.id}"}])
+    elif title and company:
+        rows.append([{"text": "Save these details", "callback_data": f"capsave:{capture.id}"}])
+    lines.append("\nNothing is saved as an application yet. I did not open the link.")
+    ctx.say(
+        "\n".join(lines),
+        _workspace_markup(ctx.settings, f"capture_{capture.id}", "Check and complete", first=rows),
+    )
+
+
+#: Shown in chat, and so the only details a quick save there confirms.
+CAPTURE_SHOWN = (
+    "job_title",
+    "company_name",
+    "location",
+    "salary_text",
+    "deadline_on",
+    "source",
+)
+UNSURE_BELOW = 0.6
+
+
+def _save_capture(ctx: _Ctx, raw: str) -> tuple[str, str]:
+    assert ctx.user is not None
+    try:
+        if not _UUID.match(raw):
+            raise LookupError
+        capture = captures.owned(ctx.session, ctx.user.id, UUID(raw), lock=True)
+        again = capture.application_id is not None
+        shown = {n: (capture.proposals.get(n) or {}).get("value") for n in CAPTURE_SHOWN}
+        if shown["deadline_on"]:
+            shown["deadline_on"] = date.fromisoformat(shown["deadline_on"])
+        app = captures.confirm(
+            ctx.session,
+            ctx.settings,
+            ctx.user.id,
+            capture.id,
+            {
+                **shown,
+                "application_url": capture.source_url,
+                "description": capture.description,
+            },
+            NewApplication(status="preparing"),
+            ctx.now,
+            via="telegram",
+        )
+    except LookupError:
+        return "This draft is gone. Send the link or text again.", "capture_missing"
+    except ApplicationError as error:
+        if error.existing_id is not None:
+            _say_application(
+                ctx, applications.get_owned(ctx.session, ctx.user.id, error.existing_id)
+            )
+        return f"{error}."[:200], f"capture_{error.code}"
+    except ValueError:
+        return "Open the form to add the missing details.", "capture_incomplete"
+    _say_application(ctx, app, None if again else "✅ Saved. You have not applied yet.")
+    return "Already saved" if again else "Saved", "capture_saved"
+
+
 def _cmd_followups(ctx: _Ctx, _: str) -> None:
     assert ctx.user is not None
     eff = schedule.effective(ctx.session.get(UserNotificationSettings, ctx.user.id), ctx.settings)
@@ -736,6 +946,8 @@ def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) ->
         rows.append(due_buttons(app.id, unsent=True))
     elif not over:
         rows.append([{"text": "Follow up in a week", "callback_data": f"fuin7:{app.id}"}])
+    if not over and not unsent:
+        rows.append([{"text": "Something happened", "callback_data": f"applog:{app.id}"}])
     if archived:
         rows.append([{"text": "Restore", "callback_data": f"appback:{app.id}"}])
     else:
@@ -783,6 +995,64 @@ def _track_job(ctx: _Ctx, job: Job, action: str) -> tuple[str, str]:
 
 
 FOLLOW_UP_DAYS = {"fuin3": 3, "fuin7": 7}
+
+
+#: What can be recorded from chat with one tap: label, activity, direction, new status.
+QUICK_LOG = {
+    "reply": ("They replied", "message", "received", None),
+    "wrote": ("I wrote to them", "message", "sent", None),
+    "call": ("We talked by phone", "call", None, None),
+    "test": ("I got an assessment", "assessment_received", None, "assessment"),
+    "testdone": ("Assessment finished", "assessment_completed", None, None),
+    "offer": ("I got an offer", "offer_received", None, "offer"),
+}
+#: A second tap this soon is the same event.
+SAME_TAP = timedelta(minutes=2)
+
+
+def _log_activity(ctx: _Ctx, app: Application, code: str) -> tuple[str | None, str]:
+    if code not in QUICK_LOG:
+        options = [
+            {"text": label, "callback_data": f"applog:{app.id}:{key}"}
+            for key, (label, *_) in QUICK_LOG.items()
+        ]
+        ctx.say(
+            f"<b>{esc(app.job_title[:200])}</b> · {esc(app.company_name)}\n"
+            "What happened today? For another day, a note or a contact, open the application.",
+            _workspace_markup(
+                ctx.settings,
+                f"app_{app.id}",
+                "Open application",
+                first=[options[i : i + 2] for i in range(0, len(options), 2)],
+            ),
+        )
+        return None, "activity_menu"
+    label, kind, direction, status = QUICK_LOG[code]
+    repeated = ctx.session.scalar(
+        select(func.count()).where(
+            ApplicationEvent.application_id == app.id,
+            ApplicationEvent.kind == kind,
+            ApplicationEvent.via == "telegram",
+            ApplicationEvent.created_at > ctx.now - SAME_TAP,
+        )
+    )
+    if repeated:
+        return "Already recorded", "activity_unchanged"
+    # Only ever forward: an offer is not undone by recording an older assessment.
+    stages = APPLICATION_STATUSES
+    moves = status is not None and stages.index(app.status) < stages.index(status)
+    activity.log_activity(
+        ctx.session,
+        ctx.settings,
+        app,
+        kind,
+        ctx.now,
+        via="telegram",
+        direction=direction,
+        status=status if moves else None,
+    )
+    _say_application(ctx, app, f"✅ Recorded: {esc(label)}")
+    return "Recorded", "activity_logged"
 
 
 def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str]:
@@ -857,6 +1127,8 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         return (f"Moved to {label}" if changed else f"Already {label}"), "application_status"
     if app.status in CLOSED_STATUSES:
         return f"This application is {app.status}.", "application_closed"
+    if action == "applog":
+        return _log_activity(ctx, app, status)
     if action == "fusent":
         try:
             applications.finish_follow_up(
@@ -899,6 +1171,7 @@ APPLICATION_ACTIONS = (
     "apparch",
     "appback",
     "fusent",
+    "applog",
     *FOLLOW_UP_DAYS,
 )
 JOB_TRACK_ACTIONS = ("track", "plan", "again")
@@ -1087,6 +1360,10 @@ def _menu_markup(settings: Settings) -> dict[str, Any]:
             {"text": "📋 Applications", "callback_data": "menu:applications"},
         ],
         [
+            {"text": "➕ Add a job", "callback_data": "menu:add"},
+            {"text": "🗓 Calendar", "callback_data": "menu:calendar"},
+        ],
+        [
             {"text": "🎯 Interview prep", "callback_data": "menu:prep"},
             {"text": "📄 Documents", "callback_data": "menu:documents"},
         ],
@@ -1138,6 +1415,8 @@ MENU_COMMANDS = (
     ("applications", "Your applications"),
     ("interviews", "Upcoming interviews"),
     ("followups", "Follow-ups due"),
+    ("calendar", "Interviews, follow-ups and deadlines"),
+    ("add", "Add a job you found elsewhere"),
     ("workspace", "Open the application workspace"),
     ("profile", "Profile completeness and resume import"),
     ("prep", "Interview preparation"),
@@ -1167,6 +1446,8 @@ COMMANDS = {
     "/applications": _cmd_applications,
     "/interviews": _cmd_interviews,
     "/followups": _cmd_followups,
+    "/calendar": _cmd_calendar,
+    "/add": _cmd_add,
     "/workspace": _cmd_workspace,
     "/profile": _cmd_profile,
     "/prep": _cmd_prep,
@@ -1249,6 +1530,8 @@ def _on_callback(
             answer, result.outcome = "Cancelled", "unlink_cancelled"
     elif action in APPLICATION_ACTIONS:
         answer, result.outcome = _on_application(ctx, action, value)
+    elif action == "capsave":
+        answer, result.outcome = _save_capture(ctx, value)
     elif action in ("job", "why", "save", *JOB_TRACK_ACTIONS):
         job = _visible_job(ctx, value)
         if job is None:

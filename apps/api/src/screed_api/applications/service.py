@@ -10,8 +10,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -19,9 +19,11 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from screed_api.captures.extract import same_link
 from screed_api.config import Settings
 from screed_api.models import (
     Application,
+    ApplicationContact,
     ApplicationEvent,
     ApplicationInterview,
     ApplicationReminder,
@@ -88,23 +90,27 @@ def event(
     to_status: str | None = None,
     note: str | None = None,
     occurred_at: datetime | None = None,
+    contact_id: UUID | None = None,
+    corrects_id: UUID | None = None,
     **details: Any,
-) -> None:
-    session.add(
-        ApplicationEvent(
-            application_id=app.id,
-            user_id=app.user_id,
-            actor_user_id=actor,
-            kind=kind,
-            from_status=from_status,
-            to_status=to_status,
-            details={k: v for k, v in details.items() if v is not None},
-            via=via,
-            note=note,
-            occurred_at=occurred_at,
-            created_at=now,
-        )
+) -> ApplicationEvent:
+    entry = ApplicationEvent(
+        application_id=app.id,
+        user_id=app.user_id,
+        actor_user_id=actor,
+        kind=kind,
+        from_status=from_status,
+        to_status=to_status,
+        details={k: v for k, v in details.items() if v is not None},
+        via=via,
+        note=note,
+        occurred_at=occurred_at,
+        contact_id=contact_id,
+        corrects_id=corrects_id,
+        created_at=now,
     )
+    session.add(entry)
+    return entry
 
 
 def for_change(
@@ -147,11 +153,9 @@ class NewApplication:
     applied_on: date | None = None
     submission_channel: str | None = None
     confirmation_reference: str | None = None
+    deadline_on: date | None = None
     status: str = "applied"
-    contact_name: str | None = None
-    contact_email: str | None = None
-    contact_phone: str | None = None
-    recruiter_name: str | None = None
+    contacts: list[dict[str, Any]] = field(default_factory=list)
     notes: str | None = None
     next_follow_up_at: datetime | None = None
     follow_up_note: str | None = None
@@ -234,6 +238,32 @@ def _day(session: Session, settings: Settings, user_id: UUID, moment: datetime) 
     return moment.astimezone(_effective(session, settings, user_id).tz).date()
 
 
+def _sent_at(
+    session: Session, settings: Settings, user_id: UUID, day: date | None, now: datetime
+) -> datetime | None:
+    """The moment to file an application sent on an earlier day under: noon of that day
+    where the user is, so that what happened since comes after it. None for today."""
+    tz = _effective(session, settings, user_id).tz
+    if day is None or day >= now.astimezone(tz).date():
+        return None
+    return datetime.combine(day, time(12), tzinfo=tz)
+
+
+def refuse_same_link(session: Session, user_id: UUID, url: str | None) -> None:
+    """The same posting pasted twice is one application until the user says otherwise."""
+    if url is None:
+        return
+    for row in session.execute(
+        select(Application.id, Application.application_url)
+        .where(Application.user_id == user_id, Application.application_url.is_not(None))
+        .order_by(Application.archived_at.is_not(None), Application.created_at.desc())
+    ):
+        if same_link(row.application_url, url):
+            raise ApplicationError(
+                "You already track an application with this link", "same_link", existing_id=row.id
+            )
+
+
 def create(
     session: Session,
     settings: Settings,
@@ -244,14 +274,16 @@ def create(
     job: Job | None = None,
     allow_similar: bool = False,
     via: str = "web",
+    captured: str | None = None,
 ) -> Application:
     """Create an application, linked to ``job`` or manual.
 
     A second application for the same linked job is refused while the first is
     open. Once that is closed or archived, another attempt needs
     ``allow_similar``. So does a manual record whose normalized company and title
-    match an application within 30 days (two distinct ones are possible, so the
-    user decides).
+    match an application within 30 days, or whose link is already tracked (two
+    distinct ones are possible, so the user decides). ``captured`` says how the
+    vacancy's details came in.
     """
     sent = data.status not in UNSENT_STATUSES
     if not sent and any(getattr(data, name) for name in SUBMISSION_FIELDS):
@@ -272,6 +304,7 @@ def create(
     day = data.applied_on or _day(session, settings, user_id, now)
     key = dedupe_key(company, title)
     if job is None and not allow_similar:
+        refuse_same_link(session, user_id, url)
         similar = session.scalar(
             select(Application.id)
             .where(
@@ -304,10 +337,7 @@ def create(
         status_changed_at=now,
         first_response_at=now if data.status in RESPONSE_STATUSES else None,
         reached_interview=data.status in INTERVIEW_OR_LATER,
-        contact_name=data.contact_name,
-        contact_email=data.contact_email,
-        contact_phone=data.contact_phone,
-        recruiter_name=data.recruiter_name,
+        deadline_on=data.deadline_on,
         notes=data.notes,
         next_follow_up_at=data.next_follow_up_at,
         follow_up_note=data.follow_up_note,
@@ -332,8 +362,22 @@ def create(
         actor=user_id,
         via=via,
         to_status=app.status,
+        occurred_at=_sent_at(session, settings, user_id, app.applied_on, now),
         linked_job=job is not None,
+        captured=captured,
+        applied_on=app.applied_on.isoformat() if app.applied_on else None,
+        channel=app.submission_channel,
     )
+    for contact in data.contacts:
+        session.add(
+            ApplicationContact(
+                application_id=app.id,
+                user_id=user_id,
+                created_at=now,
+                updated_at=now,
+                **{"role": "other", **contact},
+            )
+        )
     if app.next_follow_up_at:
         event(
             session,
@@ -381,11 +425,8 @@ DETAIL_FIELDS = (
     "application_url",
     "location",
     "source",
+    "deadline_on",
     *SUBMISSION_FIELDS,
-    "contact_name",
-    "contact_email",
-    "contact_phone",
-    "recruiter_name",
 )
 
 
@@ -403,6 +444,8 @@ def _move(
 ) -> None:
     """Change the status and record it. Sending an application takes its date,
     channel and reference out of ``changes``, so they are part of the same event."""
+    if status == "applied" and occurred_at is None:
+        occurred_at = _sent_at(session, settings, app.user_id, changes.get("applied_on"), now)
     previous, at = app.status, occurred_at or now
     details: dict[str, Any] = {}
     if status in UNSENT_STATUSES:
@@ -586,6 +629,11 @@ def finish_follow_up(
 # --- interviews ------------------------------------------------------------------------------
 
 
+def _interview_event(interview: ApplicationInterview, what: str) -> str:
+    """An assessment is stored like an interview but named as what it is."""
+    return f"{'assessment' if interview.kind == 'assessment' else 'interview'}_{what}"
+
+
 def add_interview(
     session: Session,
     settings: Settings,
@@ -609,7 +657,7 @@ def add_interview(
     event(
         session,
         app,
-        "interview_scheduled",
+        _interview_event(interview, "scheduled"),
         now,
         actor=actor,
         via=via,
@@ -617,10 +665,10 @@ def add_interview(
         at=interview.scheduled_at.isoformat(),
         type=interview.kind,
     )
-    if app.status in (*UNSENT_STATUSES, "applied", "assessment"):
-        update_application(
-            session, settings, app, {"status": "interview"}, now, actor=actor, via=via
-        )
+    stage = "assessment" if interview.kind == "assessment" else "interview"
+    earlier = (*UNSENT_STATUSES, "applied", "assessment")
+    if app.status in earlier and app.status != stage:
+        update_application(session, settings, app, {"status": stage}, now, actor=actor, via=via)
     else:
         app.updated_at = now
         sync_reminders(session, settings, app, now)
@@ -652,10 +700,10 @@ def update_interview(
         setattr(interview, name, values[name])
     if changed:
         interview.updated_at = now
-        kind = {
-            "completed": "interview_completed",
-            "cancelled": "interview_cancelled",
-        }.get(values.get("status", ""), "interview_updated")
+        ended = values.get("status") if "status" in changed else None
+        kind = _interview_event(
+            interview, ended if ended in ("completed", "cancelled") else "updated"
+        )
         event(
             session,
             app,
@@ -840,6 +888,27 @@ def sync_reminders(
     )
 
 
+def _reminder_event(
+    session: Session,
+    app: Application,
+    reminder: ApplicationReminder,
+    kind: str,
+    now: datetime,
+    actor: UUID,
+    via: str,
+) -> None:
+    event(
+        session,
+        app,
+        kind,
+        now,
+        actor=actor,
+        via=via,
+        reminder_id=str(reminder.id),
+        at=reminder.remind_at.isoformat(),
+    )
+
+
 def add_custom_reminder(
     session: Session,
     settings: Settings,
@@ -869,7 +938,7 @@ def add_custom_reminder(
         existing.status, existing.status_reason = "pending", None
         existing.note, existing.updated_at = note, now
         existing.deliver_at = schedule.quiet_hours_end(max(remind_at, now), eff)
-        event(session, app, "reminder_added", now, actor=actor, via=via, at=remind_at.isoformat())
+        _reminder_event(session, app, existing, "reminder_added", now, actor, via)
         app.updated_at = now
         return existing
     reminder = ApplicationReminder(
@@ -885,7 +954,7 @@ def add_custom_reminder(
     )
     session.add(reminder)
     session.flush()
-    event(session, app, "reminder_added", now, actor=actor, via=via, at=remind_at.isoformat())
+    _reminder_event(session, app, reminder, "reminder_added", now, actor, via)
     app.updated_at = now
     return reminder
 
@@ -911,7 +980,15 @@ def cancel_reminder(
     )
     if not cancelled:
         raise LookupError("reminder not found or no longer pending")
-    event(session, app, "reminder_cancelled", now, actor=actor, via=via)
+    event(
+        session,
+        app,
+        "reminder_cancelled",
+        now,
+        actor=actor,
+        via=via,
+        reminder_id=str(reminder_id),
+    )
 
 
 # --- overview and analytics ----------------------------------------------------------------
@@ -996,6 +1073,18 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
         .order_by(Application.next_follow_up_at)
         .limit(20)
     ).all()
+    today = now.date()
+    deadlines = session.scalars(
+        select(Application)
+        .where(
+            Application.user_id == user_id,
+            Application.deadline_on.between(today - timedelta(days=1), today + timedelta(days=14)),
+            Application.status.in_(UNSENT_STATUSES),
+            Application.archived_at.is_(None),
+        )
+        .order_by(Application.deadline_on)
+        .limit(20)
+    ).all()
     recent = session.scalars(
         select(Application)
         .where(Application.user_id == user_id, Application.archived_at.is_(None))
@@ -1011,6 +1100,7 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
         ],
         "overdue_follow_ups": list(overdue),
         "follow_ups_due_soon": list(due_soon),
+        "deadlines": list(deadlines),
         "recently_updated": list(recent),
     }
 

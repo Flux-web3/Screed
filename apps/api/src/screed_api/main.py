@@ -16,6 +16,7 @@ from screed_api.api.applications import conflict as application_conflict
 from screed_api.api.applications import router as applications_router
 from screed_api.api.auth import router as auth_router
 from screed_api.api.candidate import router as candidate_router
+from screed_api.api.captures import router as captures_router
 from screed_api.api.catalogue import router as catalogue_router
 from screed_api.api.documents import router as documents_router
 from screed_api.api.health import router as health_router
@@ -103,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(saved_jobs_router)
     application.include_router(saved_searches_router)
     application.include_router(applications_router)
+    application.include_router(captures_router)
     application.include_router(notifications_router)
     application.include_router(telegram_webhook_router)
 

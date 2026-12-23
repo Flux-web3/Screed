@@ -340,8 +340,7 @@ def test_bot_buttons_reach_only_their_owner_and_show_nothing_private(env: AppEnv
         "Acme <b>",
         "Engineer",
         notes="SECRET NOTE",
-        contact_name="Grace Hopper",
-        contact_email="grace@acme.example",
+        contacts=[{"name": "Grace Hopper", "email": "grace@acme.example"}],
         next_follow_up_at=iso(env.clock() - timedelta(hours=1)),
         follow_up_note="SECRET REASON",
     )

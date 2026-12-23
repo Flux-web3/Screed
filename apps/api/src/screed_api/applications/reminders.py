@@ -102,7 +102,9 @@ def render(
     head = f"<b>{esc(app.job_title)}</b> · {esc(app.company_name)}"
     if reminder.kind == "interview" and interview is not None:
         lines = [
-            "🗓 <b>Interview reminder</b>",
+            "📝 <b>Assessment reminder</b>"
+            if interview.kind == "assessment"
+            else "🗓 <b>Interview reminder</b>",
             head,
             f"When: {esc(_local(interview.scheduled_at, eff))}",
             f"Type: {esc(interview.kind)}",

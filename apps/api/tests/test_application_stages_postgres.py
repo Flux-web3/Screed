@@ -78,7 +78,9 @@ def test_marking_as_applied_records_when_how_and_the_reference(env: AppEnv) -> N
         "company_site",
         "ABC-123",
     )
-    [latest, _] = sent["events"]  # one change is one entry in the history
+    # One change is one entry in the history, filed under the day it was sent.
+    [latest] = [e for e in sent["events"] if e["kind"] == "status_changed"]
+    assert len(sent["events"]) == 2 and latest["occurred_at"][:10] == day
     assert (latest["from_status"], latest["to_status"]) == ("preparing", "applied")
     assert latest["note"] == "Sent with the short cover letter"
     assert latest["details"] == {"applied_on": day, "channel": "company_site"}

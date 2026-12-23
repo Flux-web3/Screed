@@ -6,6 +6,7 @@ id, so one user cannot address another user's records.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -23,9 +24,11 @@ from screed_api.api.account_schemas import (
     SessionOut,
 )
 from screed_api.api.deps import DbDep, MailerDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.applications.activity import contacts
 from screed_api.auth import service
 from screed_api.auth.mailer import dispatch
 from screed_api.candidate import records
+from screed_api.captures import service as captures
 from screed_api.documents import service as documents_service
 from screed_api.models import (
     Application,
@@ -33,6 +36,7 @@ from screed_api.models import (
     ApplicationInterview,
     ApplicationReminder,
     AuthSession,
+    CapturedVacancy,
     JobMatch,
     Notification,
     NotificationChannel,
@@ -370,6 +374,7 @@ def export_data(principal: PrincipalDep, db: DbDep) -> dict[str, Any]:
             )
         ],
         "applications": _export_applications(db, user_id),
+        "captures_waiting_for_review": [_export_vacancy(c) for c in captures.drafts(db, user_id)],
         "candidate_profile": _export_candidate(db, user_id),
         "interview_preparation": _export_prep(db, user_id),
         "career_documents": documents_service.export_rows(db, user_id),
@@ -430,10 +435,7 @@ _APPLICATION_COLUMNS = (
     "status_changed_at",
     "first_response_at",
     "reached_interview",
-    "contact_name",
-    "contact_email",
-    "contact_phone",
-    "recruiter_name",
+    "deadline_on",
     "notes",
     "next_follow_up_at",
     "follow_up_note",
@@ -518,8 +520,16 @@ def _export_candidate(db: DbDep, user_id: UUID) -> dict[str, Any]:
     return out
 
 
+def _export_vacancy(vacancy: CapturedVacancy) -> dict[str, Any]:
+    row = _columns(vacancy, ("method", "source_url", "created_at", "confirmed_at")) or {}
+    for name in captures.VACANCY_FIELDS:
+        value = getattr(vacancy, name)
+        row[name] = str(value) if isinstance(value, Decimal) else value
+    return row | {"read_from_text": vacancy.proposals, "where_from": vacancy.provenance}
+
+
 def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None]:
-    """Applications with their full history, interviews and reminders.
+    """Applications with their full history, contacts, vacancy, interviews and reminders.
     Delivery bookkeeping (leases, error codes) is left out."""
     out = []
     for app in db.scalars(
@@ -533,7 +543,10 @@ def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None
                     _columns(
                         e,
                         (
+                            "id",
                             "kind",
+                            "corrects_id",
+                            "contact_id",
                             "from_status",
                             "to_status",
                             "via",
@@ -552,6 +565,12 @@ def _export_applications(db: DbDep, user_id: UUID) -> list[dict[str, Any] | None
                 .order_by(ApplicationEvent.seq)
             )
         ]
+        row["contacts"] = [
+            _columns(c, ("id", "role", "name", "email", "phone", "note", "created_at"))
+            for c in contacts(db, app.id)
+        ]
+        vacancy = captures.for_application(db, app.id)
+        row["vacancy"] = _export_vacancy(vacancy) if vacancy else None
         row["interviews"] = [
             _columns(
                 i,
