@@ -30,6 +30,38 @@
         "title": "Accepted",
         "type": "object"
       },
+      "AccountDeletion": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "const": "DELETE",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "AccountDeletion",
+        "type": "object"
+      },
       "AccountOut": {
         "properties": {
           "created_at": {
@@ -50,6 +82,10 @@
           },
           "email_verified": {
             "title": "Email Verified",
+            "type": "boolean"
+          },
+          "has_password": {
+            "title": "Has Password",
             "type": "boolean"
           },
           "id": {
@@ -88,6 +124,7 @@
           "email_verified",
           "created_at",
           "last_login_at",
+          "has_password",
           "identities"
         ],
         "title": "AccountOut",
@@ -8190,22 +8227,6 @@
         "title": "PasswordChange",
         "type": "object"
       },
-      "PasswordConfirmation": {
-        "additionalProperties": false,
-        "properties": {
-          "password": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "password"
-        ],
-        "title": "PasswordConfirmation",
-        "type": "object"
-      },
       "PasswordResetConfirm": {
         "additionalProperties": false,
         "properties": {
@@ -16180,6 +16201,7 @@
     },
     "/v1/me": {
       "delete": {
+        "description": "An account with a password must send it. One without a password sends\n``confirm: \"DELETE\"`` from a session opened in the last 15 minutes. Every\nsession of the account ends.",
         "operationId": "delete_account_v1_me_delete",
         "parameters": [
           {
@@ -16203,7 +16225,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PasswordConfirmation"
+                "$ref": "#/components/schemas/AccountDeletion"
               }
             }
           },
@@ -20277,7 +20299,7 @@
     },
     "/v1/me/export": {
       "get": {
-        "description": "Everything SCREED stores about the user, except secrets: password\nhashes and token digests are never exported.",
+        "description": "Everything SCREED stores about the user. Secrets (password hash, token\ndigests) and internal bookkeeping are left out; ``account_export.OMITTED``\nlists each such field with the reason.\n\nStreamed: thousands of matches with their explanations pass the 4.5 MB that\nVercel allows a response sent in one piece.",
         "operationId": "export_data_v1_me_export_get",
         "parameters": [
           {
@@ -25364,6 +25386,7 @@
     },
     "/v1/me/telegram": {
       "delete": {
+        "description": "Refused (409 `only_sign_in_method`) when the account has no password.",
         "operationId": "unlink_telegram_v1_me_telegram_delete",
         "parameters": [
           {

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 /**
  * Real web ⇄ API ⇄ PostgreSQL integration tests (see playwright.integration.config.ts).
  *
@@ -376,6 +377,72 @@ test("account export contains the account's data; deletion needs the password", 
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(alertText(page)).toContainText("Invalid email or password");
+});
+
+test("a Telegram-only account: sign in, export, sign out, delete, on every device", async ({
+  page,
+  context,
+  browser,
+}) => {
+  // Signed as Telegram signs it, with the suite's own bot token: the real API verifies it.
+  const telegramId = 910_000 + Math.floor(Math.random() * 80_000);
+  const signedIn = async (target: Page) => {
+    const fields: Record<string, string> = {
+      auth_date: String(Math.floor(Date.now() / 1000)),
+      query_id: "integration",
+      user: JSON.stringify({ id: telegramId, first_name: "Synthetic" }),
+    };
+    const key = createHmac("sha256", "WebAppData")
+      .update(INTEGRATION_API_ENV.TELEGRAM_BOT_TOKEN)
+      .digest();
+    const text = Object.keys(fields)
+      .sort()
+      .map((name) => `${name}=${fields[name]}`)
+      .join("\n");
+    const hash = createHmac("sha256", key).update(text).digest("hex");
+    await target.goto("/jobs");
+    return target.evaluate(
+      async (init_data) =>
+        (
+          await fetch("/api/auth/telegram", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Screed-CSRF": "1" },
+            body: JSON.stringify({ init_data }),
+          })
+        ).status,
+      new URLSearchParams({ ...fields, hash }).toString(),
+    );
+  };
+  const held = async () => (await context.cookies()).filter((c) => c.name === "screed_session");
+
+  expect(await signedIn(page)).toBe(200);
+  await page.goto("/account");
+  await page.locator("details.pop > summary", { hasText: "Account" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await held()).toEqual([]);
+
+  expect(await signedIn(page)).toBe(200);
+  const other = await (await browser.newContext()).newPage();
+  expect(await signedIn(other)).toBe(200);
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.account).toMatchObject({ email: null, has_password: false });
+  expect(exported.body.sign_in.identities).toMatchObject([
+    { provider: "telegram", provider_subject: String(telegramId) },
+  ]);
+  expect(exported.body.sessions).toHaveLength(3);
+
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await held()).toEqual([]);
+  // The other device still holds its cookie, and is asked to sign in, not sent in circles.
+  await other.goto("/account");
+  await other.waitForURL("**/login?next=%2Faccount");
+  await other.context().close();
 });
 
 test("expired sessions and other users' data are refused", async ({ page, browser }) => {

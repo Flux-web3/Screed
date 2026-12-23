@@ -4,10 +4,23 @@ import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/AuthForms";
 import { AuthPage } from "@/components/AuthPage";
 import { TelegramLogin } from "@/components/TelegramLogin";
-import { sessionToken } from "@/lib/api/server";
+import { ApiError } from "@/lib/api/errors";
+import { me, sessionToken } from "@/lib/api/server";
 import { safeNext } from "@/lib/navigation";
 
 export const metadata = { title: "Sign in", robots: { index: false } };
+
+/** A cookie alone is not enough: its session may have been ended on another
+ *  device, and sending that browser back to `next` would loop. */
+async function signedIn(): Promise<boolean> {
+  if (!(await sessionToken())) return false;
+  try {
+    await me.account();
+    return true;
+  } catch (caught) {
+    return !(caught instanceof ApiError && caught.status === 401);
+  }
+}
 
 export default async function LoginPage({
   searchParams,
@@ -15,7 +28,7 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const next = safeNext((await searchParams).next);
-  if (await sessionToken()) redirect(next);
+  if (await signedIn()) redirect(next);
   return (
     <AuthPage
       title="Sign in to SCREED"

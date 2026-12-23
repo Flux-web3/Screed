@@ -222,7 +222,7 @@ Not started. Nothing here may run without the owner's approval.
 
 ### Order of the open pull requests
 
-Merge the source expansion (#35) and the scheduler (#37) first, in either order, each behind its own gate. Then merge #38: it holds migrations 0017 and 0018 and changes the job-merging code that #35 also touches. Batch 4 (migration 0019) goes last. The account fixes (#39) touch the same export, sign-in service, bot and resume route as #38 and have no migration, so they are best merged before it. Whichever comes second must keep #39's export, with these user tables added to it: contacts, captured vacancies, offers and preparation notes. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
+The account fixes (#39) are merged; their export now also lists contacts, captured vacancies, offers and preparation notes. Merge the source expansion (#35) and the scheduler (#37) next, in either order, each behind its own gate. Then merge #38: it holds migrations 0017 and 0018 and changes the job-merging code that #35 also touches. Batch 4 (#40, migration 0019) goes last, with its base changed to `main` once #38 is merged. The scheduled worker runs the code on `main` and does no work while the database is behind it, although its GitHub run shows green, so deploy straight after merging #38 or #40. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
 
 ### Before the release
 

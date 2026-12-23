@@ -1,0 +1,161 @@
+# Production deploy of the website only. Manual only, in the "production"
+# environment, so it waits for the same owner approval as deploy.yml.
+#
+# For a commit whose API is the one already running. It never deploys the API,
+# never runs a migration and is given no database credential. It stops unless
+# the running API was built from the same API source as the commit.
+# If the API or the schema changed, use deploy.yml.
+#
+# Rollback is this workflow run with the previous commit.
+name: Deploy website to production (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full 40-character commit SHA on main to deploy"
+        required: true
+      confirm:
+        description: 'Type exactly: deploy production website'
+        required: true
+
+permissions:
+  contents: read
+  checks: read
+
+# Shared with deploy.yml, so the two can never run at the same time.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Gate, deploy the website and verify
+    # Dispatch only from main: a workflow file edited on a branch or in a pull
+    # request can never reach the production environment.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      COMMIT: ${{ inputs.commit }}
+      CONFIRM: ${{ inputs.confirm }}
+      API_URL: ${{ vars.SCREED_API_URL }}
+      WEB_URL: ${{ vars.SCREED_WEB_URL }}
+      EXPECT_ADMIN_UI: ${{ vars.SCREED_ADMIN_UI_ENABLED }}
+    steps:
+      - name: Confirmation and configuration are present
+        env:
+          HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID_WEB: ${{ vars.VERCEL_PROJECT_ID_WEB }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM" = "deploy production website" ] || { echo "::error::confirmation text does not match"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full SHA"; exit 1; }
+          missing=()
+          [ "$HAS_VERCEL_TOKEN" = "true" ] || missing+=(VERCEL_TOKEN)
+          [[ "$VERCEL_ORG_ID" =~ ^team_[A-Za-z0-9]+$ ]] || missing+=(vars.VERCEL_ORG_ID)
+          [[ "$VERCEL_PROJECT_ID_WEB" =~ ^prj_[A-Za-z0-9]+$ ]] || missing+=(vars.VERCEL_PROJECT_ID_WEB)
+          [[ "$API_URL" == https://* ]] || missing+=(vars.SCREED_API_URL)
+          [[ "$WEB_URL" == https://* ]] || missing+=(vars.SCREED_WEB_URL)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::production environment is not configured: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Commit is on main and every required CI job passed on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$REPO/compare/$COMMIT...main" --jq .status)
+          case "$status" in identical|ahead) ;; *) echo "::error::$COMMIT is not on main ($status)"; exit 1;; esac
+          runs=$(gh api "repos/$REPO/commits/$COMMIT/check-runs?per_page=100")
+          for job in "Foundation integrity" "API tests and PostgreSQL migration" \
+                     "Web app (website and Mini App)" \
+                     "Web + API + PostgreSQL integration (synthetic data)" \
+                     "Recovery drill (backup, restore, verify; synthetic data)"; do
+            conclusion=$(jq -r --arg n "$job" \
+              '[.check_runs[] | select(.name == $n)] | sort_by(.completed_at) | last | .conclusion // "missing"' <<<"$runs")
+            echo "$job: $conclusion"
+            [ "$conclusion" = "success" ] || { echo "::error::CI job '$job' is $conclusion on $COMMIT"; exit 1; }
+          done
+
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          # The next step compares with the commit the API is running.
+          fetch-depth: 0
+
+      - name: The running API is healthy and is this commit's API
+        id: api
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 30 "$API_URL/health/ready" >/dev/null
+          serving=$(curl -fsS --max-time 30 "$API_URL/health/live" | jq -r '.commit // ""')
+          [[ "$serving" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the API does not report its commit"; exit 1; }
+          git cat-file -e "$serving^{commit}" || { echo "::error::the API runs an unknown commit"; exit 1; }
+          # Tests are not part of the deployed API.
+          if ! git diff --quiet "$serving" "$COMMIT" -- apps/api ':(exclude)apps/api/tests'; then
+            echo "::error::the API differs between $serving and $COMMIT; use deploy.yml"
+            exit 1
+          fi
+          echo "API runs $serving, the same API source as $COMMIT"
+          echo "commit=$serving" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the release checks
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps .
+
+      - name: Install the Vercel CLI (pinned)
+        run: npm install --global --no-audit --no-fund vercel@69.7.0
+
+      - name: Deploy the website and wait until it serves this commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_WEB }}
+        run: |
+          set -euo pipefail
+          # Root Directory apps/web; the commit label is read by /healthz.
+          vercel deploy --prod --yes \
+            --env SCREED_RELEASE_COMMIT="$COMMIT" --build-env SCREED_RELEASE_COMMIT="$COMMIT" >/dev/null
+          for _ in $(seq 1 45); do
+            serving=$(curl -fsS --max-time 30 "$WEB_URL/healthz" | jq -r '.commit // ""' || true)
+            [ "$serving" = "$COMMIT" ] && { echo "website serves $COMMIT"; exit 0; }
+            sleep 20
+          done
+          echo "::error::the website did not start serving $COMMIT within 15 minutes"; exit 1
+
+      - name: Post-deploy verification
+        working-directory: apps/api
+        env:
+          API_COMMIT: ${{ steps.api.outputs.commit }}
+        run: |
+          set -euo pipefail
+          extra=()
+          [ "$EXPECT_ADMIN_UI" = "true" ] && extra+=(--expect-admin-ui)
+          # The API must still be the release it was before this deploy.
+          python -m screed_api.release verify --api "$API_URL" --web "$WEB_URL" \
+            --expect-commit "$API_COMMIT" "${extra[@]}"
+
+      - name: What to do if this failed
+        if: failure()
+        run: |
+          {
+            echo "## Website deploy failed - nothing was rolled back automatically"
+            echo "- The API and the database were not touched."
+            echo "- Before the deploy step: no production change was made."
+            echo "- To roll back, use Instant Rollback on the website's Vercel project, or run this workflow with the previous commit."
+          } >> "$GITHUB_STEP_SUMMARY"
