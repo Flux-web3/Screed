@@ -72,3 +72,19 @@ export async function expectAccessible(page: Page) {
 /** The page's own alerts (Next.js adds an empty route announcer with role=alert). */
 export const alert = (page: Page) =>
   page.locator("#main").getByRole("alert").filter({ hasText: /\S/ });
+
+/** Controls that are shown but reach past the side of the window, outside any scrolling strip. */
+export const cutOff = (page: Page) =>
+  page.evaluate(() => {
+    const scrolls = (el: Element | null): boolean =>
+      !!el &&
+      el !== document.body &&
+      (/auto|scroll/.test(getComputedStyle(el).overflowX) || scrolls(el.parentElement));
+    return [...document.querySelectorAll("a, button, summary, input, select, textarea")]
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        const outside = box.right > document.documentElement.clientWidth + 1 || box.left < -1;
+        return el.checkVisibility() && box.width > 1 && outside && !scrolls(el.parentElement);
+      })
+      .map((el) => el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
+  });

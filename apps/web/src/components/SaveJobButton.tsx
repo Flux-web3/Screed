@@ -19,7 +19,7 @@ export function SaveJobButton({
     <span className="row">
       <button
         type="button"
-        className={`button button--small button--secondary ${saved ? "pop" : ""}`}
+        className={`button button--small button--secondary ${saved ? "just-saved" : ""}`}
         aria-pressed={saved}
         disabled={busy}
         onClick={async () => {

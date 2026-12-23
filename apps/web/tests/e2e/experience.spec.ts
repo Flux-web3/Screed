@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, signIn, open } from "./helpers";
+import { expectAccessible, jobId, mock, signIn, open, cutOff } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -202,6 +202,44 @@ test("a late refresh from one move does not undo the next", async ({ page }) => 
   await expect(status).toBeFocused();
 });
 
+test("every action on a job stays on screen and apart on small phones", async ({ page }) => {
+  await signIn(page);
+  const app = await call(page, "me/applications", "POST", { job_id: jobId(1) });
+  const bar = page.getByRole("group", { name: "Actions for this job" });
+  // The longest status, then a job that is not tracked yet.
+  await call(page, `me/applications/${app.id}`, "PATCH", { status: "assessment" });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const [id, tracking] of [
+      [1, "Assessment"],
+      [2, "Track"],
+    ] as const) {
+      await page.goto(`/jobs/${jobId(id)}`);
+      const controls = [
+        bar.getByRole("link", { name: /^Apply/ }),
+        bar.getByRole("button", { name: /^Save/ }),
+        bar.locator("a, button", { hasText: tracking }),
+        bar.locator("summary"),
+      ];
+      let edge = 0;
+      for (const control of controls) {
+        const box = (await control.boundingBox())!;
+        expect(box.x, `${width}px, job ${id}`).toBeGreaterThanOrEqual(edge);
+        edge = box.x + box.width;
+      }
+      expect(edge).toBeLessThanOrEqual(width);
+      const shortened = await controls[2]!
+        .locator("> span")
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(shortened, `${width}px, "${tracking}" is cut short`).toBeLessThanOrEqual(0);
+      await bar.locator("summary").click();
+      await expect(bar.getByRole("button", { name: "Report a problem" })).toBeInViewport({
+        ratio: 1,
+      });
+    }
+  }
+});
+
 /** A populated account, so the checks below see real content and not empty states. */
 async function populate(page: Page): Promise<string[]> {
   await call(page, "me/profile", "PATCH", { display_name: "Ada Obi", headline: "Engineer" });
@@ -296,6 +334,7 @@ for (const [name, width, colorScheme, part] of [
         expect(response?.status(), path).toBe(200);
         await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
         expect(await overflow(page), `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+        expect(await cutOff(page), `${path} cuts off a control`).toEqual([]);
         await expectAccessible(page);
       });
     }

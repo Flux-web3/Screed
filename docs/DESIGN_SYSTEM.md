@@ -7,7 +7,7 @@ One stylesheet, `apps/web/src/app/globals.css`, holds the whole system. Componen
 1. **Progress is the main thing on the page.** People come to see where things stand and what to do next. It has two shapes, both from the SCREED mark: a slanted track for steps, and the hexagon for one whole.
 2. **Only real numbers.** A progress value, count or score is shown only when the API returns it or it follows directly from what the API returns. With nothing to show, the page says so.
 3. **One sheet, not a pile of cards.** Content sits on a single sheet; sections are split by space and a hairline. A box is for something you can pick up, open or fill in.
-4. **The brand gradient means progress.** It appears on the mark, on progress and scores, and on the two navy moments (landing hero, "Next step"), not as decoration.
+4. **The brand gradient means progress.** It appears on the mark, on progress and scores, and on navy ground (see Themes), not as decoration.
 5. **Plain words.** Buttons name the action. Status is never shown by colour alone.
 
 ## Tokens
@@ -32,7 +32,7 @@ One stylesheet, `apps/web/src/app/globals.css`, holds the whole system. Componen
 
 The device setting decides unless the visitor chooses Light or Dark. The choice is kept in the `screed_theme` cookie, so the server renders the right theme straight away. Inside Telegram, Telegram's own colours replace the neutral and action tokens, each only if it passes a contrast check (`lib/telegram.ts`).
 
-The landing hero (`.stage-navy`) and the "Next step" panel (`.next`) are brand navy in both themes. One navy moment per page at most.
+Navy ground is the same in both themes: `.stage-navy` for the landing hero, its closing band and the panel beside sign-in, and `.next` for the next step on the dashboard and an application. In the workspace, use it at most once per page.
 
 ## Navigation
 

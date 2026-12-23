@@ -2039,6 +2039,13 @@ tbody tr:last-child > * {
     font-size: var(--fs-xs);
   }
 }
+@media (max-width: 359px) {
+  .stage-track {
+    gap: 5px;
+    font-size: 0.7188rem;
+    letter-spacing: -0.01em;
+  }
+}
 
 .checklist {
   list-style: none;
@@ -2281,10 +2288,25 @@ tbody tr:last-child > * {
     border-bottom: 0;
   }
   .job-bar > .button {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .job-bar .row {
     flex-wrap: nowrap;
+  }
+  /* The desktop-only button's wrapper. */
+  .job-bar > .stack {
+    display: none;
+  }
+  /* Every action stays on screen: a long status shortens before the menu is pushed off. */
+  .job-bar > .button {
+    min-width: 0;
+  }
+  .job-bar > .button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .job-bar > :is(.row, .pop) {
+    flex: none;
   }
   .job-bar .button {
     padding-inline: var(--s3);
@@ -2307,6 +2329,15 @@ tbody tr:last-child > * {
   }
   :root:has(.job-bar) {
     scroll-padding-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 72px);
+  }
+}
+@media (max-width: 389px) {
+  .job-bar {
+    gap: 6px;
+  }
+  .job-bar .button {
+    padding-inline: 9px;
+    font-size: var(--fs-sm);
   }
 }
 /* Why it fits comes before the description on phones, and beside it on desktop. */
@@ -4232,7 +4263,7 @@ figure {
 .page-enter {
   animation: rise 260ms var(--ease);
 }
-.pop {
+.just-saved {
   animation: pop 280ms var(--ease);
 }
 @media (prefers-reduced-motion: reduce) {

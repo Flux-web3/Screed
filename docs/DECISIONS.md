@@ -327,7 +327,7 @@ Owner decision, replacing the cap in D-029. There is no limit on how many jobs a
 The web app and the Mini App were redesigned on one stylesheet of tokens and components (`docs/DESIGN_SYSTEM.md`), with no UI library. No API contract, session or Telegram behaviour changed.
 - **Navigation:** `lib/account-nav.ts` drives the sidebar, tabs, tab bar and "More" page.
 - **`/dashboard` is now an overview; ranked jobs moved to `/matches`.** Bot buttons and links to `/dashboard` still work, and `start=matches` opens the new page.
-- **Setup is guided at `/onboarding`.** No setup state is stored: each step is done when the profile data behind it exists. After registering, people link Telegram and then continue there.
+- **Setup is guided at `/onboarding`.** No setup state is stored: each step is done when the profile data behind it exists. After registering, people continue there; linking Telegram is its first step.
 - **"What to do next" is computed, not predicted:** from interview dates, overdue follow-ups, unreviewed resumes, stale matches and profile gaps, in that order (`lib/next-actions.ts`).
 - **Theme** follows the device unless chosen; the choice is one functional cookie, `screed_theme`.
 

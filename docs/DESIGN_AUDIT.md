@@ -57,7 +57,8 @@ tests were carried out; the judgements above are expert review.
    sheet. A box is used only for something you can pick up, open or fill in.
 2. **Colour is earned.** Ink, white and cool greys do the work. Blue is the main
    action. The brand gradient appears where something has progressed, in a score, and
-   in the two navy moments: the landing hero and the next step. A warning colour means
+   on navy ground: the landing hero and closing band, the panel beside sign-in, and
+   the next step. A warning colour means
    something is overdue or needs checking.
 3. **One progress language.** The channel cut through the SCREED mark becomes a
    slanted, segmented track for things you do in steps: a setup step, a checklist
@@ -72,7 +73,7 @@ tests were carried out; the judgements above are expert review.
 ## 4. Previous build or this one, page by page
 
 The owner asked for the stronger version of each page, not the newer one. Both were
-compared side by side at desktop and phone width.
+compared page by page.
 
 | Page or part | Kept | Why |
 |--------------|------|-----|
@@ -120,3 +121,19 @@ Documented rather than worked around:
   reader's own time zone in the browser.
 - **Documents are structured text,** exported by the API as PDF or Word. The
   preview shows the content and order, not the exact page breaks of the export.
+
+## 7. How it was checked
+
+- **Automated tests:** 108 unit tests, 98 browser tests against the mock API and 20
+  integration tests against the real API and a new PostgreSQL database. The browser
+  tests open every workspace page at desktop width and 320 px, in light and dark, and
+  fail on any axe violation (WCAG 2.2 AA rules), sideways scrolling or a control cut
+  off at the edge.
+- **The decisions above,** measured in Chromium at 320, 390, 768, 1024, 1360 and 1920 px
+  in light and dark, and at 320 and 390 px in a simulated Telegram: the hero, blue
+  action, hexagon scores and navy next step; next step before records; results in the
+  first screen; Apply in reach after scrolling; Telegram's own buttons.
+- **Not checked:** a real Telegram client, a real iPhone or Android device, browsers
+  other than Chromium, a person using a screen reader, or job seekers using the product.
+
+Results for an exact commit are on its pull request.
