@@ -143,6 +143,15 @@ class ConnectorDescriptor:
     full_snapshot: bool = False
     #: Shortest interval between scheduled runs the provider's guidance allows.
     min_run_interval_seconds: int = 0
+    #: Shortest time between two import starts, whatever starts them (schedule,
+    #: retry, CLI, operator). ``runs.start_run`` refuses an earlier one. 0: no limit.
+    min_start_interval_seconds: int = 0
+    #: When set, every wait the provider asks for (``Retry-After``) is kept in full and
+    #: saved, so no retry, restart or other trigger sends a request before it ends. An
+    #: import that could not record the provider's answer blocks every later one.
+    #: The value is the wait assumed after a 429 that names none, or a ``Retry-After``
+    #: that cannot be read. 0: the shared retry policy, which caps ``Retry-After``.
+    unspecified_wait_seconds: int = 0
     #: Fetch attempts (retries included) one run may make; ``None`` uses
     #: ``INGESTION_MAX_REQUESTS_PER_RUN``. The lower of the two applies.
     max_requests_per_run: int | None = None
@@ -201,12 +210,15 @@ class ConnectorError(Exception):
         *,
         retryable: bool,
         retry_after_seconds: float | None = None,
+        retry_after: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.retryable = retryable
         self.retry_after_seconds = retry_after_seconds
+        #: The ``Retry-After`` header as sent, whatever the HTTP status.
+        self.retry_after = retry_after
 
 
 class CandidateRejected(Exception):

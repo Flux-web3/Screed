@@ -51,7 +51,7 @@ screed-ingest list                    # registered connectors and authorization 
 screed-ingest run fixture_board_a     # one run now; prints a JSON run report
 ```
 
-Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress. Scheduled runs are executed by the worker (below).
+Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such limits, D-093), `5` blocked: an earlier import ended before Jobicy's answer was recorded ([recovery](#jobicys-answer-was-not-recorded)). Scheduled runs are executed by the worker (below).
 
 A run whose connector returns a cursor it already returned ends as `partial` with `error_code = cursor_loop` instead of looping. Only connectors that declare `full_snapshot=True` (every successful run returns the complete current set) mark absent listings `missing_since`, and only after a `succeeded` run.
 
@@ -65,6 +65,41 @@ A run whose connector returns a cursor it already returned ends as `partial` wit
 | `failed`    | Nothing committed (failure on the first page), or reclaimed as `abandoned`.                           |
 
 Source health: `healthy` after a success; `degraded` after 1–2 consecutive failures/partials; `failing` after 3 or more. A run whose heartbeat is older than `INGESTION_STALE_RUN_AFTER_SECONDS` (default 1800) is marked `failed/abandoned` when the next run starts.
+
+### Jobicy's answer was not recorded
+
+Jobicy may answer a request with a wait (HTTP 429, or 503 with `Retry-After`). So that such a wait is never lost, SCREED marks every Jobicy request in the database before sending it (`unanswered_run` in `sources.sync_state`) and removes the mark in the transaction that records the answer. If the mark cannot be written, the request is not sent. If the answer cannot be written, the import tries again for about five minutes.
+
+If the database stays unavailable for longer, or the process is killed while a request is under way, the mark stays. **Every Jobicy import is then refused, however much time passes**: the worker task `ingest:jobicy` fails with `answer_unknown` (the workflow run turns red), the command line exits `5` and "run now" returns 409. Nothing clears it automatically, because SCREED cannot know what Jobicy asked for. Other sources are not affected.
+
+To recover:
+
+1. Find the import that was cut off. It is the `abandoned` or `interrupted` run in `source_runs`; its `started_at` gives the time. Open the worker run of that time in GitHub Actions (or the terminal it ran in).
+2. Search its log for `jobicy wants no request before`. The last such line gives the time to record, in UTC. SCREED writes it before it tries the database.
+3. No such line means that Jobicy's answer is unknown. Record a day after the import started, or the time Jobicy gives you if you ask. Do not assume there was no wait.
+4. As the database owner (Neon SQL editor), put that time in the first line and run:
+
+```sql
+WITH answer AS (SELECT timestamptz '2000-01-01 00:00:00+00' AS wait_until)
+UPDATE sources
+SET sync_state = (sync_state - 'unanswered_run') || jsonb_build_object(
+      'not_before',
+      to_char(
+        greatest(answer.wait_until, (sync_state ->> 'not_before')::timestamptz) AT TIME ZONE 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"'
+      )
+    )
+FROM answer
+WHERE source_key = 'jobicy'
+  AND sync_state ? 'unanswered_run'
+  AND answer.wait_until > timestamptz '2020-01-01 00:00:00+00'
+  AND NOT EXISTS (
+    SELECT 1 FROM source_runs WHERE source_id = sources.id AND status = 'running'
+  )
+RETURNING sync_state;
+```
+
+One row means it is settled: imports start again by themselves once both that time and the 61 minutes have passed. No row means that the date was not filled in, that nothing is blocked, or that the import still counts as running; in the last case wait for the next worker run, which closes it after 30 minutes. The statement never shortens a wait that is already saved.
 
 ### Useful queries
 
@@ -87,7 +122,9 @@ Only `jobicy` is approved (D-068), and it stays disabled until an operator enabl
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
-- Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) applied with `Retry-After` support; `sources.rate_limit_per_minute` can only tighten it.
+- Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
+- Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
+- Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
 
 ## Running the worker (Batch 2)
 
@@ -116,7 +153,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `notifications:deliver`     | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                 |
 | `applications:reminders`    | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due application follow-up and interview reminders. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set and `APPLICATION_REMINDERS_ENABLED=true` (default false).**                                    |
 
-Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
+Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600; a failed Jobicy import waits at least 61 minutes). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
 `maintenance:matching` (every `MATCH_REFRESH_INTERVAL_MINUTES`, default 60) recalculates up to `MATCH_MAX_PROFILES_PER_RUN` (200) due preference profiles, one short transaction each: incremental (only jobs changed since the last run) unless the criteria or scoring model changed, it was never calculated, or the last full run is over 24 h old. A failing profile is counted in the task details and retried next run without blocking others. `maintenance:prune` also deletes expired/revoked sessions and used tokens (7-day grace) and audit events older than `SECURITY_AUDIT_RETENTION_DAYS`.
 
@@ -180,7 +217,10 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
   are marked `superseded`.
 - `POST /v1/admin/tasks/{task_key}/run-now` brings an idempotent task forward. It
   covers `ingest:*`, reclassify, duplicates, lifecycle and matching. Ingestion still
-  requires an approved, enabled source.
+  requires an approved, enabled source. If the source may not start an import yet
+  (Jobicy, D-093), `earliest_start_at` says when it may and the task is queued for then;
+  otherwise it is `null`. 409 when Jobicy's last answer was not recorded
+  ([recovery](#jobicys-answer-was-not-recorded)).
 - `INGESTION_MAX_REQUESTS_PER_RUN` caps fetch attempts per run, retries included. A
   run that reaches the cap ends `partial` with `request_budget_exhausted`.
 
