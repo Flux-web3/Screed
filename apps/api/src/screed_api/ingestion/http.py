@@ -45,6 +45,18 @@ def parse_retry_after(value: str | None, now: datetime | None = None) -> float |
     return max(0.0, delta)
 
 
+def requested_wait(value: str, now: datetime) -> float | None:
+    """Seconds a ``Retry-After`` value asks for; ``None`` when it cannot be read.
+
+    Of a repeated header (joined with commas) the longest wait counts."""
+    parts = [part.strip() for part in value.split(",")]
+    if all(part.isascii() and part.isdigit() for part in parts):
+        return max(float(part) for part in parts)
+    if any(character.isdigit() and not character.isascii() for character in value):
+        return None
+    return parse_retry_after(value, now)
+
+
 class HttpJsonClient:
     def __init__(
         self,
@@ -93,7 +105,11 @@ class HttpJsonClient:
         safe_url = redact_url(url)
         try:
             with self._client.stream("GET", url, params=params) as response:
-                self._raise_for_status(response, safe_url)
+                try:
+                    self._raise_for_status(response, safe_url)
+                except ConnectorError as error:
+                    error.retry_after = response.headers.get("retry-after")
+                    raise
                 declared = response.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > self.max_response_bytes:
                     raise ConnectorError(

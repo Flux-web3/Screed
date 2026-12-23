@@ -51,7 +51,7 @@ screed-ingest list                    # registered connectors and authorization 
 screed-ingest run fixture_board_a     # one run now; prints a JSON run report
 ```
 
-Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such a limit, D-093). Scheduled runs are executed by the worker (below).
+Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such limits, D-093). Scheduled runs are executed by the worker (below).
 
 A run whose connector returns a cursor it already returned ends as `partial` with `error_code = cursor_loop` instead of looping. Only connectors that declare `full_snapshot=True` (every successful run returns the complete current set) mark absent listings `missing_since`, and only after a `succeeded` run.
 
@@ -89,6 +89,7 @@ Only `jobicy` is approved (D-068), and it stays disabled until an operator enabl
 - Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
 - Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
 - Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
+- Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
 
 ## Running the worker (Batch 2)
 

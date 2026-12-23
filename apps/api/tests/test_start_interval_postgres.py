@@ -407,17 +407,6 @@ def test_an_unexpected_error_mid_import_waits_too(
     assert world.task().next_run_at >= T0 + GAP
 
 
-def test_a_long_retry_after_never_brings_the_next_import_forward(world: World) -> None:
-    """Requests inside one import still wait at most 30 seconds each, whatever
-    Jobicy asks for (docs/SOURCES.md); the next import keeps the full interval."""
-    worker = world.boot()
-    world.answer = lambda: httpx.Response(429, headers={"Retry-After": "3600"})
-    worker.run_due()
-    assert len(world.request_times) == 4
-    assert max(world.monotonic.sleeps) <= 30
-    assert world.task().next_run_at >= T0 + GAP
-
-
 # --- crashes --------------------------------------------------------------------------------
 
 

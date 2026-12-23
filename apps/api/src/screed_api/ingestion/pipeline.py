@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from screed_api.config import Settings
 from screed_api.ingestion.contracts import (
     CandidateRejected,
+    ConnectorDescriptor,
     ConnectorError,
     FetchContext,
     RejectionReason,
@@ -36,6 +37,7 @@ from screed_api.ingestion.contracts import (
     SourcePage,
     rejection_from_validation_error,
 )
+from screed_api.ingestion.http import requested_wait
 from screed_api.ingestion.persistence import (
     PreparedCandidate,
     Rejection,
@@ -56,6 +58,7 @@ from screed_api.ingestion.runs import (
     record_failed_attempts,
     record_page,
     recover_stale_runs,
+    save_required_wait,
     start_run,
 )
 
@@ -63,6 +66,10 @@ logger = logging.getLogger("screed.ingestion")
 
 #: Published timestamps further in the future than this are treated as bad data.
 FUTURE_PUBLICATION_TOLERANCE = timedelta(days=1)
+#: Bounds for a wait a provider asks for: "0" still means a pause, and an absurdly
+#: large number must stay a valid date.
+MIN_REQUIRED_WAIT_SECONDS = 1.0
+MAX_REQUIRED_WAIT_SECONDS = 10 * 365 * 86400.0
 
 
 @dataclass
@@ -154,6 +161,33 @@ class IngestionPipeline:
             )
         return prepared, rejections
 
+    def _keep_wait(
+        self, error: ConnectorError, descriptor: ConnectorDescriptor, source_id: UUID
+    ) -> ConnectorError:
+        """The error to raise once the wait the provider asked for is saved.
+
+        A wait within the retry policy's longest delay is slept in full and the
+        request is tried again; a longer one ends the import."""
+        now = self.now()
+        wait: float | None = None
+        if error.retry_after is not None:
+            wait = requested_wait(error.retry_after, now)
+        elif error.code != "rate_limited":
+            return error  # no wait asked for: the shared backoff applies
+        if wait is None:
+            wait = float(descriptor.unspecified_wait_seconds)
+        wait = min(max(wait, MIN_REQUIRED_WAIT_SECONDS), MAX_REQUIRED_WAIT_SECONDS)
+        until = now + timedelta(seconds=wait)
+        with self.session_factory() as session, session.begin():
+            save_required_wait(session, source_id, until)
+        short = wait <= self.retry_policy.max_delay_seconds
+        return ConnectorError(
+            error.code,
+            f"{error.message}; no request before {until.isoformat(timespec='seconds')}",
+            retryable=error.retryable and short,
+            retry_after_seconds=wait,
+        )
+
     # -- main entry point --------------------------------------------------
     def run(self, connector: SourceConnector, *, trigger: str = "manual") -> RunReport:
         descriptor = connector.descriptor
@@ -224,7 +258,12 @@ class IngestionPipeline:
                 page_cursor = cursor
 
                 def fetch(page_cursor: str | None = page_cursor) -> SourcePage:
-                    return connector.fetch_page(page_cursor, fetch_context)
+                    try:
+                        return connector.fetch_page(page_cursor, fetch_context)
+                    except ConnectorError as error:
+                        if not descriptor.unspecified_wait_seconds:
+                            raise
+                        raise self._keep_wait(error, descriptor, source_id) from None
 
                 def before_attempt() -> None:
                     if report.requests >= request_budget:

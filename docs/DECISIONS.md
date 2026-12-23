@@ -379,7 +379,10 @@ Owner decision. Jobicy's terms allow one automated pass an hour. Only the two-ho
 - **61 minutes, not 60.** The start is recorded just before the first request; the extra minute keeps the requests themselves an hour apart.
 - **Failed imports** are retried no sooner than 61 minutes after they end. A due import that is refused runs at the first permitted time and keeps its failure streak. The two-hour schedule is unchanged.
 - **"Run now"** queues the import for the first permitted time and returns it as `earliest_start_at`.
-- **Only Jobicy** sets `min_start_interval_seconds`. The limit is per source: approving a regional Jobicy feed would need one shared by all of them. It is also per database, so a second environment importing from Jobicy would keep its own count.
+- **Waits Jobicy asks for are kept in full** (owner decision, same day). The shared retry policy cut `Retry-After` to 30 seconds and forgot it when the import ended. For Jobicy, a wait of up to 30 seconds is now slept in full before the next try; a longer one ends the import. Either is saved first, in `sources.sync_state` (`not_before`), and `start_run` refuses any start before it. The later of this and the 61 minutes applies.
+- **A 429 without a readable `Retry-After`** is given 61 minutes. Jobicy says only "wait before retrying"; its one stated unit is a pass an hour. Server errors without a `Retry-After` are retried as before.
+- **`sync_state`, not a new column.** The scheduled worker runs `main` as soon as a change is merged, before a deployment migrates the database, so a new column would have stopped imports in between.
+- **Only Jobicy** sets `min_start_interval_seconds` and `unspecified_wait_seconds`; every other source keeps the shared retry policy. The limit is per source: approving a regional Jobicy feed would need one shared by all of them. It is also per database, so a second environment importing from Jobicy would keep its own count.
 
 ## Proposed, not yet accepted
 

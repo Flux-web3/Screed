@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, insert, update
+from sqlalchemy import case, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,9 @@ logger = logging.getLogger("screed.ingestion")
 
 MAX_SUMMARY_LENGTH = 1000
 FAILING_AFTER_CONSECUTIVE_FAILURES = 3
+#: ``sources.sync_state`` key: no request to the provider before this time (UTC, ISO
+#: 8601), because the provider said so. Written only by :func:`save_required_wait`.
+NOT_BEFORE = "not_before"
 
 
 class SourceBusy(Exception):
@@ -45,11 +48,27 @@ class SourceTooSoon(Exception):
 def earliest_start(source: Source, min_start_interval_seconds: int) -> datetime | None:
     """When the source may next start an import; ``None`` when nothing limits it.
 
-    Counts from the last start, whatever its outcome: a failed or crashed import
-    reached the provider too."""
-    if min_start_interval_seconds <= 0 or source.last_run_started_at is None:
-        return None
-    return source.last_run_started_at + timedelta(seconds=min_start_interval_seconds)
+    The later of two limits: the minimum interval, counted from the last start
+    whatever its outcome (a failed or crashed import reached the provider too), and
+    the wait the provider last asked for."""
+    limits = []
+    if min_start_interval_seconds > 0 and source.last_run_started_at is not None:
+        limits.append(source.last_run_started_at + timedelta(seconds=min_start_interval_seconds))
+    not_before = (source.sync_state or {}).get(NOT_BEFORE)
+    if not_before is not None:
+        limits.append(datetime.fromisoformat(not_before))
+    return max(limits, default=None)
+
+
+def save_required_wait(session: Session, source_id: UUID, until: datetime) -> None:
+    """Remember that the provider wants no request before ``until``; never shortens
+    a wait already saved."""
+    source = session.scalar(select(Source).where(Source.id == source_id).with_for_update())
+    if source is None:
+        return
+    saved = (source.sync_state or {}).get(NOT_BEFORE)
+    if saved is None or datetime.fromisoformat(saved) < until:
+        source.sync_state = {**(source.sync_state or {}), NOT_BEFORE: until.isoformat()}
 
 
 def truncate(text: str | None, limit: int = MAX_SUMMARY_LENGTH) -> str | None:
@@ -91,7 +110,7 @@ def start_run(
     """Insert a running run inside a savepoint; raise :class:`SourceBusy` on conflict.
 
     Every import starts here, so this is where the provider's minimum time
-    between starts is enforced (:class:`SourceTooSoon`). The caller holds the
+    between starts and any wait it asked for are enforced (:class:`SourceTooSoon`). The caller holds the
     ``sources`` row lock (``registry.sync_source``) and reads ``now`` after taking
     it, so of several simultaneous starts only the first passes.
     """
@@ -243,7 +262,12 @@ def finish_run(
             "last_error_summary": None,
         }
         if new_sync_state is not None:
-            source_values["sync_state"] = new_sync_state
+            # A wait saved since this run read the state must survive its success.
+            saved = session.scalar(
+                select(Source.sync_state).where(Source.id == source_id).with_for_update()
+            )
+            kept = {NOT_BEFORE: saved[NOT_BEFORE]} if saved and NOT_BEFORE in saved else {}
+            source_values["sync_state"] = {**new_sync_state, **kept}
     else:
         failures = Source.consecutive_failures + 1
         source_values = {
