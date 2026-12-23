@@ -395,7 +395,7 @@ There are three kinds of request:
 - A support request about an account.
 
 **Safe diagnostic commands**
-- `GET /v1/me/export` (by the signed-in user). It returns all personal data held for the account as JSON.
+- `GET /v1/me/export` (by the signed-in user). It returns all personal data held for the account as JSON (fields left out are listed in `account_export.py`).
 - Admins must not browse personal data. Use counts or identifiers.
 
 **Recovery steps**

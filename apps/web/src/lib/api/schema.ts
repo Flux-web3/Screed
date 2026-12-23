@@ -735,7 +735,12 @@ export interface paths {
         get: operations["get_account_v1_me_get"];
         put?: never;
         post?: never;
-        /** Permanently delete the account and all personal data */
+        /**
+         * Permanently delete the account and all personal data
+         * @description An account with a password must send it. One without a password sends
+         *     ``confirm: "DELETE"`` from a session opened in the last 15 minutes. Every
+         *     session of the account ends.
+         */
         delete: operations["delete_account_v1_me_delete"];
         options?: never;
         head?: never;
@@ -1115,8 +1120,12 @@ export interface paths {
         };
         /**
          * Export all personal data held for this account (JSON)
-         * @description Everything SCREED stores about the user, except secrets: password
-         *     hashes and token digests are never exported.
+         * @description Everything SCREED stores about the user. Secrets (password hash, token
+         *     digests) and internal bookkeeping are left out; ``account_export.OMITTED``
+         *     lists each such field with the reason.
+         *
+         *     Streamed: thousands of matches with their explanations pass the 4.5 MB that
+         *     Vercel allows a response sent in one piece.
          */
         get: operations["export_data_v1_me_export_get"];
         put?: never;
@@ -2118,6 +2127,13 @@ export interface components {
              */
             status: "accepted";
         };
+        /** AccountDeletion */
+        AccountDeletion: {
+            /** Confirm */
+            confirm?: "DELETE" | null;
+            /** Password */
+            password?: string | null;
+        };
         /** AccountOut */
         AccountOut: {
             /**
@@ -2129,6 +2145,8 @@ export interface components {
             email: string | null;
             /** Email Verified */
             email_verified: boolean;
+            /** Has Password */
+            has_password: boolean;
             /**
              * Id
              * Format: uuid
@@ -3726,11 +3744,6 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
-        };
-        /** PasswordConfirmation */
-        PasswordConfirmation: {
-            /** Password */
-            password: string;
         };
         /** PasswordResetConfirm */
         PasswordResetConfirm: {
@@ -6532,7 +6545,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasswordConfirmation"];
+                "application/json": components["schemas"]["AccountDeletion"];
             };
         };
         responses: {

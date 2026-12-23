@@ -27,6 +27,22 @@ class WrongPassword(AuthError):
     default_message = "Password is incorrect"
 
 
+class ReauthenticationRequired(AuthError):
+    """A sensitive action on an account without a password needs a recent sign-in."""
+
+    status_code = 403
+    code = "reauthentication_required"
+    default_message = "Sign in again with Telegram, then confirm within 15 minutes"
+
+
+class ConfirmationRequired(AuthError):
+    """An account without a password must type the confirmation word instead."""
+
+    status_code = 422
+    code = "confirmation_required"
+    default_message = "Type DELETE to confirm"
+
+
 class AccountDisabled(AuthError):
     status_code = 403
     code = "account_disabled"

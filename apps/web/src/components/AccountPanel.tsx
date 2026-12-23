@@ -3,17 +3,28 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 
+import { ApiError } from "@/lib/api/errors";
 import type { AccountOut, ProfileOut } from "@/lib/api/types";
 import { api, authAction, errorMessage } from "@/lib/client";
 import { splitList } from "@/lib/preferences";
+import { telegramWebApp } from "@/lib/telegram";
 
 import { Status } from "./States";
+
+const SIGN_IN_AGAIN = {
+  website:
+    "To protect your account, deleting it needs a sign-in from the last 15 minutes. Sign in again with Telegram and you will come back to this page.",
+  miniapp:
+    "To protect your account, deleting it needs a sign-in from the last 15 minutes. Close SCREED, open it again from the bot, then come back to this page.",
+};
 
 export function AccountPanel({ account, profile }: { account: AccountOut; profile: ProfileOut }) {
   const router = useRouter();
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [signInAgain, setSignInAgain] = useState<"website" | "miniapp" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const run = async (work: () => Promise<unknown>, success: string) => {
@@ -206,35 +217,81 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
           className="form"
           onSubmit={async (event) => {
             event.preventDefault();
-            const password = String(new FormData(event.currentTarget).get("password") ?? "");
+            const data = new FormData(event.currentTarget);
+            const body = account.has_password
+              ? { password: String(data.get("password") ?? "") }
+              : { confirm: String(data.get("confirm") ?? "").trim() };
             setDeleteError(null);
+            setDeleting(true);
             try {
-              await api("me", { method: "DELETE", body: { password } });
+              await api("me", { method: "DELETE", body });
               await authAction("logout").catch(() => null);
               router.push("/");
               router.refresh();
             } catch (caught) {
-              setDeleteError(errorMessage(caught));
+              if (caught instanceof ApiError && caught.code === "reauthentication_required") {
+                setSignInAgain(telegramWebApp() ? "miniapp" : "website");
+              } else setDeleteError(errorMessage(caught));
+            } finally {
+              setDeleting(false);
             }
           }}
         >
           <h2 id="confirm-delete-title">Delete your account?</h2>
-          <p>Enter your password to confirm.</p>
-          <Status message={deleteError} tone="error" />
-          <div className="field">
-            <label htmlFor="delete-password">Password</label>
-            <input
-              id="delete-password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </div>
+          <Status message={signInAgain ? SIGN_IN_AGAIN[signInAgain] : deleteError} tone="error" />
+          {account.has_password ? (
+            <>
+              <p>Enter your password to confirm.</p>
+              <div className="field">
+                <label htmlFor="delete-password">Password</label>
+                <input
+                  id="delete-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                />
+              </div>
+            </>
+          ) : signInAgain ? null : (
+            <>
+              <p>
+                All your devices are signed out. If you open the bot or the Mini App again later, a
+                new, empty account is created.
+              </p>
+              <div className="field">
+                <label htmlFor="delete-confirm">Type DELETE to confirm</label>
+                <input
+                  id="delete-confirm"
+                  name="confirm"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  pattern="\s*DELETE\s*"
+                  title="Type DELETE in capital letters"
+                  required
+                />
+              </div>
+            </>
+          )}
           <div className="row">
-            <button type="submit" className="button button--danger">
-              Delete permanently
-            </button>
+            {signInAgain === null ? (
+              <button type="submit" className="button button--danger" disabled={deleting}>
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </button>
+            ) : signInAgain === "website" ? (
+              <button
+                type="button"
+                className="button"
+                onClick={async () => {
+                  await authAction("logout").catch(() => null);
+                  router.push("/login?next=/account");
+                  router.refresh();
+                }}
+              >
+                Sign in again
+              </button>
+            ) : null}
             <button
               type="button"
               className="button button--secondary"

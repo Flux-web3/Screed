@@ -40,7 +40,7 @@ Authenticated routes take `Authorization: Bearer <access_token>`; none accepts a
 
 - `POST /v1/auth/register` (202, same response whether or not the email exists), `POST /v1/auth/login` → `{access_token, token_type, session_id, expires_at}`, `POST /v1/auth/logout`, `POST /v1/auth/logout-all`.
 - `POST /v1/auth/password-reset/request` (202 always), `POST /v1/auth/password-reset/confirm`, `POST /v1/auth/email-verification/request`, `POST /v1/auth/email-verification/confirm`.
-- `GET /v1/me`, `DELETE /v1/me` (body `{"password"}`), `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}`, `POST /v1/me/password`, `GET|PATCH /v1/me/profile`, `GET /v1/me/export`.
+- `GET /v1/me`, `DELETE /v1/me` (body `{"password"}`, or `{"confirm": "DELETE"}` with a sign-in from the last 15 minutes when the account has no password), `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}`, `POST /v1/me/password`, `GET|PATCH /v1/me/profile`, `GET /v1/me/export`.
 - `GET|POST /v1/me/preferences`, `GET|PUT|DELETE /v1/me/preferences/{id}`, `POST .../{id}/reset|activate|deactivate|default`, `POST .../{id}/recalculate` (rate limited per user).
 - `GET /v1/me/recommendations?preference_id=&sort=score|recent&category=&min_score=&limit=&cursor=` — current stored matches only, with `matching.status` (`current`, `stale`, `never_calculated`, `inactive`).
 - `GET /v1/me/matches/{job_id}?preference_id=` — live evaluation with the full explanation, plus the stored record and whether it is current.

@@ -23,6 +23,7 @@ function reset() {
     duplicates: [structuredClone(F.DUPLICATE)],
     telegramConfigured: true,
     linkTtlMs: 10 * 60_000,
+    signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
     seq: 0,
   };
 }
@@ -104,6 +105,10 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/telegram-configured")
     return ((state.telegramConfigured = body.configured), send(res, 204));
   if (path === "/__mock/link-ttl") return ((state.linkTtlMs = body.ms), send(res, 204));
+  if (path === "/__mock/sign-in-too-old")
+    return ((state.signInTooOld = body.value), send(res, 204));
+  if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
+  if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = true), send(res, 204));
 
@@ -232,7 +237,7 @@ const server = createServer(async (req, res) => {
     state.lastInitData = body?.init_data ?? null;
     const raw = String(body?.init_data ?? "");
     if (raw.includes("signed=linked")) {
-      const email = "telegram@example.com";
+      const email = F.TELEGRAM_ACCOUNT;
       user(email).telegramLinked = true;
       return send(res, 200, issue(email));
     }
@@ -291,10 +296,20 @@ const server = createServer(async (req, res) => {
   }
   if (method === "GET" && path === "/v1/me") return send(res, 200, F.account(email));
   if (method === "DELETE" && path === "/v1/me") {
-    if (body?.password !== F.PASSWORD)
+    if (email === F.TELEGRAM_ACCOUNT) {
+      if (body?.confirm !== "DELETE")
+        return error(res, 422, "Type DELETE to confirm", "confirmation_required");
+      if (state.signInTooOld)
+        return error(
+          res,
+          403,
+          "Sign in again with Telegram, then confirm within 15 minutes",
+          "reauthentication_required",
+        );
+    } else if (body?.password !== F.PASSWORD)
       return error(res, 403, "Password is incorrect", "wrong_password");
     state.users.delete(email);
-    state.tokens.delete(token);
+    for (const [key, owner] of state.tokens) if (owner === email) state.tokens.delete(key);
     return send(res, 204);
   }
   if (path === "/v1/me/profile") {

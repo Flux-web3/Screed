@@ -338,6 +338,13 @@ A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compar
 - **Dates show in the reader's time zone** in the browser; the server still renders UTC.
 - **Focused Mini App screens use Telegram's main button** and hide the tab bar meanwhile.
 
+### D-082 — Deleting, signing out and exporting work for Telegram accounts
+Three production defects found in the release-readiness check, fixed together. No migration. (D-079 to D-081 belong to open branches.)
+- **Deletion without a password.** Accounts created from Telegram have no password, so `DELETE /v1/me` always refused them. They now send `confirm: "DELETE"` from a session opened in the last 15 minutes; an older one gets 403 `reauthentication_required`. Without a password every session was opened by a sign-in Telegram verified, so a recent session is the proof a password would be. Accounts with a password still need it, even in the Mini App. `GET /v1/me` has a new `has_password` field.
+- **What deletion leaves.** The user row's cascade removes every session on every device and all personal data. Security events and webhook records (`telegram_updates`, kept 7 days so a repeated update is ignored) stay without an owner. Opening the bot again creates a new, empty account.
+- **Two session cookies.** The website cookie and the Mini App's partitioned cookie share a name but are separate in the browser, and sign-out cleared only the first. Clearing now covers both, signing in one way clears the other, and sign-out ends every session token the browser sent. `/login` checks that a session is alive before skipping the form, because a browser signed out from another device was sent in circles.
+- **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.
