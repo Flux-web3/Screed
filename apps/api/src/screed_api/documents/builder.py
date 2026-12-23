@@ -17,11 +17,13 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from screed_api.candidate import insights, records
 from screed_api.intelligence import taxonomy
 from screed_api.matching.engine import title_similarity
+from screed_api.models import UserIdentity
 from screed_api.prep.coach import _OUTCOME
 
 BUILDER_VERSION = "documents-rules-1"
@@ -173,11 +175,17 @@ def load_profile(db: Session, user_id: UUID) -> Profile:
     profile = records.get_or_create_profile(db, user_id)
     state = insights.skill_state(db, user_id)
     skills = records.list_skills(db, user_id)
+    email = db.scalar(
+        select(UserIdentity.provider_subject).where(
+            UserIdentity.user_id == user_id, UserIdentity.provider == "email"
+        )
+    )
     return Profile(
         header={
             "name": profile.display_name or None,
             "headline": profile.headline or None,
-            "links": list(profile.profile_urls or [])[:4],
+            # Employers need a way to reply: the account's own email, when it has one.
+            "links": [*filter(None, [email]), *(profile.profile_urls or [])][:4],
         },
         summary=profile.summary,
         version=profile.version,
@@ -305,14 +313,12 @@ def build_cover_letter(profile: Profile, target: Target) -> dict[str, Any]:
     tpl = {"kind": "template", "id": None, "field": "wording"}
     role = target.job_title or "this role"
     at = f" at {target.company_name}" if target.company_name else ""
+    team = f"{target.company_name} hiring team" if target.company_name else "hiring team"
+    salutation = line(f"Dear {team},", tpl)
     opening = [line(f"I am writing to apply for the {role} position{at}.", tpl)]
     if profile.header.get("headline"):
-        opening.append(
-            line(
-                f"I currently describe myself as: {profile.header['headline']}.",
-                _src("profile", None, "headline"),
-            )
-        )
+        headline = profile.header["headline"].strip().rstrip(".")
+        opening.append(line(f"My background: {headline}.", _src("profile", None, "headline")))
 
     matched = [s for s in profile.skills if s.skill_key in keys]
     relevance: list[dict[str, Any]] = []
@@ -320,7 +326,7 @@ def build_cover_letter(profile: Profile, target: Target) -> dict[str, Any]:
         names = ", ".join(s.name for s in matched[:6])
         relevance.append(
             line(
-                f"The listing asks for skills I have confirmed in my profile: {names}.",
+                f"Your listing asks for skills I already have: {names}.",
                 {"kind": "skill", "id": None, "field": "matched_skills"},
             )
         )
@@ -360,6 +366,8 @@ def build_cover_letter(profile: Profile, target: Target) -> dict[str, Any]:
             candidates.append((_score(_project_text(row), keys), item))
     candidates.sort(key=lambda c: -c[0])
     examples = [item for _, item in candidates[:3]]
+    if examples:
+        relevance.append(line("Some examples from my work:", tpl))
     if not examples:
         examples = [
             line(
@@ -385,7 +393,10 @@ def build_cover_letter(profile: Profile, target: Target) -> dict[str, Any]:
                 "key": key,
                 "title": title,
                 "included": True,
-                "entries": [entry(None, None, content[key], None)],
+                "entries": [
+                    *([entry(None, None, [salutation], None)] if key == "opening" else []),
+                    entry(None, None, content[key], None),
+                ],
             }
             for key, title in LETTER_SECTIONS
         ],
@@ -564,6 +575,12 @@ def suggestions(content: dict[str, Any], profile: Profile, target: Target) -> li
             {"code": code, "message": message, "section": section, "ref": ref, "source": "rules"}
         )
 
+    links = (content.get("header") or {}).get("links") or []
+    if not any("@" in text or len(re.sub(r"\D", "", text)) >= 7 for text in links):
+        add(
+            "contact_missing",
+            "Add your email address or phone number under Links, so employers can reply.",
+        )
     by_key = {s["key"]: s for s in content.get("sections", [])}
     if content.get("kind") == "resume":
         if not profile.summary:

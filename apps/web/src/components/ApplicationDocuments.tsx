@@ -51,8 +51,25 @@ export function ApplicationDocuments({
     <section className="panel" aria-labelledby="docs-title">
       <h2 id="docs-title">Resume and cover letter</h2>
       <p className="small muted">
-        Built from your own profile and this listing. Nothing is sent anywhere.
+        Built from your own profile and this listing, two pages at most. Review and edit them, then
+        get the PDF. Nothing is sent to the employer.
       </p>
+      {KINDS.every((kind) => documents.some((d) => d.kind === kind)) ? null : (
+        <button
+          type="button"
+          className="button tag--fit"
+          disabled={busy}
+          onClick={() =>
+            void call(
+              `me/documents/applications/${app.id}/prepare`,
+              { method: "POST" },
+              "Ready to review. Open each one, check it and change what you like.",
+            )
+          }
+        >
+          {busy ? "Building…" : "Create resume and cover letter"}
+        </button>
+      )}
       {error && (
         <p role="alert" className="notice notice--error">
           {error}
@@ -77,7 +94,9 @@ export function ApplicationDocuments({
                 {mine.map((d) => (
                   <li key={d.id}>
                     <Link href={`/documents/${d.id}`}>{d.title}</Link>{" "}
-                    <span className="small muted">version {d.latest_version}</span>
+                    <span className="small muted">
+                      {d.latest_version === 1 ? "to review" : `version ${d.latest_version}`}
+                    </span>
                   </li>
                 ))}
               </ul>

@@ -44,7 +44,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and
-            the history of alerts sent to you.
+            the history of alerts sent to you. If you press “Send PDF to my chat”, that resume or
+            cover letter goes through Telegram and stays in your chat until you delete it there.
           </li>
           <li>
             <strong>Security records:</strong> sign-in, password and deletion events without

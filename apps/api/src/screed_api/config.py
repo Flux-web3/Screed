@@ -212,6 +212,10 @@ class Settings(BaseSettings):
     notify_digest_local_time: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     #: Jobs listed longer ago than this are never alerted (no backlog floods).
     notify_max_job_age_days: int = Field(default=7, ge=1, le=60)
+    #: Only jobs SCREED found (or saw reopen) this recently are alerted, so no
+    #: change of settings, pause or outage releases a backlog (D-089). Longer than
+    #: the gaps between worker runs, or late runs would lose alerts.
+    notify_new_job_hours: int = Field(default=24, ge=1, le=24 * 7)
     notify_expiry_hours: int = Field(default=72, ge=1)
     notify_max_attempts: int = Field(default=6, ge=1, le=20)
     notify_retry_base_seconds: int = Field(default=60, ge=1)

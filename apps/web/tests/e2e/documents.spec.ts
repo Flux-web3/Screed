@@ -33,7 +33,7 @@ test("empty documents workspace explains how to start @mobile", async ({ page })
   await signIn(page, "ada@example.com", "/documents");
   await expect(page.getByRole("heading", { name: "Documents", level: 1 })).toBeVisible();
   await expect(page.getByText(/No documents yet/)).toBeVisible();
-  await expect(page.getByText(/never sent to Telegram/)).toBeVisible();
+  await expect(page.getByText(/only when you ask for it/)).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -134,4 +134,52 @@ test("another user's document is not found", async ({ page }) => {
   await signIn(page, "ada@example.com", "/documents");
   const response = await page.goto("/documents/00000000-0000-4000-9b00-000000000999");
   expect(response?.status()).toBe(404);
+});
+
+test("an application gets a resume and cover letter in one step, to review first @mobile", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  await seedProfile(page);
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Create resume and cover letter" }).click();
+  await expect(page.getByRole("status")).toContainText("Ready to review");
+  await expect(page.getByRole("button", { name: "Create resume and cover letter" })).toHaveCount(0);
+  await expect(page.getByText("to review", { exact: true })).toHaveCount(2);
+  await expectAccessible(page);
+
+  await page.getByRole("link", { name: /^Cover letter · / }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("Placeholder: write this yourself")).toBeVisible();
+  await expect(page.getByText(/Cover letter, version 1, 1 page/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  // Outside Telegram there is no chat to send it to.
+  await expect(page.getByRole("button", { name: "Send PDF to my chat" })).toHaveCount(0);
+});
+
+test("a resume over two pages cannot be used until it is fitted @mobile", async ({ page }) => {
+  await signIn(page, "ada@example.com", "/documents");
+  expect(
+    await proxy(page, "me/profile/experience", {
+      title: "Software Engineer",
+      achievements: Array.from({ length: 20 }, (_, i) => `First role, point ${i + 1}`),
+    }),
+  ).toBe(201);
+  for (const role of ["Second", "Third", "Fourth"])
+    expect(
+      await proxy(page, "me/profile/experience", {
+        title: `${role} role`,
+        achievements: Array.from({ length: 20 }, (_, i) => `${role} role, point ${i + 1}`),
+      }),
+    ).toBe(201);
+  await page.getByRole("button", { name: "New general resume" }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/pages long\. Keep it to 2/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Fit to two pages" }).click();
+  await expect(page.getByRole("status")).toContainText("Fitted to two pages");
+  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  await expect(page.getByText(/version 2, 2 pages/)).toBeVisible();
 });

@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from test_notifications_postgres import NotifyEnv
 from test_notifications_postgres import env as notify_env
 
-from screed_api.models import Job, JobReport, SavedSearch
+from screed_api.models import Job, JobReport, SavedSearch, UserNotificationSettings
 
 pytestmark = pytest.mark.postgres
 
@@ -27,12 +27,19 @@ def linked_user(env: NotifyEnv, email: str = "ada@example.com", tg: int = 1001) 
     return headers
 
 
-def backdate(env: NotifyEnv, days: int = 60) -> None:
-    """Pretend the searches were saved before the fixture jobs were listed."""
+def backdate(env: NotifyEnv, days: int = 60, *, alerts_too: bool = True) -> None:
+    """Pretend the searches were saved, and alerts turned on, before the fixture
+    jobs were listed."""
     with env.factory() as session, session.begin():
         session.execute(
             update(SavedSearch).values(checked_through=env.clock() - timedelta(days=days))
         )
+        if alerts_too:
+            session.execute(
+                update(UserNotificationSettings).values(
+                    created_at=env.clock() - timedelta(days=days)
+                )
+            )
 
 
 def test_crud_validation_and_isolation(env: NotifyEnv) -> None:
@@ -86,6 +93,12 @@ def test_new_matching_jobs_are_alerted_once_and_delivered(env: NotifyEnv) -> Non
     headers = linked_user(env)
     assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
     # Saving a search does not alert on the existing catalogue.
+    assert env.generate().created == 0
+    # Nor does an old search release jobs found before alerts were turned on (D-089).
+    env.clock.advance(minutes=1)
+    env.alerts(headers, enabled=False)
+    env.alerts(headers, enabled=True)
+    backdate(env, alerts_too=False)
     assert env.generate().created == 0
     backdate(env)
     result = env.generate()

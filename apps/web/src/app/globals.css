@@ -1590,6 +1590,28 @@ a.item__title:hover {
 .notice--success {
   background: var(--ok-soft);
 }
+/* Lost connection: above the tab bar, over whatever page is open. */
+.connection {
+  position: fixed;
+  z-index: 60;
+  right: var(--s4);
+  bottom: calc(var(--tabbar-height) + var(--safe-bottom) + var(--s3));
+  left: var(--s4);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.connection p {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
 .error-text {
   color: var(--danger);
   font-size: var(--fs-sm);

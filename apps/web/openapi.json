@@ -1599,6 +1599,14 @@
             "title": "Latest Version Id",
             "type": "string"
           },
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
           "profile_version_now": {
             "title": "Profile Version Now",
             "type": "integer"
@@ -1650,6 +1658,8 @@
           "latest_version_id",
           "created_at",
           "updated_at",
+          "pages",
+          "max_pages",
           "requirements",
           "current",
           "versions",
@@ -13363,6 +13373,69 @@
         ]
       }
     },
+    "/v1/me/documents/applications/{application_id}/prepare": {
+      "post": {
+        "operationId": "prepare_application_v1_me_documents_applications__application_id__prepare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CareerDocumentOut"
+                  },
+                  "title": "Response Prepare Application V1 Me Documents Applications  Application Id  Prepare Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make a tailored resume and cover letter for an application, to review",
+        "tags": [
+          "career documents"
+        ]
+      }
+    },
     "/v1/me/documents/applications/{application_id}/{kind}": {
       "delete": {
         "operationId": "clear_selection_v1_me_documents_applications__application_id___kind__delete",
@@ -13775,6 +13848,65 @@
         ]
       }
     },
+    "/v1/me/documents/{document_id}/fit": {
+      "post": {
+        "operationId": "fit_document_v1_me_documents__document_id__fit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareerDocumentDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hide the least relevant lines until it fits in two pages",
+        "tags": [
+          "career documents"
+        ]
+      }
+    },
     "/v1/me/documents/{document_id}/regenerate": {
       "post": {
         "operationId": "regenerate_v1_me_documents__document_id__regenerate_post",
@@ -14050,6 +14182,69 @@
           }
         },
         "summary": "Download a version as PDF or DOCX",
+        "tags": [
+          "career documents"
+        ]
+      }
+    },
+    "/v1/me/documents/{document_id}/versions/{version_id}/send": {
+      "post": {
+        "description": "Only on request, only to the chat of the signed-in user. Files cannot be\ndownloaded reliably inside Telegram's Mini App window.",
+        "operationId": "send_version_v1_me_documents__document_id__versions__version_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send a version as a PDF to your own Telegram chat",
         "tags": [
           "career documents"
         ]

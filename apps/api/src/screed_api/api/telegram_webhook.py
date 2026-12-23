@@ -30,7 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from screed_api.api.deps import DbDep, NowDep, SettingsDep
 from screed_api.config import Settings
 from screed_api.models import TelegramUpdate
-from screed_api.telegram.bot import BotResult, CallbackAnswer, Reply, handle_update
+from screed_api.telegram.bot import BotResult, CallbackAnswer, Edit, Reply, handle_update
 from screed_api.telegram.client import TelegramClient, TelegramError
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,10 @@ def send_actions(client: TelegramClient | None, result: BotResult) -> None:
         try:
             if isinstance(action, Reply):
                 client.send_message(action.chat_id, action.text, reply_markup=action.reply_markup)
+            elif isinstance(action, Edit):
+                client.edit_message_text(
+                    action.chat_id, action.message_id, action.text, reply_markup=action.reply_markup
+                )
             elif isinstance(action, CallbackAnswer):
                 client.answer_callback_query(action.callback_query_id, action.text)
         except TelegramError as error:

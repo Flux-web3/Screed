@@ -650,3 +650,32 @@ def test_consolidated_alert_says_where_a_job_is_and_who_can_apply() -> None:
     unclear = text(eligibility=geo.UNSPECIFIED_SUMMARY)
     assert f"EMEA · {geo.UNSPECIFIED_SUMMARY}" in unclear
     assert "EMEA" in text(eligibility=None)
+
+
+def test_a_document_is_uploaded_as_a_file() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+    client = TelegramClient(TOKEN, transport=httpx.MockTransport(handler))
+    client.send_document("42", "Ada - Resume.pdf", b"%PDF-1.4 test")
+    [request] = seen
+    assert request.url.path.endswith("/sendDocument")
+    assert request.headers["content-type"].startswith("multipart/form-data")
+    body = request.content
+    assert b'name="chat_id"' in body and b"42" in body
+    assert b'filename="Ada - Resume.pdf"' in body and b"%PDF-1.4 test" in body
+
+
+def test_editing_a_message_to_the_same_text_is_not_an_error() -> None:
+    def answer(description: str) -> TelegramClient:
+        body = {"ok": False, "error_code": 400, "description": description}
+        return TelegramClient(
+            TOKEN, transport=httpx.MockTransport(lambda _: httpx.Response(400, json=body))
+        )
+
+    answer("Bad Request: message is not modified: same").edit_message_text(1, 5, "x")
+    with pytest.raises(TelegramError):
+        answer("Bad Request: message to edit not found").edit_message_text(1, 5, "x")

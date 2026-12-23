@@ -131,10 +131,13 @@ class TelegramClient:
     def close(self) -> None:
         self._client.close()
 
-    def call(self, method: str, payload: dict[str, Any] | None = None) -> Any:
+    def call(self, method: str, payload: dict[str, Any] | None = None, *, files: Any = None) -> Any:
         """Call a Bot API method and return its ``result`` (validated envelope)."""
+        body_args: dict[str, Any] = (
+            {"data": payload or {}, "files": files} if files else {"json": payload or {}}
+        )
         try:
-            response = self._client.post(f"/bot{self._token}/{method}", json=payload or {})
+            response = self._client.post(f"/bot{self._token}/{method}", **body_args)
         except httpx.TimeoutException as error:
             raise TelegramError(RETRYABLE, f"timeout ({type(error).__name__})") from None
         except httpx.HTTPError as error:
@@ -196,6 +199,36 @@ class TelegramClient:
         if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
             raise TelegramError(RETRYABLE, "sendMessage result without message_id")
         return SentMessage(message_id=result["message_id"], chat_id=chat_id)
+
+    def send_document(self, chat_id: int | str, filename: str, content: bytes) -> None:
+        self.call(
+            "sendDocument",
+            {"chat_id": str(chat_id)},
+            files={"document": (filename, content, "application/pdf")},
+        )
+
+    def edit_message_text(
+        self,
+        chat_id: int | str,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "link_preview_options": {"is_disabled": True},
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        try:
+            self.call("editMessageText", payload)
+        except TelegramError as error:
+            if "message is not modified" not in error.description:
+                raise
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> None:
         payload: dict[str, Any] = {"callback_query_id": callback_query_id}
