@@ -2340,6 +2340,15 @@ tbody tr:last-child > * {
     font-size: var(--fs-sm);
   }
 }
+/* Slack for the longest status: text is a few pixels wider on some phones. */
+@media (max-width: 359px) {
+  .job-bar .button {
+    padding-inline: 7px;
+  }
+  .job-bar .pop > summary {
+    padding-inline: 8px;
+  }
+}
 /* Why it fits comes before the description on phones, and beside it on desktop. */
 .job-layout {
   display: grid;
