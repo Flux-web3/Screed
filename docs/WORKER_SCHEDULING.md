@@ -9,7 +9,7 @@ How the background worker is started, and how to set up, watch, repair and switc
 | | Vercel schedule (main) | GitHub schedule (fallback) |
 |---|---|---|
 | Defined in | `apps/web/vercel.json`, `schedules.production-worker` | `.github/workflows/worker.yml`, `on.schedule` |
-| Expression | `0 */2 * * *` UTC; Vercel starts it up to 15 minutes later on Hobby | `4,34 * * * *`; GitHub starts it hours late or not at all under load |
+| Expression | `10 */2 * * *` UTC; Vercel starts it up to 15 minutes later on Hobby | `4,34 * * * *`; GitHub starts it hours late or not at all under load |
 | Run name | `Scheduled worker (Vercel schedule <execution ID>)` | `Scheduled worker (GitHub schedule)` |
 | GitHub event | `workflow_dispatch` | `schedule` |
 | Recorded origin | `vercel_schedule` | `github_schedule` |
@@ -46,11 +46,21 @@ No new GitHub secret or variable is needed. `SCREED_WORKER_ENABLED` must stay `t
 4. **Test once.** Vercel → website project → Observability → Schedules → `production-worker` → *Run Schedule*. Then check the items under "Monitoring".
 5. **Wait for one automatic run** and check it the same way. A manual test does not prove the schedule.
 
-**What the token can do.** GitHub has no permission for "start this one workflow". `Actions: write` on this repository also allows cancelling, re-running and deleting runs, disabling workflows, starting other workflows, and **deleting stored artifacts, which is where `backup.yml` keeps the encrypted database backups**. Treat a leak as a risk to backups: revoke the token, then check that the backups are still there (`docs/RECOVERY.md`). It cannot read secrets, decrypt a backup or change code. `deploy.yml` and `telegram.yml` still wait for approval in the `production` environment, and giving that approval needs the separate Deployments permission, which this token does not have. The function refuses classic tokens (`ghp_…`), which cannot be limited to one repository.
+**What the token can do.** GitHub has no permission for "start this one workflow". `Actions: write` on this repository also allows cancelling, re-running and deleting runs, disabling workflows, starting other workflows, and **deleting stored artifacts, which is where `backup.yml` keeps the encrypted database backups once it is switched on**. It can also re-run a workflow from the last 30 days with its old code. Treat a leak as a risk to backups: revoke the token, then check that the backups are still there (`docs/RECOVERY.md`). It cannot read secrets, decrypt a backup or change code. `deploy.yml` and `telegram.yml` still wait for approval in the `production` environment, and giving that approval needs the separate Deployments permission, which this token does not have. The function refuses classic tokens (`ghp_…`), which cannot be limited to one repository.
+
+**Alternatives considered.** Starting a workflow always needs `Actions: write`, whatever kind of token is used:
+
+| Credential | Reach if misused | Lifetime | Verdict |
+|---|---|---|---|
+| Fine-grained token (as built) | `Actions: write` on this repository, acting as the owner | Up to 90 days | Works; stored in Vercel, renewed by hand |
+| Own GitHub App, key in Vercel | The same, acting as the app | Tokens one hour, but the stored key never expires | No better than the first unless the key is kept elsewhere |
+| GitHub App through Vercel Connect | The same, acting as the app | One-hour tokens; nothing stored in the project | Safest of these; needs a small code change and the owner's approval |
+| `repository_dispatch` | `Contents: write`: can push code | | Rejected |
+| An issue event that starts a relay workflow | `Issues: write` only | | Least reach, but adds a workflow that public activity can trigger, and GitHub never confirms the run to the caller |
 
 ## Monitoring
 
-- **Vercel**, Schedules → `production-worker`: each run and its status. 200 is fine; 5xx means no confirmed workflow run.
+- **Vercel**, Schedules → `production-worker`: each run and its status. 200 means GitHub confirmed a workflow run; anything else means none was confirmed. While the switch is off, every run shows as failed (503, `disabled`).
 - **Vercel logs** (kept one hour on Hobby): one `worker_trigger` line with outcome, execution ID, scheduled and received time, attempts and GitHub run ID.
 - **GitHub → Actions → Scheduled worker**: the run name shows the origin, the conclusion shows completion, and the run summary shows the trigger and what each source imported. "No source was due" is a normal result.
 - **Database** (kept 30 days): every task run stores its trigger, and `worker_id` starts with `gha-<run ID>-<attempt>`.
@@ -67,11 +77,13 @@ FROM task_runs WHERE task_key LIKE 'ingest:%' ORDER BY started_at DESC LIMIT 20;
 
 A run with nothing due leaves no task run; its GitHub summary and its row in `worker_heartbeats` are the record. `worker_runs_missing` in admin health reports when no origin has run for `OPS_WORKER_MAX_GAP_MINUTES` (default 720). Once this schedule has proved itself, 300 is a sensible value.
 
+**Nothing notifies you by default.** Vercel's alerts need a paid plan, and Vercel does not retry a failed run. To be told when the worker stops, switch on the existing `monitor.yml` (`SCREED_MONITOR_ENABLED`, `docs/OPERATIONS.md`). It runs on GitHub's schedule, so a warning can be hours late. Until then, check the Schedules page.
+
 | Outcome | Meaning | Action |
 |---|---|---|
 | `dispatched` | GitHub named the run it created | None |
 | `already_dispatched` | Vercel delivered the same occurrence twice | None |
-| `disabled` | The switch is not `true` | None, or switch on and redeploy |
+| `disabled` | The switch is not `true` | Expected while it is off; otherwise switch on and redeploy |
 | `stale` | Delivered over two hours late; the next occurrence covers it | None unless it repeats |
 | `not_configured` | Token missing, malformed or classic | Fix the token, redeploy |
 | `rejected` | GitHub refused. 401: expired or revoked. 403/404: wrong permission or repository. 422: workflow disabled, or its inputs do not match. 429: rate limit | Fix the cause; the next occurrence tries again |
@@ -79,10 +91,20 @@ A run with nothing due leaves no task run; its GitHub summary and its row in `wo
 
 ## Import interval
 
-Jobicy's import is due two hours after the previous one *finished*. The schedule also fires every two hours, at a random point in a 15-minute window, so it often arrives a few minutes early, finds nothing due, and the import waits for the next one. Simulated with this schedule alone, imports are 3.3 hours apart on average and 4.3 hours at most. No job is lost, because the feed covers seven days. Choosing a shorter gap is an owner decision:
+**The worker is triggered every two hours; Jobicy is imported about every 3.5 hours, roughly seven times a day.** Both are intended.
 
-- run the schedule hourly (`0 * * * *`): 2.6 hours on average, 3.3 at most, with more Neon compute; or
-- lower Jobicy's `min_run_interval_seconds` to 100 minutes (Jobicy allows one pass an hour): 2.0 hours on average.
+An import becomes due two hours after the previous one *finished*. The next trigger comes about two hours after the previous *start*, so it is often a few minutes early, finds nothing due, and the import waits for the one after. Simulated over 3,000 days with this schedule alone: 3.5 hours apart on average, 4.3 at most. If Vercel always picked the same start within its 15-minute window it would be 4.0 hours. Runs from GitHub's schedule shorten this a little.
+
+This is enough. Jobicy publishes jobs three hours after posting and lists them for seven days, so nothing is missed. Its fair-use terms say that "a few synchronization passes per day are usually enough", at most one pass an hour, "away from minute 00 of each hour". That is why the schedule fires at minute 10: Vercel starts it between :10 and :25.
+
+Options if fresher data is ever wanted (none is applied; each is an owner decision):
+
+| Change | Average | Longest | Vercel runs a month |
+|---|---|---|---|
+| None (as built) | 3.5 h | 4.3 h | 372 |
+| Schedule hourly | 2.7 h | 3.3 h | 744 |
+| Schedule half-hourly | 2.4 h | 2.8 h | 1,488 |
+| Lower Jobicy's `min_run_interval_seconds` to 100 minutes | 2.0 h | 2.3 h | 372 |
 
 **Cost.** 12 runs a day is about 370 a month of Hobby's 5,000, a limit shared by every project in the Vercel team; beyond it Vercel skips runs until the next billing period. If each run keeps Neon awake for seven minutes, that is about 11 of the 100 free compute hours a month, on top of the fallback.
 

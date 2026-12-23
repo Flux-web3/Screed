@@ -45,9 +45,10 @@ export type Outcome =
 const STATUS: Record<Outcome, number> = {
   dispatched: 200,
   already_dispatched: 200,
-  disabled: 200,
-  stale: 200,
-  // 5xx marks the run as failed in Vercel's execution history.
+  // 5xx marks the run as failed in Vercel's execution history: without a
+  // confirmed workflow run, no trigger may look successful there.
+  disabled: 503,
+  stale: 503,
   not_configured: 500,
   rejected: 502,
   unconfirmed: 504,

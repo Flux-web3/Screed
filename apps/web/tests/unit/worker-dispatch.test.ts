@@ -104,7 +104,7 @@ describe("who may trigger the worker", () => {
   it.each([undefined, "", "false", "TRUE", "1"])("stays off when the switch is %s", async (v) => {
     const gh = github({}, { SCREED_WORKER_TRIGGER_ENABLED: v });
     const { status, body } = await gh.run();
-    expect([status, body.outcome]).toEqual([200, "disabled"]);
+    expect([status, body.outcome]).toEqual([503, "disabled"]);
     expect(gh.calls).toHaveLength(0);
   });
 
@@ -175,7 +175,7 @@ describe("dispatch", () => {
     const { status, body } = await gh.run(
       scheduled({ "ce-vssscheduledat": "2026-12-23T06:00:00.000Z" }),
     );
-    expect([status, body.outcome]).toEqual([200, "stale"]);
+    expect([status, body.outcome]).toEqual([503, "stale"]);
     expect(gh.calls).toHaveLength(0);
   });
 
@@ -261,12 +261,18 @@ describe("schedule configuration", () => {
     // No `jitter`: Hobby fixes it at 15 minutes.
     expect(config.schedules).toEqual({
       "production-worker": {
-        schedule: "0 */2 * * *",
+        schedule: "10 */2 * * *",
         timezone: "UTC",
         function: "internal/dispatch-worker",
       },
     });
     expect(config.crons).toBeUndefined();
+  });
+
+  it("keeps every start away from minute 00, as Jobicy asks", () => {
+    const minute = Number(config.schedules["production-worker"].schedule.split(" ")[0]);
+    expect(minute).toBeGreaterThanOrEqual(5);
+    expect(minute + 15).toBeLessThanOrEqual(55); // Hobby starts it up to 15 minutes later
   });
 
   it("targets a function only the scheduler can invoke", () => {

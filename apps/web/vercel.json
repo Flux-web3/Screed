@@ -20,7 +20,7 @@
   },
   "schedules": {
     "production-worker": {
-      "schedule": "0 */2 * * *",
+      "schedule": "10 */2 * * *",
       "timezone": "UTC",
       "function": "internal/dispatch-worker"
     }
