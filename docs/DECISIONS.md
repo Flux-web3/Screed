@@ -326,6 +326,9 @@ Owner decision, replacing the cap in D-029. There is no limit on how many jobs a
 ### D-075 — Free sources beyond Jobicy, registered off
 The owner asked for as many legitimate free sources as possible, worldwide with a priority on Africa. Himalayas, Remote OK, jobs.ly and Platsbanken publish terms that allow SCREED's use, so they are approved in code; merging that change is the approval, and each still needs an operator to enable it. We Work Remotely, Ashby and Recruitee have working connectors but stay pending until permission is clear. No source that costs money is connected. Facts a feed does not state are left empty: a pay figure without a currency is not shown as pay, and a remote job whose region is unclear is "unspecified", never worldwide. Terms and evidence: `docs/SOURCES.md`.
 
+### D-076 — Near-certain copies merge without an operator
+Extends D-009, because boards now overlap and one vacancy must not become several jobs or alerts. Two open jobs at the same company from different sources merge automatically only when the normalized titles are equal, no fact conflicts, at least 90% of the words in the descriptions are shared, they were published within 14 days, their statements about who may apply do not differ, and neither source lists that title twice. Anything less certain still waits for an operator. The check runs before alerts are generated and looks back 48 hours, since worker runs can be many hours apart. Trade-off: copies whose text a board rewrote stay separate until reviewed.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

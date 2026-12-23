@@ -152,12 +152,16 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 - Exact matches (the same job-specific URL from two providers for one company)
   merge automatically at ingestion.
-- Everything else is evidence only. The `maintenance:duplicates` task queues pairs
+- The `maintenance:duplicates` task, which also runs before every alert generation,
+  merges near-certain copies itself (`decided_by` = `system:dup-v2`): 90% common
+  words in the descriptions, published within 14 days, no different statements about
+  who may apply, and only one such posting per source (D-076).
+- Everything else is evidence only. The task queues pairs
   of open jobs that meet all of these conditions:
   - they come from different sources at the same company;
   - they have the same normalized title;
   - no fact conflicts between them: country, city, work mode, employment type,
-    seniority or disclosed salary.
+    seniority, disclosed salary, or remote jobs with no country in common.
 
   Each queued pair gets a 0–100 confidence score and the evidence behind it.
 

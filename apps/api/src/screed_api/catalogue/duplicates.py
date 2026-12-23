@@ -2,15 +2,19 @@
 
 Exact matches (the same job-specific URL from two providers for the same
 company) are merged automatically at ingestion (``ingestion.persistence``).
-Everything else is *evidence*, never a decision: this module scores pairs of
-open vacancies from **different** sources of the **same** company and queues the
-plausible ones for an operator, who merges them or marks them distinct.
+Otherwise this module scores pairs of open vacancies from **different** sources
+of the **same** company. A pair is merged automatically only when it is near
+certain (:func:`is_certain`): the same title, practically the same full text,
+published within two weeks, open to the same places, and exactly one candidate
+on each side. Other plausible pairs are queued for an operator, who merges them
+or marks them distinct.
 
 Rules that keep distinct vacancies apart:
 
 * the same company and a similar title are never enough on their own: the
   normalized titles must be identical, and no hard field may conflict
-  (country, city, work mode, employment type, seniority, disclosed salary);
+  (country, city, work mode, employment type, seniority, disclosed salary, the
+  countries a remote job is open to);
 * two jobs that share a source are never candidates: one provider listing two
   postings means two vacancies;
 * a pair below ``MIN_CONFIDENCE`` is not recorded at all.
@@ -26,6 +30,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -34,12 +39,16 @@ from uuid import UUID
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob
 
-DETECTOR_VERSION = "dup-v1"
+DETECTOR_VERSION = "dup-v2"
+AUTO_ACTOR = f"system:{DETECTOR_VERSION}"
 MIN_CONFIDENCE = 60
+#: Automatic merges need at least this share of common words in the full texts.
+CERTAIN_SIMILARITY = 0.9
+CERTAIN_GAP = timedelta(days=14)
 #: Companies with more open jobs than this are scanned in this many newest jobs:
 #: bounded work per run on Neon Free.
 MAX_JOBS_PER_COMPANY = 300
@@ -83,7 +92,21 @@ class JobFacts:
     quality_score: int | None
     description: str | None
     is_synthetic: bool
-    sources: frozenset[UUID]
+    remote_scope: str | None = None
+    eligible_countries: tuple[str, ...] = ()
+    eligible_regions: tuple[str, ...] = ()
+    sources: frozenset[UUID] = frozenset()
+
+    @property
+    def reach(self) -> tuple[str, frozenset[str], frozenset[str]] | None:
+        """Who may apply, or ``None`` when the source did not say."""
+        if self.remote_scope in (None, "unspecified"):
+            return None
+        return (
+            self.remote_scope,
+            frozenset(self.eligible_countries),
+            frozenset(self.eligible_regions),
+        )
 
 
 def _conflict(a: str | None, b: str | None, *, ignore: frozenset[str] = frozenset()) -> bool:
@@ -121,6 +144,13 @@ def score_pair(a: JobFacts, b: JobFacts) -> tuple[int, dict[str, Any]] | None:
         ):
             if x is not None and y is not None and x != y:
                 conflicts.append(name)
+    if (
+        a.remote_scope == b.remote_scope == "countries"
+        and a.eligible_countries
+        and b.eligible_countries
+        and not set(a.eligible_countries) & set(b.eligible_countries)
+    ):
+        conflicts.append("eligible_countries")  # the same role hired per country
     if conflicts:
         return None
 
@@ -167,9 +197,23 @@ def score_pair(a: JobFacts, b: JobFacts) -> tuple[int, dict[str, Any]] | None:
     return max(0, min(100, score)), evidence
 
 
+def is_certain(a: JobFacts, b: JobFacts, evidence: dict[str, Any]) -> bool:
+    """Whether a scored pair may be merged without a person looking at it."""
+    if evidence.get("description_similarity", 0) < CERTAIN_SIMILARITY:
+        return False
+    if a.published_at is None or b.published_at is None:
+        return False
+    if abs(a.published_at - b.published_at) > CERTAIN_GAP:
+        return False
+    # Two different statements about who may apply are for an operator to settle.
+    return a.reach is None or b.reach is None or a.reach == b.reach
+
+
 def suggested_canonical(a: JobFacts, b: JobFacts) -> UUID:
-    """Higher quality first, then the earlier sighting, then the smaller ID."""
-    return min((a, b), key=lambda f: (-(f.quality_score or 0), f.first_seen_at, str(f.id))).id
+    """The job that says who may apply, then higher quality, then the earlier sighting, then the smaller ID."""
+    return min(
+        (a, b), key=lambda f: (f.reach is None, -(f.quality_score or 0), f.first_seen_at, str(f.id))
+    ).id
 
 
 def _load_facts(session: Session, company_ids: Sequence[UUID]) -> dict[UUID, list[JobFacts]]:
@@ -191,6 +235,9 @@ def _load_facts(session: Session, company_ids: Sequence[UUID]) -> dict[UUID, lis
             Job.quality_score,
             Job.description,
             Job.is_synthetic,
+            Job.remote_scope,
+            Job.eligible_countries,
+            Job.eligible_regions,
         )
         .where(Job.company_id.in_(company_ids), Job.status != "closed")
         .order_by(Job.company_id, Job.first_seen_at.desc())
@@ -215,9 +262,13 @@ class DetectionResult:
     companies: int = 0
     pairs_scored: int = 0
     candidates_recorded: int = 0
+    merged: int = 0
+
+    #: Where the next batch continues; ``None`` when no company was left.
+    last_company: UUID | None = None
 
     def as_dict(self) -> dict[str, int]:
-        return dict(self.__dict__)
+        return {k: v for k, v in self.__dict__.items() if k != "last_company"}
 
 
 def detect(
@@ -226,16 +277,20 @@ def detect(
     now: datetime,
     changed_since: datetime | None,
     company_limit: int = 200,
+    after_company: UUID | None = None,
 ) -> DetectionResult:
     """Score open jobs of companies with jobs changed since ``changed_since``.
 
     Idempotent: a pair is inserted once (``ON CONFLICT DO NOTHING``); decided
-    pairs are never reopened by detection.
+    pairs are never reopened by detection. Handles one batch of companies; use
+    :func:`sweep` to cover all of them.
     """
     result = DetectionResult()
     query = select(Job.company_id).where(Job.company_id.is_not(None), Job.status != "closed")
     if changed_since is not None:
         query = query.where(Job.content_changed_at >= changed_since)
+    if after_company is not None:
+        query = query.where(Job.company_id > after_company)
     company_ids = list(
         session.scalars(
             query.group_by(Job.company_id).order_by(Job.company_id).limit(company_limit)
@@ -244,13 +299,21 @@ def detect(
     if not company_ids:
         return result
     result.companies = len(company_ids)
+    result.last_company = company_ids[-1]
     for facts in _load_facts(session, company_ids).values():
         groups: dict[str, list[JobFacts]] = {}
         for f in facts:
             groups.setdefault(title_key(f.title), []).append(f)
         for group in groups.values():
+            # A source listing this title twice has two vacancies: which one a
+            # copy elsewhere belongs to is not certain.
+            per_source = Counter(source for f in group for source in f.sources)
+            ambiguous = any(count > 1 for count in per_source.values())
+            merged: set[UUID] = set()
             for i, a in enumerate(group):
                 for b in group[i + 1 :]:
+                    if a.id in merged or b.id in merged:
+                        continue
                     result.pairs_scored += 1
                     scored = score_pair(a, b)
                     if scored is None or scored[0] < MIN_CONFIDENCE:
@@ -272,9 +335,48 @@ def detect(
                         .on_conflict_do_nothing(constraint="uq_job_duplicate_candidates_pair")
                         .returning(JobDuplicateCandidate.id)
                     ).first()
-                    if inserted is not None:
-                        result.candidates_recorded += 1
+                    if inserted is None:
+                        continue
+                    result.candidates_recorded += 1
+                    if ambiguous or not is_certain(a, b, evidence):
+                        continue
+                    canonical = suggested_canonical(a, b)
+                    try:
+                        with session.begin_nested():
+                            decide(
+                                session,
+                                inserted.id,
+                                decision="merge",
+                                actor=AUTO_ACTOR,
+                                now=now,
+                                note="near-identical posting on another source",
+                            )
+                    except ReviewError:
+                        continue  # changed meanwhile: left for an operator
+                    result.merged += 1
+                    merged.add(b.id if canonical == a.id else a.id)
     return result
+
+
+def sweep(
+    session_factory: sessionmaker[Session], *, now: datetime, changed_since: datetime | None
+) -> dict[str, int]:
+    """Run :func:`detect` over every changed company, one short transaction each batch."""
+    total = DetectionResult()
+    superseded = 0
+    after: UUID | None = None
+    while True:
+        with session_factory() as session, session.begin():
+            batch = detect(session, now=now, changed_since=changed_since, after_company=after)
+            if batch.last_company is None:
+                superseded = supersede_stale(session, now)
+        total.companies += batch.companies
+        total.pairs_scored += batch.pairs_scored
+        total.candidates_recorded += batch.candidates_recorded
+        total.merged += batch.merged
+        if batch.last_company is None:
+            return total.as_dict() | {"superseded": superseded}
+        after = batch.last_company
 
 
 class ReviewError(Exception):
@@ -425,10 +527,12 @@ __all__ = [
     "ReviewError",
     "decide",
     "detect",
+    "is_certain",
     "merge_jobs",
     "pending_for",
     "score_pair",
     "suggested_canonical",
     "supersede_stale",
+    "sweep",
     "title_key",
 ]
