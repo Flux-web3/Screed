@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { ResumeActions } from "@/components/ResumeActions";
 import { ResumeReview } from "@/components/ResumeReview";
 import { ApiError } from "@/lib/api/errors";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
+import { setupProgress, setupSteps } from "@/lib/onboarding";
 import { WARNING_LABELS } from "@/lib/profile";
 
 export const metadata = { title: "Review resume" };
@@ -21,12 +23,25 @@ export default async function ResumePage({ params }: { params: Promise<{ id: str
     throw error;
   });
   if (!resume) notFound();
+  // People who came from setup need the way back to it.
+  const completeness = await me.completeness().catch(() => null);
+  const setup = completeness
+    ? setupProgress(setupSteps({ sections: completeness.sections, resumes: 1, alertsOn: false }))
+    : null;
   return (
-    <div className="stack">
-      <p>
-        <Link href="/profile/resume">← All imports</Link>
-      </p>
-      <h2 style={{ margin: 0 }}>{resume.label || resume.filename}</h2>
+    <div className="stack narrow">
+      <PageHead
+        title={resume.label || resume.filename}
+        crumbs={[{ href: "/profile/resume", label: "Resume import" }]}
+        lede="Accept what is right, correct what is not, and reject the rest."
+        actions={
+          setup && !setup.complete ? (
+            <Link className="button button--secondary" href="/onboarding">
+              Continue setup
+            </Link>
+          ) : undefined
+        }
+      />
       {resume.status === "failed" ? (
         <p className="notice notice--error" role="alert">
           {resume.error_message ?? "This file could not be read."}

@@ -1,108 +1,153 @@
 import Link from "next/link";
 
-import { PrepNav } from "@/components/PrepNav";
+import { PlanProgress } from "@/components/PlanProgress";
+import { PrepStartButton } from "@/components/PrepStartButton";
+import { EmptyState } from "@/components/States";
+import { Meter, PageHead, Panel } from "@/components/ui";
+import { DateLeaf, When } from "@/components/When";
 import { me } from "@/lib/api/server";
+import { INTERVIEW_KIND_LABELS } from "@/lib/applications";
 import { requireLinkedAccount } from "@/lib/guard";
-import { progressShare, progressText } from "@/lib/prep";
+import { progressText } from "@/lib/prep";
 
 export const metadata = { title: "Interview preparation" };
 
 export default async function PrepPage() {
   await requireLinkedAccount("/prep");
   const overview = await me.prep();
+  const { upcoming, plans } = overview;
+  const active = plans.filter((plan) => plan.status === "active");
+  const archived = plans.filter((plan) => plan.status !== "active");
   return (
-    <div className="stack" style={{ gap: 20 }}>
-      <div>
-        <h1>Interview preparation</h1>
-        <p className="small muted">
-          Private to you. Plans, answers and practice are never shared or sent to Telegram.
-        </p>
+    <>
+      <PageHead
+        title="Interview preparation"
+        lede="Private to you. Plans, answers and practice are never shared or sent to Telegram."
+        actions={
+          <>
+            <Link className="button button--secondary" href="/prep/answers/new">
+              Write an answer
+            </Link>
+            <Link className="button" href="/prep/practice">
+              Practise
+            </Link>
+          </>
+        }
+      />
+      <div className="split">
+        <div className="stack">
+          <Panel title="Your plans" id="h-plans">
+            {active.length === 0 ? (
+              <EmptyState title={archived.length ? "No active plans" : "No preparation plans yet"}>
+                <p>
+                  A plan turns a listing into a checklist, likely questions and practice. Open a{" "}
+                  <Link href="/jobs">job</Link> or one of your{" "}
+                  <Link href="/applications">applications</Link> and choose{" "}
+                  <strong>Prepare for interview</strong>. You can prepare before you apply.
+                </p>
+              </EmptyState>
+            ) : (
+              <ul className="rows" aria-label="Your plans">
+                {active.map((p) => (
+                  <li key={p.id} className="plan-row">
+                    <div>
+                      <Link className="item__title" href={`/prep/${p.id}`}>
+                        {p.title}
+                      </Link>
+                      <p className="small muted">
+                        {progressText(p.progress)}, {p.progress.answered} of {p.progress.questions}{" "}
+                        questions answered
+                        {p.interview ? (
+                          <>
+                            . Interview <When mid iso={p.interview.scheduled_at} />
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+                    <Meter
+                      value={p.progress.tasks_done}
+                      max={p.progress.tasks_total}
+                      label={`Checklist for ${p.title}`}
+                      text={progressText(p.progress)}
+                      hideLabel
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {archived.length ? (
+              <details>
+                <summary>Archived plans ({archived.length})</summary>
+                <ul className="rows" aria-label="Archived plans">
+                  {archived.map((p) => (
+                    <li key={p.id} className="stack stack--tight">
+                      <Link className="item__title" href={`/prep/${p.id}`}>
+                        {p.title}
+                      </Link>
+                      <PlanProgress plan={p} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </Panel>
+        </div>
+        <div className="stack">
+          <Panel title="Upcoming interviews" id="h-upcoming">
+            {upcoming.length === 0 ? (
+              <p className="small muted">
+                No interviews in the next 30 days. Add one to an{" "}
+                <Link href="/applications">application</Link> and it will appear here.
+              </p>
+            ) : (
+              <ul className="rows" aria-label="Upcoming interviews">
+                {upcoming.map((u) => (
+                  <li key={u.interview_id} className="with-when with-when--top">
+                    <DateLeaf iso={u.scheduled_at} />
+                    <div className="stack stack--tight small">
+                      <div>
+                        <strong className="item__title">{u.job_title}</strong>
+                        <p className="muted">
+                          {u.company_name}, {INTERVIEW_KIND_LABELS[u.kind] ?? u.kind},{" "}
+                          <When iso={u.scheduled_at} />
+                        </p>
+                      </div>
+                      {u.plan_id && u.progress ? (
+                        <p>
+                          <Link href={`/prep/${u.plan_id}`}>Preparation</Link>:{" "}
+                          {progressText(u.progress)}
+                        </p>
+                      ) : (
+                        <PrepStartButton
+                          target={{ interview_id: u.interview_id }}
+                          label="Start preparing"
+                          className="button button--small"
+                        />
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <Panel title="What you have built" id="h-built">
+            <dl className="counts">
+              <div>
+                <dt>
+                  <Link href="/prep/answers">Answers in your library</Link>
+                </dt>
+                <dd>{overview.answers}</dd>
+              </div>
+              <div>
+                <dt>
+                  <Link href="/prep/practice">Practice sessions</Link>
+                </dt>
+                <dd>{overview.practice_sessions}</dd>
+              </div>
+            </dl>
+          </Panel>
+        </div>
       </div>
-      <PrepNav />
-
-      <section className="stack" aria-labelledby="h-upcoming">
-        <h2 id="h-upcoming" style={{ fontSize: "1.1rem", margin: 0 }}>
-          Upcoming interviews
-        </h2>
-        {overview.upcoming.length === 0 ? (
-          <p className="small muted">
-            No interviews in the next 30 days. Add one to an{" "}
-            <Link href="/applications">application</Link> and it will appear here.
-          </p>
-        ) : (
-          <ul
-            className="stack"
-            style={{ gap: 8, listStyle: "none", padding: 0 }}
-            aria-label="Upcoming interviews"
-          >
-            {overview.upcoming.map((u) => (
-              <li key={u.interview_id} className="card">
-                <strong>{u.job_title}</strong> · {u.company_name}
-                <div className="small">
-                  {new Date(u.scheduled_at).toLocaleString()} · {u.kind}
-                </div>
-                {u.plan_id && u.progress ? (
-                  <div className="small">
-                    <Link href={`/prep/${u.plan_id}`}>Preparation</Link>: {progressText(u.progress)}
-                  </div>
-                ) : (
-                  <div className="small">
-                    No plan yet.{" "}
-                    <Link href={`/applications/${u.application_id}`}>Open the application</Link> to
-                    start one.
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="stack" aria-labelledby="h-plans">
-        <h2 id="h-plans" style={{ fontSize: "1.1rem", margin: 0 }}>
-          Your plans
-        </h2>
-        {overview.plans.length === 0 ? (
-          <div className="card">
-            <p style={{ marginTop: 0 }}>No preparation plans yet.</p>
-            <p className="small">
-              Open a <Link href="/jobs">job</Link> or one of your{" "}
-              <Link href="/applications">applications</Link> and choose{" "}
-              <strong>Prepare for interview</strong>. You can prepare before you apply.
-            </p>
-          </div>
-        ) : (
-          <ul
-            className="stack"
-            style={{ gap: 8, listStyle: "none", padding: 0 }}
-            aria-label="Your plans"
-          >
-            {overview.plans.map((p) => (
-              <li key={p.id} className="card stack" style={{ gap: 4 }}>
-                <Link href={`/prep/${p.id}`}>
-                  <strong>{p.title}</strong>
-                </Link>
-                <progress
-                  max={1}
-                  value={progressShare(p.progress)}
-                  aria-label={`Progress for ${p.title}`}
-                />
-                <span className="small">
-                  {progressText(p.progress)} · {p.progress.answered}/{p.progress.questions}{" "}
-                  questions answered
-                  {p.interview
-                    ? ` · Interview ${new Date(p.interview.scheduled_at).toLocaleDateString()}`
-                    : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <p className="small muted">
-        {overview.answers} answer(s) in your library · {overview.practice_sessions} practice
-        session(s).
-      </p>
-    </div>
+    </>
   );
 }

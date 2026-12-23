@@ -40,12 +40,12 @@ export function DocumentCreateButton({
   }
 
   return (
-    <span className="stack" style={{ gap: 4 }}>
+    <span className="stack stack--tight">
       <button type="button" className={className} onClick={() => void create()} disabled={busy}>
         {busy ? "Building…" : label}
       </button>
       {error && (
-        <span role="alert" className="notice notice--error small">
+        <span role="alert" className="notice notice--error">
           {error}
         </span>
       )}

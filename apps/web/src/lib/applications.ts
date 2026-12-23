@@ -7,6 +7,8 @@ export const STATUSES = [
   "rejected",
   "withdrawn",
 ] as const;
+/** The stages an application moves through; the other two close it. */
+export const OPEN_STATUSES = ["applied", "assessment", "interview", "offer"] as const;
 export type ApplicationStatus = (typeof STATUSES)[number];
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {

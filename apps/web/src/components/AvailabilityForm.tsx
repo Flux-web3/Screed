@@ -41,8 +41,8 @@ export function AvailabilityForm({ profile }: { profile: ProfileOut }) {
   }
 
   return (
-    <form className="card stack" onSubmit={(e) => void submit(e)} aria-label="Availability">
-      <h2 style={{ fontSize: "1.1rem", margin: 0 }}>Availability</h2>
+    <form className="panel form" onSubmit={(e) => void submit(e)} aria-label="Availability">
+      <h2>Availability</h2>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="a-when">When could you start?</label>
@@ -72,9 +72,7 @@ export function AvailabilityForm({ profile }: { profile: ProfileOut }) {
           placeholder="e.g. GB, IE"
           defaultValue={(profile.work_authorization_countries ?? []).join(", ")}
         />
-        <span className="small muted">
-          Two-letter country codes. Voluntary; only you can see this.
-        </span>
+        <span className="hint">Two-letter country codes. Voluntary; only you can see this.</span>
       </div>
       {message ? (
         <p

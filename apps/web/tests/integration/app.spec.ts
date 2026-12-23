@@ -169,6 +169,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   expect(accepted.status()).toBe(200);
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
+  await page.locator("details.pop > summary", { hasText: "Account" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
@@ -189,18 +190,22 @@ test("search lists real API results, filters, paginates and opens details", asyn
   await page.getByLabel("Keywords").fill("platform engineer");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=platform/);
+  // Results stream in after the page itself.
+  await expect(page.getByRole("list", { name: "Active filters" })).toContainText("platform");
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);
   for (const title of titles) expect(title).toMatch(/Platform Engineer/);
 
   await page.goto("/jobs?work_mode=on_site");
+  await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();
   await expect(page.getByRole("checkbox", { name: "On-site" })).toBeChecked();
   const cards = page.locator(".job-list > li");
   expect(await cards.count()).toBeGreaterThan(0);
   for (const text of await cards.allInnerTexts()) expect(text).toMatch(/On-site/i);
 
   await page.goto("/jobs?q=product+designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
   // Fixture data is labelled synthetic and never published as JobPosting data.
   await expect(page.getByText("Synthetic test data — not a real job").first()).toBeVisible();
@@ -218,13 +223,15 @@ test("preferences drive real recommendations; jobs can be saved and unsaved", as
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(statusText(page)).toHaveText("Profile created.");
 
-  await page.goto("/dashboard");
+  await page.goto("/matches");
   await page.getByRole("button", { name: "Recalculate matches" }).click();
   await expect(statusText(page)).toContainText(/Updated: \d+ match/);
   const items = page.locator(".job-list > li");
   await expect(items.first()).toBeVisible();
   await expect(items.first()).toContainText("Platform Engineer");
-  await expect(items.first()).toContainText(/\d+\/100/);
+  await expect(
+    items.first().getByRole("img", { name: /^Match score \d+ out of 100$/ }),
+  ).toBeVisible();
 
   await items.first().getByRole("link").first().click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Platform Engineer");
@@ -340,7 +347,7 @@ test("account export contains the account's data; deletion needs the password", 
 }) => {
   const email = await newAccount(page, "export", "/jobs");
   await page.goto("/jobs?q=product+designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
 
@@ -468,7 +475,8 @@ test("searches can be saved, managed and isolated; listings can be reported", as
 
   // Report a listing from its detail page.
   await page.goto("/jobs?q=designer");
-  await page.getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await page.locator(".job-bar summary").click();
   await page.getByRole("button", { name: "Report a problem" }).click();
   await page.getByLabel("Reason").selectOption("expired");
   await page.getByRole("button", { name: "Send report" }).click();

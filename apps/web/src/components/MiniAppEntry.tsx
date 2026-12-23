@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { BrandMark } from "@/components/Brand";
 import { ApiError } from "@/lib/api/errors";
 import { authAction } from "@/lib/client";
 import { MINIAPP_FLAG, routeForStartParam, telegramWebApp } from "@/lib/telegram";
@@ -89,13 +90,15 @@ export function MiniAppEntry() {
 
   return (
     <section
-      className="card"
+      className="miniapp-entry"
       aria-live="polite"
       aria-busy={state.kind === "detecting" || state.kind === "signing_in"}
     >
+      <BrandMark className="miniapp-entry__mark" />
       <h1>SCREED in Telegram</h1>
       {state.kind === "detecting" || state.kind === "signing_in" ? (
-        <p role="status">
+        <p role="status" className="tg-login__waiting muted">
+          <span className="spinner" aria-hidden="true" />
           {state.kind === "detecting" ? "Starting…" : "Signing you in with Telegram…"}
         </p>
       ) : null}

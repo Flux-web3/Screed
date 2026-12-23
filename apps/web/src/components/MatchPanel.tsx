@@ -1,6 +1,8 @@
 import type { MatchDetail } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 
+import { Score, Tick } from "./ui";
+
 type Evaluation = {
   score?: number;
   category?: string;
@@ -13,18 +15,43 @@ type Evaluation = {
   notes?: string[];
 };
 
+/**
+ * Score and category together: the number is never shown without its meaning. The
+ * hexagon's outline is the score itself, out of 100.
+ */
+export function MatchBadge({
+  score,
+  category,
+  large = false,
+}: {
+  score: number;
+  category: string | null | undefined;
+  large?: boolean;
+}) {
+  return (
+    <Score
+      label="Match score"
+      value={score}
+      text={label(CATEGORY_LABELS, category)}
+      tone={category}
+      large={large}
+    />
+  );
+}
+
 /** The matching engine's own explanation for the signed-in user's default profile. */
 export function MatchPanel({ match }: { match: MatchDetail }) {
   const evaluation = match.evaluation as Evaluation;
+  const score = evaluation.score ?? match.stored?.score;
+  const category = evaluation.category ?? match.stored?.category;
   return (
-    <section className="card" aria-labelledby="match-title">
-      <h2 id="match-title">Your match</h2>
-      <p>
-        <span className="score">{evaluation.score ?? match.stored?.score ?? "—"}/100</span>{" "}
-        <span className="badge">
-          {label(CATEGORY_LABELS, evaluation.category ?? match.stored?.category)}
-        </span>
-      </p>
+    <section className="panel" aria-labelledby="match-title">
+      <h2 id="match-title">Why it matches</h2>
+      {score === undefined ? (
+        <p className="badge">{label(CATEGORY_LABELS, category)}</p>
+      ) : (
+        <MatchBadge score={score} category={category} large />
+      )}
       {evaluation.summary ? <p className="small">{evaluation.summary}</p> : null}
       <Explanation evaluation={evaluation} />
     </section>
@@ -40,22 +67,29 @@ export function Explanation({ evaluation }: { evaluation: Evaluation }) {
     ["Requirements not met", evaluation.hard_constraints_failed?.map((f) => f.message)],
     ["Good to know", evaluation.notes],
   ];
+  const ticks: Record<string, [string, string]> = {
+    Matched: ["done", "✓"],
+    "Partly matched": ["partial", "◐"],
+    "Requirements not met": ["missing", "!"],
+  };
   return (
-    <>
-      {groups.map(([title, items]) =>
-        items && items.length ? (
+    <div className="explain">
+      {groups.map(([title, items]) => {
+        const [status, mark] = ticks[title] ?? ["missing", title === "Not matched" ? "–" : "?"];
+        return items && items.length ? (
           <div key={title}>
-            <h3 className="small" style={{ marginBottom: 4 }}>
-              {title}
-            </h3>
-            <ul className="small" style={{ marginTop: 0 }}>
+            <h3>{title}</h3>
+            <ul>
               {items.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item} className="with-tick">
+                  <Tick status={status}>{mark}</Tick>
+                  <span>{item}</span>
+                </li>
               ))}
             </ul>
           </div>
-        ) : null,
-      )}
-    </>
+        ) : null;
+      })}
+    </div>
   );
 }

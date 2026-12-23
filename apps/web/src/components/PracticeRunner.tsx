@@ -1,12 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { PracticeSessionDetail } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
 import { CRITERION_LABELS, RULES_NOTE, asNotes, categoryLabel } from "@/lib/prep";
+
+import { Meter, PageHead } from "./ui";
 
 type Rubric = { key: string; label: string; question: string; levels: string[] }[];
 
@@ -77,90 +78,119 @@ export function PracticeRunner({ initial }: { initial: PracticeSessionDetail }) 
   };
 
   return (
-    <div className="stack" style={{ gap: 16 }}>
-      <p className="small">
-        <Link href={session.plan_id ? `/prep/${session.plan_id}` : "/prep/practice"}>
-          {session.plan_id ? "Back to the plan" : "Practice history"}
-        </Link>
-      </p>
-      <h1 style={{ margin: 0 }}>Practice: {session.title}</h1>
-      <p className="small muted" role="status" aria-live="polite">
-        {session.answered} of {session.total} answered{done ? " · Finished" : ""}
-      </p>
-      <nav aria-label="Questions in this session">
-        <ol className="tags">
-          {session.responses.map((r, i) => (
-            <li key={r.position}>
-              <button
-                type="button"
-                className={`tag tag--nav${i === index ? " badge--strong" : ""}`}
-                aria-current={i === index ? "step" : undefined}
-                onClick={() => setIndex(i)}
-              >
-                {i + 1}
-                {r.response ? " ✓" : ""}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
+    <div className="narrow stack">
+      <PageHead
+        title={`Practice: ${session.title}`}
+        crumbs={[
+          session.plan_id
+            ? { href: `/prep/${session.plan_id}`, label: "The plan" }
+            : { href: "/prep/practice", label: "Practice" },
+        ]}
+      />
+      <div className="stack stack--tight">
+        <Meter
+          label="Questions answered"
+          value={session.answered}
+          max={session.total}
+          text={`${session.answered} of ${session.total}`}
+          hideLabel
+        />
+        <p className="small muted" role="status" aria-live="polite">
+          {session.answered} of {session.total} answered{done ? ". Finished" : ""}
+        </p>
+        <nav aria-label="Questions in this session">
+          <ol className="qnav">
+            {session.responses.map((r, i) => (
+              <li key={r.position}>
+                <button
+                  type="button"
+                  aria-current={i === index ? "step" : undefined}
+                  data-done={Boolean(r.response)}
+                  onClick={() => setIndex(i)}
+                >
+                  <span className="visually-hidden">Question </span>
+                  {i + 1}
+                  {r.response ? (
+                    <>
+                      <span aria-hidden="true"> ✓</span>
+                      <span className="visually-hidden"> (answered)</span>
+                    </>
+                  ) : null}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </div>
 
       {current && (
         <form
           key={current.position}
-          className="card stack"
+          className="form"
           aria-label={`Question ${index + 1} of ${session.total}`}
-          style={{ gap: 10 }}
           onSubmit={(e) => {
             e.preventDefault();
             void save(e.currentTarget, true);
           }}
         >
-          <p className="small muted" style={{ margin: 0 }}>
-            Question {index + 1} of {session.total} · {categoryLabel(current.category)} · Tests:{" "}
-            {current.competency}
-          </p>
-          <h2 style={{ fontSize: "1.1rem", margin: 0 }}>{current.question_text}</h2>
-          <label htmlFor="practice-response">Your answer</label>
-          <textarea
-            id="practice-response"
-            name="response"
-            rows={8}
-            maxLength={5000}
-            defaultValue={current.response ?? ""}
-            disabled={done}
-          />
-          <fieldset className="stack" style={{ gap: 8 }} disabled={done}>
-            <legend>Rate yourself (optional)</legend>
-            {rubric.map((c) => (
-              <div key={c.key} role="radiogroup" aria-labelledby={`rub-${c.key}`}>
-                <p id={`rub-${c.key}`} className="small" style={{ margin: 0 }}>
-                  <strong>{c.label}</strong>: {c.question}
-                </p>
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  {c.levels.map((level, i) => (
-                    <label key={level} className="small">
-                      <input
-                        type="radio"
-                        name={`score-${c.key}`}
-                        value={i + 1}
-                        defaultChecked={current.self_scores[c.key] === i + 1}
-                      />{" "}
-                      {i + 1} · {level}
-                    </label>
-                  ))}
+          <div>
+            <p className="small muted">
+              Question {index + 1} of {session.total}, {categoryLabel(current.category)}. Tests:{" "}
+              {current.competency}
+            </p>
+            <h2 className="practice-question">{current.question_text}</h2>
+          </div>
+          <div className="field">
+            <label htmlFor="practice-response">Your answer</label>
+            <textarea
+              id="practice-response"
+              name="response"
+              rows={8}
+              maxLength={5000}
+              defaultValue={current.response ?? ""}
+              disabled={done}
+            />
+          </div>
+          <details open={Object.keys(current.self_scores).length > 0}>
+            <summary>Rate yourself (optional)</summary>
+            <fieldset className="stack" disabled={done}>
+              <legend className="visually-hidden">Rate yourself (optional)</legend>
+              {rubric.map((c) => (
+                <div
+                  key={c.key}
+                  role="radiogroup"
+                  aria-labelledby={`rub-${c.key}`}
+                  className="stack stack--tight"
+                >
+                  <p id={`rub-${c.key}`} className="small">
+                    <strong>{c.label}</strong>: {c.question}
+                  </p>
+                  <div className="scale small">
+                    {c.levels.map((level, i) => (
+                      <label key={level}>
+                        <input
+                          type="radio"
+                          name={`score-${c.key}`}
+                          value={i + 1}
+                          defaultChecked={current.self_scores[c.key] === i + 1}
+                        />
+                        <span>
+                          <b className="num">{i + 1}</b> {level}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </fieldset>
+              ))}
+            </fieldset>
+          </details>
           {error && (
             <p role="alert" className="notice notice--error">
               {error}
             </p>
           )}
-          {saved && <p className="notice notice--success">{saved}</p>}
           {!done && (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div className="form__actions">
               <button className="button" disabled={busy}>
                 {index < session.responses.length - 1 ? "Save and next" : "Save"}
               </button>
@@ -174,16 +204,13 @@ export function PracticeRunner({ initial }: { initial: PracticeSessionDetail }) 
                   Save without moving on
                 </button>
               )}
+              {saved && <span className="saved-note">{saved}</span>}
             </div>
           )}
           {asNotes(current.feedback).length > 0 && (
-            <section
-              aria-label="Coaching notes for this answer"
-              className="stack"
-              style={{ gap: 4 }}
-            >
-              <h3 style={{ fontSize: "1rem", margin: 0 }}>Coaching notes</h3>
-              <ul>
+            <section aria-label="Coaching notes for this answer" className="stack stack--tight">
+              <h3>Coaching notes</h3>
+              <ul className="small">
                 {asNotes(current.feedback).map((n, i) => (
                   <li key={i}>
                     <strong>{CRITERION_LABELS[n.criterion] ?? n.criterion}:</strong> {n.message}
@@ -199,31 +226,34 @@ export function PracticeRunner({ initial }: { initial: PracticeSessionDetail }) 
       {!done ? (
         <button
           type="button"
-          className="button button--secondary"
+          className="button button--secondary tag--fit"
           disabled={busy}
           onClick={() => void finish()}
         >
           Finish session
         </button>
       ) : (
-        <section className="card stack" aria-labelledby="h-summary" style={{ gap: 6 }}>
-          <h2 id="h-summary" style={{ fontSize: "1.1rem", margin: 0 }}>
-            Session summary
-          </h2>
+        <section className="panel" aria-labelledby="h-summary">
+          <h2 id="h-summary">Session summary</h2>
           <p>
             You answered {summary.answered} of {summary.total} questions.
           </p>
           {summary.self_assessment.length > 0 ? (
             <>
-              <p className="small">Your own ratings, lowest first (1–4):</p>
-              <ul aria-label="Your ratings">
+              <h3>Your own ratings, lowest first</h3>
+              <ul className="stack stack--tight list-plain" aria-label="Your ratings">
                 {summary.self_assessment.map((a) => (
                   <li key={a.criterion}>
-                    {a.label}: {a.average} (rated on {a.rated} answer{a.rated === 1 ? "" : "s"})
+                    <Meter
+                      label={a.label}
+                      value={a.average}
+                      max={4}
+                      text={`${a.average} of 4, rated on ${a.rated} answer${a.rated === 1 ? "" : "s"}`}
+                    />
                   </li>
                 ))}
               </ul>
-              <p className="small">
+              <p>
                 Focus next on <strong>{summary.self_assessment[0]?.label.toLowerCase()}</strong>.
               </p>
             </>

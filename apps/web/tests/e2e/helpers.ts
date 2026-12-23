@@ -35,8 +35,22 @@ export async function signIn(
   else await page.waitForURL(`**/telegram?next=${encodeURIComponent(next)}`);
 }
 
+/** Open a menu or a filter panel by its label. */
+export const open = (page: Page, label: string | RegExp) =>
+  page.locator("details.pop > summary").filter({ hasText: label, visible: true }).click();
+
 /** WCAG 2.x A/AA checks (axe-core) on the current page. */
+/**
+ * No axe violation anywhere on the page. The window is made as tall as the page first:
+ * axe measures the part of a control that a fixed bar leaves uncovered, so otherwise the
+ * result for target size would depend on where the page happens to be scrolled.
+ */
 export async function expectAccessible(page: Page) {
+  const size = page.viewportSize();
+  if (size) {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+  }
   const violations = async () => {
     // Next.js streams metadata after the body, so wait for the title before axe looks.
     await expect(page).toHaveTitle(/\S/);
@@ -51,9 +65,33 @@ export async function expectAccessible(page: Page) {
   // A refresh after saving replaces the title and can leave it out for an instant
   // while axe looks. Only then, look again; a page without a title still fails.
   if (found.length === 1 && found[0] === "document-title: html") found = await violations();
+  if (size) await page.setViewportSize(size);
   expect(found).toEqual([]);
 }
 
 /** The page's own alerts (Next.js adds an empty route announcer with role=alert). */
 export const alert = (page: Page) =>
   page.locator("#main").getByRole("alert").filter({ hasText: /\S/ });
+
+/** Controls that are shown but reach past the side of the window, outside any scrolling strip. */
+export const cutOff = (page: Page) =>
+  page.evaluate(() => {
+    const scrolls = (el: Element | null): boolean =>
+      !!el &&
+      el !== document.body &&
+      (/auto|scroll/.test(getComputedStyle(el).overflowX) || scrolls(el.parentElement));
+    return [...document.querySelectorAll("a, button, summary, input, select, textarea")]
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        const outside = box.right > document.documentElement.clientWidth + 1 || box.left < -1;
+        // Text wider than the control it labels.
+        const spills =
+          /^(A|BUTTON|SUMMARY)$/.test(el.tagName) &&
+          getComputedStyle(el).display !== "inline" &&
+          !el.querySelector(".visually-hidden") &&
+          el.scrollWidth > el.clientWidth + 1;
+        const cut = (outside && !scrolls(el.parentElement)) || spills;
+        return el.checkVisibility() && box.width > 1 && cut;
+      })
+      .map((el) => el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
+  });

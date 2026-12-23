@@ -1,49 +1,70 @@
 import Link from "next/link";
 
-import { PrepNav } from "@/components/PrepNav";
+import { EmptyState } from "@/components/States";
+import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
+import { formatDate } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Answer library" };
+
+const PARTS = [
+  ["situation", "Situation"],
+  ["task", "Task"],
+  ["action", "Action"],
+  ["result", "Result"],
+] as const;
 
 export default async function AnswersPage() {
   await requireLinkedAccount("/prep/answers");
   const answers = await me.starAnswers();
   return (
-    <div className="stack" style={{ gap: 16 }}>
-      <h1>Answer library</h1>
-      <PrepNav />
-      <p className="small muted">
-        STAR answers (situation, task, action, result) you can reuse across interviews. Write only
-        what really happened; coaching notes point out what is missing but never fill it in.
-      </p>
-      <p>
-        <Link className="button" href="/prep/answers/new">
-          New answer
-        </Link>
-      </p>
+    <>
+      <PageHead
+        title="Answer library"
+        lede="STAR answers (situation, task, action, result) you can reuse across interviews. Write only what really happened: coaching notes point out what is missing but never fill it in."
+        actions={
+          <Link className="button" href="/prep/answers/new">
+            New answer
+          </Link>
+        }
+      />
       {answers.length === 0 ? (
-        <p className="card">No answers yet. Start with a story you are proud of.</p>
+        <EmptyState title="No answers yet">
+          <p>Start with a story you are proud of. A title is enough to save a draft.</p>
+        </EmptyState>
       ) : (
-        <ul
-          className="stack"
-          style={{ gap: 8, listStyle: "none", padding: 0 }}
-          aria-label="Your answers"
-        >
-          {answers.map((a) => (
-            <li key={a.id} className="card">
-              <Link href={`/prep/answers/${a.id}`}>
-                <strong>{a.title}</strong>
-              </Link>
-              <div className="small muted">
-                {a.plan_id ? "Job-specific version" : "Library answer"}
-                {a.competencies.length ? ` · ${a.competencies.join(", ")}` : ""} · Updated{" "}
-                {new Date(a.updated_at).toLocaleDateString()}
-              </div>
-            </li>
-          ))}
+        <ul className="panel panel--flush rows" aria-label="Your answers">
+          {answers.map((a) => {
+            const written = PARTS.filter(([key]) => a[key]);
+            return (
+              <li key={a.id} className="item">
+                <div className="item__main">
+                  <Link className="item__title" href={`/prep/answers/${a.id}`}>
+                    {a.title}
+                  </Link>
+                  <p className="small muted">
+                    {a.plan_id ? "Job-specific version" : "Library answer"}
+                    {a.competencies.length ? `, ${a.competencies.join(", ")}` : ""}. Updated{" "}
+                    {formatDate(a.updated_at)}
+                  </p>
+                </div>
+                <span
+                  className="star-parts"
+                  role="img"
+                  aria-label={`${written.length} of 4 parts written`}
+                >
+                  {PARTS.map(([key, label]) => (
+                    <span key={key} className="tick" data-status={a[key] ? "done" : "todo"}>
+                      {label[0]}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
-    </div>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { Fragment, useRef, useState, type FormEvent } from "react";
 
 import type { PreferenceOut } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
@@ -25,9 +25,18 @@ import { Status } from "./States";
 
 type Editing = { id: string | null; version?: number; form: PreferenceForm } | null;
 
-export function PreferenceManager({ profiles }: { profiles: PreferenceOut[] }) {
+export function PreferenceManager({
+  profiles,
+  startOpen = false,
+}: {
+  profiles: PreferenceOut[];
+  /** Setup opens the form at once: there is nothing to list yet. */
+  startOpen?: boolean;
+}) {
   const router = useRouter();
-  const [editing, setEditing] = useState<Editing>(null);
+  const [editing, setEditing] = useState<Editing>(
+    startOpen ? { id: null, form: emptyForm() } : null,
+  );
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<PreferenceOut | null>(null);
@@ -73,18 +82,20 @@ export function PreferenceManager({ profiles }: { profiles: PreferenceOut[] }) {
   return (
     <div className="stack">
       <Status message={message?.text ?? null} tone={message?.tone} />
-      <p className="muted">
-        {profiles.length} of {MAX_PROFILES} profiles used.
-      </p>
       {!editing ? (
-        <button
-          type="button"
-          className="button"
-          disabled={atLimit || busy}
-          onClick={() => setEditing({ id: null, form: emptyForm() })}
-        >
-          New preference profile
-        </button>
+        <div className="row row--between">
+          <p className="small muted">
+            {profiles.length} of {MAX_PROFILES} profiles used.
+          </p>
+          <button
+            type="button"
+            className="button"
+            disabled={atLimit || busy}
+            onClick={() => setEditing({ id: null, form: emptyForm() })}
+          >
+            New preference profile
+          </button>
+        </div>
       ) : null}
       {atLimit && !editing ? (
         <p className="small muted">
@@ -104,19 +115,22 @@ export function PreferenceManager({ profiles }: { profiles: PreferenceOut[] }) {
 
       <ul className="list-plain stack">
         {profiles.map((profile) => (
-          <li key={profile.id} className="card">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0 }}>{profile.name}</h2>
+          <li key={profile.id} className="card stack">
+            <div className="row row--between">
+              <h2>{profile.name}</h2>
               <div className="row">
                 {profile.is_default ? <span className="badge">Default</span> : null}
-                <span className="badge">{profile.is_active ? "Active" : "Inactive"}</span>
+                <span className={`badge ${profile.is_active ? "badge--strong" : "badge--closed"}`}>
+                  {profile.is_active ? "Active" : "Inactive"}
+                </span>
               </div>
             </div>
+            <ProfileSummary profile={profile} />
             <p className="small muted">
               Matches: {profile.matching.status.replace(/_/g, " ")}
               {(profile.notifications as { include_in_alerts?: boolean }).include_in_alerts ===
               false
-                ? " · excluded from alerts"
+                ? ". Excluded from alerts"
                 : ""}
             </p>
             <div className="row">
@@ -230,6 +244,39 @@ export function PreferenceManager({ profiles }: { profiles: PreferenceOut[] }) {
   );
 }
 
+/** What a profile asks for, in the words used to set it up. */
+function ProfileSummary({ profile }: { profile: PreferenceOut }) {
+  const form = formFromProfile(profile);
+  const named = (values: string[], labels: Record<string, string>) =>
+    values.map((value) => label(labels, value)).join(", ");
+  const facts = [
+    ["Titles", form.titles],
+    ["Functions", named(form.job_functions, JOB_FUNCTION_LABELS)],
+    ["Seniority", named(form.seniorities, SENIORITY_LABELS)],
+    ["Type", named(form.employment_types, EMPLOYMENT_TYPE_LABELS)],
+    ["Arrangement", named(form.work_modes, WORK_MODE_LABELS)],
+    ["Where", [form.locations, form.countries].filter(Boolean).join(", ")],
+    ["Required skills", form.required_skills],
+    ["Avoid", [form.excluded_skills, form.excluded_keywords].filter(Boolean).join(", ")],
+    [
+      "Minimum salary",
+      form.salary_minimum &&
+        `${form.salary_currency} ${form.salary_minimum} per ${form.salary_period}`,
+    ],
+  ].filter((fact) => fact[1]);
+  if (!facts.length) return null;
+  return (
+    <dl className="deflist deflist--wide small">
+      {facts.map(([name, value]) => (
+        <Fragment key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
 function PreferenceEditor({
   editing,
   busy,
@@ -294,7 +341,7 @@ function PreferenceEditor({
     </fieldset>
   );
   return (
-    <form className="card" onSubmit={onSubmit} aria-labelledby="editor-title">
+    <form className="panel form" onSubmit={onSubmit} aria-labelledby="editor-title">
       <h2 id="editor-title">{editing.id ? "Edit profile" : "New profile"}</h2>
       <div className="field">
         <label htmlFor="pref-name">Profile name</label>
@@ -320,8 +367,8 @@ function PreferenceEditor({
         {text("excluded_skills", "Skills to avoid")}
         {text("excluded_keywords", "Keywords to avoid")}
       </div>
-      <div className="checks" style={{ marginBottom: 16 }}>
-        <label>
+      <div>
+        <label className="check">
           <input
             type="checkbox"
             checked={form.willing_to_relocate}
@@ -332,7 +379,7 @@ function PreferenceEditor({
       </div>
       <fieldset>
         <legend>Minimum salary (optional)</legend>
-        <div className="grid-2">
+        <div className="grid-3">
           {text("salary_minimum", "Amount")}
           {text(
             "salary_currency",
@@ -354,7 +401,7 @@ function PreferenceEditor({
             </select>
           </div>
         </div>
-        <label className="checks">
+        <label className="check">
           <input
             type="checkbox"
             checked={form.salary_strict}
@@ -365,31 +412,33 @@ function PreferenceEditor({
       </fieldset>
       <fieldset>
         <legend>Alerts</legend>
-        <label className="checks">
-          <input
-            type="checkbox"
-            checked={form.include_in_alerts}
-            onChange={(e) => set("include_in_alerts", e.target.checked)}
-          />
-          Include this profile’s matches in alerts
-        </label>
-        <div className="field" style={{ marginTop: 12 }}>
-          <label htmlFor="pref-alert-score">Minimum score for this profile</label>
-          <input
-            id="pref-alert-score"
-            type="number"
-            min={0}
-            max={100}
-            value={form.alert_min_score}
-            onChange={(e) => set("alert_min_score", e.target.value)}
-            aria-describedby="pref-alert-score-hint"
-          />
-          <span id="pref-alert-score-hint" className="hint">
-            Leave empty to use your account’s alert setting.
-          </span>
+        <div className="stack">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.include_in_alerts}
+              onChange={(e) => set("include_in_alerts", e.target.checked)}
+            />
+            Include this profile’s matches in alerts
+          </label>
+          <div className="field">
+            <label htmlFor="pref-alert-score">Minimum score for this profile</label>
+            <input
+              id="pref-alert-score"
+              type="number"
+              min={0}
+              max={100}
+              value={form.alert_min_score}
+              onChange={(e) => set("alert_min_score", e.target.value)}
+              aria-describedby="pref-alert-score-hint"
+            />
+            <span id="pref-alert-score-hint" className="hint">
+              Leave empty to use your account’s alert setting.
+            </span>
+          </div>
         </div>
       </fieldset>
-      <div className="row">
+      <div className="form__actions">
         <button type="submit" className="button" disabled={busy}>
           {busy ? "Saving…" : "Save profile"}
         </button>

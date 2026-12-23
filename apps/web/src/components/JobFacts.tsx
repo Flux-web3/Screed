@@ -30,7 +30,7 @@ export function JobFacts({ job }: { job: JobSummary }) {
   return (
     <ul className="facts">
       {facts.map((fact) => (
-        <li key={fact.name}>
+        <li key={fact.name} data-fact={fact.name}>
           <span className="visually-hidden">{fact.name}: </span>
           {fact.name === "Closes" ? `Closes ${fact.value}` : fact.value}
         </li>

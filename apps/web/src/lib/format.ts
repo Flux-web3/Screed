@@ -108,6 +108,47 @@ export function formatDateTime(value: string | null | undefined): string | null 
   return Number.isNaN(date.getTime()) ? null : DATE_TIME.format(date);
 }
 
+/** Day and month for a calendar leaf, in a time zone (the reader's own if none is given). */
+export function dayMonth(value: string, timeZone?: string): { day: string; month: string } {
+  const date = new Date(value);
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-GB", { ...options, timeZone }).format(date);
+  return { day: part({ day: "numeric" }), month: part({ month: "short" }) };
+}
+
+/** Calendar days from `now` to `date` in the runtime's own time zone. */
+function daysUntil(date: Date, now: Date): number {
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((midnight(date) - midnight(now)) / 86_400_000);
+}
+
+/** "Tomorrow, 14:30", "Fri 8 Jan, 14:30": local time, for use in the browser only. */
+export function relativeDateTime(value: string, now: Date, mid = false): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(
+    date,
+  );
+  const days = daysUntil(date, now);
+  const named = { "-1": "Yesterday", 0: "Today", 1: "Tomorrow" }[days];
+  const day =
+    named ??
+    new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    }).format(date);
+  return `${mid && named ? day.toLowerCase() : day}, ${time}`;
+}
+
+/** Whole days since a moment, in words: how long an application has sat in its stage. */
+export function daysSince(value: string, now: Date): string {
+  const days = Math.max(0, Math.floor((now.getTime() - new Date(value).getTime()) / 86_400_000));
+  if (days === 0) return "today";
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** "Posted 3 days ago" from the source's publication date only. */
 export function freshness(publishedAt: string | null | undefined, now: Date): string | null {
   if (!publishedAt) return null;
