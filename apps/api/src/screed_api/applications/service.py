@@ -16,6 +16,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from screed_api.config import Settings
@@ -98,10 +99,17 @@ def event(
     )
 
 
-def get_owned(session: Session, user_id: UUID, application_id: UUID) -> Application:
-    app = session.scalar(
-        select(Application).where(Application.id == application_id, Application.user_id == user_id)
+def get_owned(
+    session: Session, user_id: UUID, application_id: UUID, *, lock: bool = False
+) -> Application:
+    """The user's own application. ``lock`` makes simultaneous changes (a double
+    tap, two devices) run one after the other, each seeing the one before."""
+    statement = select(Application).where(
+        Application.id == application_id, Application.user_id == user_id
     )
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    app = session.scalar(statement)
     if app is None:
         raise LookupError("application not found")
     return app
@@ -144,6 +152,18 @@ def _job_facts(session: Session, job: Job) -> dict[str, Any]:
     }
 
 
+def _refuse_tracked(session: Session, user_id: UUID, job_id: UUID) -> None:
+    existing = session.scalar(
+        select(Application.id).where(Application.user_id == user_id, Application.job_id == job_id)
+    )
+    if existing is not None:
+        raise ApplicationError(
+            "You already track an application for this job",
+            "already_tracked",
+            existing_id=existing,
+        )
+
+
 def create(
     session: Session,
     settings: Settings,
@@ -163,17 +183,7 @@ def create(
     the same company and title are possible, so the user decides).
     """
     if job is not None:
-        existing = session.scalar(
-            select(Application.id).where(
-                Application.user_id == user_id, Application.job_id == job.id
-            )
-        )
-        if existing is not None:
-            raise ApplicationError(
-                "You already track an application for this job",
-                "already_tracked",
-                existing_id=existing,
-            )
+        _refuse_tracked(session, user_id, job.id)
         facts = _job_facts(session, job)
         company = data.company_name or facts["company_name"]
         title = data.job_title or facts["job_title"]
@@ -226,8 +236,15 @@ def create(
         created_at=now,
         updated_at=now,
     )
-    session.add(app)
-    session.flush()
+    try:
+        with session.begin_nested():
+            session.add(app)
+            session.flush()
+    except IntegrityError:
+        # The same job was tracked at the same moment, for example by a double tap.
+        if job is not None:
+            _refuse_tracked(session, user_id, job.id)
+        raise
     event(
         session,
         app,
@@ -374,7 +391,6 @@ def finish_follow_up(
 ) -> Application:
     """Record that the due follow-up was sent or dismissed, and optionally set the
     next one. SCREED never contacts the employer: the user says what they did."""
-    session.refresh(app, with_for_update=True)  # a double tap records it once
     due = app.next_follow_up_at
     if due is None:
         raise ApplicationError("No follow-up is set for this application", "no_follow_up")

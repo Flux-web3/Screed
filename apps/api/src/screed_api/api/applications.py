@@ -263,9 +263,9 @@ class JobApplicationStatus(BaseModel):
 # --- helpers ---------------------------------------------------------------------------------
 
 
-def _owned(db: DbDep, user_id: UUID, application_id: UUID) -> Application:
+def _owned(db: DbDep, user_id: UUID, application_id: UUID, *, lock: bool = False) -> Application:
     try:
-        return service.get_owned(db, user_id, application_id)
+        return service.get_owned(db, user_id, application_id, lock=lock)
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Application not found") from None
 
@@ -546,7 +546,7 @@ def update_application(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     values = _values(body)
     for required in ("company_name", "job_title", "applied_on", "status"):
         if required in values and values[required] is None:
@@ -585,7 +585,7 @@ def finish_follow_up(
     settings: SettingsDep,
 ) -> ApplicationDetail:
     """SCREED sends nothing to the employer; this records what the user did."""
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     if body.next_follow_up_at is not None and body.next_follow_up_at <= now:
         raise HTTPException(422, "next_follow_up_at must be in the future")
     try:
@@ -629,7 +629,7 @@ def set_materials(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     if body.resume_document_id is not None:
         document = db.get(ResumeDocument, body.resume_document_id)
         if document is None or document.user_id != principal.user_id:
@@ -682,7 +682,7 @@ def add_interview(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     service.add_interview(
         db, settings, app, body.model_dump(), now, actor=principal.user_id, via=principal.via
     )
@@ -704,7 +704,7 @@ def update_interview(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     values = body.model_dump(exclude_unset=True)
     for required in ("scheduled_at", "kind", "status"):
         if required in values and values[required] is None:
@@ -740,7 +740,7 @@ def add_reminder(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     if body.remind_at <= now:
         raise HTTPException(422, "remind_at must be in the future")
     try:
@@ -774,7 +774,7 @@ def cancel_reminder(
     now: NowDep,
     settings: SettingsDep,
 ) -> ApplicationDetail:
-    app = _owned(db, principal.user_id, application_id)
+    app = _owned(db, principal.user_id, application_id, lock=True)
     try:
         service.cancel_reminder(
             db, app, reminder_id, now, actor=principal.user_id, via=principal.via

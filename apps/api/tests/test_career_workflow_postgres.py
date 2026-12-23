@@ -7,6 +7,8 @@ All data is synthetic: jobs come from the fixture boards, Telegram is a fake.
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,10 +16,21 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
+from starlette.testclient import TestClient
 from test_applications_postgres import APPS, AppEnv, env, iso
+from test_notifications_postgres import SECRET
 
 from screed_api.catalogue import retention
-from screed_api.models import Application, ApplicationEvent, Company, Job, SavedJob
+from screed_api.models import (
+    Application,
+    ApplicationEvent,
+    Company,
+    Job,
+    SavedJob,
+    TelegramUpdate,
+    User,
+)
+from screed_api.telegram.client import TelegramError
 
 pytestmark = pytest.mark.postgres
 __all__ = ["env"]
@@ -384,3 +397,174 @@ def test_history_says_where_a_change_was_made(env: AppEnv) -> None:
     assert [e.via for e in events(env, app["id"])] == ["web", "miniapp"]
     with env.factory() as session:
         assert session.scalar(select(func.count()).select_from(Application)) == 1
+
+
+# --- the button contract -----------------------------------------------------------------------
+
+
+def at_once(env: AppEnv, calls: list[Callable[[TestClient], Any]]) -> list[int]:
+    """Statuses of requests sent at the same moment, each on its own client."""
+    barrier, codes = threading.Barrier(len(calls)), []
+
+    def run(call: Callable[[TestClient], Any]) -> None:
+        client = TestClient(env.client.app, raise_server_exceptions=False)
+        barrier.wait()
+        codes.append(call(client).status_code)
+
+    threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return sorted(codes)
+
+
+def tap(data: str, update_id: int, *, tg: int = 1001, chat_type: str = "private") -> dict[str, Any]:
+    return {
+        "update_id": update_id,
+        "callback_query": {
+            "id": f"q{update_id}",
+            "from": {"id": tg, "is_bot": False, "first_name": "Test"},
+            "message": {"message_id": 5, "chat": {"id": tg, "type": chat_type}},
+            "data": data,
+        },
+    }
+
+
+def test_simultaneous_taps_track_a_job_once(env: AppEnv) -> None:
+    ada = env.linked_user()
+    first, second = env.jobs(2)
+    headers = {"X-Telegram-Bot-Api-Secret-Token": SECRET}
+    taps = [
+        lambda c, n=n: c.post(
+            "/v1/telegram/webhook", json=tap(f"track:{first}", 9000 + n), headers=headers
+        )
+        for n in range(4)
+    ]
+    assert at_once(env, taps) == [200] * 4
+    posts = [lambda c: c.post(APPS, headers=ada, json={"job_id": str(second)})] * 4
+    assert at_once(env, posts) == [201, 409, 409, 409]
+    assert env.client.get(APPS, headers=ada).json()["total"] == 2
+
+
+def test_simultaneous_changes_are_recorded_once(env: AppEnv) -> None:
+    ada = env.linked_user()
+    app = env.manual(ada, next_follow_up_at=iso(env.clock() + timedelta(days=1)))
+    url = f"{APPS}/{app['id']}"
+    done = [lambda c: c.post(f"{url}/follow-up", headers=ada, json={"outcome": "sent"})] * 4
+    assert at_once(env, done) == [200, 409, 409, 409]
+    due = iso(env.clock() + timedelta(days=3))
+    moves = [
+        lambda c: c.patch(url, headers=ada, json={"status": "interview", "next_follow_up_at": due})
+    ] * 4
+    assert at_once(env, moves) == [200] * 4
+    kinds = [e.kind for e in events(env, app["id"])]
+    assert kinds.count("status_changed") == 1 and kinds.count("follow_up_set") == 2
+    assert len(env.reminder_rows(status="pending")) == 1
+
+
+def test_repeated_and_redelivered_taps_change_nothing_more(env: AppEnv) -> None:
+    ada = env.linked_user()
+    app = env.manual(ada)
+    env.callback(f"fuin7:{app['id']}")
+    env.clock.advance(seconds=3)
+    env.callback(f"fuin7:{app['id']}")
+    assert env.telegram.answers[-1][1] == "Already set"
+    env.callback(f"appset:{app['id']}:offer")
+    env.callback(f"appset:{app['id']}:offer")
+    assert env.telegram.answers[-1][1] == "Already Offer"
+    sent = len(env.telegram.sent)
+    update = tap(f"appset:{app['id']}:rejected", 9100)
+    assert env.post_update(update).json() == {"ok": True}
+    assert env.post_update(update).json() == {"ok": True, "duplicate": True}
+    assert len(env.telegram.sent) == sent + 1
+    assert [e.kind for e in events(env, app["id"])] == [
+        "created",
+        "follow_up_set",
+        "status_changed",
+        "status_changed",
+    ]
+
+
+def test_taps_that_must_not_act(env: AppEnv) -> None:
+    ada = env.linked_user()
+    [job] = env.jobs(1)
+    app = env.manual(ada)
+    data = f"appset:{app['id']}:rejected"
+    before = env.client.get(f"{APPS}/{app['id']}", headers=ada).json()
+    # Not from Telegram, and not from a private chat.
+    assert env.post_update(tap(data, 9200), secret="wrong").status_code == 401
+    assert env.post_update(tap(data, 9201), secret=None).status_code == 401
+    env.post_update(tap(data, 9202, chat_type="group"))
+    assert env.client.get(f"{APPS}/{app['id']}", headers=ada).json() == before
+    # Gone, unknown or malformed targets are answered and leave no trace.
+    env.client.delete(f"{APPS}/{app['id']}", headers=ada)
+    for bad in (data, f"fusent:{app['id']}", f"app:{uuid4()}", "appmove:", "fuin3:x:y"):
+        env.callback(bad)
+        assert env.telegram.answers[-1][1] == "This application is no longer available.", bad
+    env.callback(f"track:{uuid4()}")
+    assert env.telegram.answers[-1][1] == "This job is no longer available."
+    # A disabled account cannot act.
+    with env.factory() as session, session.begin():
+        for user in session.scalars(select(User)):
+            user.status = "disabled"
+    env.callback(f"track:{job}")
+    assert env.telegram.answers[-1][1] == "This SCREED account is disabled."
+    with env.factory() as session:
+        assert session.scalar(select(func.count()).select_from(Application)) == 0
+
+
+def test_a_failed_reply_keeps_the_change(env: AppEnv) -> None:
+    ada = env.linked_user()
+    app = env.manual(ada)
+    env.telegram.failures = [TelegramError("retryable", "synthetic outage")]
+    env.callback(f"appset:{app['id']}:assessment")  # asserts that Telegram gets its 200
+    assert env.client.get(f"{APPS}/{app['id']}", headers=ada).json()["status"] == "assessment"
+
+
+def test_every_button_is_valid_and_has_a_handler(env: AppEnv) -> None:
+    """Follow every button the bot can show from the career commands, and check
+    it against Telegram's limits and the pages the Mini App knows."""
+    ada = env.linked_user()
+    [job] = env.jobs(1)
+    app = env.manual(ada, next_follow_up_at=iso(env.clock()))
+    env.client.post(
+        f"{APPS}/{app['id']}/interviews",
+        headers=ada,
+        json={"scheduled_at": iso(env.clock() + timedelta(hours=5))},
+    )
+    assert env.deliver_reminders().sent == 2
+    for command in ("/applications", "/interviews", "/followups", "/workspace"):
+        env.message(command)
+    env.callback(f"job:{job}")
+    seen: set[str] = set()
+    starts: set[str] = set()
+    checked = 0
+    while checked < len(env.telegram.sent):
+        markup = env.telegram.sent[checked]["reply_markup"]
+        checked += 1
+        for row in (markup or {"inline_keyboard": []})["inline_keyboard"]:
+            assert 1 <= len(row) <= 8
+            for button in row:
+                assert button["text"] and len(button) == 2, button
+                if "web_app" in button:
+                    address = button["web_app"]["url"]
+                    assert address.startswith("https://screed.example/miniapp?start=")
+                    starts.add(address.split("start=")[1].split("_" + app["id"])[0])
+                elif "callback_data" in button:
+                    data = button["callback_data"]
+                    assert len(data.encode()) <= 64
+                    if data not in seen and data.split(":")[0] != "menu":
+                        seen.add(data)
+                        env.callback(data)
+                        with env.factory() as session:
+                            outcome = session.scalar(
+                                select(TelegramUpdate.outcome)
+                                .order_by(TelegramUpdate.update_id.desc())
+                                .limit(1)
+                            )
+                        assert outcome not in (None, "unknown_callback"), data
+        assert checked < 200
+    actions = {data.split(":")[0] for data in seen}
+    assert {"app", "appmove", "appset", "fusent", "fuin3", "fuin7", "track", "save"} <= actions
+    assert "app" in starts and "applications" in starts

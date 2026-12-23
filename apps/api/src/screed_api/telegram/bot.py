@@ -770,7 +770,8 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
     try:
         if not _UUID.match(raw):
             raise LookupError
-        app = applications.get_owned(ctx.session, ctx.user.id, UUID(raw))
+        reading = action in ("app", "appmove")
+        app = applications.get_owned(ctx.session, ctx.user.id, UUID(raw), lock=not reading)
     except LookupError:
         return "This application is no longer available.", "application_missing"
     if action == "app":
@@ -823,6 +824,9 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         _say_application(ctx, app, "✅ Follow-up recorded.")
         return "Follow-up recorded", "follow_up_sent"
     due = ctx.now + timedelta(days=FOLLOW_UP_DAYS[action])
+    current = app.next_follow_up_at
+    if current is not None and abs(due - current) < timedelta(minutes=5):
+        return "Already set", "follow_up_unchanged"  # tapped twice
     applications.update_application(
         ctx.session,
         ctx.settings,
