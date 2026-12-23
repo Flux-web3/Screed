@@ -46,10 +46,10 @@ export function Day({ iso }: { iso: string }) {
   return <time dateTime={iso}>{formatDate(inBrowser ? localDay(iso) : iso)}</time>;
 }
 
-/** A small calendar leaf. The full date is always written next to it. */
-export function DateLeaf({ iso }: { iso: string }) {
+/** A small calendar leaf. A day without a time is the same everywhere (`dayOnly`). The full date is always written next to it. */
+export function DateLeaf({ iso, dayOnly = false }: { iso: string; dayOnly?: boolean }) {
   const inBrowser = useInBrowser();
-  const { day, month } = dayMonth(iso, inBrowser ? undefined : "UTC");
+  const { day, month } = dayMonth(iso, inBrowser && !dayOnly ? undefined : "UTC");
   return (
     <div className="when" aria-hidden="true">
       <b>{day}</b>

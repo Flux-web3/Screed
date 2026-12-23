@@ -15,6 +15,8 @@ import {
 } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
 
+import { ContactFields } from "./ContactFields";
+
 /** How an application was sent, in the user's own words. */
 export function SubmissionFields({
   id,
@@ -70,6 +72,13 @@ export function ApplicationForm({ today }: { today: string }) {
       return v === "" ? undefined : v;
     };
     const followUp = value("next_follow_up_at");
+    const contact = {
+      name: value("name"),
+      role: value("role"),
+      email: value("email"),
+      phone: value("phone"),
+      note: value("note"),
+    };
     const body = {
       company_name: value("company_name"),
       job_title: value("job_title"),
@@ -80,10 +89,8 @@ export function ApplicationForm({ today }: { today: string }) {
       submission_channel: value("submission_channel"),
       confirmation_reference: value("confirmation_reference"),
       status: value("status") ?? "applied",
-      contact_name: value("contact_name"),
-      contact_email: value("contact_email"),
-      contact_phone: value("contact_phone"),
-      recruiter_name: value("recruiter_name"),
+      deadline_on: value("deadline_on"),
+      contacts: contact.name || contact.email || contact.phone || contact.note ? [contact] : [],
       notes: value("notes"),
       next_follow_up_at: followUp ? (localInputToIso(followUp) ?? undefined) : undefined,
       confirm_distinct: confirmDistinct || undefined,
@@ -95,9 +102,9 @@ export function ApplicationForm({ today }: { today: string }) {
       router.push(`/applications/${created.id}`);
       router.refresh();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.code === "similar_application") {
+      if (caught instanceof ApiError && caught.extra.existing_application_id) {
         setSimilar({
-          id: String(caught.extra.existing_application_id ?? ""),
+          id: String(caught.extra.existing_application_id),
           message: caught.message,
         });
       } else {
@@ -160,6 +167,12 @@ export function ApplicationForm({ today }: { today: string }) {
             <SubmissionFields id="f" />
           </>
         ) : null}
+        {sent ? null : (
+          <div className="field">
+            <label htmlFor="f-deadline">Last day to apply</label>
+            <input id="f-deadline" name="deadline_on" type="date" />
+          </div>
+        )}
         <div className="field">
           <label htmlFor="f-location">Location</label>
           <input id="f-location" name="location" maxLength={200} />
@@ -175,24 +188,9 @@ export function ApplicationForm({ today }: { today: string }) {
         </div>
       </div>
       <details>
-        <summary>Contacts and follow-up (optional)</summary>
+        <summary>Contact and follow-up (optional)</summary>
+        <ContactFields id="f" />
         <div className="grid-2">
-          <div className="field">
-            <label htmlFor="f-contact">Contact name</label>
-            <input id="f-contact" name="contact_name" maxLength={200} />
-          </div>
-          <div className="field">
-            <label htmlFor="f-email">Contact email</label>
-            <input id="f-email" name="contact_email" type="email" maxLength={320} />
-          </div>
-          <div className="field">
-            <label htmlFor="f-phone">Contact phone</label>
-            <input id="f-phone" name="contact_phone" type="tel" maxLength={50} />
-          </div>
-          <div className="field">
-            <label htmlFor="f-recruiter">Recruiter</label>
-            <input id="f-recruiter" name="recruiter_name" maxLength={200} />
-          </div>
           <div className="field">
             <label htmlFor="f-follow">Next follow-up</label>
             <input id="f-follow" name="next_follow_up_at" type="datetime-local" />

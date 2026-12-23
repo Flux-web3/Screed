@@ -107,6 +107,7 @@ describe("workspace map", () => {
   it("finds the most specific section for nested pages", () => {
     const at = (path: string) => sectionFor(areaFor(path)!, path)?.href;
     expect(at("/applications/analytics")).toBe("/applications/analytics");
+    expect(at("/applications/calendar")).toBe("/applications/calendar");
     expect(at("/applications/123")).toBe("/applications");
     expect(at("/companies/1")).toBe("/jobs");
     expect(at("/preferences")).toBe("/profile/preferences");
@@ -194,6 +195,25 @@ describe("next actions", () => {
       ["2026-12-03T10:00:00Z", 4],
     ] as const)
       expect(nextActions({ ...base, applications: interview(when), prep: plan(done) })).toEqual([]);
+  });
+
+  it("names a closing date within three days, and drafts that wait for a review", () => {
+    const deadlines = (...days: string[]) =>
+      ({
+        upcoming_interviews: [],
+        overdue_follow_ups: [],
+        deadlines: days.map((d) => ({
+          id: d,
+          deadline_on: d,
+          company_name: "Acme",
+          job_title: "x",
+        })),
+      }) as unknown as ApplicationOverview;
+    const applications = deadlines("2026-11-30", "2026-12-03", "2026-12-09");
+    const actions = nextActions({ ...base, applications, captures: 2 });
+    expect(actions.map((a) => a.key)).toEqual(["deadline-2026-12-03", "captures"]);
+    expect(actions[0]?.title).toBe("Apply to Acme by 3 Dec 2026");
+    expect(actions[1]?.title).toBe("Check 2 vacancies you added");
   });
 
   it("quotes the stored score of the top match", () => {

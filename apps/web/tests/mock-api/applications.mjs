@@ -40,8 +40,10 @@ function jobState(app) {
 }
 
 function out(app) {
-  const { interviews, events, reminders, _key, ...rest } = app;
+  const { interviews, events, reminders, contacts, vacancy, _key, ...rest } = app;
   void events;
+  void contacts;
+  void vacancy;
   void reminders;
   void _key;
   const next = interviews
@@ -66,11 +68,32 @@ export function detail(app, apps = []) {
         created_at,
       })),
     interviews: app.interviews,
-    events: [...app.events].reverse(),
+    contacts: app.contacts,
+    vacancy: app.vacancy,
+    events: timeline(app),
     reminders: app.reminders,
     reminders_active: false,
   };
 }
+
+/** Latest occurrence first; of entries for the same moment, the later one. */
+const timeline = (app) =>
+  [...app.events].reverse().sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+
+const ACTIVITY = [
+  "email",
+  "message",
+  "call",
+  "meeting",
+  "assessment_received",
+  "assessment_started",
+  "assessment_completed",
+  "offer_received",
+  "offer_negotiated",
+  "offer_accepted",
+  "offer_declined",
+  "note",
+];
 
 function event(app, kind, extra = {}) {
   const at = now();
@@ -85,6 +108,12 @@ function event(app, kind, extra = {}) {
     note: null,
     occurred_at: at,
     created_at: at,
+    contact_id: null,
+    correctable: [...ACTIVITY, "status_changed"].includes(kind),
+    retracted: false,
+    original_occurred_at: null,
+    original_note: null,
+    corrections: [],
     ...extra,
   });
 }
@@ -119,11 +148,60 @@ const FIELDS = [
   "applied_on",
   "submission_channel",
   "confirmation_reference",
-  "contact_name",
-  "contact_email",
-  "contact_phone",
-  "recruiter_name",
+  "deadline_on",
 ];
+
+const LISTS = ["responsibilities", "requirements", "preferred", "skills"];
+const VACANCY = [
+  "description",
+  "work_mode",
+  "employment_type",
+  "salary_text",
+  "salary_min",
+  "salary_max",
+  "salary_currency",
+  "salary_period",
+  ...LISTS,
+];
+
+const contact = (values) => ({
+  id: uuid("c100"),
+  role: "other",
+  name: null,
+  email: null,
+  phone: null,
+  note: null,
+  created_at: now(),
+  updated_at: now(),
+  ...values,
+});
+
+/** What the user confirmed, and for each value whether it was read or typed. */
+function vacancyOf(values, method, proposals = {}, source_url = null) {
+  const provenance = {};
+  for (const name of VACANCY) {
+    const value = values[name];
+    if (value == null || value.length === 0) continue;
+    const read = proposals[name];
+    provenance[name] =
+      name === "description"
+        ? { origin: "given" }
+        : read && String(read.value) === String(value)
+          ? { origin: "extracted", confidence: read.confidence, excerpt: read.excerpt }
+          : read
+            ? { origin: "user", replaced: read.value }
+            : { origin: "user" };
+  }
+  return {
+    method,
+    source_url,
+    ...Object.fromEntries(VACANCY.map((n) => [n, values[n] ?? (LISTS.includes(n) ? [] : null)])),
+    provenance,
+    suggestions: {},
+    confirmed_at: now(),
+    updated_at: now(),
+  };
+}
 
 function rate(n, d) {
   return d < 5
@@ -209,10 +287,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
       status: values.status ?? "applied",
       status_changed_at: t,
       first_response_at: null,
-      contact_name: values.contact_name ?? null,
-      contact_email: values.contact_email ?? null,
-      contact_phone: values.contact_phone ?? null,
-      recruiter_name: values.recruiter_name ?? null,
+      deadline_on: values.deadline_on ?? null,
       notes: values.notes ?? null,
       next_follow_up_at: values.next_follow_up_at ?? null,
       follow_up_note: values.follow_up_note ?? null,
@@ -221,6 +296,8 @@ export function handleApplications(u, method, path, url, body, send, error) {
       interviews: [],
       events: [],
       reminders: [],
+      contacts: (values.contacts ?? []).map(contact),
+      vacancy: null,
       _key: key(values.company_name, values.job_title),
     };
     event(app, "created", { to_status: app.status });
@@ -249,8 +326,73 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_ups_due_soon: open
         .filter((a) => a.next_follow_up_at && a.next_follow_up_at >= t)
         .map(out),
+      deadlines: open.filter((a) => a.deadline_on && UNSENT.includes(a.status)).map(out),
       recently_updated: [...live].reverse().slice(0, 5).map(out),
     });
+    return true;
+  }
+  if (path === "/v1/me/applications/activity") {
+    const q = (url.searchParams.get("q") || "").toLowerCase();
+    const kinds = url.searchParams.getAll("kind");
+    const statuses = url.searchParams.getAll("status");
+    const all = apps
+      .filter((a) => !a.archived_at)
+      .filter((a) => !q || `${a.company_name} ${a.job_title}`.toLowerCase().includes(q))
+      .filter((a) => !statuses.length || statuses.includes(a.status))
+      .flatMap((a) =>
+        timeline(a).map((e) => ({
+          ...e,
+          application_id: a.id,
+          company_name: a.company_name,
+          job_title: a.job_title,
+        })),
+      )
+      .filter((e) => !kinds.length || kinds.includes(e.kind))
+      .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+    const offset = Number(url.searchParams.get("offset") || 0);
+    const limit = Number(url.searchParams.get("limit") || 50);
+    send(200, { items: all.slice(offset, offset + limit), total: all.length });
+    return true;
+  }
+  if (path === "/v1/me/applications/calendar") {
+    const [start, end] = ["start", "end"].map((k) => Date.parse(url.searchParams.get(k)));
+    const within = (at) => Date.parse(at) >= start && Date.parse(at) < end;
+    const items = apps
+      .filter((a) => !a.archived_at)
+      .flatMap((a) => {
+        const base = {
+          at: null,
+          on: null,
+          application_id: a.id,
+          job_id: a.job_id,
+          company_name: a.company_name,
+          job_title: a.job_title,
+          application_status: a.status,
+          detail: null,
+          duration_minutes: null,
+          note: null,
+          done: false,
+        };
+        return [
+          ...a.interviews
+            .filter((i) => i.status !== "cancelled" && within(i.scheduled_at))
+            .map((i) => ({
+              ...base,
+              kind: i.kind === "assessment" ? "assessment" : "interview",
+              at: i.scheduled_at,
+              detail: i.kind,
+              duration_minutes: i.duration_minutes,
+              done: i.status === "completed",
+            })),
+          ...(a.next_follow_up_at && within(a.next_follow_up_at)
+            ? [{ ...base, kind: "follow_up", at: a.next_follow_up_at, note: a.follow_up_note }]
+            : []),
+          ...(a.deadline_on && UNSENT.includes(a.status) && within(`${a.deadline_on}T12:00:00Z`)
+            ? [{ ...base, kind: "deadline", on: a.deadline_on }]
+            : []),
+        ];
+      });
+    send(200, { items });
     return true;
   }
   if (path === "/v1/me/applications/analytics") {
@@ -397,6 +539,64 @@ export function handleApplications(u, method, path, url, body, send, error) {
       );
       return (send(200, detail(app, apps)), true);
     }
+    if (rest === "/contacts" && method === "POST") {
+      if (!body.name && !body.email && !body.phone)
+        return (error(422, "A contact needs a name, an email address or a phone number"), true);
+      const added = contact(body);
+      app.contacts.push(added);
+      event(app, "contact_added", { contact_id: added.id, details: { role: added.role } });
+      return (send(201, detail(app, apps)), true);
+    }
+    if ((m = rest.match(/^\/contacts\/([0-9a-f-]{36})$/))) {
+      const found = app.contacts.find((c) => c.id === m[1]);
+      if (!found) return (error(404, "Contact not found"), true);
+      if (method === "DELETE") {
+        app.contacts = app.contacts.filter((c) => c !== found);
+        for (const e of app.events) if (e.contact_id === found.id) e.contact_id = null;
+        event(app, "contact_removed", { details: { role: found.role } });
+      } else {
+        Object.assign(found, body, { updated_at: t });
+        event(app, "contact_updated", { contact_id: found.id, details: { role: found.role } });
+      }
+      return (send(200, detail(app, apps)), true);
+    }
+    if (rest === "/activity" && method === "POST") {
+      if (body.occurred_at && Date.parse(body.occurred_at) > Date.now() + 300_000)
+        return (error(422, "occurred_at cannot be in the future"), true);
+      event(app, body.kind, {
+        note: body.note ?? null,
+        contact_id: body.contact_id ?? null,
+        details: body.direction ? { direction: body.direction } : {},
+        ...(body.occurred_at ? { occurred_at: body.occurred_at } : {}),
+      });
+      if (body.status) setStatus(app, body.status, { occurred_at: body.occurred_at });
+      app.updated_at = t;
+      return (send(201, detail(app, apps)), true);
+    }
+    if ((m = rest.match(/^\/events\/([0-9a-f-]{36})\/correct$/)) && method === "POST") {
+      const e = app.events.find((x) => x.id === m[1]);
+      if (!e) return (error(404, "Entry not found"), true);
+      if (!e.corrections.length) {
+        e.original_occurred_at = e.occurred_at;
+        e.original_note = e.note;
+      }
+      for (const f of ["occurred_at", "note", "contact_id", "retracted"])
+        if (f in body) e[f] = body[f];
+      e.corrections.push({
+        via: "web",
+        occurred_at: e.occurred_at,
+        note: e.note,
+        retracted: e.retracted,
+        created_at: t,
+      });
+      return (send(200, detail(app, apps)), true);
+    }
+    if (rest === "/vacancy" && method === "PATCH") {
+      const was = app.vacancy;
+      app.vacancy = vacancyOf(body, was?.method ?? "manual", was?.suggestions, was?.source_url);
+      event(app, "vacancy_updated");
+      return (send(200, detail(app, apps)), true);
+    }
     if (rest === "/reminders" && method === "POST") {
       app.reminders.push({
         id: uuid("b200"),
@@ -421,6 +621,100 @@ export function handleApplications(u, method, path, url, body, send, error) {
     }
   }
   return (error(404, "Not Found"), true);
+}
+
+/** Reads "Title: value" lines, enough to stand in for the API's rules in a browser test. */
+function read(text, link) {
+  const line = (label) => text?.match(new RegExp(`^${label}: *(.+)$`, "im"));
+  const found = {};
+  const put = (name, m, confidence, value = m?.[1]) => {
+    if (m) found[name] = { value, confidence, rule: "mock", excerpt: m[0].slice(0, 160) };
+  };
+  put("job_title", line("Job title"), 0.95);
+  put("company_name", line("Company"), 0.95);
+  put("location", line("Location"), 0.7);
+  put("deadline_on", line("Deadline"), 0.9);
+  put("salary_text", line("Pay"), 0.4);
+  put("requirements", line("Requirements"), 0.8, line("Requirements")?.[1].split("; "));
+  if (link) put("application_url", [link, link], 0.9);
+  return found;
+}
+
+/** Handle /v1/me/captures*; returns true when handled. */
+export function handleCaptures(u, method, path, body, headers, send, error) {
+  if (!path.startsWith("/v1/me/captures")) return false;
+  u.captures ??= [];
+  u.applications ??= [];
+  const show = (c) => {
+    const job = c.source_url && F.JOBS.find((j) => F.detail(j).apply_url === c.source_url);
+    const title = c.proposals.job_title?.value;
+    const company = c.proposals.company_name?.value;
+    return {
+      ...c,
+      matched_job: job
+        ? { id: job.id, title: job.title, company_name: job.company?.name, status: job.status }
+        : null,
+      already_tracked: u.applications
+        .filter((a) => title && a._key === key(company, title))
+        .map((a) => ({
+          id: a.id,
+          job_title: a.job_title,
+          company_name: a.company_name,
+          status: a.status,
+          archived_at: a.archived_at,
+        })),
+    };
+  };
+  const add = (method, url, text) => {
+    const capture = {
+      id: uuid("ca00"),
+      method,
+      source_url: url ?? null,
+      description: text ?? null,
+      proposals: read(text, url),
+      application_id: null,
+      created_at: now(),
+    };
+    u.captures.push(capture);
+    send(201, show(capture));
+    return true;
+  };
+  if (path === "/v1/me/captures" && method === "GET")
+    return (send(200, u.captures.filter((c) => !c.application_id).map(show)), true);
+  if (path === "/v1/me/captures/file" && method === "POST")
+    return add("file", headers["x-source-url"], body.raw.toString("utf8"));
+  if (path === "/v1/me/captures" && method === "POST") {
+    if (body.url && !/^https?:\/\/[^/]+\.[^/]+/.test(body.url)) {
+      send(422, { detail: "This is not a link to a web page", code: "invalid_link" });
+      return true;
+    }
+    return add(body.method ?? (body.text ? "text" : "url"), body.url, body.text);
+  }
+  const m = path.match(/^\/v1\/me\/captures\/([0-9a-f-]{36})(\/confirm)?$/);
+  const capture = m && u.captures.find((c) => c.id === m[1]);
+  if (!capture) return (error(404, "Capture not found"), true);
+  if (method === "GET") return (send(200, show(capture)), true);
+  if (method === "DELETE") {
+    u.captures = u.captures.filter((c) => c !== capture);
+    send(204);
+    return true;
+  }
+  const values = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null));
+  return handleApplications(
+    u,
+    "POST",
+    "/v1/me/applications",
+    null,
+    values,
+    (status, created) => {
+      if (status !== 201) return send(status, created);
+      const app = u.applications.find((a) => a.id === created.id);
+      app.vacancy = vacancyOf(values, capture.method, capture.proposals, capture.source_url);
+      capture.application_id = app.id;
+      send(201, detail(app, u.applications));
+    },
+    error,
+  );
 }
 
 export { STATUSES };

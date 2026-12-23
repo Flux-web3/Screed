@@ -235,3 +235,17 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.BackButton.press());
   await page.waitForURL(`**/jobs/${jobId(1)}`);
 });
+
+for (const [param, path] of [
+  ["calendar", "/applications/calendar"],
+  ["capture", "/applications/new"],
+] as const)
+  test(`the bot's ${param} link opens its page signed in @mobile`, async ({ page }) => {
+    const raw =
+      "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" +
+      "a".repeat(64);
+    await openInTelegram(page, raw, param);
+    await page.waitForURL(`**${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectAccessible(page);
+  });

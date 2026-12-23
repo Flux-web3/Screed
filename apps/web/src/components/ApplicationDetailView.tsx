@@ -12,7 +12,6 @@ import {
   STATUSES,
   SUBMISSION_CHANNELS,
   dayToIso,
-  eventLabel,
   isClosed,
   isUnsent,
   isoToLocalInput,
@@ -22,56 +21,14 @@ import {
 import { api, errorMessage } from "@/lib/client";
 import { formatDate, humanize } from "@/lib/format";
 
+import { ApplicationContacts } from "./ApplicationContacts";
 import { SubmissionFields } from "./ApplicationForm";
+import { ApplicationHistory } from "./ApplicationHistory";
+import { ApplicationVacancy } from "./ApplicationVacancy";
+import { Section, formValues, useSend, type Send } from "./application-kit";
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
-import { DateLeaf, Day, When } from "./When";
-
-const VIA_LABELS: Record<string, string> = { miniapp: "the Mini App", telegram: "the bot" };
-
-type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
-
-function useSend(id: string): [Send, boolean, string | null, string | null] {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const send: Send = async (path, method, body) => {
-    setBusy(true);
-    setError(null);
-    setDone(null);
-    try {
-      await api(`me/applications/${id}${path}`, { method, body });
-      setDone("Saved.");
-      router.refresh();
-      return true;
-    } catch (caught) {
-      setError(errorMessage(caught));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return [send, busy, error, done];
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel" aria-label={title}>
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function formValues(form: HTMLFormElement): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
-  new FormData(form).forEach((value, key) => {
-    const v = String(value).trim();
-    out[key] = v === "" ? null : v;
-  });
-  return out;
-}
+import { DateLeaf, When } from "./When";
 
 /** The interview form's values as the API takes them. */
 function interviewBody(form: HTMLFormElement) {
@@ -477,7 +434,8 @@ function NextUp({ app, send, busy }: { app: ApplicationDetail; send: Send; busy:
       {interview ? (
         <p>
           <b>
-            {INTERVIEW_KIND_LABELS[interview.kind] ?? interview.kind} interview,{" "}
+            {INTERVIEW_KIND_LABELS[interview.kind] ?? interview.kind}
+            {interview.kind === "assessment" ? "" : " interview"},{" "}
             <When mid iso={interview.scheduled_at} />
           </b>
         </p>
@@ -488,6 +446,11 @@ function NextUp({ app, send, busy }: { app: ApplicationDetail; send: Send; busy:
             {unsent ? "Reminder" : "Follow up"} <When mid iso={app.next_follow_up_at} />
           </b>
           {app.follow_up_note ? <span className="muted">: {app.follow_up_note}</span> : null}
+        </p>
+      ) : null}
+      {unsent && app.deadline_on ? (
+        <p>
+          <b>Last day to apply: {formatDate(app.deadline_on)}</b>
         </p>
       ) : null}
       {unsent ? <MarkApplied send={send} busy={busy} /> : null}
@@ -598,9 +561,9 @@ export function ApplicationDetailView({
             <NextUp app={app} send={send} busy={busy} />
           )}
           <fieldset className="stack stack--loose" disabled={archived}>
-            <Section title="Interviews">
+            <Section title="Interviews and assessments">
               {app.interviews.length === 0 ? (
-                <p className="small muted">No interviews yet.</p>
+                <p className="small muted">No interviews or assessments yet.</p>
               ) : null}
               <ul className="rows">
                 {app.interviews.map((i) => (
@@ -608,7 +571,7 @@ export function ApplicationDetailView({
                 ))}
               </ul>
               <details>
-                <summary>Schedule an interview</summary>
+                <summary>Schedule an interview or assessment</summary>
                 <form
                   className="form"
                   onSubmit={async (e: FormEvent<HTMLFormElement>) => {
@@ -627,6 +590,8 @@ export function ApplicationDetailView({
                 </form>
               </details>
             </Section>
+
+            <ApplicationContacts app={app} send={send} busy={busy} />
 
             <Section title="Follow-up">
               <form
@@ -741,6 +706,8 @@ export function ApplicationDetailView({
               ) : null}
             </Section>
 
+            <ApplicationVacancy app={app} send={send} busy={busy} />
+
             <Section title="Details and notes">
               <form
                 className="form"
@@ -761,10 +728,7 @@ export function ApplicationDetailView({
                           confirmation_reference: v.confirmation_reference,
                         }
                       : {}),
-                    contact_name: v.contact_name,
-                    contact_email: v.contact_email,
-                    contact_phone: v.contact_phone,
-                    recruiter_name: v.recruiter_name,
+                    deadline_on: v.deadline_on,
                     notes: v.notes,
                   });
                 }}
@@ -783,7 +747,7 @@ export function ApplicationDetailView({
                   </span>
                 </div>
                 <details>
-                  <summary>Job and contact details</summary>
+                  <summary>Job and application details</summary>
                   <div className="grid-2">
                     {(
                       [
@@ -792,10 +756,7 @@ export function ApplicationDetailView({
                         ["application_url", "URL", app.application_url, "url"],
                         ["location", "Location", app.location, "text"],
                         ["source", "Source", app.source, "text"],
-                        ["contact_name", "Contact", app.contact_name, "text"],
-                        ["contact_email", "Contact email", app.contact_email, "email"],
-                        ["contact_phone", "Contact phone", app.contact_phone, "tel"],
-                        ["recruiter_name", "Recruiter", app.recruiter_name, "text"],
+                        ["deadline_on", "Last day to apply", app.deadline_on, "date"],
                       ] as const
                     ).map(([name, label, value, type]) => (
                       <div className="field" key={name}>
@@ -854,34 +815,7 @@ export function ApplicationDetailView({
             </Section>
           ) : null}
           {children}
-          <Section title="History">
-            <ol className="timeline" aria-label="Application history">
-              {app.events.map((event) => (
-                <li key={event.id}>
-                  <div>
-                    {eventLabel(event)}
-                    {event.kind === "status_changed"
-                      ? `: ${statusLabel(event.from_status ?? "")} → ${statusLabel(event.to_status ?? "")}`
-                      : ""}
-                    {Array.isArray((event.details as { fields?: unknown }).fields)
-                      ? ` (${(event.details as { fields: string[] }).fields.join(", ").replaceAll("_", " ")})`
-                      : ""}
-                  </div>
-                  {event.note ? <p className="description">{event.note}</p> : null}
-                  <div className="muted">
-                    {event.occurred_at !== event.created_at ? (
-                      <>
-                        On <Day iso={event.occurred_at} />, recorded{" "}
-                      </>
-                    ) : null}
-                    <When iso={event.created_at} mid={event.occurred_at !== event.created_at} />,{" "}
-                    {event.actor === "you" ? "by you" : "by SCREED"}
-                    {event.via !== "web" ? ` via ${VIA_LABELS[event.via] ?? event.via}` : ""}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Section>
+          <ApplicationHistory app={app} send={send} busy={busy} />
           <Section title={closed ? "Delete" : "Archive or delete"}>
             {closed ? null : (
               <>

@@ -21,6 +21,8 @@ dist/
 
 # Node / Next.js
 node_modules/
+# Copied from npm packages by apps/web/scripts/copy-ocr.mjs
+apps/web/public/ocr/
 .next/
 out/
 .turbo/

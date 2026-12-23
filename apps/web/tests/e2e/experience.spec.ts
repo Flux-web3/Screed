@@ -357,6 +357,24 @@ async function populate(page: Page): Promise<string[]> {
     scheduled_at: soon,
     kind: "technical",
   });
+  await call(page, `me/applications/${app.id}/contacts`, "POST", { name: "Grace", phone: "1234" });
+  const logged = await call(page, `me/applications/${app.id}/activity`, "POST", {
+    kind: "email",
+    direction: "received",
+    note: "Asked for my notice period",
+  });
+  const entry = logged.events.find((e: { kind: string }) => e.kind === "email");
+  await call(page, `me/applications/${app.id}/events/${entry.id}/correct`, "POST", {
+    retracted: true,
+  });
+  await call(page, `me/applications/${app.id}/vacancy`, "PATCH", {
+    salary_text: "5 000 a month",
+    requirements: ["Python", "Three years of experience"],
+  });
+  const capture = await call(page, "me/captures", "POST", {
+    url: "https://boards.example.com/a-long-path/that-has-to-wrap-on-a-narrow-phone/1234567890",
+    text: "Job title: Analyst\nCompany: Initech\nPay: 5 000",
+  });
   const plan = await call(page, "me/prep/plans", "POST", { application_id: app.id });
   const answer = await call(page, "me/prep/answers", "POST", {
     title: "Migration",
@@ -366,6 +384,7 @@ async function populate(page: Page): Promise<string[]> {
   const doc = await call(page, "me/documents", "POST", { kind: "resume", application_id: app.id });
   return [
     `/applications/${app.id}`,
+    `/applications/capture/${capture.id}`,
     `/prep/${plan.id}`,
     `/prep/answers/${answer.id}`,
     `/documents/${doc.id}`,
@@ -386,6 +405,8 @@ const PAGES = [
   "/applications",
   "/applications?view=list",
   "/applications/new",
+  "/applications?view=timeline",
+  "/applications/calendar",
   "/applications/analytics",
   "/prep",
   "/prep/answers",

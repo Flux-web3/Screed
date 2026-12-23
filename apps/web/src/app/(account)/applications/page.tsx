@@ -1,18 +1,21 @@
 import Link from "next/link";
 
+import { ActivityFeed } from "@/components/ActivityFeed";
 import { Agenda } from "@/components/Agenda";
 import { ApplicationPipeline } from "@/components/ApplicationPipeline";
 import { Pop } from "@/components/Pop";
 import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
 import { PageHead } from "@/components/ui";
-import { STATUSES, statusLabel } from "@/lib/applications";
+import { EVENT_GROUPS, STATUSES, statusLabel } from "@/lib/applications";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
 import type { RawParams } from "@/lib/search";
 
 export const metadata = { title: "Applications" };
 
+/** Entries of the timeline on one page. */
+const FEED = 50;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function text(raw: RawParams, key: string, max = 100): string {
@@ -28,7 +31,7 @@ export default async function ApplicationsPage({
   await requireLinkedAccount("/applications");
   const raw = await searchParams;
   const wanted = text(raw, "view");
-  const view = wanted === "list" || wanted === "archived" ? wanted : "board";
+  const view = ["list", "timeline", "archived"].includes(wanted) ? wanted : "board";
   const query = new URLSearchParams({ limit: "200" });
   const filters = {
     q: text(raw, "q"),
@@ -49,12 +52,24 @@ export default async function ApplicationsPage({
     query.set("sort", filters.sort);
   const request = new URLSearchParams(query);
   if (view === "archived") request.set("archived", "true");
-  const [page, overview] = await Promise.all([me.applications(request), me.applicationOverview()]);
+  const what = EVENT_GROUPS[text(raw, "what")] ? text(raw, "what") : "";
+  const from = Math.max(0, Math.min(9950, Math.trunc(Number(text(raw, "from"))) || 0));
+  const history = new URLSearchParams(query);
+  history.set("limit", String(FEED));
+  history.set("offset", String(from));
+  history.delete("sort");
+  for (const kind of EVENT_GROUPS[what]?.kinds ?? []) history.append("kind", kind);
+  const [page, overview, feed] = await Promise.all([
+    me.applications(request),
+    me.applicationOverview(),
+    view === "timeline" ? me.applicationActivity(history) : null,
+  ]);
   const filtered = [...query.keys()].some((k) => k !== "limit" && k !== "sort");
   const attention =
     overview.upcoming_interviews.length +
       overview.overdue_follow_ups.length +
-      overview.follow_ups_due_soon.length >
+      overview.follow_ups_due_soon.length +
+      overview.deadlines.length >
     0;
   const viewHref = (v: string) => {
     const next = new URLSearchParams(query);
@@ -72,7 +87,7 @@ export default async function ApplicationsPage({
         title="Applications"
         actions={
           <Link className="button" href="/applications/new">
-            Add application
+            Add a job
           </Link>
         }
       />
@@ -80,8 +95,8 @@ export default async function ApplicationsPage({
         <EmptyState title="Track your first application">
           <p>
             Keep every application in one place: status, contacts, interviews and follow-ups. Open a
-            job and choose <strong>Track application</strong>, convert a saved job, or add an
-            application you made elsewhere.
+            job and choose <strong>Track application</strong>, convert a saved job, or add one from
+            elsewhere with its link, its text, a file or a screenshot.
           </p>
           <p className="small">
             Saving or tracking a job never marks it as applied: you say when you applied. Reminders
@@ -89,7 +104,7 @@ export default async function ApplicationsPage({
           </p>
           <span className="row">
             <Link className="button" href="/applications/new">
-              Add an application
+              Add a job from elsewhere
             </Link>
             <Link className="button button--secondary" href="/saved">
               Your saved jobs
@@ -117,6 +132,7 @@ export default async function ApplicationsPage({
 
           <form className="toolbar-line" role="search" aria-label="Filter applications">
             <input type="hidden" name="view" value={view} />
+            {view === "timeline" && what ? <input type="hidden" name="what" value={what} /> : null}
             <div className="field toolbar-line__search">
               <label htmlFor="app-q" className="visually-hidden">
                 Company or title
@@ -200,7 +216,7 @@ export default async function ApplicationsPage({
             ) : null}
             <div className="toolbar-line__end row">
               <p className="muted small" role="status">
-                {page.total} shown
+                {feed ? `${feed.total} entries` : `${page.total} shown`}
               </p>
               <nav aria-label="View" className="segmented">
                 <Link href={viewHref("board")} aria-current={view === "board" ? "page" : undefined}>
@@ -208,6 +224,12 @@ export default async function ApplicationsPage({
                 </Link>
                 <Link href={viewHref("list")} aria-current={view === "list" ? "page" : undefined}>
                   List
+                </Link>
+                <Link
+                  href={viewHref("timeline")}
+                  aria-current={view === "timeline" ? "page" : undefined}
+                >
+                  Timeline
                 </Link>
                 {overview.archived || view === "archived" ? (
                   <Link
@@ -220,7 +242,20 @@ export default async function ApplicationsPage({
               </nav>
             </div>
           </form>
-          {page.items.length === 0 ? (
+          {feed ? (
+            <ActivityFeed
+              page={feed}
+              from={from}
+              size={FEED}
+              what={what}
+              href={(next) => {
+                const link = new URLSearchParams(viewHref("timeline").split("?")[1]);
+                if (next.what) link.set("what", next.what);
+                if (next.from) link.set("from", String(next.from));
+                return `/applications?${link.toString()}`;
+              }}
+            />
+          ) : page.items.length === 0 ? (
             <p className="notice">
               {filtered
                 ? "No applications match these filters."

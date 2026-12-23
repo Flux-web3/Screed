@@ -287,6 +287,12 @@ describe("telegram", () => {
     );
     expect(routeForStartParam("app_../../admin")).toBe("/applications");
     expect(routeForStartParam("new_application")).toBe("/applications/new");
+    expect(routeForStartParam("calendar")).toBe("/applications/calendar");
+    expect(routeForStartParam("capture")).toBe("/applications/new");
+    expect(routeForStartParam("capture_00000000-0000-4000-8000-00000000000A")).toBe(
+      "/applications/capture/00000000-0000-4000-8000-00000000000a",
+    );
+    expect(routeForStartParam("capture_../../admin")).toBe("/applications/new");
     expect(routeForStartParam("https://evil.example")).toBe("/dashboard");
   });
 

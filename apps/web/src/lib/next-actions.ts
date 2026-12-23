@@ -8,6 +8,7 @@ import type {
   ProfileOverview,
 } from "./api/types";
 import { isUnsent } from "./applications";
+import { formatDate } from "./format";
 import type { Completeness } from "./profile";
 
 export type NextAction = {
@@ -23,8 +24,10 @@ export type NextAction = {
 
 export type AgendaItem = {
   key: string;
-  kind: "interview" | "follow_up";
+  kind: "interview" | "follow_up" | "deadline";
   at: string;
+  /** Only the day is known: `at` is then its end, and is not shown as a time. */
+  on?: string;
   overdue: boolean;
   applicationId: string;
   company: string;
@@ -34,7 +37,7 @@ export type AgendaItem = {
   unsent?: boolean;
 };
 
-/** Interviews and follow-ups together, by date. */
+/** Interviews, follow-ups and last days to apply together, by date. */
 export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
   const items: AgendaItem[] = overview.upcoming_interviews.map((i) => ({
     key: `interview-${i.id}`,
@@ -59,6 +62,20 @@ export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
       unsent: isUnsent(app.status),
     });
   }
+  for (const app of overview.deadlines) {
+    if (!app.deadline_on) continue;
+    const at = `${app.deadline_on}T23:59:59Z`;
+    items.push({
+      key: `deadline-${app.id}`,
+      kind: "deadline",
+      at,
+      on: app.deadline_on,
+      overdue: new Date(at) < now,
+      applicationId: app.id,
+      company: app.company_name,
+      role: app.job_title,
+    });
+  }
   return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 
@@ -71,6 +88,7 @@ export function nextActions({
   matching,
   hasPreferences,
   topMatch,
+  captures = 0,
   now,
 }: {
   applications: ApplicationOverview | null;
@@ -79,6 +97,8 @@ export function nextActions({
   matching: MatchingState | null;
   hasPreferences: boolean;
   topMatch: MatchSummary | null;
+  /** Vacancies read from elsewhere and not confirmed yet. */
+  captures?: number;
   now: Date;
 }): NextAction[] {
   const actions: NextAction[] = [];
@@ -90,7 +110,7 @@ export function nextActions({
     if (left === 0) continue;
     actions.push({
       key: `interview-${interview.id}`,
-      title: `Prepare for your interview at ${interview.company_name}`,
+      title: `Prepare for your ${interview.kind === "assessment" ? "assessment" : "interview"} at ${interview.company_name}`,
       at: interview.scheduled_at,
       detail:
         left === null
@@ -111,6 +131,26 @@ export function nextActions({
       detail: `${app.job_title}.`,
       cta: "Open application",
       href: `/applications/${app.id}`,
+    });
+  }
+  for (const app of applications?.deadlines ?? []) {
+    const left = new Date(`${app.deadline_on}T23:59:59Z`).getTime() - now.getTime();
+    if (left < 0 || left > 3 * 86_400_000) continue;
+    actions.push({
+      key: `deadline-${app.id}`,
+      title: `Apply to ${app.company_name} by ${formatDate(app.deadline_on)}`,
+      detail: `${app.job_title}. You have not recorded that you applied.`,
+      cta: "Open application",
+      href: `/applications/${app.id}`,
+    });
+  }
+  if (captures > 0) {
+    actions.push({
+      key: "captures",
+      title: `Check ${captures === 1 ? "the vacancy" : `${captures} vacancies`} you added`,
+      detail: "Nothing is saved to your applications until you confirm the details.",
+      cta: "Check the details",
+      href: "/applications/new",
     });
   }
   if (!hasPreferences) {

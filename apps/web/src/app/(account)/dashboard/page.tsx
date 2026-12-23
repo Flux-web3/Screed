@@ -38,13 +38,14 @@ export default async function DashboardPage({
     if (MATCH_PARAMS.includes(key)) for (const v of [value ?? []].flat()) old.append(key, v);
   if (old.size) redirect(`/matches?${old.toString()}`);
 
-  const [preferences, profile, applications, prep, saved, documents] = await Promise.all([
+  const [preferences, profile, applications, prep, saved, documents, captures] = await Promise.all([
     soft(me.preferences()),
     soft(me.profileOverview()),
     soft(me.applicationOverview()),
     soft(me.prep()),
     soft(me.saved(new URLSearchParams({ limit: "4" }))),
     soft(me.documents()),
+    soft(me.captures()),
   ]);
   const target = preferences?.find((p) => p.is_default) ?? preferences?.[0] ?? null;
   const matches = target
@@ -71,6 +72,7 @@ export default async function DashboardPage({
     matching: matches?.matching ?? target?.matching ?? null,
     hasPreferences: preferences === null || preferences.length > 0,
     topMatch: matches?.items[0] ?? null,
+    captures: captures?.length ?? 0,
     now,
   });
   const failed = [preferences, profile, applications, prep, saved, documents].some(
@@ -87,7 +89,7 @@ export default async function DashboardPage({
               Search jobs
             </Link>
             <Link className="button button--secondary" href="/applications/new">
-              Add application
+              Add a job
             </Link>
           </>
         }
@@ -193,7 +195,15 @@ export default async function DashboardPage({
         </div>
 
         <aside className="dash__side" aria-label="Schedule and progress">
-          <Panel title="Coming up" id="agenda-title">
+          <Panel
+            title="Coming up"
+            id="agenda-title"
+            action={
+              <Link className="small" href="/applications/calendar">
+                Calendar
+              </Link>
+            }
+          >
             {applications === null ? (
               <Unavailable />
             ) : (
