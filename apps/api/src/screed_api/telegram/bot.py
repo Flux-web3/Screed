@@ -28,6 +28,7 @@ from screed_api.api.search import SearchParams, build_search
 from screed_api.applications import activity, calendar
 from screed_api.applications import service as applications
 from screed_api.applications.service import ApplicationError, NewApplication
+from screed_api.auth.service import has_password
 from screed_api.captures import service as captures
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -488,6 +489,9 @@ def _cmd_timezone(ctx: _Ctx, argument: str) -> None:
 
 
 def _cmd_unlink(ctx: _Ctx, _: str) -> None:
+    if ctx.user is not None and not has_password(ctx.session, ctx.user.id):
+        ctx.say(service.ONLY_SIGN_IN_METHOD)
+        return
     ctx.say(
         "Disconnect this Telegram account from SCREED? Alerts stop; your SCREED account, "
         "preferences and saved jobs are kept.",
@@ -1521,11 +1525,17 @@ def _on_callback(
             answer, result.outcome = "Declined", "web_login_declined"
     elif action == "unlink":
         if value == "confirm":
-            service.unlink(session, user_id=user.id, now=now, via="telegram")
-            ctx.say(
-                "Telegram is now disconnected from SCREED. Your account and data are unchanged."
-            )
-            answer, result.outcome = "Unlinked", "unlinked"
+            try:
+                service.unlink(session, user_id=user.id, now=now, via="telegram")
+            except service.NotificationError as error:
+                ctx.say(str(error))
+                answer, result.outcome = "Not disconnected", "unlink_refused"
+            else:
+                ctx.say(
+                    "Telegram is now disconnected from SCREED. Your account and data are unchanged."
+                )
+                answer, result.outcome = "Unlinked", "unlinked"
+                result.telegram_user_id = None  # unlinking forgets it in webhook records
         else:
             answer, result.outcome = "Cancelled", "unlink_cancelled"
     elif action in APPLICATION_ACTIONS:

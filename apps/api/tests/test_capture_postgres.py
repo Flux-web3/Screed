@@ -402,9 +402,11 @@ def test_the_export_holds_the_vacancy_and_open_drafts(env: AppEnv) -> None:
     confirm(env, ada, capture(env, ada, text=POSTING))
     capture(env, ada, text="Clerk at Acme Ltd")
     data = env.client.get("/v1/me/export", headers=ada).json()
-    assert data["applications"][0]["vacancy"]["salary_min"].startswith("800000")
-    assert data["applications"][0]["vacancy"]["where_from"]["company_name"]["origin"] == "extracted"
-    [waiting] = data["captures_waiting_for_review"]
+    saved, waiting = sorted(data["captured_vacancies"], key=lambda v: v["application_id"] is None)
+    assert saved["application_id"] == data["applications"][0]["id"]
+    assert saved["salary_min"].startswith("800000")
+    assert saved["provenance"]["company_name"]["origin"] == "extracted"
+    assert waiting["application_id"] is None
     assert waiting["description"] == "Clerk at Acme Ltd"
 
 

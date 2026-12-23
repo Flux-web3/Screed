@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 
 import { apiRequest } from "@/lib/api/server";
 import { NO_STORE, forbiddenUnlessSameOrigin, json } from "@/lib/route-helpers";
-import { SESSION_COOKIE, clearedCookieOptions } from "@/lib/session";
+import { SESSION_COOKIE, clearSession } from "@/lib/session";
 
 /** Slightly above the API's default limit, which is the one that applies. */
 const MAX_UPLOAD = 2 * 1024 * 1024 + 1024;
@@ -62,6 +62,6 @@ export async function forwardDocument(
     status: upstream.status,
     headers: out,
   });
-  if (upstream.status === 401) response.cookies.set(SESSION_COOKIE, "", clearedCookieOptions());
+  if (upstream.status === 401) clearSession(response.headers);
   return response;
 }

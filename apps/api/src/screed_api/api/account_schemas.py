@@ -82,8 +82,11 @@ class PasswordChange(_Strict):
     new_password: str = Password
 
 
-class PasswordConfirmation(_Strict):
-    password: str = Password
+class AccountDeletion(_Strict):
+    #: Required when the account has a password (``AccountOut.has_password``).
+    password: str | None = Field(default=None, min_length=1, max_length=1024)
+    #: Required instead when it has none, with a sign-in from the last 15 minutes.
+    confirm: Literal["DELETE"] | None = None
 
 
 # --- account ------------------------------------------------------------------------
@@ -104,6 +107,8 @@ class AccountOut(BaseModel):
     email_verified: bool
     created_at: datetime
     last_login_at: datetime | None
+    #: False for accounts created from Telegram: they confirm deletion differently.
+    has_password: bool
     identities: list[IdentityOut]
 
 

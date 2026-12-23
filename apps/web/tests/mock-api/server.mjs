@@ -23,6 +23,7 @@ function reset() {
     duplicates: [structuredClone(F.DUPLICATE)],
     telegramConfigured: true,
     linkTtlMs: 10 * 60_000,
+    signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
     seq: 0,
   };
 }
@@ -104,8 +105,12 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/telegram-configured")
     return ((state.telegramConfigured = body.configured), send(res, 204));
   if (path === "/__mock/link-ttl") return ((state.linkTtlMs = body.ms), send(res, 204));
+  if (path === "/__mock/sign-in-too-old")
+    return ((state.signInTooOld = body.value), send(res, 204));
+  if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
+  if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
-    return ((user(body.email).telegramLinked = true), send(res, 204));
+    return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
 
   if (path === "/__mock/coverage-measurable")
     return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
@@ -232,7 +237,7 @@ const server = createServer(async (req, res) => {
     state.lastInitData = body?.init_data ?? null;
     const raw = String(body?.init_data ?? "");
     if (raw.includes("signed=linked")) {
-      const email = "telegram@example.com";
+      const email = F.TELEGRAM_ACCOUNT;
       user(email).telegramLinked = true;
       return send(res, 200, issue(email));
     }
@@ -289,12 +294,26 @@ const server = createServer(async (req, res) => {
       status: "accepted",
     });
   }
-  if (method === "GET" && path === "/v1/me") return send(res, 200, F.account(email));
+  if (method === "GET" && path === "/v1/me") {
+    const account = F.account(email);
+    if (!account.has_password && !u.telegramLinked) account.identities = [];
+    return send(res, 200, account);
+  }
   if (method === "DELETE" && path === "/v1/me") {
-    if (body?.password !== F.PASSWORD)
+    if (email === F.TELEGRAM_ACCOUNT) {
+      if (body?.confirm !== "DELETE")
+        return error(res, 422, "Type DELETE to confirm", "confirmation_required");
+      if (state.signInTooOld)
+        return error(
+          res,
+          403,
+          "Sign in again with Telegram, then confirm within 15 minutes",
+          "reauthentication_required",
+        );
+    } else if (body?.password !== F.PASSWORD)
       return error(res, 403, "Password is incorrect", "wrong_password");
     state.users.delete(email);
-    state.tokens.delete(token);
+    for (const [key, owner] of state.tokens) if (owner === email) state.tokens.delete(key);
     return send(res, 204);
   }
   if (path === "/v1/me/profile") {
@@ -517,7 +536,16 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { items, next_cursor: null, limit: 20 });
   }
   if (path === "/v1/me/telegram") {
-    if (method === "DELETE") return ((u.telegramLinked = false), send(res, 204));
+    if (method === "DELETE") {
+      if (!F.account(email).has_password)
+        return error(
+          res,
+          409,
+          "Telegram is the only way to sign in to this account, so it cannot be disconnected.",
+          "only_sign_in_method",
+        );
+      return ((u.telegramLinked = false), send(res, 204));
+    }
     return send(res, 200, {
       ...F.telegramStatus(u.telegramLinked),
       configured: state.telegramConfigured,

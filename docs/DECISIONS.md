@@ -372,7 +372,32 @@ Batch 3, migration 0018.
 - **Contacts can be deleted for good.** History names only their role, so it holds no personal details after that.
 - **The calendar and the timeline are read from existing records.** Neither has a table of its own, so they cannot disagree with the application.
 
+### D-084 — Deleting, signing out and exporting work for Telegram accounts
+Three production defects found in the release-readiness check, fixed together. No migration. (D-079 to D-083 belong to open branches.)
+- **Deletion without a password.** Accounts created from Telegram have no password, so `DELETE /v1/me` always refused them. They now send `confirm: "DELETE"` from a session opened in the last 15 minutes; an older one gets 403 `reauthentication_required`. Without a password every session was opened by a sign-in Telegram verified, so a recent session is the proof a password would be. Accounts with a password still need it, even in the Mini App. `GET /v1/me` has a new `has_password` field.
+- **What deletion leaves.** The user row's cascade removes every session on every device and all personal data. Security events and webhook records (`telegram_updates`, kept 7 days so a repeated update is ignored) stay without an owner. Opening the bot again creates a new, empty account.
+- **Telegram cannot be unlinked when it is the only way to sign in** (409 `only_sign_in_method`, website and bot). The next Telegram sign-in would open a new account and leave the old one, with its data, out of reach of its owner. An account already in that state is told to connect Telegram again, and is not signed out. Unlinking also removes the Telegram id from webhook records, because a later deletion could no longer find them.
+- **Two session cookies.** The website cookie and the Mini App's partitioned cookie share a name but are separate in the browser, and sign-out cleared only the first. Clearing now covers both, signing in one way clears the other, and sign-out ends every session token the browser sent. `/login` checks that a session is alive before skipping the form, because a browser signed out from another device was sent in circles.
+- **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
+- **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
+
 ## Proposed, not yet accepted
+
+### D-085 — How someone who forgot their password deletes their account
+**Proposed; nothing is built.** An account with a password cannot be deleted without it, and email reset is off (`EMAIL_BACKEND=none`). Telegram, if linked, still signs these users in, so they can export their data and turn alerts off. Without Telegram or a live session they are locked out.
+
+**Recommended: turn on password reset by email.** The reset flow exists and is tested. It proves control of the account's address, ends every session, and the user then deletes with the new password. No new way to delete is needed. Before turning it on:
+1. The owner chooses an SMTP provider and sender domain (SPF, DKIM, DMARC). Vercel leaves ports 465 and 587 open.
+2. Reset requests must take the same time whether or not the address has an account. The message is sent inside the request today, so with a real provider the delay would reveal which addresses are registered.
+3. Signed-in users confirm their address first. Email has never been on, so no address has been verified, and a reset for a mistyped one would go to whoever owns that mailbox.
+
+**Rejected: accepting a Telegram sign-in instead of the password.** Any signed-in session can link a Telegram account without the password. Someone with a stolen session could link their own Telegram, sign in with it and delete the account.
+
+**Only if email is never offered:** a deletion request approved in the bot, separate from ordinary sign-in, allowed only for a Telegram account whose link was confirmed with the password, and carried out after 7 days with a notice to every channel and cancellation by any password sign-in. Linking would have to require the password first, which is worth doing anyway.
+
+Support must not delete an account or change a password on request, because it has no way to check who is asking (`RECOVERY.md`).
+
+### Also proposed
 - Python + FastAPI backend.
 - Python background workers.
 - Which live sources to activate (Greenhouse/Lever employers, Adzuna licence) — connectors implemented and disabled; see `docs/SOURCES.md`.

@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,11 +24,13 @@ from screed_api.auth import passwords, tokens
 from screed_api.auth.errors import (
     AccountDisabled,
     AuthError,
+    ConfirmationRequired,
     EmailNotVerified,
     IdentityAlreadyLinked,
     InvalidCredentials,
     InvalidInitData,
     InvalidToken,
+    ReauthenticationRequired,
     TelegramNotConfigured,
     WrongPassword,
 )
@@ -38,6 +40,7 @@ from screed_api.models import (
     AuthSession,
     AuthToken,
     SecurityAuditEvent,
+    TelegramUpdate,
     User,
     UserCredential,
     UserIdentity,
@@ -52,6 +55,10 @@ MAX_EMAIL_LENGTH = 254
 SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
 #: Client label of sessions opened by the Mini App.
 MINIAPP_CLIENT = "telegram-miniapp"
+#: What someone without a password types to delete their account, and how
+#: recently they must have signed in.
+DELETION_CONFIRMATION = "DELETE"
+DELETION_SIGN_IN_WINDOW = timedelta(minutes=15)
 CLIENT_LABEL_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
 
 
@@ -59,7 +66,13 @@ class InvalidEmail(ValueError):
     pass
 
 
-__all__ = ["AuthError", "InvalidEmail", "Principal", "WrongPassword"]
+__all__ = [
+    "AuthError",
+    "InvalidEmail",
+    "Principal",
+    "ReauthenticationRequired",
+    "WrongPassword",
+]
 
 
 def normalize_email(value: str) -> str:
@@ -675,19 +688,65 @@ def set_account_status(session: Session, *, user_id: UUID, status: str, now: dat
     return True
 
 
-def delete_account(session: Session, principal: Principal, *, password: str, now: datetime) -> None:
+def has_password(session: Session, user_id: UUID) -> bool:
+    return bool(session.scalar(select(exists().where(UserCredential.user_id == user_id))))
+
+
+def delete_account(
+    session: Session,
+    principal: Principal,
+    *,
+    password: str | None,
+    confirm: str | None,
+    now: datetime,
+) -> None:
     """Permanently delete the account and all personal data (cascade).
 
+    An account with a password must give it. An account without one (created
+    from Telegram) has nothing to type that proves who is asking, so it must
+    confirm in words from a session opened in the last
+    ``DELETION_SIGN_IN_WINDOW``: without a password, every session was opened
+    by a sign-in Telegram verified.
+
+    Deleting the user removes every session, so all devices are signed out.
     Audit events survive with ``user_id`` set to NULL; they hold no personal
     data. Catalogue data (jobs, companies) is unaffected.
     """
-    credential = session.get(UserCredential, principal.user_id, with_for_update=True)
-    if credential is None or not passwords.verify_password(credential.password_hash, password):
-        audit(session, "account_deletion_failed", principal.user_id, now)
-        raise WrongPassword()
-    audit(session, "account_deleted", principal.user_id, now)
+    # Every insert that references a user takes a key-share lock on this row, so
+    # nothing can be added to the account between here and the delete.
+    user = session.get(User, principal.user_id, with_for_update=True, populate_existing=True)
+    if user is None:  # a concurrent request deleted it first
+        return
+    credential = session.get(UserCredential, user.id)
+    if credential is not None:
+        if password is None or not passwords.verify_password(credential.password_hash, password):
+            audit(session, "account_deletion_failed", user.id, now, reason="wrong_password")
+            raise WrongPassword()
+    else:
+        if confirm != DELETION_CONFIRMATION:
+            raise ConfirmationRequired()
+        opened_at = session.scalar(
+            select(AuthSession.created_at).where(AuthSession.id == principal.session_id)
+        )
+        if opened_at is None or now - opened_at > DELETION_SIGN_IN_WINDOW:
+            audit(session, "account_deletion_failed", user.id, now, reason="sign_in_too_old")
+            raise ReauthenticationRequired()
+    # Webhook records are kept by Telegram user id, not account id. The rows stay
+    # until they age out so a repeated update is still ignored, but not whose they were.
+    telegram_ids = session.scalars(
+        select(UserIdentity.provider_subject).where(
+            UserIdentity.user_id == user.id, UserIdentity.provider == "telegram"
+        )
+    ).all()
+    if telegram_ids:
+        session.execute(
+            update(TelegramUpdate)
+            .where(TelegramUpdate.telegram_user_id.in_(telegram_ids))
+            .values(telegram_user_id=None)
+        )
+    audit(session, "account_deleted", user.id, now)
     session.flush()
-    session.execute(delete(User).where(User.id == principal.user_id))
+    session.execute(delete(User).where(User.id == user.id))
 
 
 def prune_auth_records(

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { alert, expectAccessible, jobId, mock, signIn } from "./helpers";
 
@@ -61,6 +61,170 @@ test("linked Telegram user is signed in and routed by the start parameter @mobil
     getComputedStyle(document.documentElement).getPropertyValue("--tg-bg").trim(),
   );
   expect(background).toBe("#17212b");
+});
+
+const LINKED =
+  "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" + "a".repeat(64);
+const sessions = async (context: BrowserContext) =>
+  (await context.cookies()).filter((c) => c.name === "screed_session");
+
+test("signing out of the Mini App removes its cookie and ends the session @mobile", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  expect(await sessions(context)).toHaveLength(1);
+  await page.goto("/more");
+  await page.getByRole("button", { name: "Sign out" }).last().click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await sessions(context)).toEqual([]);
+  expect(await mock("tokens")).toEqual([]);
+  await page.goto("/saved");
+  await page.waitForURL("**/login?next=%2Fsaved");
+});
+
+test("a website session and a Mini App session never coexist, and sign-out ends both", async ({
+  page,
+  context,
+}) => {
+  await signIn(page, "ada@example.com", "/dashboard");
+  const [website] = await sessions(context);
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  const [miniApp, ...others] = await sessions(context);
+  expect(others).toEqual([]);
+  expect(miniApp).toMatchObject({ sameSite: "None" });
+
+  // Browsers that already hold both, from before this was fixed.
+  await context.addCookies([website!]);
+  expect(await sessions(context)).toHaveLength(2);
+  expect(await mock("tokens")).toHaveLength(2);
+  const status = await page.evaluate(async () => {
+    const headers = { "X-Screed-CSRF": "1" };
+    return (await fetch("/api/auth/logout", { method: "POST", headers })).status;
+  });
+  expect(status).toBe(200);
+  expect(await sessions(context)).toEqual([]);
+  expect(await mock("tokens")).toEqual([]);
+});
+
+test("sign-out works inside Telegram Web, where SCREED is a cross-site iframe", async ({
+  page,
+  context,
+}) => {
+  // Served here, not by Telegram: SCREED refuses to be framed by any other site.
+  // Chromium asks before a public page may frame localhost, which only a test does.
+  await context.grantPermissions(["local-network-access"], { origin: "https://web.telegram.org" });
+  await page.route("https://web.telegram.org/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<title>Telegram</title><iframe allow="local-network-access" src="http://localhost:3100/jobs"></iframe>',
+    }),
+  );
+  await page.goto("https://web.telegram.org/");
+  await expect(page.frameLocator("iframe").getByRole("heading", { level: 1 })).toBeVisible();
+  const frame = page.frames().find((f) => f.url().endsWith("/jobs"))!;
+  const call = (path: string, body?: unknown) =>
+    frame.evaluate(
+      async ([url, json]) => {
+        const response = await fetch(url, {
+          method: json === null ? "GET" : "POST",
+          headers: { "Content-Type": "application/json", "X-Screed-CSRF": "1" },
+          body: json,
+        });
+        return response.status;
+      },
+      [path, body === undefined ? null : JSON.stringify(body)] as const,
+    );
+  expect(await call("/api/auth/telegram", { init_data: LINKED })).toBe(200);
+  expect(await call("/api/proxy/me")).toBe(200);
+  expect(await sessions(context)).toMatchObject([{ sameSite: "None", secure: true }]);
+  expect(await call("/api/auth/logout", {})).toBe(200);
+  expect(await sessions(context)).toEqual([]);
+  expect(await call("/api/proxy/me")).toBe(401);
+});
+
+test("an expired Mini App session is cleared by the first refused request", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("revoke-sessions");
+  expect(await page.evaluate(async () => (await fetch("/api/proxy/me")).status)).toBe(401);
+  expect(await sessions(context)).toEqual([]);
+});
+
+test("an account without a password is deleted by typing DELETE @mobile", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await expect(dialog.getByLabel("Password")).toHaveCount(0);
+  await expectAccessible(page);
+
+  const confirm = dialog.getByLabel("Type DELETE to confirm");
+  await confirm.fill("delete it");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  expect(await confirm.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
+  expect(await mock("tokens")).toHaveLength(1);
+
+  await confirm.fill("DELETE");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(await sessions(context)).toEqual([]);
+  expect(await mock("tokens")).toEqual([]);
+});
+
+test("an old sign-in must be renewed before deleting", async ({ page, context }) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("sign-in-too-old", { value: true });
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("open it again from the bot");
+  await expect(dialog.getByRole("button", { name: "Delete permanently" })).toHaveCount(0);
+  await expectAccessible(page);
+  expect(await sessions(context)).toHaveLength(1);
+});
+
+test("an account with no way to sign in is told to reconnect, not signed out", async ({
+  page,
+  context,
+}) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("sign-in-too-old", { value: true });
+  await mock("link-telegram", { email: "telegram@example.com", linked: false });
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  // Signing in again would open a new account and strand this one.
+  await expect(dialog.getByRole("alert")).toContainText("no way to sign in");
+  await expect(dialog.getByRole("button", { name: "Sign in again" })).toHaveCount(0);
+  await dialog.getByRole("link", { name: "Connect Telegram" }).click();
+  await page.waitForURL("**/telegram");
+  expect(await sessions(context)).toHaveLength(1);
+});
+
+test("Telegram stays connected when it is the only way to sign in", async ({ page }) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await page.goto("/telegram");
+  await page.getByRole("button", { name: "Unlink Telegram" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Unlink" }).click();
+  await expect(alert(page)).toContainText("only way to sign in");
+  await expect(page.getByRole("heading", { name: "Linked" })).toBeVisible();
 });
 
 test("if the API cannot set up the Telegram account, nothing is signed in", async ({
