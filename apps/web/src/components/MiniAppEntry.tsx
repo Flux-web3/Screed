@@ -16,7 +16,7 @@ type State =
   | { kind: "invalid" }
   | { kind: "disabled" }
   | { kind: "unavailable" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; offline: boolean };
 
 const WAIT_FOR_SCRIPT_MS = 3000;
 
@@ -59,6 +59,7 @@ export function MiniAppEntry() {
           setState({
             kind: "error",
             message: caught instanceof ApiError ? caught.message : "Sign-in failed.",
+            offline: code === "network_error",
           });
       }
     };
@@ -81,6 +82,15 @@ export function MiniAppEntry() {
       window.clearInterval(timer);
     };
   }, [attempt]);
+
+  // Sign-in failed because the connection dropped: try again when it returns.
+  const waiting = state.kind === "error" && state.offline;
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => setAttempt((n) => n + 1);
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [waiting]);
 
   const retry = (
     <button type="button" className="button" onClick={() => setAttempt((n) => n + 1)}>

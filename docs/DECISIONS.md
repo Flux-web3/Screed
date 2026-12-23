@@ -347,6 +347,9 @@ Three production defects found in the release-readiness check, fixed together. N
 - **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
 - **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
 
+### D-080 — A lost connection recovers by itself
+A link tapped without a connection used to fall back to a full page load, which left phones and the Mini App on the browser's own error page with nothing of SCREED left to recover. The web app now uses Next.js's offline support (`experimental.useOffline`): the tap waits, a notice says why, and the page opens when the connection returns. Error pages reload their data with `retry`, on request and on reconnecting. The option is marked experimental, so check it when upgrading Next.js; `tests/e2e/miniapp.spec.ts` covers it. A full page load that fails (opening the app itself with no connection) is still the browser's to report.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account
