@@ -355,6 +355,23 @@ Batch 2 of `docs/CAREER_MANAGEMENT.md`, migration 0017.
 - **"Today" is the user's own day**, from the time zone in their alert settings.
 - **The downgrade refuses** while rows use the new options. Losing a user's history silently is worse than a blocked rollback.
 
+### D-082 — A vacancy from elsewhere is read, reviewed, then saved
+Batch 3 of `docs/CAREER_MANAGEMENT.md`.
+- **Nothing is an application until the user confirms it.** What was read is a draft, deleted after a week. Each value shows how sure the reading is and the words it came from. What was not found stays empty.
+- **Fixed rules read the text, not an AI service.** The same text always gives the same answer, nothing leaves SCREED, and it costs nothing. The price is that unusual layouts give fewer values.
+- **SCREED does not open a pasted link.** It is stored, compared with SCREED's own listings and with the user's applications, and the user adds the text. Fetching pages needs the owner's decision: sources differ in what they permit, and it adds a server-side request risk.
+- **A picture is read on the user's device**, by an open-source recogniser this site serves itself. The picture is never uploaded. A PDF or Word file is read on the server and not kept.
+- **The server decides where a value came from.** A client cannot claim that a value was read when the user typed it.
+- **A captured vacancy is private.** It never becomes a public job. If SCREED lists the same link, the user may choose to link the two.
+
+### D-083 — History is what happened, corrected in the open
+Batch 3, migration 0018.
+- **The user can record what happened elsewhere** (email, message, call, meeting, assessment, offer, note) with the day it happened. History is ordered by that day.
+- **A correction is a new entry that points at the old one.** The history shows the corrected text and keeps the first version readable. "It did not happen" takes an entry back the same way. A status change can get another date or note, but is undone only by another status change.
+- **Every entry says who recorded it and from where.** No employer reports to SCREED, and the page says that nothing in it is confirmed by one.
+- **Contacts can be deleted for good.** History names only their role, so it holds no personal details after that.
+- **The calendar and the timeline are read from existing records.** Neither has a table of its own, so they cannot disagree with the application.
+
 ## Proposed, not yet accepted
 - Python + FastAPI backend.
 - Python background workers.

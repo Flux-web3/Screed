@@ -5,7 +5,7 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0009_saved_searches_job_reports`)
+## Implemented schema (Alembic head: `0018_capture_and_activity`)
 
 | Revision | Tables / changes |
 |---|---|
@@ -20,6 +20,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0009_saved_searches_job_reports` (additive) | New table `saved_searches` (`user_id` → users ON DELETE CASCADE, `name` unique per user, `query` JSON of `GET /v1/jobs` filters, `alerts_enabled`, `checked_through` alert watermark; partial index `ix_saved_searches_alerts`). New table `job_reports` (one per user and job, `reason` ∈ expired/spam/inaccurate/duplicate/other, `status` open/resolved/dismissed). Notification kind `saved_search` added to `ck_notifications_valid_kind`. The downgrade deletes saved-search notifications and drops both tables. |
 | `0016_remote_eligibility` (additive) | `jobs.remote_scope` (nullable; check `ck_jobs_valid_remote_scope`: worldwide, countries, regions, unspecified), `eligible_countries` and `eligible_regions` (JSONB lists, default `[]`): who may apply to a remote job (D-069). Older code still runs. |
 | `0017_application_stages` | `applications`: statuses `interested` and `preparing`; `applied_on` may be empty, but only for an application that was not sent (`ck_applications_sent_has_date`); `submission_channel`, `confirmation_reference`, `archived_at`; one **open** application per user and job (`uq_applications_user_open_job`, partial) instead of one ever. `application_events`: `occurred_at`, `note`, kinds `archived` and `restored`. Existing rows keep their values. Older code runs until rows use the new options; the downgrade refuses while any do (D-081). |
+| `0018_capture_and_activity` | New `application_contacts` (several per application; at least a name, email or phone) and `captured_vacancies` (a vacancy read from a link, text, file or picture: the text, what was read with rule, excerpt and confidence, the values the user confirmed and their origin; at most one per application). Both cascade from the user and the application. `applications.deadline_on`. `application_events`: kinds for calls, emails, messages, meetings, assessments, offers, contacts and vacancy changes; `contact_id`; `corrects_id`, so a correction is a new row. Existing contact columns are copied to the new table and kept for the release before this one. The downgrade refuses while it would lose anything (D-083). |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 

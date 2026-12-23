@@ -1,6 +1,6 @@
 # Career management: audit (CM-01) and build plan
 
-Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file; batch 2 is on the same branch. Neither is merged or deployed.
+Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file; batches 2 and 3 are on the same branch and form one release. Nothing is merged or deployed.
 
 Evidence labels: **tested** means a test against real PostgreSQL shows it; **read** means it was read in the code and not run.
 
@@ -12,7 +12,11 @@ All of it is owned by a user, behind `/v1/me`, and served by one codebase to the
 | --- | --- | --- | --- | --- |
 | Applications and stages | `applications`, `application_events` (0011, 0012, 0017) | `/v1/me/applications`, `/{id}`, `/{id}/archive`, `/{id}/restore`, `/overview`, `/by-job` | `/applications`, `/applications/new`, `/applications/[id]` | `/applications`, `/workspace` |
 | Saved jobs | `saved_jobs` (0004) | `/v1/me/saved-jobs` | `/saved`, save buttons | `/saved`, Save button |
-| Contacts and notes | columns on `applications` (0011) | `PATCH /{id}` | application detail | never shown, by design |
+| Contacts | `application_contacts` (0018) | `/{id}/contacts` | Contacts section | never shown, by design |
+| Notes | `applications.notes` (0011) | `PATCH /{id}` | application detail | never shown, by design |
+| Vacancies from elsewhere | `captured_vacancies` (0018) | `/v1/me/captures`, `/captures/file`, `/captures/{id}/confirm`, `/{id}/vacancy` | `/applications/new`, `/applications/capture/[id]`, "The vacancy" | send a link or a long text, `/add` |
+| History and what happened | `application_events` (0011, 0017, 0018) | `/{id}/activity`, `/{id}/events/{id}/correct`, `/activity` | History, `/applications?view=timeline` | "Something happened" |
+| Calendar | computed, nothing stored | `/v1/me/applications/calendar` | `/applications/calendar` | `/calendar` |
 | Follow-ups and reminders | `application_reminders` (0011) | `PATCH /{id}`, `/{id}/follow-up` (batch 1), `/{id}/reminders` | "What is next", Follow-up, Reminders | `/followups`, reminder messages |
 | Interviews | `application_interviews` (0011) | `/{id}/interviews` | Interviews section, agenda | `/interviews` |
 | Preparation | `prep_plans`, `prep_tasks`, `prep_questions`, `star_answers`, `practice_sessions`, `practice_responses`, `prep_events` (0013) | `/v1/me/prep` | `/prep/**` | `/prep` |
@@ -67,7 +71,7 @@ flowchart LR
 
 ## 3. Requirements against the code
 
-State after batch 2. "Partial" says what is missing.
+State after batch 3. "Partial" says what is missing.
 
 | Requirement | State | Missing |
 | --- | --- | --- |
@@ -75,14 +79,14 @@ State after batch 2. "Partial" says what is missing.
 | Job and application are separate; saved is not applied | Met | |
 | More than one attempt at the same role | Met in batch 2 | one open attempt at a time, by design |
 | Capture from a SCREED job or by hand | Met | |
-| Capture from a pasted link, screenshot or document, with review | **Gap** | nothing exists (CM-03) |
-| Submission channel and confirmation reference | Met in batch 2 | recorded on the website and Mini App, not in chat |
+| Capture from a pasted link, text, screenshot or document, with review | Met in batch 3 | SCREED does not open a pasted link (owner's decision); pictures in English only; the bot takes a link or text, files go through the Mini App |
+| Submission channel and confirmation reference | Met in batch 2 | recorded on the website and Mini App, not in chat; a file as evidence cannot be attached |
 | Interested and Preparing stages | Met in batch 2 | |
 | Board, list, filters, search | Met | |
 | Note and real date on a status change | Met in batch 2 | the bot records the change as made now, without a note |
 | Archive | Met in batch 2 | |
-| Append-only history | Partial | the user cannot log a call, email or assessment |
-| Several contacts for one application | Partial | one contact and one recruiter name |
+| Append-only history, with calls, emails, assessments and offers, corrected without erasing | Met in batch 3 | the bot records without a note or an earlier date |
+| Several contacts for one application | Met in batch 3 | |
 | Follow-up with outcome and channel | Met in batch 1 | |
 | Recommended follow-up date with its reason, "do not follow up", drafts | **Gap** | CM-05 |
 | Consolidated reminders with quiet hours and visible failures | Partial | each reminder is its own message; sending is still switched off in production |
@@ -91,8 +95,9 @@ State after batch 2. "Partial" says what is missing.
 | Interview reschedule and edit | Met in batch 1 | round, time zone and self-review are missing |
 | Offers: amount, deadline, comparison | **Gap** | only a stage (CM-07) |
 | Analytics with denominators and sample sizes | Partial | no time in stage, no split by source or channel, offer rate counts only applications now at Offer |
-| Calendar page | **Gap** | the agenda lists upcoming items only |
-| Same workflow on website, Mini App and bot | Met for tracking, status, follow-ups, archive and applying again | adding an outside application opens the Mini App form |
+| Calendar page | Met in batch 3 | |
+| One timeline over all applications, with filters | Met in batch 3 | |
+| Same workflow on website, Mini App and bot | Met for capture, tracking, status, what happened, follow-ups, calendar, archive and applying again | reviewing every field of a captured vacancy, contacts and corrections need the Mini App or the website |
 | Export and deletion | Met in batch 1 | |
 
 ## 4. Verified gaps
@@ -126,7 +131,7 @@ Two smaller gaps in merging listings (`catalogue/duplicates.py`) are fixed in ba
 
 Three defects were found by tests and fixed: two simultaneous taps on "I applied" gave an error to one of them; two simultaneous changes could overwrite each other; a double tap on "In a week" recorded two follow-ups.
 
-**Automated:** everything in the table, against real PostgreSQL with a fake Telegram. **Only the real bot can show:** how the buttons look, that a workspace button opens the right Mini App page, the short confirmation on a tap, real double taps, and reminder messages. That is section 7. It has not been done.
+**Automated:** everything in the table, against real PostgreSQL with a fake Telegram. **Only the real bot can show:** how the buttons look, that a workspace button opens the right Mini App page, the short confirmation on a tap, real double taps, and reminder messages. That is section 8. It has not been done.
 
 Security: no way to read or change another user's records was found.
 
@@ -156,22 +161,52 @@ One migration, `0017_application_stages`. No new table, setting or dependency.
 
 Tested end to end: prepare, apply, be rejected, archive, apply again (`test_application_stages_postgres.py`, `applications.spec.ts`, `integration/app.spec.ts`).
 
-## 7. Release and live test
+## 7. Batch 3: from a vacancy elsewhere to a history that can be trusted
+
+One migration, `0018_capture_and_activity`. No paid service and no new server dependency. The website gains an open-source text recogniser (`tesseract.js`, Apache 2.0, with MIT-licensed English data), copied into the build and loaded only when someone chooses a picture. Decisions: D-082, D-083.
+
+```mermaid
+flowchart LR
+  LINK[Link] --> DRAFT
+  TEXT[Text] --> DRAFT
+  FILE[PDF or Word] -- read on the server, not kept --> DRAFT
+  PIC[Picture] -- read on the device --> DRAFT
+  DRAFT[(captured_vacancies: draft)] --> REVIEW{User checks every value}
+  REVIEW -- save --> APP[(applications)]
+  REVIEW -- discard, or a week passes --> GONE[Deleted]
+  JOBS[(jobs)] -. same link: offered, never assumed .-> REVIEW
+```
+
+- **Reading.** Title, company, location, work mode, pay, employment type, closing date, requirements, responsibilities, skills and link, each with a confidence and the words it came from. Unknown stays empty.
+- **Review.** Changed values are saved as the user's own. Details the bot saved without showing them stay marked "not checked by you yet" until they are reviewed.
+- **Duplicates.** The same link, or the same company and title, is reported before saving. The user can still add it as a separate application.
+- **What happened.** Emails, messages, calls, meetings, assessments, offers and notes, on the day they happened, with a contact. An entry can move the application in the same step.
+- **Corrections** keep the first version (D-083).
+- **Calendar and timeline** on the website and in the Mini App; the next two weeks in the bot with `/calendar`.
+- **Bot.** A link or a long text becomes a draft with "Save these details" and "Check and complete". A file or photo gets the address of the upload page: the bot never downloads it.
+
+Limits: up to 60 captures an hour on the website and in the Mini App (the bot has no hourly limit; a Telegram message holds at most 4,096 characters), 20 open drafts per user with the oldest dropped first, 60,000 characters of text, 2 MB per file, 10 MB per picture.
+
+## 8. Release and live test
 
 Not started. Nothing here may run without the owner's approval.
+
+### Order of the open pull requests
+
+Merge the source expansion (#35) and the scheduler (#37) first, in either order, each behind its own gate. Merge this one (#38) last: it holds the only migrations and changes the job-merging code that #35 also touches. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
 
 ### Before the release
 
 1. The release gates of the open pull requests that go first are closed, and this branch is updated on top of them.
 2. All five required checks pass on the exact commit on `main`.
-3. `release preflight` reads `0016_remote_eligibility` and no other pending migration than 0017 (and any from the releases before it).
+3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017 and 0018 (and any from the releases before it).
 4. A Neon restore point named after the commit exists. The free plan keeps six hours of history.
 5. `SCREED_ALERTS_ENABLED` and `APPLICATION_REMINDERS_ENABLED` are still off.
 6. The owner starts and approves *Deploy to production (manual)*.
 
 ### Rolling back
 
-The previous release still runs on the new schema until someone stores an unsent, archived or second application. After that it can fail on those rows, so fix forward. The downgrade refuses while such rows exist rather than lose them. Restoring the restore point loses everything written since and needs the owner's approval.
+The previous release still runs on the new schema until someone stores an unsent, archived or second application, or an entry of a kind it does not know. After that it can fail on those rows, so fix forward. It also does not show contacts added since. The downgrades refuse while they would lose rows. Restoring the restore point loses everything written since and needs the owner's approval.
 
 ### Live test, on the owner's account only
 
@@ -184,18 +219,22 @@ The previous release still runs on the new schema until someone stores an unsent
 | 5 | Record a follow-up as sent, then In a week | One follow-up a week from now |
 | 6 | Change the status to Rejected, archive, restore, apply again | Two attempts, each with its own history |
 | 7 | `/applications` and `/workspace` on the website and the bot | The same counts |
-| 8 | Delete the test applications | Gone from all three surfaces |
+| 8 | Send the bot a link with the text of a vacancy, tap Save these details, then Check and complete | One application; the Mini App opens on it with the unchecked details marked |
+| 9 | In the Mini App, add a job from a screenshot | The text is read on the phone; nothing is saved before the review |
+| 10 | Something happened, Email received; correct its date in the Mini App | Both versions in the history |
+| 11 | `/calendar` and the Calendar page | The same dates |
+| 12 | Delete the test applications | Gone from all three surfaces |
 
 For each step, keep the time and compare it with the rows in `applications` and `application_events`. A screen alone is not evidence that the change was stored. Reminder messages are tested separately, once the owner approves turning them on.
 
-## 8. What comes next, in order
+## 9. What comes next, in order
 
-The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 and 2 are the first part of iteration 2, which is not complete until batches 3 and 4 are.
+The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 to 3 are iteration 2 (CM-02, CM-03 and CM-04): built and tested, not released. It is complete when section 8 has been done.
 
 | Iteration | Batch | Package | Content | Needs |
 | --- | --- | --- | --- | --- |
-| 2 | 3 (next) | CM-04, rest of CM-02 | Log calls, emails and assessments with their real date; correct an entry without erasing it; several contacts; assessment deadlines; calendar page | One migration (`application_contacts` and event details) |
-| 2 | 4 | CM-03 | Capture from a link, pasted text or file, reviewed before saving, with where each value came from | A decision on whether SCREED may fetch a link the user pastes. Without it, the link is stored and the text is pasted |
-| 3 | 5 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 3 |
-| 3 | 6 | CM-06, CM-07 | Research notes with source and date; interview round, time zone and self-review; offers with deadline and comparison | One migration |
-| 4 | 7 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
+| 3 | 4 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 3 released |
+| 3 | 5 | CM-06, CM-07 | Research notes with source and date; interview round, time zone and self-review; offers with deadline and comparison | One migration |
+| 4 | 6 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
+
+Open decision for the owner: whether SCREED may open a link the user pastes. It works without.
