@@ -126,7 +126,24 @@ export function detail(summary) {
   };
 }
 
+/** Created from Telegram in the Mini App: no email and no password. */
+export const TELEGRAM_ACCOUNT = "telegram@example.com";
+
 export function account(email) {
+  if (email === TELEGRAM_ACCOUNT) {
+    return {
+      id: "00000000-0000-4000-a000-000000000002",
+      email: null,
+      email_verified: false,
+      status: "active",
+      created_at: "2026-12-01T00:00:00Z",
+      last_login_at: NOW,
+      has_password: false,
+      identities: [
+        { provider: "telegram", verified: true, linked_at: "2026-12-01T00:00:00Z", email: null },
+      ],
+    };
+  }
   return {
     id: "00000000-0000-4000-a000-000000000001",
     email,
@@ -134,6 +151,7 @@ export function account(email) {
     status: "active",
     created_at: "2026-12-01T00:00:00Z",
     last_login_at: NOW,
+    has_password: true,
     identities: [{ provider: "email", verified: false, linked_at: "2026-12-01T00:00:00Z", email }],
   };
 }

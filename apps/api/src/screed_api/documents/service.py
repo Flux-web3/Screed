@@ -394,28 +394,3 @@ def clear_selection(
     db.delete(row)
     audit(db, user_id, "clear", "application", application_id, now, detail=kind)
     return True
-
-
-# --- export ------------------------------------------------------------------------------
-
-
-def export_rows(db: Session, user_id: UUID) -> dict[str, Any]:
-    def plain(row: Any) -> dict[str, Any]:
-        return {
-            c.name: (
-                str(v) if isinstance(v, UUID) else v.isoformat() if isinstance(v, datetime) else v
-            )
-            for c in row.__table__.columns
-            if c.name != "user_id"
-            for v in [getattr(row, c.key)]
-        }
-
-    def rows(model: Any) -> list[dict[str, Any]]:
-        return [plain(r) for r in db.scalars(select(model).where(model.user_id == user_id))]
-
-    return {
-        "documents": rows(CareerDocument),
-        "versions": rows(DocumentVersion),
-        "application_documents": rows(ApplicationDocument),
-        "change_log": rows(DocumentEvent),
-    }

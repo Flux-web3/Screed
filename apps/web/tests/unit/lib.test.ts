@@ -20,7 +20,7 @@ import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
 import { safeNext } from "@/lib/navigation";
 import { formFromProfile, payloadFromForm, splitList } from "@/lib/preferences";
 import { hasFilters, jobQuery, pageHref, savedSearchQuery, searchHref } from "@/lib/search";
-import { sessionCookieOptions } from "@/lib/session";
+import { clearSession, sessionCookieOptions, sessionTokens, startSession } from "@/lib/session";
 import { applyTheme, contrastRatio, routeForStartParam } from "@/lib/telegram";
 
 describe("format", () => {
@@ -255,6 +255,46 @@ describe("session cookie", () => {
       secure: true,
       partitioned: true,
     });
+  });
+
+  const session = { access_token: "tok/1", expires_at: "2027-01-01T00:00:00Z" };
+  const cookies = (write: (headers: Headers) => void) => {
+    const headers = new Headers({ "Set-Cookie": "other=1" });
+    write(headers);
+    const [other, ...rest] = headers.getSetCookie();
+    expect(other).toBe("other=1");
+    return rest;
+  };
+
+  it("clears the website cookie and the Mini App cookie, each with its own attributes", () => {
+    const [web, mini, ...more] = cookies(clearSession);
+    expect(more).toEqual([]);
+    expect(web).toMatch(/^screed_session=; Path=\/; .*Max-Age=0;.* SameSite=Lax$/);
+    expect(mini).toMatch(
+      /^screed_session=; Path=\/; .*Max-Age=0; Secure; HttpOnly; SameSite=None; Partitioned$/,
+    );
+  });
+
+  it("signing in clears the other kind first, then sets its own", () => {
+    const mini = cookies((headers) => startSession(headers, session, { miniApp: true }));
+    expect(mini).toHaveLength(2);
+    expect(mini[0]).toMatch(/Max-Age=0;.*SameSite=Lax$/);
+    expect(mini[1]).toMatch(/^screed_session=tok%2F1; .*SameSite=None; Partitioned$/);
+    const web = cookies((headers) => startSession(headers, session));
+    expect(web).toHaveLength(2);
+    expect(web[0]).toMatch(/Max-Age=0;.*SameSite=None; Partitioned$/);
+    expect(web[1]).toMatch(/^screed_session=tok%2F1; .*SameSite=Lax$/);
+    expect(web[1]).not.toContain("Max-Age");
+  });
+
+  it("finds every session token in a request, ignoring other and broken cookies", () => {
+    expect(sessionTokens(null)).toEqual([]);
+    expect(
+      sessionTokens("a=1; screed_session=one; screed_session=tok%2F2; screed_session=one"),
+    ).toEqual(["one", "tok/2"]);
+    expect(sessionTokens("screed_session=%E0%A4%A; screed_session=; xscreed_session=no")).toEqual(
+      [],
+    );
   });
 });
 
