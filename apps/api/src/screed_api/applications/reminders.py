@@ -313,6 +313,7 @@ def restore(session_factory: Callable[[], Session], settings: Settings, now: dat
                     NotificationChannel.status == "active",
                 ),
                 Application.status.not_in(CLOSED_STATUSES),
+                Application.archived_at.is_(None),
                 stopped | follow_up_missing | interview_missing,
             )
             .order_by(Application.id)

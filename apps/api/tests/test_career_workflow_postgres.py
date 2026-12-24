@@ -20,10 +20,12 @@ from starlette.testclient import TestClient
 from test_applications_postgres import APPS, AppEnv, env, iso
 from test_notifications_postgres import SECRET, tg_error
 
+from screed_api.applications import reminders
 from screed_api.catalogue import retention
 from screed_api.models import (
     Application,
     ApplicationEvent,
+    ApplicationReminder,
     Company,
     Job,
     SavedJob,
@@ -403,9 +405,9 @@ def test_the_bot_promises_no_reminder_to_someone_who_did_not_ask_for_them(
     assert "reminders are off in your alert settings" in env.telegram.texts(1001)[-1]
     shown = env.client.get(f"{APPS}/{app['id']}", headers=ada).json()
     assert shown["reminders_active"] is False
-    env.clock.advance(days=8)
+    env.patch(ada, app["id"], next_follow_up_at=iso(env.clock()))
     assert env.deliver_reminders().sent == 0
-    env.alerts(ada, reminders_enabled=True)
+    assert env.alerts(ada, reminders_enabled=True).status_code == 200
     env.callback(f"fuin3:{app['id']}")
     assert "off in your alert settings" not in env.telegram.texts(1001)[-1]
     env.clock.advance(days=3)
@@ -431,6 +433,24 @@ def test_archive_and_edits_never_renew_a_reminder(env: AppEnv, answer: str) -> N
     [message] = env.telegram.sent  # after a lost answer this is the repeat, and says so
     assert ("may have this reminder already" in message["text"]) is (answer == "lost")
     assert env.reminder_rows(kind="follow_up")[0].status == "sent"
+
+
+def test_archived_applications_take_no_place_in_the_repair(
+    env: AppEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker looks at a limited number of applications whose reminder is missing.
+    An archived one gets none, so it must not be looked at instead of one that does."""
+    monkeypatch.setattr(reminders, "RESTORE_LIMIT", 1)
+    ada = env.linked_user()
+    apps = [env.manual(ada, f"Corp{n}", next_follow_up_at=iso(env.clock())) for n in range(4)]
+    for app in apps[:3]:
+        assert env.client.post(f"{APPS}/{app['id']}/archive", headers=ada).status_code == 200
+    with env.factory() as session, session.begin():  # as code before D-097 left them
+        session.execute(delete(ApplicationReminder))
+    for _ in range(2):
+        env.deliver_reminders()
+    [message] = env.telegram.sent
+    assert "Corp3" in message["text"]
 
 
 def test_history_says_where_a_change_was_made(env: AppEnv) -> None:
