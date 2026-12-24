@@ -151,7 +151,7 @@ GitHub Actions workflows (free; both inert until the owner configures the `produ
 Run migrations as a separate, reviewed step before deploying code that needs them.
 The gated form of this procedure is `release preflight` followed by `release migrate --restore-point NAME` (above). The deploy workflow runs both.
 
-1. Take a restore point: create a Neon branch (or snapshot) of the production branch, named after the commit. For an off-platform copy, run `python -m screed_api.recovery backup FILE` over the direct URL (`docs/RECOVERY.md`).
+1. Take a restore point: a verified run of the private backup, a manual Neon snapshot, or a Neon branch named after the commit (`docs/RECOVERY.md`, "Restore points and the branch limit").
 2. From a trusted machine with the repository at the commit to deploy, run:
    ```bash
    cd apps/api

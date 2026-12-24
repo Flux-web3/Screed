@@ -55,18 +55,20 @@ jobs:
     timeout-minutes: 20
     environment: production-worker
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       - name: Install the API's locked dependencies
         working-directory: apps/api
         run: |
-          python -m pip install -r requirements.lock
-          python -m pip install --no-deps .
+          python -m pip install --require-hashes --only-binary :all: -r requirements.workflow.lock
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/apps/api/src" >> "$GITHUB_ENV"
 
       - name: Run due tasks (bounded)
         working-directory: apps/api
@@ -88,7 +90,7 @@ jobs:
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
-          screed-worker batch --max-seconds 780
+          python -m screed_api.worker.cli batch --max-seconds 780
           code=$?
           case "$code" in
             0) ;;

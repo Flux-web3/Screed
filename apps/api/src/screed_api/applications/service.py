@@ -44,6 +44,11 @@ INTERVIEW_REMINDER_LEAD = timedelta(hours=24)
 CANCELLED_BY_USER = "cancelled_by_user"
 #: Why the worker does not send a reminder that older code made a second time.
 ALREADY_HANDLED = "already_handled"
+#: Why ``after_restore`` cancels one that was due when the backup was made: it was
+#: probably sent since.
+RESTORED = "database_restored"
+#: SCREED does not put these back by itself.
+_NOT_PUT_BACK = (CANCELLED_BY_USER, ALREADY_HANDLED, RESTORED)
 #: A reminder more than this late (worker down, Telegram blocked) is not sent.
 STALE_AFTER = timedelta(hours=48)
 #: A reminder that failed for one of these reasons can be sent once Telegram works again.
@@ -537,13 +542,14 @@ def _restorable(
     reminder: ApplicationReminder, now: datetime, *, chosen: bool, reachable: bool
 ) -> bool:
     """Whether a reminder that ended unsent may be queued again. SCREED may undo what
-    it did itself; what the user cancelled needs the user to choose it again; and one
+    it did itself, except after a database restore; what the user cancelled needs the user
+    to choose it again; and one
     that failed because Telegram was blocked needs a working chat. Sent, expired and
     otherwise failed reminders have had their chance, and so has a long overdue one."""
     if not chosen and now - reminder.remind_at > STALE_AFTER:
         return False
     if reminder.status == "cancelled":
-        return chosen or reminder.status_reason not in (CANCELLED_BY_USER, ALREADY_HANDLED)
+        return chosen or reminder.status_reason not in _NOT_PUT_BACK
     return reminder.status == "failed" and reminder.status_reason in CHAT_LOST and reachable
 
 
