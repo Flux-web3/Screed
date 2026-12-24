@@ -571,7 +571,7 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
     assert "python -m screed_api.worker.cli batch --max-seconds" in step["run"]
     assert "--allow-owner-role" not in step["run"]
     switch = "vars.SCREED_ALERTS_ENABLED == 'true'"
-    # The switch travels apart from the token, so a missing token is noticed (D-104).
+    # The switch travels apart from the token, so a missing token is noticed (D-106).
     assert step["env"]["SCREED_ALERTS_ENABLED"] == f"${{{{ {switch} }}}}"
     assert (
         step["env"]["TELEGRAM_BOT_TOKEN"]

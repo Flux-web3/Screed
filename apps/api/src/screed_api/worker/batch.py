@@ -16,7 +16,7 @@ On top of that a batch run:
   alerts can run before the import that gives them work. Runs may be hours
   apart, so one follow-up pass brings those steps forward (``FOLLOW_UP``);
 * fails when alerts are switched on but there is no bot token to send them with,
-  after doing everything else (D-104);
+  after doing everything else (D-106);
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary

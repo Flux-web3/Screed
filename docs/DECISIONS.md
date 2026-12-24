@@ -438,7 +438,7 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
 
-### D-104 — Alerts that cannot be sent are reported
+### D-106 — Alerts that cannot be sent are reported
 On 24 December a run had alert delivery off and still ended as a success. The worker got no token and could not tell "switched off" from "the token is missing". Admin health did not mention it either.
 - **The switch now travels apart from the token.** On without a token, every other task runs, alerts queue, `notifications:deliver` fails and the run ends with exit 6. Off is what it was: exit 0, no alert tasks. The run's summary says which.
 - **Health has an `alerts` block** with a category for each problem, because each needs somebody else: `configuration` (the owner), `permanent` (Telegram refuses the chat or message), `transient` (retries go on). It names the task, the impact and counts, never a user, an address or Telegram's words.

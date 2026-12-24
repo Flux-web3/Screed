@@ -181,7 +181,7 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None
     #: Worker only: whether the owner wants alerts sent. It says so apart from the
-    #: token, so "switched off" and "the token is missing" can be told apart (D-104).
+    #: token, so "switched off" and "the token is missing" can be told apart (D-106).
     #: Unset, the token alone decides.
     screed_alerts_enabled: bool | None = None
     #: Bot username without "@", used to build t.me deep links.

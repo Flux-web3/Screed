@@ -1,4 +1,4 @@
-"""Alerts that cannot be sent are reported, and only as long as they cannot (D-104)."""
+"""Alerts that cannot be sent are reported, and only as long as they cannot (D-106)."""
 
 from __future__ import annotations
 

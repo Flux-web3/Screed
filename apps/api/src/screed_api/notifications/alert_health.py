@@ -1,4 +1,4 @@
-"""Can users who turned alerts on receive them? (D-104)
+"""Can users who turned alerts on receive them? (D-106)
 
 Read-only, from rows that exist anyway: the two alert tasks' last results and the
 notifications' last errors. It never changes a retry, a lease or a notification.
