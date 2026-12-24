@@ -80,6 +80,8 @@ def _myjobmag(country: str, host: str) -> ConnectorDescriptor:
             terms_reviewed_on="2026-12-24",
             # Not a complete list, so absence never closes a job.
             close_when_unseen=False,
+            # The newest 100: a job that says when it ends stays in the search until then.
+            feed_window_days=7,
         ),
         base_url=f"https://{host}/aggregate_feed.xml",
         rate_limit_per_minute=5,

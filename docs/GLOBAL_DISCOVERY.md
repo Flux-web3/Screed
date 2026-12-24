@@ -84,7 +84,7 @@ Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
 ## Known limits
 - None of these sources covers local jobs in Nigeria or elsewhere in sub-Saharan Africa. That needs permission from a publisher or employer.
 - Platsbanken adverts are mostly in Swedish and are not confirmed as remote.
-- **Contacts in adverts:** a person's name can remain in the text, and so can a phone number in the US style without a country code. Jobicy jobs stored before this release: see below.
+- **Contacts in adverts:** a person's name can remain in the text, and so can the number of a line for accommodation requests, which is kept on purpose. Jobicy jobs stored before this release: see below.
 - An employer can withdraw a Himalayas job early. SCREED then shows it until its stated expiry, at most 35 days after the source last returned it.
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
@@ -97,7 +97,7 @@ On 24 December 2026 the import code read these boards into a local test database
 | `teachingvacancies` | 500 | 500 | Allowed |
 | `remotefirstjobs` | 400 | 329 | Allowed |
 | `realworkfromanywhere` | 140 | 140 | Allowed |
-| `pythonorg` | 20 | 20 | Allowed |
+| `pythonorg` | 20 | 20 | Allowed; hold back, see below |
 | `devitjobs-de`, `-us`, `-uk`, `-ch` | 2,084, 1,449, 1,139, 198 | all | Open |
 | `vuejobs` | 891 | 891 | Open |
 | `getonboard` | 707 | 707 | Open |
@@ -114,6 +114,10 @@ On 24 December 2026 the import code read these boards into a local test database
 - `web3career` and `usajobs` need a free key and have never been read for real.
 - With every source together the database held 13,685 jobs in 125 MB, one listing for each job. After a repeat import no earlier listing was lost, moved to another job or given another link.
 - For 198 jobs, up to six from each of 33 sources, the page showed the credit and the original link. A search by title, or title and employer, found all of them: 196 on the first 50 results, two with common titles on later pages.
+- A second import with corrected rules changed 79 stored jobs in place and added 615 new ones; none was lost, moved or doubled.
+- `teachingvacancies` had 8,328 open jobs and SCREED reads the newest 500 every 12 hours, so its coverage grows over days. Such a job stays in the search until its stated end.
+- **Hold `pythonorg` back:** 3 of the 20 jobs in its feed led to missing pages, and it gives no dates.
+- Jobs without a category are common outside technology (76 to 92% of `nycjobs`, `teachingvacancies`, `platsbanken`, `nhsjobs`): SCREED has no category for health or teaching yet. Search finds them; the category filter does not.
 - Some feeds give no job text; SCREED then shows none and links to the original.
 
 ## Next batch

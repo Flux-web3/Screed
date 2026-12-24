@@ -293,3 +293,12 @@ def test_html_that_a_feed_encoded_twice_becomes_text() -> None:
     assert html_to_text(f"Intro<br>{twice}") == "Intro\n\nHello & welcome"
     for words in ("You know the &lt;div&gt; tag", "a &lt; b and c &gt; d"):
         assert html_to_text(words) == html.unescape(words)
+
+
+def test_boards_that_show_only_their_newest_jobs_do_not_hide_the_others() -> None:
+    newest = {
+        descriptor.source_key
+        for descriptor, _ in feed_board_connectors(Settings(_env_file=None))
+        if descriptor.policy.feed_window_days
+    }
+    assert newest == {"teachingvacancies", "nhsjobs", "mycareersfuture", "vacancymail"}

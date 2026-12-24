@@ -83,6 +83,9 @@ class Board:
     #: Pages read in one run, newest first.
     pages: int = 1
     hours: int = 6
+    #: Set when only the newest jobs are read and each says when it ends: newer ones
+    #: push a job out of view long before that, so until then it stays in the search.
+    newest_days: int | None = None
     family: str = ""
 
     @property
@@ -713,7 +716,7 @@ BOARDS: tuple[Board, ...] = (
         "Schools and colleges in England",
         "Open Government Licence; no fee may be charged for contacting, interviewing or hiring",
         terms_url="https://teaching-vacancies.service.gov.uk/pages/terms-and-conditions",
-        id_field="url", pages=5, hours=12,
+        id_field="url", pages=5, hours=12, newest_days=7,
     ),
     Board(
         "nycjobs", "Jobs NYC (NYC Open Data)",
@@ -766,14 +769,14 @@ BOARDS: tuple[Board, ...] = (
         _nhs_page, _nhs, "www.jobs.nhs.uk", "Health service jobs in England and Wales",
         "Not confirmed: the terms page showed no text about reuse",
         terms_url="https://www.jobs.nhs.uk/candidate/terms-and-conditions",
-        id_field="reference", pages=30, hours=6,
+        id_field="reference", pages=30, hours=6, newest_days=7,
     ),
     Board(
         "mycareersfuture", "MyCareersFuture", "https://api.mycareersfuture.gov.sg/v2/jobs",
         _singapore_page, _singapore, "www.mycareersfuture.gov.sg", "Singapore",
         "Not confirmed: the terms page has no text that can be read without its scripts",
         terms_url="https://www.mycareersfuture.gov.sg/terms-of-use",
-        id_field="uuid", pages=5, hours=6,
+        id_field="uuid", pages=5, hours=6, newest_days=7,
     ),
     Board(
         "euraxess", "EURAXESS", "https://euraxess.ec.europa.eu/job-feed",
@@ -794,7 +797,7 @@ BOARDS: tuple[Board, ...] = (
     Board(
         "vacancymail", "Vacancy Mail", "https://vacancymail.co.zw/feed/",
         _rss, _vacancymail, "vacancymail.co.zw", "Zimbabwe; employer in the text only", SILENT,
-        hours=3,
+        hours=3, newest_days=7,
     ),
     Board(
         "jobweb-ke", "Jobweb Kenya", "https://jobwebkenya.com/feed/?post_type=job_listing",
@@ -837,6 +840,7 @@ def _descriptor(board: Board) -> ConnectorDescriptor:
             review_reference="docs/SOURCES.md#boards-read-through-one-connector",
             terms_reviewed_on=REVIEWED_ON.isoformat(),
             close_when_unseen=False,
+            feed_window_days=board.newest_days,
         ),
         base_url=board.url,
         rate_limit_per_minute=20,
