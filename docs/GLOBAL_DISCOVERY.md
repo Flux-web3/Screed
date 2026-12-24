@@ -1,6 +1,6 @@
-# Global job discovery: next stage
+# Global job discovery: paid feeds and research of 23 December 2026
 
-**Status: proposal.** Nothing here approves a source, starts a paid service or changes production. Prices were read on the vendors' own pages on 2026-12-23 and exclude tax. SCREED stays free for candidates.
+**Status: research record.** The current list of sources, permissions and progress is [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md); where the two differ, the inventory is right. The owner has since decided (24 December) that SCREED uses free, permitted sources only: no paid feed below will be connected. Decisions 1 and 4 and build stages 1, 3, 4 and 7 are closed by that. Nothing here changes production. Prices were read on the vendors' own pages on 2026-12-23 and exclude tax. SCREED stays free for candidates.
 
 Per-source terms are in [SOURCES.md](SOURCES.md). A connector class is not an integration: a source counts as integrated only after a verified production run.
 
@@ -109,7 +109,7 @@ Buying the same records does not give SCREED the original site's permission. Bef
 ## Build order
 Each stage is its own pull request with tests, and nothing is activated by merging a later stage.
 
-1. **Free supply.** Release PR #35, then enable one source at a time, starting with Himalayas. Check counts, duplicates and storage after each. **Settle first:** Jobicy and Himalayas each ask that Apply goes through their own link. When copies from both merge into one job, the Apply button follows the primary source and the other is linked and credited under Sources. Confirm that this satisfies both before enabling the second one.
+1. **Free supply.** Release PR #35, then enable one source at a time, starting with Himalayas. Check counts, duplicates and storage after each. Settled by D-103: the text, credit and Apply link of a job always come from one source. The question was: Jobicy and Himalayas each ask that Apply goes through their own link. When copies from both merge into one job, the Apply button follows the primary source and the other is linked and credited under Sources. Confirm that this satisfies both before enabling the second one.
 2. **Location and eligibility.** Country of residence, preferred countries, remote only, relocation, visa sponsorship and time zone; explained reasons for every geographic decision; filters for source, category, salary and experience.
 3. **Spending guard.** A cost class for every source, a monthly maximum and a hard stop. It must exist before the first paid connector.
 4. **Licensed connector.** Only after a vendor's written answer on origin and risk, and the owner's approval; employer-direct records only, with the original source kept for each job.

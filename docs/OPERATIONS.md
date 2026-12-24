@@ -130,13 +130,16 @@ SELECT status, error_code, fetched_count, accepted_count, rejected_count, insert
 SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DESC;
 ```
 
+### An import failed with `storage_limit`
+No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more; Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. The storage section of `GET /v1/admin/health` shows the size. Room is made by old run history (pruned by the worker), or by job retention (`SCREED_JOB_RETENTION_ENABLED`), which deletes long-closed jobs that nobody saved or applied to and is the owner's decision. Do not raise the limit on the Free plan.
+
 ### Disable a source (kill switch)
 
 Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
 
 ### Live sources (Batch 6)
 
-Only `jobicy` is approved (D-068), and it stays disabled until an operator enables it. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+Sources approved in code are switched on by the first production worker run that sees them (D-103), once. To stop one, disable it with a reason: no restart or release switches it on again. `INGESTION_AUTO_ENABLE_SOURCES=false` turns the automatic step off. Approving a source follows `docs/SOURCES.md` → "Activation procedure". Check after a release that adds one:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.

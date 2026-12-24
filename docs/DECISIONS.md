@@ -444,6 +444,12 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
 
+### D-103 — Permitted sources switch themselves on, once
+The owner asked for broad coverage rather than a catalogue of disabled sources. A source whose terms allow SCREED's use is approved in code, and the production worker enables it the first time it sees it, provided its credentials exist and nothing is left to build (`readiness.may_enable`). It happens once: an operator's switch and a database restore are final until an operator changes them. Replaces the "registered off" part of D-075. Trade-off: merging an approval now starts imports, so the approval change is the point to review.
+- **One source per job on screen.** Several publishers require that their own link and credit be used with their text. A job's text, credit and Apply link therefore always come from one source, and move together to the next one if the first stops listing the job. This settles the open question about overlapping boards.
+- **Imports stop at 900 MB.** The database is free up to 1 GB. A failed import is better than a database that refuses every write.
+- **The source list is code.** `source_catalogue.py` records what was found about each source; the document and the operator page are produced from it.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

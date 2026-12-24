@@ -38,7 +38,7 @@ The production database plan must be selected from measured workload, capacity a
 - [Product requirements](docs/PRODUCT.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Database and Neon operating model](docs/DATABASE.md)
-- [Source integration policy](docs/SOURCES.md)
+- [Source integration policy](docs/SOURCES.md), [inventory](docs/SOURCE_INVENTORY.md), [permissions](docs/SOURCE_PERMISSIONS.md) and [adding a source](docs/SOURCE_INTEGRATION.md)
 - [Security requirements](docs/SECURITY.md)
 - [Operations and observability](docs/OPERATIONS.md)
 - [Deployment (historical Render notes; current steps in PRODUCTION_LAUNCH.md)](docs/DEPLOYMENT.md)
@@ -62,10 +62,10 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
 | Batch 3 — Accounts, auth, preferences, saved jobs, matching engine (API only) | Integrated on `main` |
 | Batch 4 — Notifications and Telegram bot | Integrated on `main`; tested against a mocked Telegram API only; **not verified with a real bot** |
 | Batch 5 — Website and Telegram Mini App (Next.js) | Integrated on `main`; tested against a mock API and real web⇄API⇄PostgreSQL integration tests; **not deployed; not verified inside Telegram** |
-| Batch 6 — Live source connectors (Greenhouse, Lever, Adzuna, Jobicy), source kill switch | Integrated on `main`; tested against recorded fixtures; **no source approved, enabled or run live** ([docs/SOURCES.md](docs/SOURCES.md)) |
+| Batch 6 — Live source connectors (Greenhouse, Lever, Adzuna, Jobicy), source kill switch | Integrated on `main`; tested against recorded fixtures; Jobicy has run in production since 2026-12-23 ([docs/SOURCES.md](docs/SOURCES.md)) |
 | Batch 7 — Production hardening and launch readiness | Integrated on `main`; **not deployed** ([docs/LAUNCH_READINESS.md](docs/LAUNCH_READINESS.md)) |
 | Batch 8 — Data recovery and operational resilience | Integrated on `main`; recovery tested on disposable PostgreSQL in CI; **no drill on Neon** ([docs/RECOVERY.md](docs/RECOVERY.md)) |
-| Batch 9 — Source coverage and quality readiness | Integrated on `main`; coverage not measurable until a source is approved ([docs/SOURCE_COVERAGE.md](docs/SOURCE_COVERAGE.md)) |
+| Batch 9 — Source coverage and quality readiness | Integrated on `main`; measured for Jobicy in production ([docs/SOURCE_COVERAGE.md](docs/SOURCE_COVERAGE.md)) |
 | Batch 10 — Release candidate and production launch readiness | Integrated on `main`; deploy workflow prepared and manual-only; **never run** ([docs/PRODUCTION_LAUNCH.md](docs/PRODUCTION_LAUNCH.md)) |
 | R2 — Infrastructure and private staging readiness | Planned; nothing provisioned ([docs/INFRASTRUCTURE_READINESS.md](docs/INFRASTRUCTURE_READINESS.md), [docs/PRIVATE_STAGING_RUNBOOK.md](docs/PRIVATE_STAGING_RUNBOOK.md)) |
 

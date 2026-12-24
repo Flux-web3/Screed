@@ -20,8 +20,7 @@ def build_default_registry(settings: Settings | None = None) -> ConnectorRegistr
     Synthetic fixture connectors, plus live connectors (Batch 6) for the
     employer boards, countries and regions configured in settings. Every live
     source is registered pending review unless approved in
-    ``ingestion/approvals.py``, and disabled until an operator enables it; see
-    docs/SOURCES.md.
+    ``ingestion/approvals.py``; see docs/SOURCE_INTEGRATION.md.
     """
     settings = settings or get_settings()
     registry = ConnectorRegistry()
