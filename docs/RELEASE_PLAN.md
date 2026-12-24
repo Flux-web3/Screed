@@ -6,23 +6,36 @@ The order for the open pull requests, what must be true before each step, and ho
 | | |
 |---|---|
 | Production API and website | `f23847e` |
-| Production database | revision `0016_remote_eligibility`, 0 applications, 1,773 jobs |
+| Production database | revision `0016_remote_eligibility`, 0 applications, 1,842 jobs, 57.9 MB (09:30 UTC) |
 | Snapshots | none |
 | Neon branches | 10 of 10 used. A `pre-deploy-…` name says when a branch was made; none has been restored or checked |
-| Scheduled worker | last run 24 December, 01:43 UTC. It runs `main`, so **a merge changes the worker before any deployment** |
+| Scheduled worker | last run 24 December, 08:27 UTC, the first on today's `main` (`163e54e`): Jobicy imported, 1,558 read, 69 new, none refused. The run before it was almost seven hours earlier. The worker runs `main`, so **a merge changes the worker before any deployment** |
 
 ## Which change needs which
 | Release | Pull requests | Migration | Needs |
 |---|---|---|---|
 | A | #45 notification safety, then #37 worker schedule | none | #37 is independent of #45 in code; #45 goes first because #37 makes the worker, and so alerts, run more often |
-| S | #35 sources, job boards, employer feeds | none | A. More imports need a reliable schedule |
-| B | #38 career workspace, then #40 career lifecycle | 0017 and 0018, then 0019 | A, and a restore that has been rehearsed. #40 is built on #38 |
+| S | #35 sources, then #47 job boards, then #48 employer feeds | none | A. More imports need a reliable schedule |
+| B | #38 career workspace, then #40 career lifecycle, then #49 community posts | 0017 and 0018, then 0019 | A, and a restore that has been rehearsed. #40 is built on #38, #49 on #40 |
 
-S and B are independent. Whichever comes second has small conflicts in `ci.yml` and `catalogue/duplicates.py` (keep both sides); B also conflicts with #37 in `DECISIONS.md` (keep both entries).
+S and B are independent. All of them were merged together in a trial on 24 December. Nothing contradicted; every conflict was two additions in the same place:
+
+| Meets | File | Keep |
+|---|---|---|
+| #45 or #48 with #37 | `docs/DECISIONS.md` | both entries |
+| #48 with #37 | `.github/workflows/worker.yml` | both groups of `env` lines |
+| S with B | `ci.yml`, `docs/DECISIONS.md` | both sides |
+| S with B | `catalogue/duplicates.py`, `worker/tasks.py` | all imported names |
+| S with B | `docs/DATABASE.md` | the heading with 0019, and both groups of rows |
+| S with B | `docs/RECOVERY.md` section 7 | the version from #35, which is the longer one |
+
+After S meets B, write `apps/web/openapi.json` and the TypeScript types again with the scripts instead of merging them by hand.
+
+#50 (alerts that cannot be sent are reported) was opened after the trial and is not part of it. It touches the same worker files as #37, #45 and S, and its worker part starts with the merge. Release it after A.
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
-2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty.
+2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. This shows that run only: the setting can change, and an empty line cannot tell "off" from "token missing".
 3. 🔒 **Have one restore point that has been restored once** (next section).
 
 ## A restore point that works
