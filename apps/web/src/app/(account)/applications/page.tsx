@@ -81,8 +81,8 @@ export default async function ApplicationsPage({
             application you made elsewhere.
           </p>
           <p className="small">
-            Saving a job never marks it as applied. If you turn reminders on in your alert
-            settings, those for follow-ups and interviews go to your linked Telegram account.
+            Saving a job never marks it as applied. If you turn reminders on in your alert settings,
+            those for follow-ups and interviews go to your linked Telegram account.
           </p>
           <span className="row">
             <Link className="button" href="/applications/new">
