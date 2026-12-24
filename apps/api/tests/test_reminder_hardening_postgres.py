@@ -1107,6 +1107,33 @@ def test_operators_see_reminders_without_personal_data(env: HardEnv) -> None:
     assert health["failed_last_24h_by_reason"] == {} and health["created_last_24h"] == 0
 
 
+def test_operators_can_tell_a_waiting_repeat_from_a_reminder_that_is_not_resent(
+    env: HardEnv,
+) -> None:
+    def seen() -> tuple[int, dict[str, int], bool, list[str]]:
+        health = env.client.get("/v1/admin/health", headers=ADMIN).json()
+        r = health["notifications"]["reminders"]
+        alerts = [reason for reason in health["reasons"] if reason.startswith("alerts_")]
+        unknown = "reminders_delivery_unknown_24h" in health["reasons"]
+        assert "notifications_failed_24h" not in health["reasons"]
+        return r["possible_repeats_queued"], r["failed_last_24h_by_reason"], unknown, alerts
+
+    env.follow_up(env.linked_user())
+    env.telegram.script = ["lost", "lost"]
+    env.run_reminders()
+    assert seen() == (1, {}, True, [])  # one repeat to come; alerts are not affected
+    env.clock.advance(hours=1)
+    env.run_reminders()
+    given_up = (0, {UNKNOWN_OUTCOME: 1}, True, [])
+    assert seen() == given_up and len(env.telegram.sent) == 2
+    for _ in range(3):
+        env.clock.advance(hours=2)
+        assert env.run_reminders().claimed == 0
+    assert len(env.telegram.sent) == 2 and seen() == given_up
+    env.clock.advance(hours=25)
+    assert seen() == (0, {}, False, [])
+
+
 def test_waiting_reminders_are_no_problem_while_the_feature_is_off(
     catalogue: sessionmaker[Session],  # noqa: F811
 ) -> None:

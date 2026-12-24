@@ -29,6 +29,9 @@ EXPLANATIONS = {
     batch.SCHEMA_NOT_READY: "database schema is behind this code, so no task ran",
     batch.UNSAFE_ROLE: "WORKER_DATABASE_URL has owner-level privileges",
     batch.DATABASE_UNAVAILABLE: "database unavailable after bounded retries",
+    batch.TELEGRAM_NOT_CONFIGURED: "alerts are switched on but the worker has no "
+    "TELEGRAM_BOT_TOKEN, so no alert is sent; tasks that do not send alerts are not held back, "
+    "and the run's summary lists any that failed",
 }
 
 
@@ -116,7 +119,11 @@ REAL = f'exec "{sys.executable}" "$@"'
 
 
 @pytest.mark.postgres
-def test_a_schema_behind_the_code_fails_the_run_and_is_left_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("alerts", ["false", "true"])
+def test_a_schema_behind_the_code_fails_the_run_and_is_left_alone(
+    tmp_path: Path, alerts: str
+) -> None:
+    """Also with alerts switched on and no token: code 6 must not hide code 3."""
     from sqlalchemy import create_engine, make_url, text
 
     with scratch_database("screed_behind") as url:
@@ -135,6 +142,8 @@ def test_a_schema_behind_the_code_fails_the_run_and_is_left_alone(tmp_path: Path
                 timeout=120,
                 ENVIRONMENT="test",
                 DATABASE_URL=restricted.render_as_string(hide_password=False),
+                SCREED_ALERTS_ENABLED=alerts,
+                GITHUB_STEP_SUMMARY=str(tmp_path / "summary.md"),
             )
             with owner.connect() as connection:
                 started = connection.scalar(text("SELECT count(*) FROM task_runs"))
@@ -147,7 +156,50 @@ def test_a_schema_behind_the_code_fails_the_run_and_is_left_alone(tmp_path: Path
         assert json.loads(done.stdout.split("::error")[0])["outcome"] == "schema_not_ready"
         ((level, text_),) = shown(done)
         assert level == "error" and text_.startswith(EXPLANATIONS[batch.SCHEMA_NOT_READY])
+        summary = (tmp_path / "summary.md").read_text()
+        assert "Worker batch: schema_not_ready" in summary and "Exit code: 3" in summary
+        assert ("`TELEGRAM_BOT_TOKEN` is missing" in summary) is (alerts == "true")
         assert revision(url) == "0007_source_kill_switch" and started == 0
+        assert password not in done.stdout + done.stderr
+
+
+@pytest.mark.postgres
+def test_a_missing_token_is_named_once_and_the_other_tasks_run(tmp_path: Path) -> None:
+    from sqlalchemy import create_engine, make_url, text
+
+    from screed_api.db.roles import grant_statements
+
+    with scratch_database("screed_no_token") as url:
+        alembic(url, "upgrade", "head")
+        role, password = "screed_no_token_worker", "synthetic-password"
+        owner = create_engine(url, isolation_level="AUTOCOMMIT")
+        restricted = make_url(url).set(username=role, password=password)
+        try:
+            with owner.connect() as connection:
+                connection.execute(text(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'"))
+                for statement in grant_statements(role, make_url(url).username or ""):
+                    connection.execute(text(statement))
+            done = run_step(
+                tmp_path,
+                REAL,
+                timeout=120,
+                ENVIRONMENT="test",
+                DATABASE_URL=restricted.render_as_string(hide_password=False),
+                SCREED_ALERTS_ENABLED="true",
+                WORKER_SCHEDULE_FIXTURE_SOURCES="false",
+            )
+        finally:
+            with owner.connect() as connection:
+                connection.execute(text(f"DROP OWNED BY {role}"))
+                connection.execute(text(f"DROP ROLE {role}"))
+            owner.dispose()
+        assert done.returncode == batch.TELEGRAM_NOT_CONFIGURED, done.stderr[-2000:]
+        ((level, text_),) = shown(done)
+        assert level == "error" and text_.startswith(EXPLANATIONS[batch.TELEGRAM_NOT_CONFIGURED])
+        assert "::error" not in done.stderr
+        ran = json.loads(done.stdout.split("::error")[0])["ran"]
+        failed = {r["task_key"] for r in ran if r["status"] == "failed"}
+        assert failed == {"notifications:deliver"} and len(ran) > 1
         assert password not in done.stdout + done.stderr
 
 

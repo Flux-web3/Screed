@@ -89,24 +89,10 @@ def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: objec
     }
     print(json.dumps(summary, indent=2))
     write_step_summary(summary)
-    if result.alerts == "not_configured":
-        _annotate_missing_token()
     if result.late and os.environ.get("GITHUB_ACTIONS") == "true":
         hours = summary["minutes_since_last_run"] / 60
         print(f"::warning::late: the last finished run was {hours:.1f} hours ago")
     return result.exit_code
-
-
-def _annotate_missing_token() -> None:
-    """Names the setting on the run's page. From here, because the workflow's shell
-    stops at a failing command and never reaches its own messages."""
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        print(
-            "::error title=Alerts cannot be sent::SCREED_ALERTS_ENABLED is true but the "
-            "worker has no TELEGRAM_BOT_TOKEN. Tasks that do not send alerts are not affected. "
-            "See docs/OPERATIONS.md, exit code 6.",
-            file=sys.stderr,
-        )
 
 
 def main(argv: list[str] | None = None) -> int:

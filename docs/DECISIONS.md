@@ -481,7 +481,8 @@ One half-hourly cron line got under four starts a day, 4.6 to 9.8 hours apart, w
 ### D-106 — Alerts that cannot be sent are reported
 On 24 December a run had alert delivery off and still ended as a success. The worker got no token and could not tell "switched off" from "the token is missing". Admin health did not mention it either.
 - **The switch now travels apart from the token.** On without a token, every other task runs, alerts queue, `notifications:deliver` fails and the run ends with exit 6. Off is what it was: exit 0, no alert tasks. The run's summary says which.
-- **Health has an `alerts` block** with a category for each problem, because each needs somebody else: `configuration` (the owner), `permanent` (Telegram refuses the chat or message), `transient` (retries go on). It names the task, the impact and counts, never a user, an address or Telegram's words.
+- **Exit 6 replaces 0 and 1 only.** A schema behind the code stays exit 3 (D-054), and 4 and 5 stay too: they say what stopped the run itself, and a missing token must not hide that. The summary still says that the token is missing.
+- **Health has an `alerts` block** with a category for each problem, because each needs somebody else: `configuration` (the owner), `permanent` (Telegram refuses the chat or message), `transient` (retries go on), `unknown` (Telegram did not confirm it, so it is not sent again, D-097). It names the task, the impact and counts, never a user, an address or Telegram's words.
 - **`degraded`, not `failing`:** the site and the matches still work.
 - **Only users who turned alerts on count.** A missing or rejected token is the exception: it is reported before anyone waits for an alert.
 - **It ends with evidence about the same cause.** A run with nothing to send does not prove that a rejected token works again; a delivery to that user does. A message refused for its content stays reported for 24 hours.

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,6 +28,7 @@ from screed_api.notifications.alert_health import (
     MISCONFIGURED,
     REJECTED,
     SWITCHED_OFF,
+    UNCONFIRMED,
     alert_health,
 )
 from screed_api.telegram.client import (
@@ -36,10 +39,11 @@ from screed_api.telegram.client import (
     INVALID_FORMAT,
     RATE_LIMITED,
     RETRYABLE,
+    UNKNOWN_OUTCOME,
 )
 from screed_api.worker import batch
-from screed_api.worker.cli import _annotate_missing_token
-from screed_api.worker.tasks import plan_schedules
+from screed_api.worker.batch import write_step_summary
+from screed_api.worker.tasks import HANDLERS, plan_schedules
 
 pytestmark = pytest.mark.postgres
 ALERT_TASKS = {GENERATE, DELIVER}
@@ -55,9 +59,11 @@ def ticking(env: NotifyEnv) -> datetime:
     return env.clock()
 
 
-def run(env: NotifyEnv, settings: dict[str, Any] = ON) -> batch.BatchResult:
+def run(env: NotifyEnv, settings: dict[str, Any] = ON, name: str = "w1") -> batch.BatchResult:
     """One scheduled batch, as the workflow starts it, at the env's present time."""
-    worker = make_worker(env.factory, env.clock, worker_schedule_fixture_sources=False, **settings)
+    worker = make_worker(
+        env.factory, env.clock, name, worker_schedule_fixture_sources=False, **settings
+    )
     worker.now = worker.context.now = lambda: ticking(env)
     if settings.get("telegram_bot_token"):
         worker.context.telegram_factory = lambda: env.telegram  # type: ignore[assignment,return-value]
@@ -162,17 +168,55 @@ def test_alerts_queued_without_a_token_arrive_once_after_the_correction(env: Not
     assert report(env) == ([], {"status": "ok", "users_with_alerts": 1, "problems": []})
 
 
-def test_a_missing_token_outranks_a_schema_that_is_behind(
-    env: NotifyEnv, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("code", "outcome"),
+    [
+        (batch.SCHEMA_NOT_READY, "schema_not_ready"),
+        (batch.UNSAFE_ROLE, "unsafe_database_role"),
+        (batch.DATABASE_UNAVAILABLE, "database_unavailable"),
+    ],
+)
+def test_a_missing_token_never_hides_what_stopped_the_run(
+    env: NotifyEnv, monkeypatch: pytest.MonkeyPatch, code: int, outcome: str
 ) -> None:
-    def behind(*_: Any, **__: Any) -> batch.BatchResult:
-        return batch.BatchResult(exit_code=batch.SCHEMA_NOT_READY, outcome="schema_not_ready")
+    def ends_early(*_: Any, **__: Any) -> batch.BatchResult:
+        return batch.BatchResult(exit_code=code, outcome=outcome)
 
-    monkeypatch.setattr(batch, "_run_due", behind)
+    monkeypatch.setattr(batch, "_run_due", ends_early)
+    result = run(env, NO_TOKEN)
+    assert (result.exit_code, result.outcome) == (code, outcome)
+    assert result.alerts == "not_configured"  # still in the run's summary
+    assert run(env, ON).exit_code == run(env, OFF).exit_code == code
+
+
+def test_a_failed_task_stays_visible_next_to_the_missing_token(
+    env: NotifyEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def broken(*_: Any, **__: Any) -> dict[str, Any]:
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setitem(HANDLERS, "matching", broken)
+    assert run(env, OFF).exit_code == batch.TASKS_FAILED
+    env.clock.advance(hours=1)
     result = run(env, NO_TOKEN)
     assert result.exit_code == batch.TELEGRAM_NOT_CONFIGURED
-    assert result.outcome == "schema_not_ready"
-    assert run(env, ON).exit_code == batch.SCHEMA_NOT_READY
+    assert ran(result)["maintenance:matching"] == ran(result)[DELIVER] == "failed"
+    write_step_summary(
+        {"trigger": None, **result.summary()}, str(summary := tmp_path / "summary.md")
+    )
+    text = summary.read_text()
+    assert "`TELEGRAM_BOT_TOKEN` is missing" in text
+    assert re.search(r"\| `maintenance:matching` \| failed \|", text)
+
+
+def test_a_run_without_a_token_counts_as_finished_and_can_be_late(env: NotifyEnv) -> None:
+    assert run(env, NO_TOKEN, "first").gap is None
+    env.clock.advance(hours=2)
+    assert run(env, NO_TOKEN, "second").late is False
+    env.clock.advance(hours=8)
+    late = run(env, NO_TOKEN, "third")
+    assert late.exit_code == batch.TELEGRAM_NOT_CONFIGURED and late.late
+    assert late.summary()["minutes_since_last_run"] == 480
 
 
 def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -> None:
@@ -198,8 +242,9 @@ def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -
 
     failed = cli("batch", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN="")
     assert failed.returncode == 6, failed.stderr[-2000:]
-    assert json.loads(failed.stdout)["alerts"] == "not_configured"
-    assert "::error title=Alerts cannot be sent::" in failed.stderr
+    # A late run adds its own ::warning:: line after the JSON (D-102).
+    assert json.loads(failed.stdout.split("::warning")[0])["alerts"] == "not_configured"
+    assert "::error" not in failed.stderr  # the workflow says it, once
     assert "TELEGRAM_BOT_TOKEN` is missing" in summary.read_text()
     assert url.split("@")[0] not in failed.stdout + failed.stderr + summary.read_text()
     assert cli("once", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN="").returncode == 6
@@ -209,12 +254,6 @@ def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -
     assert "Alerts: switched off" in summary.read_text()
     on = cli("batch", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN=TOKEN)
     assert on.returncode == 0 and TOKEN not in on.stdout + on.stderr + summary.read_text()
-
-
-def test_the_annotation_is_only_for_github(monkeypatch, capsys) -> None:  # noqa: ANN001
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    _annotate_missing_token()
-    assert capsys.readouterr().err == ""
 
 
 # --- delivery ----------------------------------------------------------------------------
@@ -268,6 +307,32 @@ def test_attempts_that_run_out_are_lost_alerts_until_a_later_delivery(env: Notif
     env.clock.advance(hours=1)
     run(env, ON)
     assert env.telegram.sent and report(env)[1]["status"] == "ok"
+
+
+def test_an_unconfirmed_alert_is_reported_as_such_and_never_repeated(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=85)
+    env.telegram.failures = [tg_error(UNKNOWN_OUTCOME, 0, "timeout (ReadTimeout)")]
+    assert run(env).exit_code == batch.OK
+    assert report(env)[0] == [UNCONFIRMED]
+    found = problem(env)
+    assert (found["category"], found["cause"]) == ("unknown", "delivery_unknown")
+    # It may have arrived: neither waiting for a retry nor lost.
+    assert (found["alerts_waiting"], found["alerts_lost"], found["alerts_unconfirmed"]) == (0, 0, 1)
+    assert "not sent again" in found["impact"] and "tries again" not in found["impact"]
+    (unconfirmed,) = env.notifications()
+    env.clock.advance(minutes=20)
+    run(env)
+    assert env.telegram.sent == [] and report(env)[0] == [UNCONFIRMED]
+    env.alerts(headers, min_score=50)
+    env.clock.advance(hours=1)
+    run(env)
+    assert len(env.telegram.sent) == 1 and report(env)[1]["status"] == "ok"
+    for _ in range(3):
+        env.clock.advance(hours=2)
+        run(env)
+    assert len(env.telegram.sent) == 1
+    (still,) = env.notifications(status="failed")
+    assert (still.id, still.attempt_count) == (unconfirmed.id, unconfirmed.attempt_count)
 
 
 @pytest.mark.parametrize("kind", [BLOCKED, INVALID_CHAT])

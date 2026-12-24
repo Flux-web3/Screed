@@ -91,6 +91,7 @@ def summary(ran: list[dict], trigger: dict | None) -> dict:
         "tasks": {},
         "ran": ran,
         "database_outages": 0,
+        "alerts": "on",
         "duration_s": 1.0,
         "trigger": trigger,
     }
@@ -106,6 +107,7 @@ def test_step_summary_shows_the_trigger_and_the_ingestion_result(tmp_path: Path)
     text = target.read_text()
     assert "| origin | vercel_schedule |" in text and "| github_run_id | 51261034469 |" in text
     assert "- `ingest:jobicy`: succeeded, fetched 1570, inserted 7" in text
+    assert "- Alerts: on\n" in text and "- Minutes since the last finished run: ?" in text
 
 
 def test_a_run_that_imported_nothing_says_so(tmp_path: Path) -> None:
@@ -146,10 +148,11 @@ def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     [
         (0, 0, ""),
         (1, 1, "::error::one or more tasks failed"),
-        (3, 0, "::warning::database schema is behind"),
+        (3, 3, "::error::database schema is behind"),
         (4, 4, "::error::WORKER_DATABASE_URL has owner-level privileges"),
         (5, 5, "::error::database unavailable"),
-        (6, 6, ""),  # a code without its own message still fails the run
+        (6, 6, "::error::alerts are switched on but the worker has no TELEGRAM_BOT_TOKEN"),
+        (137, 137, ""),  # a code without its own message still fails the run
     ],
 )
 def test_the_worker_step_reports_how_the_batch_ended(

@@ -142,5 +142,6 @@ jobs:
             3) echo "::error::database schema is behind this code, so no task ran; the owner applies the migrations (docs/PRODUCTION_LAUNCH.md section 4), the worker never does";;
             4) echo "::error::WORKER_DATABASE_URL has owner-level privileges; use the screed_app role";;
             5) echo "::error::database unavailable after bounded retries";;
+            6) echo "::error::alerts are switched on but the worker has no TELEGRAM_BOT_TOKEN, so no alert is sent; tasks that do not send alerts are not held back, and the run's summary lists any that failed (docs/OPERATIONS.md, exit code 6)";;
           esac
           exit "$code"
