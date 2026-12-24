@@ -26,7 +26,7 @@ from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
 from screed_api.ingestion.runs import SourceAnswerUnknown, SourceBusy, SourceTooSoon
 from screed_api.matching.service import profiles_due, recalculate
-from screed_api.models import SourceRun, SourceRunRejection
+from screed_api.models import SourceRun, SourceRunRejection, TaskRun
 from screed_api.notifications.delivery import deliver
 from screed_api.notifications.generation import generate
 from screed_api.notifications.maintenance import run_maintenance
@@ -70,13 +70,17 @@ class TaskContext:
     telegram_factory: Callable[[], TelegramClient | None] | None = None
     monotonic: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    #: Stops alerts and reminders alike when Telegram's answers keep getting lost. It
-    #: lives as long as the worker process, so it holds across batches and task runs.
+    #: Stops alerts and reminders alike when Telegram's answers keep getting lost: see
+    #: ``delivery_breaker``.
     breaker: Breaker = field(init=False)
+    breaker_resumed: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         self.breaker = Breaker(self.settings.notify_retry_max_seconds, self.monotonic)
 
+
+#: How long unknown outcomes of earlier runs count towards the breaker.
+BREAKER_MEMORY = timedelta(hours=24)
 
 Handler = Callable[[TaskContext, dict[str, Any]], dict[str, Any]]
 
@@ -270,6 +274,28 @@ def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str
     return result.as_dict()
 
 
+def delivery_breaker(ctx: TaskContext) -> Breaker:
+    """The worker's breaker. In a new process it first continues from what the last
+    delivery run of any worker left in its run record."""
+    if not ctx.breaker_resumed:
+        now = ctx.now()
+        with ctx.session_factory() as session:
+            recent = session.scalars(
+                select(TaskRun.details)
+                .where(
+                    TaskRun.task_type.in_(("notifications_deliver", "application_reminders")),
+                    TaskRun.started_at > now - BREAKER_MEMORY,
+                    TaskRun.details["breaker"].as_string().is_not(None),
+                )
+                .order_by(TaskRun.finished_at.desc())
+                .limit(1)
+            ).first()
+        if recent is not None:
+            ctx.breaker.resume(recent["breaker"], now)
+        ctx.breaker_resumed = True
+    return ctx.breaker
+
+
 def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due notifications through Telegram (rate limited, time bounded)."""
     client = (
@@ -298,12 +324,12 @@ def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str,
             worker_id=ctx.worker_id,
             throttle=throttle,
             remaining=lambda: budget - (ctx.monotonic() - started),
-            breaker=ctx.breaker,
+            breaker=delivery_breaker(ctx),
         )
     finally:
         if ctx.telegram_factory is None:
             client.close()  # created for this run only
-    details = result.as_dict()
+    details = {**result.as_dict(), "breaker": ctx.breaker.state(ctx.now())}
     if result.stopped == "configuration_error":
         raise TaskFailed("telegram rejected the bot token (check TELEGRAM_BOT_TOKEN)", details)
     return details
@@ -345,12 +371,12 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
             worker_id=ctx.worker_id,
             throttle=throttle,
             remaining=lambda: budget - (ctx.monotonic() - started),
-            breaker=ctx.breaker,
+            breaker=delivery_breaker(ctx),
         )
     finally:
         if ctx.telegram_factory is None:
             client.close()
-    details = result.as_dict()
+    details = {**result.as_dict(), "breaker": ctx.breaker.state(ctx.now())}
     if result.stopped == "configuration_error":
         raise TaskFailed("telegram rejected the bot token (check TELEGRAM_BOT_TOKEN)", details)
     return details

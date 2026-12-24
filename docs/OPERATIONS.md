@@ -439,6 +439,7 @@ alerts. There is no second scheduler.
   the task details).
 - After three unknown outcomes in a row the worker stops sending alerts and
   reminders for `NOTIFY_RETRY_MAX_SECONDS` (`stopped: telegram_unavailable`).
+  The next scheduled run continues from the `breaker` entry in the task details.
 - `/v1/admin/notifications/health` and `/v1/admin/health` have a `reminders`
   section: counts by status, the oldest one due, stale leases, possible repeats
   waiting, and for the last 24 hours what was created, sent, retried, expired, not

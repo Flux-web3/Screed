@@ -33,6 +33,7 @@ from test_notifications_postgres import BLOCKED, RETRYABLE, TOKEN, FakeTelegram,
 
 from screed_api.applications import reminders, service
 from screed_api.auth.service import REMINDERS_CHOSEN, prune_auth_records
+from screed_api.ingestion.registry import ConnectorRegistry
 from screed_api.models import (
     Application,
     ApplicationInterview,
@@ -40,6 +41,7 @@ from screed_api.models import (
     Notification,
     NotificationChannel,
     SecurityAuditEvent,
+    TaskRun,
     User,
     UserNotificationSettings,
 )
@@ -52,6 +54,7 @@ from screed_api.telegram.client import (
     SendThrottle,
     TelegramClient,
 )
+from screed_api.worker.runner import Worker
 from screed_api.worker.tasks import HANDLERS
 
 pytestmark = pytest.mark.postgres
@@ -950,6 +953,70 @@ def test_alerts_and_reminders_share_the_breaker(env: HardEnv) -> None:
     assert HANDLERS["notifications_deliver"](worker, {})["unknown"] == 1
     assert HANDLERS["application_reminders"](worker, {})["unknown"] == 2
     assert len(env.telegram.sent) == MAX_UNKNOWN_IN_A_ROW
+
+
+def test_the_breaker_outlives_the_worker_process(env: HardEnv) -> None:
+    """Every scheduled run is a new process. An outage must not cost three messages
+    in each of them."""
+    _queue(env, "reminders", 30)
+
+    def new_process() -> dict[str, Any]:
+        """One batch: a fresh worker that runs only the reminders, and its record."""
+        worker = Worker(
+            env.factory,
+            env.settings,
+            ConnectorRegistry(),
+            now=env.clock,
+            telegram_factory=lambda: env.telegram,  # type: ignore[arg-type,return-value]
+        )
+        worker.context.monotonic, worker.context.sleep = env.ticks.monotonic, env.ticks.sleep
+        worker.start()
+        worker.run_due(only="applications:reminders")
+        with env.factory() as session:
+            return session.scalars(
+                select(TaskRun.details)
+                .where(TaskRun.task_key == "applications:reminders")
+                .order_by(TaskRun.finished_at.desc())
+            ).first()  # type: ignore[return-value]
+
+    env.telegram.script = ["lost"] * 99
+    first = new_process()
+    assert first["unknown"] == 3 and first["breaker"]["unknown_in_a_row"] == 3
+    env.clock.advance(minutes=30)
+    second = new_process()
+    assert (second["claimed"], second["stopped"]) == (0, "telegram_unavailable")
+    ends = [datetime.fromisoformat(r["breaker"]["open_until"]) for r in (first, second)]
+    assert abs(ends[0] - ends[1]) < timedelta(seconds=1)  # continued, not started anew
+    env.clock.advance(hours=2)
+    assert new_process()["unknown"] == 1  # one probe, not three more
+    assert len(env.telegram.sent) == 4
+    env.clock.advance(hours=2)
+    env.telegram.script = []
+    healthy = new_process()
+    assert healthy["stopped"] is None
+    assert healthy["breaker"] == {"unknown_in_a_row": 0, "open_until": None}
+
+
+@pytest.mark.parametrize("ending", ["worker stops", "refused"])
+def test_the_repeat_has_attempts_of_its_own(env: HardEnv, ending: str) -> None:
+    """A reminder that used its last attempt on an unknown outcome is still repeated,
+    also when the worker stops, or Telegram cannot be reached, before the repeat."""
+    env.follow_up(env.linked_user())
+    failed = tg_error(RETRYABLE, 0, "ConnectError")
+    env.telegram.script = [failed] * (env.settings.notify_max_attempts - 1) + ["lost"]
+    for _ in range(env.settings.notify_max_attempts):
+        env.run_reminders()
+        env.clock.advance(hours=2)
+    if ending == "worker stops":
+        assert len(env.claimed("gone")) == 1
+        env.lease_runs_out()
+    else:
+        env.telegram.script = [failed]
+        env.run_reminders()
+        env.clock.advance(hours=2)
+    env.telegram.script = []
+    assert env.run_reminders().sent == 1
+    assert [REPEAT in m for m in env.telegram.texts()] == [False, True]
 
 
 def test_only_an_answer_from_telegram_resets_the_breaker() -> None:

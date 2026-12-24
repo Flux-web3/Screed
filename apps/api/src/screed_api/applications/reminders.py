@@ -226,12 +226,13 @@ def recover_leases(session: Session, settings: Settings, now: datetime) -> int:
 
 def _unknown(r: ApplicationReminder, now: datetime, *, retry_at: datetime) -> None:
     """The one repeat of a reminder that may not have arrived, or the end of it. The
-    repeat does not depend on how many confirmed failures came before."""
+    repeat has attempts of its own: neither the failures before it nor a worker that
+    stops before sending it use it up."""
     again = r.last_error_code != UNKNOWN_OUTCOME
     r.last_error_code = UNKNOWN_OUTCOME
     _close(r, "retrying" if again else "failed", UNKNOWN_OUTCOME, now)
     if again:
-        r.deliver_at = retry_at
+        r.deliver_at, r.attempt_count = retry_at, 0
 
 
 def _close(r: ApplicationReminder, status: str, reason: str, now: datetime) -> None:

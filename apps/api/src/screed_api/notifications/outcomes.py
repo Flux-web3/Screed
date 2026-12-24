@@ -21,6 +21,7 @@ import copy
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -51,6 +52,9 @@ class Breaker:
     alerts and reminders. It opens after ``MAX_UNKNOWN_IN_A_ROW`` unknown outcomes
     with no answer in between. After ``cooldown`` seconds it lets messages through
     again, and a single further unknown outcome opens it again.
+
+    A scheduled worker is a new process every time, so ``state`` is saved with each
+    delivery run and the next process continues from it (``resume``).
     """
 
     def __init__(self, cooldown: float, monotonic: Callable[[], float] = time.monotonic) -> None:
@@ -72,6 +76,19 @@ class Breaker:
         elif error_kind not in _NO_ANSWER:
             self._unknown = 0
         return self.is_open
+
+    def state(self, now: datetime) -> dict[str, Any]:
+        left = self._open_until - self.monotonic()
+        return {
+            "unknown_in_a_row": self._unknown,
+            "open_until": (now + timedelta(seconds=left)).isoformat() if left > 0 else None,
+        }
+
+    def resume(self, state: dict[str, Any], now: datetime) -> None:
+        self._unknown = int(state["unknown_in_a_row"])
+        if state["open_until"]:
+            left = (datetime.fromisoformat(state["open_until"]) - now).total_seconds()
+            self._open_until = self.monotonic() + min(left, self.cooldown)
 
 
 def persist(
