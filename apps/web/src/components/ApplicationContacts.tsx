@@ -10,6 +10,36 @@ import { Section, formValues, type Send } from "./application-kit";
 
 export const contactName = (c: ContactOut) => c.name ?? c.email ?? c.phone ?? "Contact";
 
+/** One of this application's contacts, for a form. Nothing when there are none. */
+export function ContactChoice({
+  id,
+  app,
+  value,
+  label = "With",
+  none = "Nobody in particular",
+}: {
+  id: string;
+  app: ApplicationDetail;
+  value?: string | null;
+  label?: string;
+  none?: string;
+}) {
+  if (!app.contacts.length) return null;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} name="contact_id" defaultValue={value ?? ""}>
+        <option value="">{none}</option>
+        {app.contacts.map((c) => (
+          <option key={c.id} value={c.id}>
+            {contactName(c)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function Contact({ contact, send, busy }: { contact: ContactOut; send: Send; busy: boolean }) {
   const [open, setOpen] = useState(false);
   const name = contactName(contact);

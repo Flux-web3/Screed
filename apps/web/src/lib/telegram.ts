@@ -121,6 +121,7 @@ export function routeForStartParam(param: string | null | undefined): string {
     capture: "/applications/new",
     calendar: "/applications/calendar",
     interviews: "/applications",
+    offers: "/applications/offers",
     profile: "/profile",
     resume: "/profile/resume",
     insights: "/profile/insights",

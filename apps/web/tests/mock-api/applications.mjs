@@ -41,6 +41,7 @@ function jobState(app) {
 
 function out(app) {
   const { interviews, events, reminders, contacts, vacancy, _key, ...rest } = app;
+  for (const k of ["offer", "follow_up_draft", "follow_up_dismissed"]) delete rest[k];
   void events;
   void contacts;
   void vacancy;
@@ -52,6 +53,97 @@ function out(app) {
     .sort()[0];
   return { ...rest, job_state: jobState(app), next_interview_at: next ?? null };
 }
+
+const DAY = 86_400_000;
+const day = (at) => new Date(at).toISOString().slice(0, 10);
+
+/** A small stand-in for the API's rules: enough to show every state in a browser test. */
+export function followUp(app) {
+  const sent = app.events
+    .filter((e) => e.kind === "follow_up_cleared" && e.details.outcome === "sent")
+    .map((e) => {
+      const answer = app.events.find(
+        (x) => x.details.direction === "received" && x.created_at > e.created_at,
+      );
+      return {
+        event_id: e.id,
+        sent_at: e.occurred_at,
+        channel: e.details.channel ?? null,
+        note: e.note,
+        answered_at: answer?.occurred_at ?? null,
+        answered_by: answer?.kind ?? null,
+      };
+    })
+    .reverse();
+  const plan = {
+    state: "waiting",
+    message: "There is no date to count from yet.",
+    warnings: [],
+    suggestion: null,
+    posting_no_contact: null,
+    posting_answer_time: null,
+    sent,
+    draft: app.follow_up_draft ?? null,
+  };
+  if (isOver(app)) return { ...plan, state: "over", message: "This application is closed." };
+  if (UNSENT.includes(app.status))
+    return { ...plan, state: "not_sent", message: "Follow-ups start once you have applied." };
+  if (app.next_follow_up_at) {
+    const early =
+      app.employer_reply_by && app.next_follow_up_at.slice(0, 10) <= app.employer_reply_by;
+    return {
+      ...plan,
+      state: "planned",
+      message: "You planned a follow-up.",
+      warnings: early ? ["This is before the day they said they would answer by."] : [],
+    };
+  }
+  if (app.no_follow_up)
+    return {
+      ...plan,
+      state: "blocked",
+      message: "You recorded that they asked not to be contacted.",
+    };
+  if (app.interviews.some((i) => i.status === "scheduled" && i.scheduled_at > now()))
+    return { ...plan, message: "Your next interview is planned. Follow up after it." };
+  const from = sent[0]?.sent_at ?? `${app.applied_on}T09:00:00Z`;
+  const general = !app.employer_reply_by;
+  const on = general
+    ? Date.parse(from) + (sent.length ? 7 : 10) * DAY
+    : Date.parse(app.employer_reply_by) + DAY;
+  const basis = `${from}|${app.employer_reply_by}`;
+  const reason = general
+    ? `You applied on ${day(from)}, and they gave no answer time: a follow-up about 10 days later is common.`
+    : `They said they would answer by ${app.employer_reply_by}. Write only after that.`;
+  const suggestion = {
+    rule: general ? "after_application" : "reply_by",
+    on: day(on),
+    at: new Date(Math.max(on, Date.now() + DAY)).toISOString(),
+    due: on <= Date.now(),
+    reason,
+    general,
+    evidence: general
+      ? [
+          { label: `You applied on ${day(from)}`, source: "history", quote: null },
+          { label: "General guidance, not this employer's rule", source: "guidance", quote: null },
+        ]
+      : [{ label: `Answer by ${app.employer_reply_by}`, source: "you", quote: null }],
+  };
+  return app.follow_up_dismissed === basis
+    ? {
+        ...plan,
+        state: "dismissed",
+        message: "You dismissed the suggestion for this stage.",
+        suggestion,
+      }
+    : { ...plan, state: "suggested", message: reason, suggestion, basis };
+}
+
+const yearly = (o) => {
+  const times = { year: 1, month: 12, week: 52 }[o.pay_period];
+  return o.amount && times ? String(Number(o.amount) * times) : null;
+};
+const offerOut = (o) => (o ? { ...o, yearly: yearly(o) } : null);
 
 const isOver = (app) => Boolean(app.archived_at) || CLOSED.includes(app.status);
 
@@ -73,6 +165,8 @@ export function detail(app, apps = []) {
     events: timeline(app),
     reminders: app.reminders,
     reminders_active: false,
+    follow_up: { ...followUp(app), basis: undefined },
+    offer: offerOut(app.offer),
   };
 }
 
@@ -149,6 +243,8 @@ const FIELDS = [
   "submission_channel",
   "confirmation_reference",
   "deadline_on",
+  "employer_reply_by",
+  "no_follow_up",
 ];
 
 const LISTS = ["responsibilities", "requirements", "preferred", "skills"];
@@ -208,6 +304,29 @@ function rate(n, d) {
     ? { value: null, numerator: n, denominator: d, reason: "needs at least 5 applications" }
     : { value: Math.round((n / d) * 10000) / 10000, numerator: n, denominator: d, reason: null };
 }
+
+const offerItem = (a) => ({
+  ...offerOut(a.offer),
+  application_id: a.id,
+  company_name: a.company_name,
+  job_title: a.job_title,
+  application_status: a.status,
+  archived: Boolean(a.archived_at),
+});
+const OFFER = [
+  "received_on",
+  "respond_by",
+  "amount",
+  "currency",
+  "pay_period",
+  "extra_pay",
+  "benefits",
+  "location",
+  "work_mode",
+  "employment_type",
+  "start_on",
+  "notes",
+];
 
 /** Handle /v1/me/applications*; returns true when handled. */
 export function handleApplications(u, method, path, url, body, send, error) {
@@ -288,6 +407,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
       status_changed_at: t,
       first_response_at: null,
       deadline_on: values.deadline_on ?? null,
+      employer_reply_by: values.employer_reply_by ?? null,
+      no_follow_up: false,
+      offer: null,
       notes: values.notes ?? null,
       next_follow_up_at: values.next_follow_up_at ?? null,
       follow_up_note: values.follow_up_note ?? null,
@@ -326,9 +448,43 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_ups_due_soon: open
         .filter((a) => a.next_follow_up_at && a.next_follow_up_at >= t)
         .map(out),
+      suggested_follow_ups: open.flatMap((a) => {
+        const { state, suggestion } = followUp(a);
+        if (state !== "suggested" || Date.parse(suggestion.on) > Date.now() + 7 * DAY) return [];
+        return [
+          {
+            ...suggestion,
+            application_id: a.id,
+            company_name: a.company_name,
+            job_title: a.job_title,
+          },
+        ];
+      }),
+      interviews_to_review: live.flatMap((a) =>
+        a.interviews
+          .filter((i) => i.status !== "cancelled" && i.scheduled_at < t && !i.review)
+          .map((i) => ({ ...i, company_name: a.company_name, job_title: a.job_title })),
+      ),
+      offers_to_answer: live
+        .filter((a) => a.offer && ["open", "negotiating"].includes(a.offer.status))
+        .map(offerItem),
+      undelivered_reminders: open.flatMap((a) =>
+        a.reminders
+          .filter((r) => r.status === "failed")
+          .map((r) => ({
+            ...r,
+            application_id: a.id,
+            company_name: a.company_name,
+            job_title: a.job_title,
+          })),
+      ),
       deadlines: open.filter((a) => a.deadline_on && UNSENT.includes(a.status)).map(out),
       recently_updated: [...live].reverse().slice(0, 5).map(out),
     });
+    return true;
+  }
+  if (path === "/v1/me/applications/offers") {
+    send(200, apps.filter((a) => a.offer).map(offerItem));
     return true;
   }
   if (path === "/v1/me/applications/activity") {
@@ -386,6 +542,11 @@ export function handleApplications(u, method, path, url, body, send, error) {
             })),
           ...(a.next_follow_up_at && within(a.next_follow_up_at)
             ? [{ ...base, kind: "follow_up", at: a.next_follow_up_at, note: a.follow_up_note }]
+            : []),
+          ...(a.offer?.respond_by &&
+          a.offer.status === "open" &&
+          within(`${a.offer.respond_by}T12:00:00Z`)
+            ? [{ ...base, kind: "offer_deadline", on: a.offer.respond_by }]
             : []),
           ...(a.deadline_on && UNSENT.includes(a.status) && within(`${a.deadline_on}T12:00:00Z`)
             ? [{ ...base, kind: "deadline", on: a.deadline_on }]
@@ -492,17 +653,69 @@ export function handleApplications(u, method, path, url, body, send, error) {
       return (send(200, detail(app, apps)), true);
     }
     if (rest === "/follow-up" && method === "POST") {
-      if (!app.next_follow_up_at) {
+      if (!app.next_follow_up_at && !(body.unplanned && body.outcome === "sent")) {
         send(409, { detail: "No follow-up is set for this application", code: "no_follow_up" });
         return true;
       }
       event(app, "follow_up_cleared", {
         details: { outcome: body.outcome, channel: body.channel, at: app.next_follow_up_at },
+        note: body.reason ?? null,
+        contact_id: body.contact_id ?? null,
+        ...(body.sent_at ? { occurred_at: body.sent_at } : {}),
       });
+      if (body.outcome === "sent") app.follow_up_draft = null;
       app.next_follow_up_at = body.next_follow_up_at ?? null;
       app.follow_up_note = body.follow_up_note ?? null;
       app.reminders = app.reminders.filter((r) => r.kind !== "follow_up");
       app.updated_at = t;
+      return (send(200, detail(app, apps)), true);
+    }
+    if (rest === "/follow-up/dismiss-suggestion" && method === "POST") {
+      const { state, basis } = followUp(app);
+      if (state !== "suggested") {
+        send(409, { detail: "There is no suggestion to dismiss", code: "no_suggestion" });
+        return true;
+      }
+      app.follow_up_dismissed = basis;
+      event(app, "follow_up_dismissed", { note: body.reason ?? null });
+      return (send(200, detail(app, apps)), true);
+    }
+    if (rest === "/follow-up/message") {
+      const to = app.contacts.find((c) => c.id === url.searchParams.get("contact_id"));
+      send(200, {
+        purpose: url.searchParams.get("purpose") || "application",
+        contact_id: to?.id ?? null,
+        contact_name: to?.name ?? null,
+        contact_email: to?.email ?? null,
+        subject: `${app.job_title} application`,
+        body: `Hello${to?.name ? ` ${to.name}` : ""},\n\nI applied for the ${app.job_title} role at ${app.company_name} and would like to ask where things stand.\n\nKind regards,\n${u.profile?.display_name ?? "[your name]"}`,
+        based_on: [`the ${app.job_title} role at ${app.company_name}`],
+        missing: to ? [] : ["The name of a contact, so the greeting can be personal"],
+      });
+      return true;
+    }
+    if (rest === "/follow-up/draft") {
+      if (method === "PUT") {
+        app.follow_up_draft = { subject: body.subject ?? "", body: body.body, updated_at: t };
+        event(app, "follow_up_drafted");
+      } else app.follow_up_draft = null;
+      return (send(200, detail(app, apps)), true);
+    }
+    if (rest === "/offer") {
+      if (method === "DELETE") app.offer = null;
+      else {
+        if (body.amount && !body.currency)
+          return (error(422, "Say which currency the amount is in"), true);
+        const first = !app.offer;
+        app.offer ??= {
+          status: "open",
+          created_at: t,
+          ...Object.fromEntries(OFFER.map((k) => [k, null])),
+        };
+        Object.assign(app.offer, body, { updated_at: t });
+        event(app, first ? "offer_received" : "offer_updated");
+        if (first && !isOver(app)) setStatus(app, "offer");
+      }
       return (send(200, detail(app, apps)), true);
     }
     if (rest === "/interviews" && method === "POST") {
@@ -516,6 +729,12 @@ export function handleApplications(u, method, path, url, body, send, error) {
         interviewer: body.interviewer ?? null,
         notes: body.notes ?? null,
         preparation: body.preparation ?? null,
+        round: body.round ?? null,
+        label: body.label ?? null,
+        timezone: body.timezone ?? null,
+        contact_id: body.contact_id ?? null,
+        instructions: body.instructions ?? null,
+        review: null,
         status: "scheduled",
         created_at: t,
         updated_at: t,
@@ -528,7 +747,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
     if ((m = rest.match(/^\/interviews\/([0-9a-f-]{36})$/)) && method === "PATCH") {
       const interview = app.interviews.find((i) => i.id === m[1]);
       if (!interview) return (error(404, "Interview not found"), true);
-      Object.assign(interview, body, { updated_at: t });
+      const { reason, ...values } = body;
+      const was = interview.scheduled_at;
+      Object.assign(interview, values, { updated_at: t });
       event(
         app,
         body.status === "completed"
@@ -536,7 +757,26 @@ export function handleApplications(u, method, path, url, body, send, error) {
           : body.status === "cancelled"
             ? "interview_cancelled"
             : "interview_updated",
+        {
+          note: reason ?? null,
+          details: was === interview.scheduled_at ? {} : { was, at: interview.scheduled_at },
+        },
       );
+      return (send(200, detail(app, apps)), true);
+    }
+    if ((m = rest.match(/^\/interviews\/([0-9a-f-]{36})\/review$/)) && method === "PUT") {
+      const interview = app.interviews.find((i) => i.id === m[1]);
+      if (!interview) return (error(404, "Interview not found"), true);
+      if (interview.scheduled_at > t) {
+        send(409, {
+          detail: "You can review an interview once it has taken place",
+          code: "interview_not_over",
+        });
+        return true;
+      }
+      interview.review = { ...body, reviewed_at: t };
+      interview.status = "completed";
+      event(app, "interview_reviewed");
       return (send(200, detail(app, apps)), true);
     }
     if (rest === "/contacts" && method === "POST") {
@@ -569,6 +809,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
         details: body.direction ? { direction: body.direction } : {},
         ...(body.occurred_at ? { occurred_at: body.occurred_at } : {}),
       });
+      if (body.reply_by) app.employer_reply_by = body.reply_by;
       if (body.status) setStatus(app, body.status, { occurred_at: body.occurred_at });
       app.updated_at = t;
       return (send(201, detail(app, apps)), true);
@@ -608,9 +849,17 @@ export function handleApplications(u, method, path, url, body, send, error) {
         status: "pending",
         status_reason: null,
         sent_at: null,
+        // How a browser test gets a reminder that Telegram did not take.
+        ...(body.note === "undelivered" ? { status: "failed", undelivered: true } : {}),
       });
       event(app, "reminder_added");
       return (send(201, detail(app, apps)), true);
+    }
+    if ((m = rest.match(/^\/reminders\/([0-9a-f-]{36})\/retry$/)) && method === "POST") {
+      const r = app.reminders.find((x) => x.id === m[1]);
+      if (!r) return (error(404, "Reminder not found"), true);
+      Object.assign(r, { status: "pending", undelivered: false });
+      return (send(200, detail(app, apps)), true);
     }
     if ((m = rest.match(/^\/reminders\/([0-9a-f-]{36})$/)) && method === "DELETE") {
       const r = app.reminders.find((x) => x.id === m[1]);

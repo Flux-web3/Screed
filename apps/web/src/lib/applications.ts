@@ -1,4 +1,7 @@
 /** Shared labels and helpers for the application workspace. */
+import type { OfferOut } from "./api/types";
+import { formatDate } from "./format";
+
 export const STATUSES = [
   "interested",
   "preparing",
@@ -103,10 +106,14 @@ export const EVENT_LABELS: Record<string, string> = {
   note_updated: "Notes updated",
   follow_up_set: "Follow-up scheduled",
   follow_up_cleared: "Follow-up cleared",
+  follow_up_dismissed: "Follow-up suggestion dismissed",
+  follow_up_drafted: "Follow-up message drafted",
   interview_scheduled: "Interview scheduled",
   interview_updated: "Interview updated",
   interview_completed: "Interview completed",
   interview_cancelled: "Interview cancelled",
+  interview_reviewed: "Interview reviewed",
+  offer_updated: "Offer details updated",
   assessment_scheduled: "Assessment scheduled",
   assessment_updated: "Assessment updated",
   assessment_cancelled: "Assessment cancelled",
@@ -133,6 +140,7 @@ export const EVENT_GROUPS: Record<string, { label: string; kinds: string[] }> = 
       "interview_updated",
       "interview_completed",
       "interview_cancelled",
+      "interview_reviewed",
       "assessment_scheduled",
       "assessment_updated",
       "assessment_cancelled",
@@ -143,15 +151,36 @@ export const EVENT_GROUPS: Record<string, { label: string; kinds: string[] }> = 
   },
   offers: {
     label: "Offers",
-    kinds: ["offer_received", "offer_negotiated", "offer_accepted", "offer_declined"],
+    kinds: [
+      "offer_received",
+      "offer_updated",
+      "offer_negotiated",
+      "offer_accepted",
+      "offer_declined",
+    ],
   },
   follow_ups: {
     label: "Follow-ups and reminders",
-    kinds: ["follow_up_set", "follow_up_cleared", "reminder_added", "reminder_cancelled"],
+    kinds: [
+      "follow_up_set",
+      "follow_up_cleared",
+      "follow_up_drafted",
+      "follow_up_dismissed",
+      "reminder_added",
+      "reminder_cancelled",
+    ],
   },
   notes: { label: "Notes", kinds: ["note", "note_updated"] },
 };
 
+/** How a follow-up was sent, as the API takes it. */
+export const FOLLOW_UP_CHANNELS: Record<string, string> = {
+  email: "Email",
+  phone: "Phone",
+  message: "Message",
+  in_person: "In person",
+  other: "Other",
+};
 const FOLLOW_UP_CHANNEL_LABELS: Record<string, string> = {
   email: "by email",
   phone: "by phone",
@@ -174,7 +203,49 @@ export function eventLabel(event: { kind: string; details?: unknown }): string {
   if (event.kind === "follow_up_cleared" && details.outcome === "dismissed") {
     return "Follow-up not needed";
   }
+  if (event.kind === "interview_updated" && details.was) return "Interview moved";
   return EVENT_LABELS[event.kind] ?? event.kind;
+}
+
+export const FOLLOW_UP_PURPOSES: Record<string, string> = {
+  application: "Ask about your application",
+  thank_you: "Thank them for the interview",
+  interview: "Ask for news after an interview",
+  assessment: "Ask about an assessment",
+  again: "Follow up once more",
+};
+
+/** Where a fact behind a suggestion comes from. */
+export const EVIDENCE_SOURCES: Record<string, string> = {
+  you: "you recorded it",
+  posting: "from the job description",
+  history: "from this application's history",
+  guidance: "general guidance",
+};
+
+export const REMINDER_LABELS: Record<string, string> = {
+  follow_up: "Follow-up",
+  interview: "Interview",
+  assessment: "Assessment",
+  preparation: "Prepare for the interview",
+  deadline: "Last day to apply",
+  offer: "Answer the offer",
+  custom: "Your reminder",
+};
+
+export const OFFER_STATUS_LABELS: Record<string, string> = {
+  open: "Waiting for your answer",
+  negotiating: "Negotiating",
+  accepted: "Accepted",
+  declined: "Declined",
+  withdrawn: "Withdrawn by the employer",
+};
+
+/** An amount as the user entered it. Nothing is converted. */
+export function money(amount: string | number, currency: string | null | undefined): string {
+  const value = Number(amount);
+  const digits = { maximumFractionDigits: 2, minimumFractionDigits: value % 1 ? 2 : 0 };
+  return `${currency ? `${currency} ` : ""}${new Intl.NumberFormat("en-GB", digits).format(value)}`;
 }
 
 export const JOB_STATE_LABELS: Record<string, string> = {
@@ -211,6 +282,56 @@ export function isoToLocalInput(value: string | null | undefined): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}`;
+}
+
+/** The wall clock in a time zone, as if it were UTC. */
+function wallClock(at: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(at));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(
+    part("year"),
+    part("month") - 1,
+    part("day"),
+    part("hour"),
+    part("minute"),
+    part("second"),
+  );
+}
+
+export function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A time as an invitation gives it ("10:00" in "Europe/London") → the moment it means. */
+export function zonedInputToIso(value: string, timeZone: string | null): string | null {
+  if (!timeZone) return localInputToIso(value);
+  const wall = Date.parse(`${value}Z`);
+  if (Number.isNaN(wall) || !isTimeZone(timeZone)) return null;
+  // The offset is that of the moment itself, which a clock change near it can alter.
+  let at = wall;
+  for (let i = 0; i < 2; i++) at = wall - (wallClock(at, timeZone) - at);
+  return new Date(at).toISOString();
+}
+
+/** The other way round, for a form that shows a saved time. */
+export function isoToZonedInput(iso: string | null | undefined, timeZone: string | null): string {
+  if (!iso || !timeZone || !isTimeZone(timeZone)) return isoToLocalInput(iso);
+  const at = Math.floor(Date.parse(iso) / 1000) * 1000;
+  return new Date(wallClock(at, timeZone)).toISOString().slice(0, 16);
 }
 
 /** A rate the API may withhold on small samples; never shows a misleading %. */
@@ -274,4 +395,28 @@ export function lines(value: string | null | undefined): string[] {
     .split("\n")
     .map((line) => line.replace(/^[\s•*–-]+/, "").trim())
     .filter(Boolean);
+}
+
+function payText(offer: Pick<OfferOut, "amount" | "currency" | "pay_period">) {
+  if (offer.amount === null) return null;
+  const period = offer.pay_period ? ` ${PERIOD_LABELS[offer.pay_period]}` : "";
+  return money(offer.amount, offer.currency) + period;
+}
+
+/** The offer's terms in words, in the order they are compared. */
+export function offerTerms(offer: OfferOut): [string, string | null][] {
+  return [
+    ["Status", OFFER_STATUS_LABELS[offer.status] ?? offer.status],
+    ["Answer by", formatDate(offer.respond_by)],
+    ["Pay", payText(offer)],
+    ["Pay per year", offer.yearly ? money(offer.yearly, offer.currency) : null],
+    ["Bonus and other pay", offer.extra_pay],
+    ["Benefits", offer.benefits],
+    ["Location", offer.location],
+    ["Arrangement", offer.work_mode ? WORK_MODE_LABELS[offer.work_mode]! : null],
+    ["Contract", offer.employment_type ? EMPLOYMENT_LABELS[offer.employment_type]! : null],
+    ["Start", formatDate(offer.start_on)],
+    ["Received", formatDate(offer.received_on)],
+    ["Your notes", offer.notes],
+  ];
 }

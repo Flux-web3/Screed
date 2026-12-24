@@ -79,13 +79,20 @@ VALUES: dict[str, dict[str, Any]] = {
     "application_events": {"kind": "created"},
     "application_interviews": {"status": "scheduled", "kind": "video", "duration_minutes": 30},
     "captured_vacancies": {"method": "text"},
+    "application_offers": {
+        "status": "open",
+        "pay_period": "month",
+        "work_mode": "remote",
+        "employment_type": "contract",
+    },
     "career_documents": {"status": "active", "kind": "resume"},
     "notifications": {"channel": "telegram", "status": "sent", "kind": "new_match"},
     "application_reminders": {"kind": "interview", "status": "sent"},
     "prep_plans": {"status": "active"},
     "application_documents": {"kind": "resume"},
     "practice_sessions": {"category": "mixed", "status": "completed"},
-    "prep_tasks": {"source": "user"},
+    "prep_notes": {"kind": "research", "source": "user"},
+    "prep_tasks": {"source": "user", "priority": "high"},
     "prep_questions": {"category": "technical", "source": "user"},
 }
 

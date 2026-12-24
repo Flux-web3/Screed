@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.api.search import SearchParams, build_search
-from screed_api.applications import activity, calendar
+from screed_api.applications import activity, calendar, follow_up, offers
 from screed_api.applications import service as applications
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.auth.service import has_password
@@ -47,7 +47,12 @@ from screed_api.models import (
     User,
     UserNotificationSettings,
 )
-from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES, UNSENT_STATUSES
+from screed_api.models.application import (
+    APPLICATION_STATUSES,
+    CLOSED_STATUSES,
+    OPEN_OFFER_STATUSES,
+    UNSENT_STATUSES,
+)
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
@@ -794,6 +799,7 @@ CALENDAR_LABELS = {
     "follow_up": "Follow-up",
     "reminder": "Reminder",
     "deadline": "Last day to apply",
+    "offer_deadline": "Last day to answer the offer",
     "saved_deadline": "Saved job closes",
 }
 
@@ -998,10 +1004,13 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
         .order_by(Application.next_follow_up_at)
         .limit(LIST_LIMIT)
     ).all()
-    if not rows:
+    offered = follow_up.suggestions(
+        ctx.session, ctx.settings, ctx.user.id, ctx.now, limit=LIST_LIMIT - len(rows)
+    )
+    if not rows and not offered:
         ctx.say("No follow-ups due in the next 7 days.", _workspace_markup(ctx.settings))
         return
-    lines = ["<b>Follow-ups</b>"]
+    lines = ["<b>Follow-ups</b>"] if rows else []
     for number, app in enumerate(rows, start=1):
         assert app.next_follow_up_at is not None
         overdue = " ⚠️ overdue" if app.next_follow_up_at < ctx.now else ""
@@ -1010,8 +1019,16 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
             f"{number}. {esc(when)}{overdue} — {esc(app.job_title[:80])}"
             f" · {esc(app.company_name[:60])}"
         )
-    lines.append("\nChoose a number to record or move a follow-up.")
-    ctx.say("\n".join(lines), _workspace_markup(ctx.settings, first=_numbered(list(rows))))
+    if offered:
+        lines += ["", "<b>Suggested</b>"] if rows else ["<b>Suggested follow-ups</b>"]
+    for number, (app, suggestion) in enumerate(offered, start=len(rows) + 1):
+        when = "now" if suggestion.due else suggestion.on.strftime("%a %d %b")
+        lines.append(
+            f"{number}. {esc(when)} — {esc(app.job_title[:80])} · {esc(app.company_name[:60])}"
+        )
+    lines.append("\nChoose a number to see why, and to record or move a follow-up.")
+    listed = [*rows, *(app for app, _ in offered)]
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings, first=_numbered(listed)))
 
 
 def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) -> None:
@@ -1040,15 +1057,38 @@ def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) ->
     )
     if interview_at is not None:
         lines.append(f"Interview: {esc(_when(interview_at, eff))}")
+    offer = offers.get(ctx.session, app)  # its pay and terms stay in the signed-in app
+    if offer is not None and not over and offer.status in OPEN_OFFER_STATUSES:
+        by = f", answer by {offer.respond_by.strftime('%a %d %b')}" if offer.respond_by else ""
+        lines.append(f"Offer: {offer.status}{by}")
+    plan, _ = follow_up.for_application(ctx.session, ctx.settings, app, ctx.now)
+    suggestion = plan.suggestion if plan.state == "suggested" else None
     rows: list[list[dict[str, Any]]] = []
     if not over and app.next_follow_up_at is not None:
         overdue = " ⚠️ overdue" if app.next_follow_up_at < ctx.now else ""
         label = "Planned for" if unsent else "Follow-up"
         lines.append(f"{label}: {esc(_when(app.next_follow_up_at, eff))}{overdue}")
+        lines += [f"⚠️ {esc(warning)}" for warning in plan.warnings]
         rows.append(due_buttons(app.id, unsent=unsent))
     elif not over and unsent:
         rows.append(due_buttons(app.id, unsent=True))
-    elif not over:
+    elif plan.state == "blocked":
+        lines.append(esc(plan.message))
+    elif suggestion is not None:
+        when = suggestion.at.astimezone(eff.tz).strftime("%a %d %b")
+        lines.append(f"Suggested follow-up: {esc(when)}. {esc(suggestion.reason)}")
+        rows.append(
+            [
+                {
+                    "text": f"{'Plan for' if _unreminded(ctx) else 'Remind me'} {when}",
+                    "callback_data": f"furec:{app.id}",
+                },
+                {"text": "Not now", "callback_data": f"fudis:{app.id}"},
+            ]
+        )
+    elif plan.state == "enough":
+        lines.append(esc(plan.message))
+    if not over and not unsent and app.next_follow_up_at is None and plan.state != "blocked":
         rows.append([{"text": "Follow up in a week", "callback_data": f"fuin7:{app.id}"}])
     if not over and not unsent:
         rows.append([{"text": "Something happened", "callback_data": f"applog:{app.id}"}])
@@ -1233,6 +1273,12 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         return f"This application is {app.status}.", "application_closed"
     if action == "applog":
         return _log_activity(ctx, app, status)
+    if action == "fudis":
+        try:
+            follow_up.dismiss(ctx.session, ctx.settings, app, ctx.now, via="telegram")
+        except ApplicationError:
+            return "There is no suggestion any more.", "follow_up_suggestion_missing"
+        return "Dismissed until something new happens", "follow_up_suggestion_dismissed"
     if action == "fusent":
         try:
             applications.finish_follow_up(
@@ -1248,7 +1294,17 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
             return "No follow-up is due on this application.", "follow_up_missing"
         _say_application(ctx, app, "✅ Follow-up recorded.")
         return "Follow-up recorded", "follow_up_sent"
-    due = ctx.now + timedelta(days=FOLLOW_UP_DAYS[action])
+    if app.no_follow_up:
+        return "You recorded that they asked not to be contacted.", "follow_up_blocked"
+    if action == "furec":
+        plan, _ = follow_up.for_application(ctx.session, ctx.settings, app, ctx.now)
+        if plan.state == "planned":
+            return "Already set", "follow_up_unchanged"
+        if plan.suggestion is None:
+            return "There is no suggestion any more.", "follow_up_suggestion_missing"
+        due = plan.suggestion.at
+    else:
+        due = ctx.now + timedelta(days=FOLLOW_UP_DAYS[action])
     current = app.next_follow_up_at
     if current is not None and abs(due - current) < timedelta(minutes=5):
         return "Already set", "follow_up_unchanged"  # tapped twice
@@ -1287,6 +1343,8 @@ APPLICATION_ACTIONS = (
     "appback",
     "fusent",
     "applog",
+    "furec",
+    "fudis",
     *FOLLOW_UP_DAYS,
 )
 JOB_TRACK_ACTIONS = ("track", "plan", "again")

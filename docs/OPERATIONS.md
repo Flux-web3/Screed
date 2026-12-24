@@ -169,7 +169,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `notifications:maintenance` | 60 min                        | `NOTIFY_HISTORY_RETENTION_DAYS`=180                                     | Expire overdue alerts, recover expired delivery leases, prune Telegram updates (7 d), link challenges (30 d), transitions (90 d) and finished notifications; queue health in the task details (Batch 4). |
 | `notifications:generate`    | 15 min                        | `NOTIFY_GENERATE_INTERVAL_MINUTES`                                      | Queue alerts for new eligible matches. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                                                                              |
 | `notifications:deliver`     | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                 |
-| `applications:reminders`    | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due application follow-up and interview reminders. **Only scheduled when `TELEGRAM_BOT_TOKEN` is set and `APPLICATION_REMINDERS_ENABLED=true` (default false).**                                    |
+| `applications:reminders`    | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due application reminders (follow-up, interview, preparation, closing date, offer, custom). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set and `APPLICATION_REMINDERS_ENABLED=true` (default false).**                                    |
 
 Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600; a failed Jobicy import waits at least 61 minutes). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
@@ -503,10 +503,21 @@ alerts. There is no second scheduler.
 - Each follow-up time and each interview time is reminded once. An unrelated
   edit, archiving and restoring, or turning reminders off and on, never sends it
   again; a new time does.
+- Kinds: follow-up, interview, preparation, closing date, offer and the user's own.
+  What is due together for one user goes out as one message, split only at
+  Telegram's length limit. There is no daily limit.
+- A reminder that failed or expired is listed as not delivered on the
+  application and the dashboard. The user can send it again there; nothing is
+  marked as sent before Telegram accepted it. Sending again needs reminders to
+  be on. If the outcome was unknown, the message says that it may be a repeat.
+- Suggested follow-up dates are computed when read and are never sent. Only a
+  date the user accepted becomes a reminder. Defaults:
+  `FOLLOW_UP_AFTER_APPLICATION_DAYS`=10, `FOLLOW_UP_AFTER_CONTACT_DAYS`=7,
+  `FOLLOW_UP_MAX_UNANSWERED`=2 (D-086).
 - Buttons open the application in the Mini App. On a follow-up reminder the user
   can also record it as sent or move it by three days from the chat.
 - Messages contain the job title, company, time and the user's short reminder
-  note, never private application notes. Application notes are not shown in any
+  note, never private application notes, pay or reviews. Application notes are not shown in any
   admin view or log.
 
 ## Candidate profile and resume import

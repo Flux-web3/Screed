@@ -420,6 +420,7 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
 for (const [param, path] of [
   ["calendar", "/applications/calendar"],
   ["capture", "/applications/new"],
+  ["offers", "/applications/offers"],
 ] as const)
   test(`the bot's ${param} link opens its page signed in @mobile`, async ({ page }) => {
     const raw =

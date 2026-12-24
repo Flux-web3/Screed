@@ -52,6 +52,7 @@ SECTIONS: dict[str, str] = {
     "application_contacts": "applications[].contacts",
     "application_interviews": "applications[].interviews",
     "application_reminders": "applications[].reminders",
+    "application_offers": "applications[].offer",
     # Without an ``application_id`` it is a draft that waits for the user's review.
     "captured_vacancies": "captured_vacancies",
     "profile_experiences": "candidate_profile.experience",
@@ -64,6 +65,7 @@ SECTIONS: dict[str, str] = {
     "resume_extractions": "candidate_profile.resumes[].pending_items",
     "profile_change_events": "candidate_profile.change_log",
     "prep_plans": "interview_preparation.plans",
+    "prep_notes": "interview_preparation.notes",
     "prep_tasks": "interview_preparation.tasks",
     "prep_questions": "interview_preparation.questions",
     "star_answers": "interview_preparation.answers",
@@ -189,6 +191,10 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "application_id",
     )
 
+    offers = {o["application_id"]: o for o in rows(m.ApplicationOffer, m.ApplicationOffer.id)}
+    for application in applications:  # at most one each
+        application["offer"] = offers.get(application["id"])
+
     notifications = rows(m.Notification, m.Notification.created_at)
     transitions = db.scalars(
         select(m.NotificationTransition)
@@ -258,6 +264,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         },
         "interview_preparation": {
             "plans": rows(m.PrepPlan, m.PrepPlan.created_at),
+            "notes": rows(m.PrepNote, m.PrepNote.created_at),
             "tasks": rows(m.PrepTask, m.PrepTask.position),
             "questions": rows(m.PrepQuestion, m.PrepQuestion.position),
             "answers": rows(m.StarAnswer, m.StarAnswer.created_at),

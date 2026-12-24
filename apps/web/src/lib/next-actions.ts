@@ -24,7 +24,7 @@ export type NextAction = {
 
 export type AgendaItem = {
   key: string;
-  kind: "interview" | "follow_up" | "deadline";
+  kind: "interview" | "follow_up" | "suggested" | "deadline" | "offer";
   at: string;
   /** Only the day is known: `at` is then its end, and is not shown as a time. */
   on?: string;
@@ -37,7 +37,7 @@ export type AgendaItem = {
   unsent?: boolean;
 };
 
-/** Interviews, follow-ups and last days to apply together, by date. */
+/** Interviews, follow-ups (planned and suggested), and last days to apply or answer, by date. */
 export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
   const items: AgendaItem[] = overview.upcoming_interviews.map((i) => ({
     key: `interview-${i.id}`,
@@ -76,6 +76,32 @@ export function agenda(overview: ApplicationOverview, now: Date): AgendaItem[] {
       role: app.job_title,
     });
   }
+  for (const suggestion of overview.suggested_follow_ups) {
+    items.push({
+      key: `suggested-${suggestion.application_id}`,
+      kind: "suggested",
+      at: `${suggestion.on}T23:59:59Z`,
+      on: suggestion.on,
+      overdue: false,
+      applicationId: suggestion.application_id,
+      company: suggestion.company_name,
+      role: suggestion.job_title,
+    });
+  }
+  for (const offer of overview.offers_to_answer) {
+    if (!offer.respond_by) continue;
+    const at = `${offer.respond_by}T23:59:59Z`;
+    items.push({
+      key: `offer-${offer.application_id}`,
+      kind: "offer",
+      at,
+      on: offer.respond_by,
+      overdue: new Date(at) < now,
+      applicationId: offer.application_id,
+      company: offer.company_name,
+      role: offer.job_title,
+    });
+  }
   return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 
@@ -102,6 +128,17 @@ export function nextActions({
   now: Date;
 }): NextAction[] {
   const actions: NextAction[] = [];
+  for (const offer of applications?.offers_to_answer ?? []) {
+    actions.push({
+      key: `offer-${offer.application_id}`,
+      title: `Answer the offer from ${offer.company_name}`,
+      detail: offer.respond_by
+        ? `${offer.job_title}. They expect an answer by ${formatDate(offer.respond_by)}.`
+        : `${offer.job_title}. No date is recorded for your answer.`,
+      cta: "Open offer",
+      href: `/applications/${offer.application_id}`,
+    });
+  }
   for (const interview of applications?.upcoming_interviews ?? []) {
     const wait = new Date(interview.scheduled_at).getTime() - now.getTime();
     if (wait < 0 || wait > SOON) continue;
@@ -142,6 +179,35 @@ export function nextActions({
       detail: `${app.job_title}. You have not recorded that you applied.`,
       cta: "Open application",
       href: `/applications/${app.id}`,
+    });
+  }
+  const lost = applications?.undelivered_reminders ?? [];
+  if (lost[0]) {
+    actions.push({
+      key: "undelivered",
+      title: `${lost.length === 1 ? "A reminder" : `${lost.length} reminders`} may not have reached you`,
+      detail: `Telegram did not confirm ${lost.length === 1 ? "it" : "them"}. Check the connection, then send again.`,
+      cta: "See the reminder",
+      href: `/applications/${lost[0].application_id}`,
+    });
+  }
+  for (const suggestion of applications?.suggested_follow_ups ?? []) {
+    if (!suggestion.due) continue;
+    actions.push({
+      key: `suggested-${suggestion.application_id}`,
+      title: `Consider writing to ${suggestion.company_name}`,
+      detail: suggestion.reason,
+      cta: "See why",
+      href: `/applications/${suggestion.application_id}#follow-up`,
+    });
+  }
+  for (const interview of applications?.interviews_to_review ?? []) {
+    actions.push({
+      key: `review-${interview.id}`,
+      title: `Note how it went at ${interview.company_name}`,
+      detail: "What went well and what they asked helps you in the next round.",
+      cta: "Review it",
+      href: `/applications/${interview.application_id}`,
     });
   }
   if (captures > 0) {

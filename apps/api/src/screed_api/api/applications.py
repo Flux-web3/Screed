@@ -18,12 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, mod
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.applications import activity, calendar, service
+from screed_api.applications import activity, calendar, follow_up, offers, service
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.captures import service as captures
 from screed_api.models import (
     Application,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
     Job,
     ResumeDocument,
@@ -33,11 +34,16 @@ from screed_api.models.application import (
     ACTIVITY_KINDS,
     APPLICATION_STATUSES,
     CONTACT_ROLES,
+    EMPLOYMENT_TYPES,
     EVENT_KINDS,
     INTERVIEW_KINDS,
+    OFFER_STATUSES,
+    PAY_PERIODS,
     SUBMISSION_CHANNELS,
+    WORK_MODES,
 )
 from screed_api.notifications.service import wants_reminders
+from screed_api.preferences import valid_timezone
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
@@ -75,6 +81,11 @@ EmploymentType = Literal[
     "full_time", "part_time", "contract", "temporary", "internship", "freelance"
 ]
 SalaryPeriod = Literal["year", "month", "week", "day", "hour"]
+OfferStatus = Literal["open", "negotiating", "accepted", "declined", "withdrawn"]
+assert set(OfferStatus.__args__) == set(OFFER_STATUSES)  # type: ignore[attr-defined]
+assert set(WorkMode.__args__) == set(WORK_MODES)  # type: ignore[attr-defined]
+assert set(EmploymentType.__args__) == set(EMPLOYMENT_TYPES)  # type: ignore[attr-defined]
+assert set(SalaryPeriod.__args__) == set(PAY_PERIODS)  # type: ignore[attr-defined]
 assert set(ActivityKind.__args__) == set(ACTIVITY_KINDS)  # type: ignore[attr-defined]
 assert set(ContactRole.__args__) == set(CONTACT_ROLES)  # type: ignore[attr-defined]
 assert set(Status.__args__) == set(APPLICATION_STATUSES)  # type: ignore[attr-defined]
@@ -171,36 +182,214 @@ class ApplicationUpdate(_Fields):
         default=None, description="When the status changed, if that was before now."
     )
 
+    follow_up_reason: str | None = Field(
+        default=None, max_length=500, description="Why the follow-up date changed."
+    )
+    employer_reply_by: date | None = Field(
+        default=None, description="The day the employer said they would answer by."
+    )
+    no_follow_up: bool | None = Field(
+        default=None,
+        description="true: they asked not to be contacted. false: contact is fine, whatever the "
+        "posting says. null: nothing was said.",
+    )
+
     _when = field_validator("occurred_at")(_aware)
 
 
-class InterviewIn(BaseModel):
+class _InterviewFields(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    duration_minutes: int | None = Field(default=None, ge=5, le=1440)
+    location: str | None = Field(default=None, max_length=500)
+    interviewer: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=20000)
+    preparation: str | None = Field(default=None, max_length=20000)
+    round: int | None = Field(default=None, ge=1, le=20)
+    label: str | None = Field(default=None, max_length=80)
+    timezone: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The time zone the employer gave. The moment itself is ``scheduled_at``.",
+    )
+    contact_id: UUID | None = None
+    instructions: str | None = Field(default=None, max_length=5000)
+
+    _zone = field_validator("timezone")(valid_timezone)
+
+
+class InterviewIn(_InterviewFields):
     scheduled_at: datetime
-    duration_minutes: int | None = Field(default=None, ge=5, le=1440)
     kind: InterviewKind = "video"
-    location: str | None = Field(default=None, max_length=500)
-    interviewer: str | None = Field(default=None, max_length=200)
-    notes: str | None = Field(default=None, max_length=20000)
-    preparation: str | None = Field(default=None, max_length=20000)
 
     _tz = field_validator("scheduled_at")(_aware)
 
 
-class InterviewPatch(BaseModel):
+class InterviewPatch(_InterviewFields):
+    scheduled_at: datetime | None = None
+    kind: InterviewKind | None = None
+    status: Literal["scheduled", "completed", "cancelled"] | None = None
+    reason: str | None = Field(
+        default=None, max_length=500, description="Why it moved or was cancelled."
+    )
+
+    _tz = field_validator("scheduled_at")(_aware)
+
+
+class InterviewReviewIn(BaseModel):
+    """The user's own look back. Private to them."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    scheduled_at: datetime | None = None
-    duration_minutes: int | None = Field(default=None, ge=5, le=1440)
-    kind: InterviewKind | None = None
-    location: str | None = Field(default=None, max_length=500)
-    interviewer: str | None = Field(default=None, max_length=200)
-    notes: str | None = Field(default=None, max_length=20000)
-    preparation: str | None = Field(default=None, max_length=20000)
-    status: Literal["scheduled", "completed", "cancelled"] | None = None
+    rating: int | None = Field(default=None, ge=1, le=5)
+    went_well: str | None = Field(default=None, max_length=5000)
+    to_improve: str | None = Field(default=None, max_length=5000)
+    questions: str | None = Field(
+        default=None, max_length=5000, description="What they asked, for the next round."
+    )
 
-    _tz = field_validator("scheduled_at")(_aware)
+    @model_validator(mode="after")
+    def _something(self) -> InterviewReviewIn:
+        if not any((self.rating, self.went_well, self.to_improve, self.questions)):
+            raise ValueError("Write something about the interview")
+        return self
+
+
+class InterviewReviewOut(BaseModel):
+    rating: int | None = None
+    went_well: str | None = None
+    to_improve: str | None = None
+    questions: str | None = None
+    reviewed_at: datetime
+
+
+class OfferIn(BaseModel):
+    """Only the given fields change. Everything is what the user was told."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    status: OfferStatus = "open"
+    received_on: date | None = Field(default=None, description="Today, when first added.")
+    respond_by: date | None = None
+    amount: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    pay_period: SalaryPeriod | None = None
+    extra_pay: str | None = Field(default=None, max_length=1000)
+    benefits: str | None = Field(default=None, max_length=5000)
+    location: str | None = Field(default=None, max_length=200)
+    work_mode: WorkMode | None = None
+    employment_type: EmploymentType | None = None
+    start_on: date | None = None
+    notes: str | None = Field(default=None, max_length=20000)
+
+
+class OfferOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    received_on: date | None
+    respond_by: date | None
+    amount: Decimal | None
+    currency: str | None
+    pay_period: str | None
+    extra_pay: str | None
+    benefits: str | None
+    location: str | None
+    work_mode: str | None
+    employment_type: str | None
+    start_on: date | None
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    #: The amount for a year, for pay by the year, month or week. Never converted to
+    #: another currency.
+    yearly: Decimal | None = None
+
+
+class OfferItem(OfferOut):
+    application_id: UUID
+    company_name: str
+    job_title: str
+    application_status: str
+    archived: bool
+
+
+class DraftIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    subject: str = Field(default="", max_length=200)
+    body: str = Field(min_length=1, max_length=5000)
+
+
+class DraftOut(BaseModel):
+    subject: str
+    body: str
+    updated_at: datetime
+
+
+class ComposedMessage(BaseModel):
+    """A starting point for the user to change and copy. SCREED does not send it."""
+
+    purpose: Literal["application", "interview", "thank_you", "assessment", "again"]
+    contact_id: UUID | None
+    contact_name: str | None
+    contact_email: str | None
+    subject: str
+    body: str
+    #: The recorded facts the text uses, and what would make it better.
+    based_on: list[str]
+    missing: list[str]
+
+
+class FollowUpEvidence(BaseModel):
+    label: str
+    source: Literal["you", "posting", "history", "guidance"]
+    quote: str | None
+
+
+class FollowUpSuggestion(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rule: str
+    on: date
+    at: datetime
+    due: bool
+    reason: str
+    #: General guidance, because the employer gave no answer time.
+    general: bool
+    evidence: list[FollowUpEvidence]
+
+
+class SentFollowUp(BaseModel):
+    event_id: UUID
+    sent_at: datetime
+    channel: str | None
+    note: str | None
+    #: The first sign of an answer recorded after it.
+    answered_at: datetime | None
+    answered_by: str | None
+
+
+class FollowUpOut(BaseModel):
+    state: Literal[
+        "over",
+        "not_sent",
+        "blocked",
+        "planned",
+        "answer_offer",
+        "waiting",
+        "enough",
+        "dismissed",
+        "suggested",
+    ]
+    message: str
+    warnings: list[str]
+    suggestion: FollowUpSuggestion | None
+    #: The posting's own words, if it says anything about contact or answers.
+    posting_no_contact: str | None
+    posting_answer_time: str | None
+    sent: list[SentFollowUp]
+    draft: DraftOut | None
 
 
 class ReminderIn(BaseModel):
@@ -240,6 +429,8 @@ class ApplicationOut(BaseModel):
     notes: str | None
     next_follow_up_at: datetime | None
     follow_up_note: str | None
+    employer_reply_by: date | None
+    no_follow_up: bool | None
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
@@ -263,6 +454,12 @@ class InterviewOut(BaseModel):
     interviewer: str | None
     notes: str | None
     preparation: str | None
+    round: int | None
+    label: str | None
+    timezone: str | None
+    contact_id: UUID | None
+    instructions: str | None
+    review: InterviewReviewOut | None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -325,6 +522,8 @@ class ReminderOut(BaseModel):
     status: str
     status_reason: str | None
     sent_at: datetime | None
+    #: Telegram did not take it, or it came too late: it can be sent once more.
+    undelivered: bool = False
 
 
 class Attempt(BaseModel):
@@ -396,6 +595,8 @@ class ApplicationDetail(ApplicationOut):
     contacts: list[ContactOut]
     vacancy: VacancyOut | None
     interviews: list[InterviewOut]
+    follow_up: FollowUpOut
+    offer: OfferOut | None
     events: list[EventOut]
     reminders: list[ReminderOut]
     reminders_active: bool
@@ -412,6 +613,18 @@ class UpcomingInterview(InterviewOut):
     job_title: str
 
 
+class SuggestedFollowUp(FollowUpSuggestion):
+    application_id: UUID
+    company_name: str
+    job_title: str
+
+
+class UndeliveredReminder(ReminderOut):
+    application_id: UUID
+    company_name: str
+    job_title: str
+
+
 class Overview(BaseModel):
     #: Applications in the pipeline; ``archived`` ones are counted apart.
     total: int
@@ -420,6 +633,12 @@ class Overview(BaseModel):
     upcoming_interviews: list[UpcomingInterview]
     overdue_follow_ups: list[ApplicationOut]
     follow_ups_due_soon: list[ApplicationOut]
+    #: Follow-ups SCREED suggests within a week; the user has set no date for them.
+    suggested_follow_ups: list[SuggestedFollowUp]
+    #: In the last two weeks, without a review.
+    interviews_to_review: list[UpcomingInterview]
+    offers_to_answer: list[OfferItem]
+    undelivered_reminders: list[UndeliveredReminder]
     #: Not sent yet, with a last day to apply within two weeks.
     deadlines: list[ApplicationOut]
     recently_updated: list[ApplicationOut]
@@ -561,6 +780,52 @@ def _event_out(entry: activity.Entry, user_id: UUID) -> EventOut:
     )
 
 
+def _reminder_out(reminder: ApplicationReminder) -> ReminderOut:
+    out = ReminderOut.model_validate(reminder)
+    return out.model_copy(update={"undelivered": service.undelivered(reminder)})
+
+
+def _offer_out(offer: ApplicationOffer) -> OfferOut:
+    return OfferOut.model_validate(offer).model_copy(update={"yearly": offers.yearly(offer)})
+
+
+def _offer_item(offer: ApplicationOffer, app: Application) -> OfferItem:
+    return OfferItem(
+        **_offer_out(offer).model_dump(),
+        application_id=app.id,
+        company_name=app.company_name,
+        job_title=app.job_title,
+        application_status=app.status,
+        archived=app.archived_at is not None,
+    )
+
+
+def _follow_up_out(
+    db: DbDep, settings: SettingsDep, app: Application, now: datetime
+) -> FollowUpOut:
+    plan, facts = follow_up.for_application(db, settings, app, now)
+    return FollowUpOut(
+        state=plan.state,  # type: ignore[arg-type]
+        message=plan.message,
+        warnings=plan.warnings,
+        suggestion=FollowUpSuggestion.model_validate(plan.suggestion) if plan.suggestion else None,
+        posting_no_contact=facts.posting.no_contact,
+        posting_answer_time=facts.posting.answer_quote,
+        sent=[
+            SentFollowUp(
+                event_id=s.event_id,
+                sent_at=s.at,
+                channel=s.channel,
+                note=s.note,
+                answered_at=s.answer.occurred_at if s.answer else None,
+                answered_by=s.answer.event.kind if s.answer else None,
+            )
+            for s in reversed(facts.sent)
+        ],
+        draft=DraftOut(**app.follow_up_draft) if app.follow_up_draft else None,
+    )
+
+
 def detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -> ApplicationDetail:
     base = _outs(db, [app], now)[0]
     interviews = db.scalars(
@@ -575,6 +840,7 @@ def detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) ->
         .limit(50)
     ).all()
     vacancy = captures.for_application(db, app.id)
+    offer = offers.get(db, app)
     siblings = service.attempts(db, app.user_id, [app.job_id]) if app.job_id else {}
     return ApplicationDetail(
         **base.model_dump(),
@@ -585,6 +851,8 @@ def detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) ->
             if a.id != app.id
         ],
         interviews=[InterviewOut.model_validate(i) for i in interviews],
+        follow_up=_follow_up_out(db, settings, app, now),
+        offer=_offer_out(offer) if offer else None,
         contacts=[ContactOut.model_validate(c) for c in activity.contacts(db, app.id)],
         vacancy=VacancyOut.model_validate(vacancy).model_copy(
             update={"suggestions": captures.suggestions(vacancy)}
@@ -592,7 +860,7 @@ def detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) ->
         if vacancy
         else None,
         events=[_event_out(e, app.user_id) for e in activity.timeline(db, app)],
-        reminders=[ReminderOut.model_validate(r) for r in reminders],
+        reminders=[_reminder_out(r) for r in reminders],
         reminders_active=settings.application_reminders_enabled
         and settings.telegram_enabled
         and app.user_id in wants_reminders(db, [app.user_id]),
@@ -744,19 +1012,45 @@ def create_application(
 
 
 @router.get("/overview", response_model=Overview, summary="Workspace overview")
-def get_overview(principal: PrincipalDep, db: DbDep, now: NowDep) -> Overview:
+def get_overview(
+    principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> Overview:
     data = service.overview(db, principal.user_id, now)
-    return Overview(
-        total=data["total"],
-        archived=data["archived"],
-        by_status=data["by_status"],
-        upcoming_interviews=[
+
+    def named(rows: list[dict[str, Any]]) -> list[UpcomingInterview]:
+        return [
             UpcomingInterview(
                 **InterviewOut.model_validate(u["interview"]).model_dump(),
                 company_name=u["company_name"],
                 job_title=u["job_title"],
             )
-            for u in data["upcoming_interviews"]
+            for u in rows
+        ]
+
+    return Overview(
+        total=data["total"],
+        archived=data["archived"],
+        by_status=data["by_status"],
+        upcoming_interviews=named(data["upcoming_interviews"]),
+        interviews_to_review=named(data["interviews_to_review"]),
+        suggested_follow_ups=[
+            SuggestedFollowUp(
+                **FollowUpSuggestion.model_validate(suggestion).model_dump(),
+                application_id=app.id,
+                company_name=app.company_name,
+                job_title=app.job_title,
+            )
+            for app, suggestion in follow_up.suggestions(db, settings, principal.user_id, now)
+        ],
+        offers_to_answer=[_offer_item(o, a) for o, a in offers.to_answer(db, principal.user_id)],
+        undelivered_reminders=[
+            UndeliveredReminder(
+                **_reminder_out(u["reminder"]).model_dump(),
+                application_id=u["reminder"].application_id,
+                company_name=u["company_name"],
+                job_title=u["job_title"],
+            )
+            for u in data["undelivered_reminders"]
         ],
         overdue_follow_ups=_outs(db, data["overdue_follow_ups"], now),
         follow_ups_due_soon=_outs(db, data["follow_ups_due_soon"], now),
@@ -793,7 +1087,15 @@ def by_job(
 
 
 class CalendarItem(BaseModel):
-    kind: Literal["interview", "assessment", "follow_up", "reminder", "deadline", "saved_deadline"]
+    kind: Literal[
+        "interview",
+        "assessment",
+        "follow_up",
+        "reminder",
+        "deadline",
+        "offer_deadline",
+        "saved_deadline",
+    ]
     #: The moment, or only the day (``on``) when no time is known.
     at: datetime | None = None
     on: date | None = None
@@ -817,7 +1119,7 @@ class Calendar(BaseModel):
 @router.get(
     "/calendar",
     response_model=Calendar,
-    summary="Interviews, assessments, follow-ups, reminders and last days to apply",
+    summary="Interviews, assessments, follow-ups, reminders and last days to apply or answer",
 )
 def get_calendar(principal: PrincipalDep, db: DbDep, start: datetime, end: datetime) -> Calendar:
     if start.tzinfo is None or end.tzinfo is None:
@@ -865,6 +1167,13 @@ def get_activity(
         ],
         total=total,
     )
+
+
+@router.get(
+    "/offers", response_model=list[OfferItem], summary="All offers, to compare side by side"
+)
+def list_offers(principal: PrincipalDep, db: DbDep) -> list[OfferItem]:
+    return [_offer_item(offer, app) for offer, app in offers.listing(db, principal.user_id)]
 
 
 @router.get("/{application_id}", response_model=ApplicationDetail, summary="One application")
@@ -950,15 +1259,23 @@ class FollowUpDone(BaseModel):
     #: The next follow-up, if there should be one.
     next_follow_up_at: datetime | None = None
     follow_up_note: str | None = Field(default=None, max_length=200)
+    sent_at: datetime | None = Field(default=None, description="When, if that was before now.")
+    reason: str | None = Field(
+        default=None, max_length=500, description="Why it was dismissed, or a note about it."
+    )
+    contact_id: UUID | None = None
+    unplanned: bool = Field(
+        default=False, description="Record one that was sent though no date was set for it."
+    )
 
-    _tz = field_validator("next_follow_up_at")(_aware)
+    _tz = field_validator("next_follow_up_at", "sent_at")(_aware)
 
 
 @router.post(
     "/{application_id}/follow-up",
     response_model=ApplicationDetail,
-    summary="Record that the due follow-up was sent or dismissed",
-    responses={409: {"description": "No follow-up is set"}},
+    summary="Record that a follow-up was sent, or that the due one is dismissed",
+    responses={409: {"description": "No follow-up is set, or it was just recorded"}},
 )
 def finish_follow_up(
     application_id: UUID,
@@ -983,11 +1300,150 @@ def finish_follow_up(
             channel=body.channel,
             next_at=body.next_follow_up_at,
             next_note=body.follow_up_note,
+            sent_at=body.sent_at,
+            reason=body.reason,
+            contact_id=body.contact_id,
+            unplanned=body.unplanned,
             via=principal.via,
         )
     except ApplicationError as error:
         db.rollback()
         return conflict(error)  # type: ignore[return-value]
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+class DismissIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post(
+    "/{application_id}/follow-up/dismiss-suggestion",
+    response_model=ApplicationDetail,
+    summary="Put the suggested follow-up away until something new happens",
+    responses={409: {"description": "There is no suggestion"}},
+)
+def dismiss_suggestion(
+    application_id: UUID,
+    body: DismissIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    try:
+        follow_up.dismiss(db, settings, app, now, note=body.reason, via=principal.via)
+    except ApplicationError as error:
+        db.rollback()
+        return conflict(error)  # type: ignore[return-value]
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.get(
+    "/{application_id}/follow-up/message",
+    response_model=ComposedMessage,
+    summary="A follow-up message from the recorded facts, to change and copy",
+)
+def compose_message(
+    application_id: UUID,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+    purpose: Literal["application", "interview", "thank_you", "assessment", "again"] | None = None,
+    contact_id: UUID | None = None,
+) -> ComposedMessage:
+    app = _owned(db, principal.user_id, application_id)
+    try:
+        message = follow_up.compose(db, settings, app, now, purpose=purpose, contact_id=contact_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    return ComposedMessage(**message)
+
+
+@router.put(
+    "/{application_id}/follow-up/draft",
+    response_model=ApplicationDetail,
+    summary="Keep the user's own version of the message",
+)
+def save_draft(
+    application_id: UUID,
+    body: DraftIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    follow_up.save_draft(db, app, body.model_dump(), now, via=principal.via)
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.delete(
+    "/{application_id}/follow-up/draft",
+    response_model=ApplicationDetail,
+    summary="Throw the saved message away",
+)
+def delete_draft(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    follow_up.save_draft(db, app, None, now, via=principal.via)
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.put(
+    "/{application_id}/offer",
+    response_model=ApplicationDetail,
+    summary="Add the offer, or change it",
+    responses={409: {"description": "The application is closed"}},
+)
+def save_offer(
+    application_id: UUID,
+    body: OfferIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    try:
+        offers.save(db, settings, app, body.model_dump(exclude_unset=True), now, via=principal.via)
+    except ApplicationError as error:
+        db.rollback()
+        return conflict(error)  # type: ignore[return-value]
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(422, str(error)) from None
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.delete(
+    "/{application_id}/offer",
+    response_model=ApplicationDetail,
+    summary="Delete the offer's details",
+)
+def delete_offer(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    try:
+        offers.remove(db, settings, app, now, via=principal.via)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Offer not found") from None
     commit(db, settings)
     return detail(db, settings, app, now)
 
@@ -1067,9 +1523,12 @@ def add_interview(
     settings: SettingsDep,
 ) -> ApplicationDetail:
     app = _for_change(db, principal.user_id, application_id)
-    service.add_interview(
-        db, settings, app, body.model_dump(), now, actor=principal.user_id, via=principal.via
-    )
+    try:
+        service.add_interview(
+            db, settings, app, body.model_dump(), now, actor=principal.user_id, via=principal.via
+        )
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found") from None
     commit(db, settings)
     return detail(db, settings, app, now)
 
@@ -1090,6 +1549,7 @@ def update_interview(
 ) -> ApplicationDetail:
     app = _for_change(db, principal.user_id, application_id)
     values = body.model_dump(exclude_unset=True)
+    reason = values.pop("reason", None)
     for required in ("scheduled_at", "kind", "status"):
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
@@ -1102,10 +1562,47 @@ def update_interview(
             values,
             now,
             actor=principal.user_id,
+            reason=reason,
+            via=principal.via,
+        )
+    except LookupError as error:
+        what = "Contact not found" if "contact" in str(error) else "Interview not found"
+        raise HTTPException(status.HTTP_404_NOT_FOUND, what) from None
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.put(
+    "/{application_id}/interviews/{interview_id}/review",
+    response_model=ApplicationDetail,
+    summary="Look back at an interview that is over",
+    responses={409: {"description": "It has not taken place"}},
+)
+def review_interview(
+    application_id: UUID,
+    interview_id: UUID,
+    body: InterviewReviewIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    try:
+        service.review_interview(
+            db,
+            settings,
+            app,
+            interview_id,
+            body.model_dump(exclude_none=True),
+            now,
             via=principal.via,
         )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found") from None
+    except ApplicationError as error:
+        db.rollback()
+        return conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return detail(db, settings, app, now)
 
@@ -1165,6 +1662,32 @@ def cancel_reminder(
         )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Reminder not found") from None
+    commit(db, settings)
+    return detail(db, settings, app, now)
+
+
+@router.post(
+    "/{application_id}/reminders/{reminder_id}/retry",
+    response_model=ApplicationDetail,
+    summary="Send a reminder that did not arrive once more",
+    responses={409: {"description": "It did not fail, or Telegram cannot reach the user"}},
+)
+def retry_reminder(
+    application_id: UUID,
+    reminder_id: UUID,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _for_change(db, principal.user_id, application_id)
+    try:
+        service.retry_reminder(db, settings, app, reminder_id, now)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Reminder not found") from None
+    except ApplicationError as error:
+        db.rollback()
+        return conflict(error)  # type: ignore[return-value]
     commit(db, settings)
     return detail(db, settings, app, now)
 
@@ -1263,6 +1786,9 @@ class ActivityIn(BaseModel):
     status: Status | None = Field(
         default=None, description="Also move the application to this status, in the same step."
     )
+    reply_by: date | None = Field(
+        default=None, description="The day they said they would answer by, if they did."
+    )
 
     _tz = field_validator("occurred_at")(_aware)
 
@@ -1292,10 +1818,21 @@ def log_activity(
     """The user's own report. SCREED does not contact the employer or confirm it."""
     app = _for_change(db, principal.user_id, application_id)
     values = body.model_dump()
+    reply_by = values.pop("reply_by")
     try:
         activity.log_activity(
             db, settings, app, values.pop("kind"), now, via=principal.via, **values
         )
+        if reply_by is not None:
+            service.update_application(
+                db,
+                settings,
+                app,
+                {"employer_reply_by": reply_by},
+                now,
+                actor=principal.user_id,
+                via=principal.via,
+            )
     except LookupError:
         db.rollback()
         raise HTTPException(

@@ -75,6 +75,14 @@ def _forget_old_copy(app: Application) -> None:
     app.contact_name = app.contact_email = app.contact_phone = app.recruiter_name = None
 
 
+def _forget_in_draft(app: Application, contact: ApplicationContact) -> None:
+    """A deleted person must not live on in the saved message that addresses them."""
+    draft = app.follow_up_draft
+    written = f"{draft['subject']}\n{draft['body']}".casefold() if draft else ""
+    if any(v and v.casefold() in written for v in (contact.name, contact.email, contact.phone)):
+        app.follow_up_draft = None
+
+
 def add_contact(
     session: Session, app: Application, values: dict[str, Any], now: datetime, *, via: str
 ) -> ApplicationContact:
@@ -144,6 +152,7 @@ def remove_contact(
     contact = _contact(session, app, contact_id)
     event(session, app, "contact_removed", now, actor=app.user_id, via=via, role=contact.role)
     _forget_old_copy(app)
+    _forget_in_draft(app, contact)
     session.flush()
     session.delete(contact)
     session.flush()

@@ -1829,6 +1829,29 @@ tbody tr:last-child > * {
   border-bottom: 0;
 }
 
+/* Offers side by side: the column of names stays in view while the rest scrolls. */
+.compare :is(th[scope="col"], td) {
+  min-width: 180px;
+  max-width: 320px;
+}
+.compare thead td {
+  min-width: 0;
+}
+.compare th[scope="col"] {
+  white-space: normal;
+}
+.compare th[scope="col"] > * {
+  display: block;
+}
+.compare :is(th[scope="row"], thead td) {
+  position: sticky;
+  left: 0;
+  min-width: 0;
+  background: var(--bg);
+  white-space: normal;
+  width: 120px;
+}
+
 .deflist {
   display: grid;
   gap: var(--s3);
@@ -2627,6 +2650,7 @@ tbody tr:last-child > * {
   --bg: #050816;
   --text: #edf1ff;
   --muted: #a2aed4;
+  --link: #a9bcff;
   --surface: #141c3f;
   --surface-2: #1f2850;
   --line: #33406f;

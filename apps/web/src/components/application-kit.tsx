@@ -31,12 +31,40 @@ export function useSend(id: string): [Send, boolean, string | null, string | nul
   return [send, busy, error, done];
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({
+  title,
+  id,
+  children,
+}: {
+  title: string;
+  id?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="panel" aria-label={title}>
+    <section className="panel" aria-label={title} id={id}>
       <h2>{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** A form behind its own heading, drawn only while it is open: its fields then always start
+ *  from what is saved. The content gets a way to close it. */
+export function Reveal({
+  label,
+  startOpen = false,
+  children,
+}: {
+  label: ReactNode;
+  startOpen?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{label}</summary>
+      {open ? children(() => setOpen(false)) : null}
+    </details>
   );
 }
 

@@ -371,11 +371,56 @@ async function populate(page: Page): Promise<string[]> {
     salary_text: "5 000 a month",
     requirements: ["Python", "Three years of experience"],
   });
+  // An application with everything in it: a round that is over, a message, an offer.
+  const past = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const won = await call(page, "me/applications", "POST", {
+    company_name: "Globex",
+    job_title: "Data Engineer",
+    applied_on: "2026-11-02",
+  });
+  await call(page, `me/applications/${won.id}/interviews`, "POST", {
+    scheduled_at: past,
+    kind: "video",
+    round: 1,
+    label: "First talk with the team",
+    timezone: "Pacific/Auckland",
+  });
+  await call(page, `me/applications/${won.id}/follow-up`, "POST", {
+    outcome: "sent",
+    unplanned: true,
+    channel: "email",
+  });
+  await call(page, `me/applications/${won.id}/follow-up/draft`, "PUT", {
+    subject: "Data Engineer application",
+    body: "Hello,\n\nThank you for the talk.",
+  });
+  await call(page, `me/applications/${won.id}/reminders`, "POST", {
+    remind_at: past,
+    note: "undelivered",
+  });
+  await call(page, `me/applications/${won.id}/offer`, "PUT", {
+    amount: "850000",
+    currency: "NGN",
+    pay_period: "month",
+    respond_by: soon.slice(0, 10),
+    benefits: "Health insurance for the family, 25 days of leave",
+  });
+  await call(page, `me/applications/${app.id}/offer`, "PUT", {
+    amount: "62000.50",
+    currency: "USD",
+    pay_period: "year",
+  });
   const capture = await call(page, "me/captures", "POST", {
     url: "https://boards.example.com/a-long-path/that-has-to-wrap-on-a-narrow-phone/1234567890",
     text: "Job title: Analyst\nCompany: Initech\nPay: 5 000",
   });
   const plan = await call(page, "me/prep/plans", "POST", { application_id: app.id });
+  await call(page, `me/prep/plans/${plan.id}/notes`, "POST", {
+    kind: "research",
+    text: "They opened an office in Abuja",
+    source_url: "https://news.example.com/a-long-path/that-has-to-wrap-on-a-narrow-phone/1234567",
+    found_on: "2026-12-01",
+  });
   const answer = await call(page, "me/prep/answers", "POST", {
     title: "Migration",
     situation: "An old system.",
@@ -384,6 +429,7 @@ async function populate(page: Page): Promise<string[]> {
   const doc = await call(page, "me/documents", "POST", { kind: "resume", application_id: app.id });
   return [
     `/applications/${app.id}`,
+    `/applications/${won.id}`,
     `/applications/capture/${capture.id}`,
     `/prep/${plan.id}`,
     `/prep/answers/${answer.id}`,
@@ -407,6 +453,7 @@ const PAGES = [
   "/applications/new",
   "/applications?view=timeline",
   "/applications/calendar",
+  "/applications/offers",
   "/applications/analytics",
   "/prep",
   "/prep/answers",

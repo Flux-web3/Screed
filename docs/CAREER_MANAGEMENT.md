@@ -1,6 +1,6 @@
 # Career management: audit (CM-01) and build plan
 
-Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file; batches 2 and 3 are on the same branch and form one release. Nothing is merged or deployed.
+Audited on 23 December 2026 against `main` at `2d3d9ec`. Requirements: the owner's PRD, Product & Technical Blueprint and Engineering Architecture for career management (kept in the owner's workspace, not in this repository). "Batch 1" below is the change that introduced this file; batches 2 and 3 are on the same branch and form one release. Batch 4 is on its own branch on top of them. Nothing is merged or deployed.
 
 Evidence labels: **tested** means a test against real PostgreSQL shows it; **read** means it was read in the code and not run.
 
@@ -17,9 +17,10 @@ All of it is owned by a user, behind `/v1/me`, and served by one codebase to the
 | Vacancies from elsewhere | `captured_vacancies` (0018) | `/v1/me/captures`, `/captures/file`, `/captures/{id}/confirm`, `/{id}/vacancy` | `/applications/new`, `/applications/capture/[id]`, "The vacancy" | send a link or a long text, `/add` |
 | History and what happened | `application_events` (0011, 0017, 0018) | `/{id}/activity`, `/{id}/events/{id}/correct`, `/activity` | History, `/applications?view=timeline` | "Something happened" |
 | Calendar | computed, nothing stored | `/v1/me/applications/calendar` | `/applications/calendar` | `/calendar` |
-| Follow-ups and reminders | `application_reminders` (0011) | `PATCH /{id}`, `/{id}/follow-up` (batch 1), `/{id}/reminders` | "What is next", Follow-up, Reminders | `/followups`, reminder messages |
-| Interviews | `application_interviews` (0011) | `/{id}/interviews` | Interviews section, agenda | `/interviews` |
-| Preparation | `prep_plans`, `prep_tasks`, `prep_questions`, `star_answers`, `practice_sessions`, `practice_responses`, `prep_events` (0013) | `/v1/me/prep` | `/prep/**` | `/prep` |
+| Follow-ups and reminders | `application_reminders` (0011, 0019) | `PATCH /{id}`, `/{id}/follow-up` with `/message`, `/draft` and `/dismiss-suggestion`, `/{id}/reminders` with `/retry` | "What is next", Follow-up, Reminders | `/followups`, reminder messages |
+| Interviews | `application_interviews` (0011, 0019) | `/{id}/interviews`, `/{id}/interviews/{id}/review` | Interviews section, agenda | `/interviews` |
+| Offers | `application_offers` (0019) | `/{id}/offer`, `/offers` | Offer section, `/applications/offers` | that an answer is due, never the amount |
+| Preparation | `prep_notes` (0019), `prep_plans`, `prep_tasks`, `prep_questions`, `star_answers`, `practice_sessions`, `practice_responses`, `prep_events` (0013) | `/v1/me/prep` | `/prep/**` | `/prep` |
 | Career documents | `career_documents`, `document_versions`, `application_documents`, `document_events` (0014) | `/v1/me/documents` | `/documents/**` | `/documents` |
 | Profile and resumes | candidate profile tables (0012) | `api/candidate.py` | `/profile/**` | `/profile` |
 | Analytics | computed, nothing stored | `/v1/me/applications/analytics` | `/applications/analytics` | counts only |
@@ -71,7 +72,7 @@ flowchart LR
 
 ## 3. Requirements against the code
 
-State after batch 3. "Partial" says what is missing.
+State after batch 4. "Partial" says what is missing.
 
 | Requirement | State | Missing |
 | --- | --- | --- |
@@ -88,12 +89,12 @@ State after batch 3. "Partial" says what is missing.
 | Append-only history, with calls, emails, assessments and offers, corrected without erasing | Met in batch 3 | the bot records without a note or an earlier date |
 | Several contacts for one application | Met in batch 3 | |
 | Follow-up with outcome and channel | Met in batch 1 | |
-| Recommended follow-up date with its reason, "do not follow up", drafts | **Gap** | CM-05 |
-| Consolidated reminders with quiet hours and visible failures | Partial | each reminder is its own message; sending is still switched off in production |
-| Preparation from the job and profile, STAR, practice | Met | research notes with source and date are missing |
+| Recommended follow-up date with its reason, "do not follow up", drafts | Met in batch 4 | the message is written on the website and in the Mini App, not in chat |
+| Consolidated reminders with quiet hours and visible failures | Met in batch 4 | sending is still switched off in production |
+| Preparation from the job and profile, STAR, practice | Met in batch 4 | SCREED does not research employers; the user adds what they find |
 | Exact document versions per application | Met | |
-| Interview reschedule and edit | Met in batch 1 | round, time zone and self-review are missing |
-| Offers: amount, deadline, comparison | **Gap** | only a stage (CM-07) |
+| Interview rounds, time zone, reschedule, cancel, self-review | Met in batch 4 | scheduling needs the website or the Mini App |
+| Offers: amount, deadline, comparison | Met in batch 4 | one offer per application; no currency conversion |
 | Analytics with denominators and sample sizes | Partial | no time in stage, no split by source or channel, offer rate counts only applications now at Offer |
 | Calendar page | Met in batch 3 | |
 | One timeline over all applications, with filters | Met in batch 3 | |
@@ -131,7 +132,7 @@ Two smaller gaps in merging listings (`catalogue/duplicates.py`) are fixed in ba
 
 Three defects were found by tests and fixed: two simultaneous taps on "I applied" gave an error to one of them; two simultaneous changes could overwrite each other; a double tap on "In a week" recorded two follow-ups.
 
-**Automated:** everything in the table, against real PostgreSQL with a fake Telegram. **Only the real bot can show:** how the buttons look, that a workspace button opens the right Mini App page, the short confirmation on a tap, real double taps, and reminder messages. That is section 8. It has not been done.
+**Automated:** everything in the table, against real PostgreSQL with a fake Telegram. **Only the real bot can show:** how the buttons look, that a workspace button opens the right Mini App page, the short confirmation on a tap, real double taps, and reminder messages. That is section 9. It has not been done.
 
 Security: no way to read or change another user's records was found.
 
@@ -187,7 +188,35 @@ flowchart LR
 
 Limits: up to 60 captures an hour on the website and in the Mini App (the bot has no hourly limit; a Telegram message holds at most 4,096 characters), 20 open drafts per user with the oldest dropped first, 60,000 characters of text, 2 MB per file, 10 MB per picture.
 
-## 8. Release and live test
+## 8. Batch 4: the next step, the preparation and the offer
+
+Iteration 3 (CM-05, CM-06, CM-07). One migration, `0019_career_lifecycle`. No new dependency, service or cost. Decisions: D-086 to D-088.
+
+**Reused:** the application service and its history, the one reminder worker with its quiet hours and Telegram client, the preparation plans, practice and answers, the profile and resume evidence rules, contacts, the calendar and the bot's buttons. **New:** only what the audit in sections 3 and 4 showed was missing.
+
+```mermaid
+flowchart LR
+  SAID[What the employer said] --> RULES
+  OWN[The user's own date] --> RULES
+  HIST[History] --> RULES
+  GUIDE[General guidance] --> RULES
+  RULES[Follow-up rules] --> SUG[Suggestion with evidence]
+  SUG -- accept --> REM[(application_reminders)]
+  SUG -- dismiss, with a reason --> EV[(application_events)]
+  REM --> WORKER[Worker: one message for what is due] --> TG[Telegram]
+  WORKER -- failed --> SHOWN[Shown as not delivered; the user sends it again]
+  SUG --> MSG[Message to edit and copy] -- user sends it, then says so --> EV
+```
+
+- **Follow-ups.** A suggested date with its reason and evidence; plan, move, dismiss or drop it with a reason; a message to edit, save and copy; what was sent and whether they answered.
+- **Reminders.** Follow-ups, interviews, preparation, closing dates and offers. What is due together is one message.
+- **Preparation.** Strengths and gaps against the profile and the chosen resume, by required and preferred; task priority; points to make, questions to ask, research with its source.
+- **Interviews.** Round, name, time zone, contact, instructions, moved and cancelled with a reason, a private review afterwards.
+- **Offers.** Pay, dates, benefits and notes; side by side at `/applications/offers`.
+
+**Limits.** Rules, not AI: an unusual phrase in a posting may be missed, and the user can record what it says. Telegram offers no key against duplicates, so if the worker stops in the moment between sending and saving, that message is sent again: a reminder can arrive twice, but is never lost silently. Everything here needs batches 1 to 3 released first.
+
+## 9. Release and live test
 
 Not started. Nothing here may run without the owner's approval.
 
@@ -199,7 +228,7 @@ Merge the notification safety rules (#45) first: this work already contains them
 
 1. The release gates of the open pull requests that go first are closed, and this branch is updated on top of them.
 2. All five required checks pass on the exact commit on `main`.
-3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017 and 0018 (and any from the releases before it).
+3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017, 0018 and, with Batch 4, 0019 (and any from the releases before it).
 4. A restore point exists: a manual Neon snapshot (one is free) or a verified backup. All 10 free branches are in use (`RECOVERY.md`). The free plan keeps six hours of history.
 5. The owner has confirmed the values of `SCREED_ALERTS_ENABLED`, as a repository variable and in the `production-worker` environment. `APPLICATION_REMINDERS_ENABLED` is off; the worker workflow does not set it.
 6. The owner starts and approves *Deploy to production (manual)*.
@@ -223,18 +252,21 @@ The previous release still runs on the new schema until someone stores an unsent
 | 9 | In the Mini App, add a job from a screenshot | The text is read on the phone; nothing is saved before the review |
 | 10 | Something happened, Email received; correct its date in the Mini App | Both versions in the history |
 | 11 | `/calendar` and the Calendar page | The same dates |
-| 12 | Delete the test applications | Gone from all three surfaces |
+| 12 | On an application sent more than 10 days ago, read the suggested follow-up, then Remind me (Plan for, while reminders are off) | The reason and evidence are right; the date is on the calendar and in `/followups` |
+| 13 | Write a message, copy it, record it as sent, then They answered | Nothing was sent by SCREED; the history shows both |
+| 14 | Add an interview in another time zone, then move it | Both times are right; the old time is in the history |
+| 15 | Prepare for that application | Every strength is something in the profile; gaps are named as gaps |
+| 16 | Record two offers and compare them | The figures are as entered; the bot shows no amount |
+| 17 | Delete the test applications | Gone from all three surfaces |
 
 For each step, keep the time and compare it with the rows in `applications` and `application_events`. A screen alone is not evidence that the change was stored. Reminder messages are tested separately, once the owner approves turning them on.
 
-## 9. What comes next, in order
+## 10. What comes next, in order
 
-The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 to 3 are iteration 2 (CM-02, CM-03 and CM-04): built and tested, not released. It is complete when section 8 has been done.
+The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 to 3 are iteration 2 (CM-02, CM-03 and CM-04): built and tested, not released. It is complete when section 9 has been done. Batch 4 is iteration 3 (CM-05, CM-06 and CM-07): built and tested, not released.
 
 | Iteration | Batch | Package | Content | Needs |
 | --- | --- | --- | --- | --- |
-| 3 | 4 | CM-05 | Suggested follow-up date with its reason; "do not follow up"; editable draft to copy; one message for several reminders | Batch 3 released |
-| 3 | 5 | CM-06, CM-07 | Research notes with source and date; interview round, time zone and self-review; offers with deadline and comparison | One migration |
-| 4 | 6 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
+| 4 | 5 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
 
 Open decision for the owner: whether SCREED may open a link the user pastes. It works without.

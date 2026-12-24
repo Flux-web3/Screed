@@ -383,6 +383,25 @@ Three production defects found in the release-readiness check, fixed together. N
 - **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
 - **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
 
+### D-086 — A follow-up date is a suggestion with its reasons
+Batch 4 of `docs/CAREER_MANAGEMENT.md`, migration 0019.
+- **The employer's word comes first.** "Do not contact us" stops suggestions. A date they gave to answer by is waited out. Then comes the user's own date, and only then general guidance.
+- **The general guidance is 10 days after applying and 7 days after contact or an interview**, set by `FOLLOW_UP_AFTER_APPLICATION_DAYS` and `FOLLOW_UP_AFTER_CONTACT_DAYS`. After two follow-ups without an answer (`FOLLOW_UP_MAX_UNANSWERED`), SCREED stops suggesting. In a [2017 Robert Half survey in Canada](https://press.roberthalf.ca/2017-09-19-The-Art-of-Following-Up?asPDF=1), 43% of managers named one to under two weeks after applying and 19% less than a week. Such surveys are old and small, and [another](https://www.novoresume.com/career-blog/follow-up-on-job-application) found that 41% of hiring managers want no follow-up at all, so the page calls it a recommendation.
+- **Every suggestion shows its evidence**: what the user recorded, what the posting says (quoted), a date in the history, or general guidance.
+- **Nothing is scheduled until the user accepts.** A dismissed suggestion returns only when something new happened.
+- **SCREED writes a message to copy and never sends it.** It uses only recorded facts and lists what is missing. "Sent" is what the user says they did.
+
+### D-087 — Preparation shows evidence, and says when it has none
+- **Each requirement is compared with confirmed profile entries and with the resume chosen for that application.** The result is supported, in the profile but not in that resume, partly shown, or not found. What fixed rules cannot judge is left to the user.
+- **No description, no requirements.** The plan asks for the description, and says when it changed, closed or is over 30 days old.
+- **Research needs a source and a day.** Suggested points and questions come from recorded facts and are kept only when the user chooses them.
+
+### D-088 — Interviews keep their time zone, and offers are not ranked
+- **An interview time is stored in UTC with the time zone of the invitation**, and shown in both when they differ. Moving or cancelling one records the old time and the reason.
+- **Reminders due together go out as one message**, still without a daily limit. A failed one stays visible and is sent again only when the user asks. Each reminder in a message keeps its own state under D-097.
+- **Offers are shown side by side in the user's own figures.** SCREED converts no currency, estimates no yearly pay from hourly or daily pay, and names no best offer.
+- **Pay, notes and reviews stay out of chat and out of logs.** The bot says that an offer needs an answer, not what it is worth.
+
 ### D-089 — Alerts are opt-in, edited in the chat, and never a backlog
 Owner decisions: new matches of 50% and above are sent in the bot, alerts can be edited there, and they start only when the user turns them on. This confirms D-029's opt-in; connecting the bot changes nothing.
 - **Activation is the user's own act:** "Turn alerts on" in the bot, `/alerts on`, or the Alerts page. Turning them on again after turning them off is a new activation.
@@ -472,6 +491,9 @@ Owner decision. Two faults were found while alert delivery was still off; produc
 - **One time, one reminder.** An edit changes the reminder in place, and one that was stopped is put back, not replaced. So switching reminders off and on, notes, pauses, closing and reopening, restarts and other errors do not earn a second repeat, and a sent reminder is not sent again. A new time makes a new reminder, and so does moving an interview. The older API still replaces reminders on every edit, so the worker reads what became of the earlier ones for the same time.
 - **An edit wins over a worker.** Edits and the last check before sending lock the application first. A changed time, a closed application or a withdrawn consent takes the reminder away from the worker that holds it, also from one that crashed. The message is written from what is true at that check.
 - **A reminder comes back when the reason has passed.** Reminders stopped because they were off, Telegram was blocked or disconnected, or the account was disabled are queued again when that is over, custom ones too, if they are at most 48 hours late. Older ones stay visible as they ended. What the user cancelled comes back only when the user adds it again. Time spent in a pause does not count as lateness.
+- **One message, several reminders.** Each is checked by itself right before sending: one that was moved, archived or switched off is taken out and the others go. If the answer is lost, each is repeated once, marked. What does not fit waits for the next message and is not taken for sent.
+- **Preparation, closing dates and offers follow the same rules.** A closing date or a day to answer that moves is a new reminder. The same morning in another time zone is not.
+- **The user can send a failed reminder again by hand.** It needs reminders to be on, starts a new limited count of attempts, and keeps the mark of an unknown outcome: the message says it may be a repeat, and another lost answer ends it.
 - **After a restore from a backup** (D-099), reminders that were due are not put back, and a choice made after the backup is carried over with its record.
 - **What cannot be stopped:** a change saved after the last check, while the request to Telegram is on its way.
 - **The price:** an alert whose answer was lost may never have reached Telegram, and one reminder may arrive twice.
