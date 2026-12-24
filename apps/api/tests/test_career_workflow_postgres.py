@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from starlette.testclient import TestClient
 from test_applications_postgres import APPS, AppEnv, env, iso
-from test_notifications_postgres import SECRET
+from test_notifications_postgres import SECRET, tg_error
 
 from screed_api.catalogue import retention
 from screed_api.models import (
@@ -30,7 +30,7 @@ from screed_api.models import (
     TelegramUpdate,
     User,
 )
-from screed_api.telegram.client import TelegramError
+from screed_api.telegram.client import UNKNOWN_OUTCOME, TelegramError
 
 pytestmark = pytest.mark.postgres
 __all__ = ["env"]
@@ -389,6 +389,48 @@ def test_a_date_without_reminders_is_not_called_a_reminder(env: AppEnv) -> None:
     app = env.manual(ada)
     env.callback(f"fuin7:{app['id']}")
     assert "listed under /followups" in env.telegram.texts(1001)[-1]
+
+
+@pytest.mark.parametrize("alerts", [False, True], ids=["nothing chosen", "job alerts only"])
+def test_the_bot_promises_no_reminder_to_someone_who_did_not_ask_for_them(
+    env: AppEnv, alerts: bool
+) -> None:
+    ada = env.linked_user(reminders=False)
+    if alerts:
+        env.alerts(ada, enabled=True)
+    app = env.manual(ada)
+    env.callback(f"fuin7:{app['id']}")
+    assert "reminders are off in your alert settings" in env.telegram.texts(1001)[-1]
+    shown = env.client.get(f"{APPS}/{app['id']}", headers=ada).json()
+    assert shown["reminders_active"] is False
+    env.clock.advance(days=8)
+    assert env.deliver_reminders().sent == 0
+    env.alerts(ada, reminders_enabled=True)
+    env.callback(f"fuin3:{app['id']}")
+    assert "off in your alert settings" not in env.telegram.texts(1001)[-1]
+    env.clock.advance(days=3)
+    assert env.deliver_reminders().sent == 1
+
+
+@pytest.mark.parametrize("answer", ["sent", "lost"])
+def test_archive_and_edits_never_renew_a_reminder(env: AppEnv, answer: str) -> None:
+    """One due time gets one message, or one marked repeat when the answer was lost,
+    whatever is done to the application meanwhile (D-097)."""
+    ada = env.linked_user()
+    app = env.manual(ada, next_follow_up_at=iso(env.clock()))
+    if answer == "lost":
+        env.telegram.failures = [tg_error(UNKNOWN_OUTCOME, 0, "ReadTimeout")]
+    url = f"{APPS}/{app['id']}"
+    for n in range(4):
+        env.deliver_reminders(worker=f"w{n}")
+        env.client.post(f"{url}/archive", headers=ada)
+        env.deliver_reminders(worker=f"w{n}")
+        env.client.post(f"{url}/restore", headers=ada)
+        env.patch(ada, app["id"], notes=f"Edit {n}", follow_up_note=f"Note {n}")
+        env.clock.advance(hours=2)
+    [message] = env.telegram.sent  # after a lost answer this is the repeat, and says so
+    assert ("may have this reminder already" in message["text"]) is (answer == "lost")
+    assert env.reminder_rows(kind="follow_up")[0].status == "sent"
 
 
 def test_history_says_where_a_change_was_made(env: AppEnv) -> None:

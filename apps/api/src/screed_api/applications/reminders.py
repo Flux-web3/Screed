@@ -49,6 +49,7 @@ from screed_api.applications.service import (
     CHAT_LOST,
     INTERVIEW_REMINDER_LEAD,
     STALE_AFTER,
+    last_moves,
     sync_reminders,
 )
 from screed_api.config import Settings
@@ -408,11 +409,14 @@ def _history(
     r: ApplicationReminder,
     interview: ApplicationInterview | None,
     others: Sequence[ApplicationReminder],
+    moved_at: datetime | None = None,
 ) -> tuple[bool, bool]:
     """Whether an earlier reminder for the same time had its chance, and whether the
     outcome of one is unknown. SCREED now keeps one reminder per time, but older code
     replaces it on every edit; what happened to the replaced one still counts. A time
-    the user moved away from and back to is a new choice, so the search ends there."""
+    the user moved away from and back to is a new choice, so the search ends there.
+    So is every new time for an interview (``moved_at``, the last one): a reminder for
+    the old time says nothing about the new one, however close the two are."""
     handled = uncertain = False
     due = interview.scheduled_at - INTERVIEW_REMINDER_LEAD if interview else r.remind_at
     for o in others:  # newest first
@@ -421,6 +425,8 @@ def _history(
             r.id,
         ):
             continue
+        if moved_at is not None and o.created_at < moved_at <= r.created_at:
+            break
         if not (due <= o.remind_at < interview.scheduled_at if interview else o.remind_at == due):
             break
         handled |= (
@@ -481,13 +487,14 @@ def _facts(
         .order_by(ApplicationReminder.created_at.desc(), ApplicationReminder.id.desc())
     ):
         others.setdefault(o.application_id, []).append(o)
+    moved = last_moves(session, interviews)
     known = {}
     for r in rows:
         interview = interviews.get(r.interview_id) if r.interview_id else None
         handled, uncertain = (
             (False, False)
             if r.kind == "custom"  # already one per time in older code
-            else _history(r, interview, others.get(r.application_id, []))
+            else _history(r, interview, others.get(r.application_id, []), moved.get(r.interview_id))
         )
         known[r.id] = Facts(
             app=apps.get(r.application_id),

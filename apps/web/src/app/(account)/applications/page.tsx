@@ -99,8 +99,9 @@ export default async function ApplicationsPage({
             elsewhere with its link, its text, a file or a screenshot.
           </p>
           <p className="small">
-            Saving or tracking a job never marks it as applied: you say when you applied. Reminders
-            for follow-ups and interviews go to your linked Telegram account.
+            Saving or tracking a job never marks it as applied: you say when you applied. If you
+            turn reminders on in your alert settings, those for follow-ups and interviews go to your
+            linked Telegram account.
           </p>
           <span className="row">
             <Link className="button" href="/applications/new">

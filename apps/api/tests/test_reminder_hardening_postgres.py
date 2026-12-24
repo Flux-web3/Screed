@@ -1258,6 +1258,54 @@ def test_an_interview_moved_away_and_back_is_a_new_choice(env: HardEnv) -> None:
     assert env.run_reminders().sent == 1 and REPEAT not in env.telegram.texts()[1]
 
 
+@pytest.mark.parametrize("hours", [-3, 4], ids=["earlier", "later"])
+@pytest.mark.parametrize("first", ["sent", "unknown"])
+def test_an_interview_moved_by_a_few_hours_is_reminded_again(
+    env: HardEnv, first: str, hours: int
+) -> None:
+    """The reminder for the old time says nothing about the new one, even when the two
+    are less than a day apart. The new one is sent once, whatever is edited later."""
+    ada = env.linked_user()
+    app = env.manual(ada)["id"]
+    interview = env.interview(ada, app, hours=20)
+    env.telegram.script = [] if first == "sent" else ["lost", "lost"]
+    env.run_reminders()
+    env.clock.advance(minutes=1)
+    env.edit_interview(
+        ada, app, interview, scheduled_at=iso(env.clock() + timedelta(hours=20 + hours))
+    )
+    before = len(env.telegram.texts())
+    env.telegram.script = []
+    assert env.run_reminders().sent == 1
+    assert REPEAT not in env.telegram.texts()[-1]
+    for change in ({"interviewer": "Grace"}, {"notes": "Room 4"}):
+        env.clock.advance(minutes=20)
+        env.edit_interview(ada, app, interview, **change)
+        env.toggle(ada)
+        assert env.run_reminders().sent == 0
+    assert len(env.telegram.texts()) == before + 1
+
+
+def test_an_interview_moved_while_it_was_cancelled_is_reminded_at_its_new_time(
+    env: HardEnv,
+) -> None:
+    ada = env.linked_user()
+    app = env.manual(ada)["id"]
+    interview = env.interview(ada, app, hours=20)
+    assert env.run_reminders().sent == 1
+    for change in (
+        {"status": "cancelled"},
+        {"scheduled_at": iso(env.clock() + timedelta(hours=16))},
+        {"status": "scheduled"},
+    ):
+        env.clock.advance(minutes=1)
+        env.edit_interview(ada, app, interview, **change)
+    assert env.run_reminders().sent == 1
+    env.edit_interview(ada, app, interview, status="cancelled")
+    env.edit_interview(ada, app, interview, status="scheduled")  # the same time: nothing new
+    assert env.run_reminders().sent == 0
+
+
 def test_the_record_of_a_choice_outlives_the_audit_trail(env: HardEnv) -> None:
     ada = env.linked_user()
     env.toggle(ada)
