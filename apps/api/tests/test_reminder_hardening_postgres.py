@@ -44,6 +44,7 @@ from screed_api.models import (
     TaskRun,
     User,
     UserNotificationSettings,
+    WorkerHeartbeat,
 )
 from screed_api.notifications.outcomes import MAX_UNKNOWN_IN_A_ROW, Breaker
 from screed_api.telegram.client import (
@@ -1120,6 +1121,27 @@ def test_waiting_reminders_are_no_problem_while_the_feature_is_off(
         assert "reminder_backlog" not in report["reasons"]
     else:
         pytest.fail("the test did not switch the feature off")
+
+
+def test_a_reminder_waiting_for_the_next_scheduled_run_is_not_late(env: HardEnv) -> None:
+    """Hours pass between scheduled runs. Only what a finished run left behind, or what
+    waits longer than the allowed gap, is a backlog (D-094)."""
+
+    def backlog() -> bool:
+        report = env.client.get("/v1/admin/health", headers=ADMIN).json()
+        return "reminder_backlog" in report["reasons"]
+
+    now = env.clock()
+    with env.factory() as session, session.begin():
+        session.add(
+            WorkerHeartbeat(worker_id="batch:one", started_at=now, last_seen_at=now, stopped_at=now)
+        )
+    env.clock.advance(minutes=5)
+    env.follow_up(env.linked_user())
+    env.clock.advance(hours=2)
+    assert not backlog()
+    env.clock.advance(minutes=env.settings.ops_worker_max_gap_minutes)
+    assert backlog()
 
 
 # --- 8. the API that is live now writes, this worker reads --------------------------------------------
