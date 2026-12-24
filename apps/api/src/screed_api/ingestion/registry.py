@@ -3,13 +3,16 @@
 Authorization status is declared in code (so every approval is a reviewed
 change with documentation in ``docs/SOURCES.md``) and mirrored to the
 ``sources`` row. ``sources.is_enabled`` is the operator's kill switch. A live
-source is runnable only when it is approved *and* enabled; live sources are
-registered disabled, so approval alone never starts ingestion.
+source is runnable only when it is approved *and* enabled. ``sync_source``
+registers live sources disabled; the worker then switches on, once, those that
+``readiness.may_enable`` accepts. After that the switch belongs to the operator.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -23,6 +26,8 @@ from screed_api.ingestion.contracts import (
     SourceKind,
 )
 from screed_api.models import Source
+
+logger = logging.getLogger("screed.ingestion")
 
 ConnectorFactory = Callable[[], SourceConnector]
 
@@ -133,9 +138,32 @@ def not_runnable_reason(
     return None
 
 
-def sync_registered_sources(session: Session, registry: ConnectorRegistry) -> int:
-    """Register every connector's ``sources`` row so operators see sources
-    (and their authorization state) before they ever run."""
+def enable_once(source: Source, now: datetime) -> bool:
+    """Switch on a source nobody has decided about yet; returns whether it did.
+
+    A recorded change or reason means an operator, or a database restore, has
+    already decided, and that decision stands."""
+    if source.is_enabled or source.enabled_changed_at or source.disabled_reason:
+        return False
+    source.is_enabled = True
+    source.enabled_changed_at = source.updated_at = now
+    logger.info("source enabled automatically", extra={"source_key": source.source_key})
+    return True
+
+
+def sync_registered_sources(
+    session: Session,
+    registry: ConnectorRegistry,
+    *,
+    may_enable: Callable[[ConnectorDescriptor], bool] = lambda descriptor: False,
+    now: datetime | None = None,
+) -> int:
+    """Register every connector's ``sources`` row so operators see sources (and
+    their authorization state) before they ever run, and switch on, once, those
+    that ``may_enable`` accepts."""
     for key in registry.keys():
-        sync_source(session, registry.descriptor(key))
+        descriptor = registry.descriptor(key)
+        source = sync_source(session, descriptor)
+        if may_enable(descriptor):
+            enable_once(source, now or datetime.now(UTC))
     return len(registry.keys())

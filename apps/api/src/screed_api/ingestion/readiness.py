@@ -8,10 +8,10 @@ assumed:
 * ``unknown``: the documentation is silent or could not be verified.
 * ``not_applicable``: the question does not arise, e.g. for synthetic fixtures.
 
-Readiness is a *view*. It never approves or enables anything. The authorization
-model is unchanged: code-level approval (``APPROVED_SOURCES``) plus the
-operator's kill switch (``sources.is_enabled``). Approval never enables
-ingestion on its own.
+Readiness never approves anything: code-level approval (``APPROVED_SOURCES``) and
+the operator's kill switch (``sources.is_enabled``) both apply to every run.
+:func:`may_enable` says which approved sources the worker switches on the first
+time it sees them.
 """
 
 from __future__ import annotations
@@ -392,6 +392,20 @@ def readiness_state(
     if run_blocker is None and not provider.activation_blockers:
         return ReadinessState.ENABLED
     return ReadinessState.APPROVED_BLOCKED
+
+
+def may_enable(descriptor: ConnectorDescriptor, settings: Settings) -> bool:
+    """Whether the worker may switch this source on without an operator: a live
+    source that is approved in code, has its credentials and has nothing left to
+    build. Never outside production unless configured."""
+    return (
+        settings.sources_enabled_automatically
+        and descriptor.kind is SourceKind.LIVE
+        and descriptor.authorization_status is AuthorizationStatus.APPROVED
+        and descriptor.credentials_configured
+        and descriptor.provider_family in PROVIDERS
+        and not provider_for(descriptor).activation_blockers
+    )
 
 
 def _requirement(requirement: Requirement) -> dict[str, str]:

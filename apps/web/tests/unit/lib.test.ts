@@ -4,6 +4,7 @@ import {
   adminCookieOptions,
   adminPageHref,
   adminUiEnabled,
+  catalogueQuery,
   coverageQuery,
   offsetParam,
   percent,
@@ -465,6 +466,9 @@ describe("operator console", () => {
       kind: "live",
       offset: "25",
     });
+    expect(
+      Object.fromEntries(catalogueQuery({ category: "africa", permission: "evil", stage: "9" })),
+    ).toEqual({ category: "africa" });
     expect(offsetParam({ offset: "-5" })).toBe(0);
     expect(offsetParam({ offset: "abc" })).toBe(0);
     expect(coverageQuery({ source_key: "Robert'); DROP", include_closed: "true" }).toString()).toBe(

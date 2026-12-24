@@ -38,6 +38,7 @@ from screed_api import __version__
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.pipeline import IngestionPipeline
+from screed_api.ingestion.readiness import may_enable
 from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
 from screed_api.telegram.client import TelegramClient
 from screed_api.worker.scheduler import (
@@ -143,7 +144,12 @@ class Worker:
                 starting=True,
             )
             result = sync_schedules(session, plan_schedules(self.registry, self.settings), now)
-            result["registered_sources"] = sync_registered_sources(session, self.registry)
+            result["registered_sources"] = sync_registered_sources(
+                session,
+                self.registry,
+                may_enable=lambda descriptor: may_enable(descriptor, self.settings),
+                now=now,
+            )
         logger.info("worker started", extra={"worker_id": self.worker_id, **result})
         return result
 

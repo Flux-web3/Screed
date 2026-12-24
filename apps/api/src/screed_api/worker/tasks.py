@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
-from screed_api.catalogue import duplicates, retention
+from screed_api.catalogue import capacity, duplicates, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -76,6 +76,15 @@ Handler = Callable[[TaskContext, dict[str, Any]], dict[str, Any]]
 
 def ingest(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     source_key = params["source_key"]
+    limit = ctx.settings.ingestion_storage_stop_mb * capacity.MIB
+    with ctx.session_factory() as session:
+        used = capacity.database_bytes(session)
+    if used >= limit:
+        # Failed, not skipped: listings stop being refreshed, so an operator must act.
+        raise TaskFailed(
+            f"storage_limit: the databases hold {used // capacity.MIB} MB and imports stop at "
+            f"{ctx.settings.ingestion_storage_stop_mb} MB"
+        )
     try:
         connector = ctx.registry.create(source_key)
         report = ctx.pipeline_factory().run(connector, trigger="schedule")

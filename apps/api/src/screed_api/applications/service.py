@@ -127,7 +127,12 @@ def _job_facts(session: Session, job: Job) -> dict[str, Any]:
     url = session.scalar(
         select(JobSource.original_url)
         .where(JobSource.job_id == job.id)
-        .order_by(JobSource.missing_since.is_not(None), JobSource.first_seen_at)
+        # The same link as Apply on the job page: the source whose text is shown.
+        .order_by(
+            JobSource.missing_since.is_not(None),
+            JobSource.source_id.is_distinct_from(job.primary_source_id),
+            JobSource.first_seen_at,
+        )
         .limit(1)
     )
     return {

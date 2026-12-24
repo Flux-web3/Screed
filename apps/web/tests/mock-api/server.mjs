@@ -120,6 +120,15 @@ const server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${F.ADMIN_TOKEN}`) {
       return error(res, 401, "Admin authentication required");
     }
+    if (method === "GET" && path === "/v1/admin/sources/catalogue") {
+      const items = F.SOURCE_CATALOGUE.filter((row) =>
+        ["category", "permission", "stage"].every((name) => {
+          const wanted = url.searchParams.get(name);
+          return !wanted || String(row[name]) === wanted;
+        }),
+      );
+      return send(res, 200, { total: items.length, by_stage: {}, items });
+    }
     if (method === "GET" && path === "/v1/admin/sources/readiness") {
       let rows = F.READINESS;
       const st = url.searchParams.get("state");

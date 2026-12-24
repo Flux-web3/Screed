@@ -38,6 +38,11 @@ _MEASURE = text(
 )
 
 
+def database_bytes(session: Session) -> int:
+    """What counts against the plan's storage limit now."""
+    return int(session.scalar(text(f"SELECT {TOTAL_BYTES}")) or 0)  # noqa: S608 - a constant
+
+
 def project(
     *,
     database_bytes: int,

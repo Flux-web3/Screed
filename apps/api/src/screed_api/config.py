@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     ingestion_retry_max_attempts: int = 4
     ingestion_retry_base_delay_seconds: float = 1.0
     ingestion_retry_max_delay_seconds: float = 30.0
+    #: Whether a permitted source is switched on the first time the worker sees it
+    #: (``ingestion.readiness.may_enable``). Default: only in production, so a
+    #: development or staging worker never calls a provider by itself.
+    ingestion_auto_enable_sources: bool | None = None
+    #: No import starts while the databases hold this much. It leaves room under the
+    #: plan's limit (``ops_database_limit_mb``) for users' own records.
+    ingestion_storage_stop_mb: int = Field(default=900, ge=1)
 
     # Live sources (Batch 6). Every live source is registered pending review
     # and disabled; see docs/SOURCES.md for each source's activation procedure.
@@ -393,6 +400,12 @@ class Settings(BaseSettings):
     @property
     def telegram_enabled(self) -> bool:
         return self.telegram_bot_token is not None
+
+    @property
+    def sources_enabled_automatically(self) -> bool:
+        if self.ingestion_auto_enable_sources is not None:
+            return self.ingestion_auto_enable_sources
+        return self.environment.strip().lower() == "production"
 
     @property
     def fixture_sources_allowed(self) -> bool:
