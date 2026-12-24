@@ -228,7 +228,7 @@ Merge the notification safety rules (#45) first: this work already contains them
 
 1. The release gates of the open pull requests that go first are closed, and this branch is updated on top of them.
 2. All five required checks pass on the exact commit on `main`.
-3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017 and 0018 (and any from the releases before it).
+3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017, 0018 and, with Batch 4, 0019 (and any from the releases before it).
 4. A restore point exists: a manual Neon snapshot (one is free) or a verified backup. All 10 free branches are in use (`RECOVERY.md`). The free plan keeps six hours of history.
 5. The owner has confirmed the values of `SCREED_ALERTS_ENABLED`, as a repository variable and in the `production-worker` environment. `APPLICATION_REMINDERS_ENABLED` is off; the worker workflow does not set it.
 6. The owner starts and approves *Deploy to production (manual)*.
