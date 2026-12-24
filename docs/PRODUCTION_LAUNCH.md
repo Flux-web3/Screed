@@ -180,12 +180,12 @@ Only when the owner launches Telegram (🔒). Nothing here has been done; the bo
 logic is tested only against a mocked Bot API.
 
 1. Create the bot with BotFather (🔒, owner's Telegram account). Record the token in a password manager.
-2. Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` (32+ random characters) and `PUBLIC_WEB_URL` on the API (and the worker). Redeploy.
+2. Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` (32+ random characters) and `PUBLIC_WEB_URL` on the API (and the worker). Redeploy. A token alone sends no alert: the worker also needs `SCREED_ALERTS_ENABLED=true` (step 7).
 3. Verify the token without exposing it: `screed-telegram me`. The output redacts the token.
 4. Register the webhook (🔒, makes the API receive real updates): `screed-telegram set-webhook https://<api>/v1/telegram/webhook`. Confirm with `screed-telegram webhook-info`: correct URL, no recent error.
 5. Set the Mini App URL in BotFather (🔒) to `https://<site>/miniapp`. Set the menu button to the same URL.
 6. **Verify with a real client** (never done so far): open the bot, `/start`, link an account from the website, open the Mini App from the menu button, sign in, confirm the theme and the Back button.
-7. **Real notifications** (🔒): sending alerts needs a worker (section 5) and at least one approved live source. An alert is marked sent only after Telegram confirms delivery.
+7. **Real notifications** (🔒): sending alerts needs a worker (section 5) with `SCREED_ALERTS_ENABLED=true` and at least one approved live source. An alert is marked sent only after Telegram confirms delivery.
 
 To stop Telegram: `screed-telegram delete-webhook`, then remove the token.
 
@@ -305,7 +305,8 @@ Free and built in. No paid monitoring service.
 | The monitor or the backup itself stopped | Heartbeat service | Its own e-mail or Telegram message |
 | Stuck or repeatedly failing tasks | Admin health | `tasks_overdue`, `task_leases_expired`, `tasks_failing` (degraded) |
 | Ingestion failures | Admin health | `no_live_source`, `source_blocked`, `source_waiting`, `source_import_failed` the first time; `sources_failing` after 3 in a row (degraded) |
-| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h` (degraded) |
+| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, and `reminder_backlog`, `reminder_leases_expired`, `reminders_failed_24h`, `reminders_delivery_unknown_24h` (degraded) |
+| Alerts not delivered | Admin health, worker exit code 6 | `alerts_misconfigured`, `alerts_switched_off`, `alerts_rejected`, `alerts_delayed`, `alerts_unconfirmed` (degraded) |
 | Source authorization violation | Admin health | `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production` (all failing) |
 | Abnormal database growth | Admin health: database size > `OPS_DATABASE_SIZE_WARN_MB` | `database_size_high` (degraded) |
 

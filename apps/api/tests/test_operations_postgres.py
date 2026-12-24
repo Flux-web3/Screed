@@ -11,6 +11,7 @@ import json
 import subprocess
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -19,23 +20,30 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from test_db_roles_postgres import app_engine  # noqa: F401 - fixture
 from test_lifecycle_worker_postgres import T0, MutableClock, make_worker, schedules
+from test_notifications_postgres import NotifyEnv
+from test_notifications_postgres import env as notify_env  # noqa: F401 - fixture
 from test_release_postgres import HEADERS, health, make_client
 
 from screed_api.config import Settings
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.registry import sync_registered_sources
+from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
 from screed_api.models import (
     JobMatch,
+    Notification,
     PreferenceProfile,
     ScheduledTask,
     Source,
+    SourceRun,
+    TaskRun,
     User,
     WorkerHeartbeat,
 )
 from screed_api.preferences import fingerprint, load_criteria
 from screed_api.telegram.client import TelegramClient
-from screed_api.worker import batch
+from screed_api.worker import batch, cli
+from screed_api.worker.runner import Worker
 from screed_api.worker.scheduler import is_outdated
+from screed_api.worker.trigger import TriggerContext
 
 pytestmark = pytest.mark.postgres
 
@@ -81,6 +89,146 @@ def test_restricted_role_runs_the_batch_to_completion(app_engine) -> None:  # no
     assert again.ran == []
 
 
+def trigger(origin: str, run_id: str, execution_id: str | None = None) -> TriggerContext:
+    return TriggerContext(
+        origin=origin,
+        github_event="schedule" if origin == "github_schedule" else "workflow_dispatch",
+        github_run_id=run_id,
+        github_run_attempt="1",
+        execution_id=execution_id,
+    )
+
+
+def triggered_worker(factory, clock: MutableClock, context: TriggerContext):  # noqa: ANN001, ANN201
+    worker = make_worker(factory, clock, context.worker_id())
+    worker.trigger = context
+    return worker
+
+
+def test_a_batch_records_its_trigger_and_ingestion_result(app_engine) -> None:  # noqa: F811
+    engine, _owner = app_engine
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    context = trigger("vercel_schedule", "4711", "schx_1")
+    worker = triggered_worker(factory, MutableClock(T0), context)
+    result = batch.run_batch(worker, max_seconds=600)
+    assert result.exit_code == batch.OK, result.summary()
+    ingested = [r for r in result.ran if r["task_key"].startswith("ingest:")]
+    assert ingested and all(r["ingestion"]["inserted"] > 0 for r in ingested)
+    assert all("ingestion" not in r for r in result.ran if r not in ingested)
+    with factory() as session:
+        task_runs = session.scalars(select(TaskRun)).all()
+        assert len(task_runs) == len(result.ran)
+        for run in task_runs:
+            assert run.details["trigger"] == context.as_dict()
+            assert run.worker_id.startswith("gha-4711-1:")
+
+
+def test_simultaneous_triggers_ingest_each_source_once(pg_session_factory) -> None:
+    """Both schedulers, and the same occurrence delivered twice, at one moment.
+
+    GitHub's concurrency group already queues these runs; this is the database's
+    own guarantee, should two ever run together.
+    """
+    clock = MutableClock(T0)
+    make_worker(pg_session_factory, clock, "w-setup").start()
+    triggers = [
+        trigger("vercel_schedule", "1", "schx_1"),
+        trigger("vercel_schedule", "2", "schx_1"),
+        trigger("github_schedule", "3"),
+    ]
+    results: list[batch.BatchResult] = []
+    barrier = threading.Barrier(len(triggers))
+
+    def run(context: TriggerContext) -> None:
+        worker = triggered_worker(pg_session_factory, clock, context)
+        barrier.wait(30)
+        results.append(batch.run_batch(worker, max_seconds=600, require_restricted=False))
+
+    threads = [threading.Thread(target=run, args=(context,)) for context in triggers]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(120)
+    assert [r.exit_code for r in results] == [batch.OK] * 3, [r.summary() for r in results]
+    ran = [item["task_key"] for r in results for item in r.ran]
+    ingested = [key for key in ran if key.startswith("ingest:")]
+    assert ingested and len(ran) == len(set(ran))  # every due task ran exactly once
+    with pg_session_factory() as session:
+        source_runs = session.scalars(select(SourceRun.source_id)).all()
+    assert len(source_runs) == len(set(source_runs)) == len(ingested)
+
+
+def test_simultaneous_triggers_send_each_message_once(
+    pg_session_factory,
+    notify_env: NotifyEnv,  # noqa: F811
+) -> None:
+    """The same for Telegram: four runs at one moment, one message per user."""
+    env = notify_env
+    people = [("ada@example.com", 1001), ("ben@example.com", 1002)]
+    for email, chat in people:
+        env.subscriber(email, chat, min_score=0)
+    env.generate()
+    results: list[batch.BatchResult] = []
+    barrier = threading.Barrier(4)
+
+    def run(number: int) -> None:
+        worker = Worker(
+            pg_session_factory,
+            env.settings,
+            ConnectorRegistry(),
+            worker_id=trigger("github_schedule", str(number)).worker_id(),
+            now=env.clock,
+            telegram_factory=lambda: env.telegram,  # type: ignore[arg-type,return-value]
+        )
+        worker.context.monotonic, worker.context.sleep = env.ticks.monotonic, env.ticks.sleep
+        barrier.wait(30)
+        results.append(batch.run_batch(worker, max_seconds=600, require_restricted=False))
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(120)
+    assert [r.exit_code for r in results] == [batch.OK] * 4, [r.summary() for r in results]
+    texts = [(int(m["chat_id"]), m["text"]) for m in env.telegram.sent]
+    assert {chat for chat, _ in texts} == {1001, 1002}
+    assert len(texts) == len(set(texts))
+    with pg_session_factory() as session:
+        rows = session.execute(select(Notification.status, Notification.attempt_count)).all()
+    assert rows and {tuple(row) for row in rows} == {("sent", 1)}
+
+
+def test_a_late_run_says_how_late_it_is(
+    pg_session_factory, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = MutableClock(T0)
+
+    def run(number: int, *, dies: bool = False) -> batch.BatchResult:
+        worker = make_worker(pg_session_factory, clock, f"gha-{number}-1:x")
+        if dies:  # started, never stopped: it proves nothing was finished
+            worker.start()
+            return batch.BatchResult()
+        return batch.run_batch(worker, max_seconds=600, require_restricted=False)
+
+    first = run(1)
+    assert (first.gap, first.late) == (None, False)
+    clock.advance(hours=2)
+    second = run(2)
+    assert second.summary()["minutes_since_last_run"] == 120 and not second.late
+    clock.advance(hours=2)
+    run(3, dies=True)
+    clock.advance(hours=3)
+    third = run(4)
+    assert third.summary()["minutes_since_last_run"] == 300 and third.late
+    clock.advance(hours=8)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    worker = make_worker(pg_session_factory, clock, "gha-5-1:x")
+    code = cli._batch(worker, 600, False, Settings(_env_file=None, environment="test"))
+    assert code == batch.OK
+    assert "::warning::late: the last finished run was 8.0 hours ago" in capsys.readouterr().out
+
+
 def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) -> None:
     clock = MutableClock(T0)
     first = make_worker(pg_session_factory, clock, "w-deadline")
@@ -114,7 +262,11 @@ def late_batch(factory, *, hours: int = 7, alerts: bool = True, **kwargs):  # no
             return self.value
 
     clock = Ticking(T0)
-    overrides = {"telegram_bot_token": "1:test", "telegram_webhook_secret": "s" * 32}
+    overrides: dict[str, Any] = {
+        "screed_alerts_enabled": True,
+        "telegram_bot_token": "1:test",
+        "telegram_webhook_secret": "s" * 32,
+    }
     worker = make_worker(factory, clock, "w-late", **(overrides if alerts else {}))
     worker.context.telegram_factory = NoTelegram
     worker.start()
@@ -488,17 +640,20 @@ def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
             timeout=300,
         )
 
+    env.pop("GITHUB_RUN_ID", None)  # started by hand
     refused = cli("--max-seconds", "60")
     assert refused.returncode == batch.UNSAFE_ROLE
+    assert json.loads(refused.stdout)["worker_id"].startswith("batch:")
     assert json.loads(refused.stdout)["outcome"] == "unsafe_database_role"
     assert url.split("@")[0] not in refused.stdout + refused.stderr  # no credentials
+    env |= {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "4711", "GITHUB_RUN_ATTEMPT": "2"}
     done = cli("--max-seconds", "300", "--allow-owner-role")
     assert done.returncode == 0, done.stderr[-2000:]
     report = json.loads(done.stdout)
     assert report["outcome"] == "completed" and report["tasks"]
     with pg_engine.connect() as connection:  # the id health recognises a batch by
         ids = list(connection.scalars(text("SELECT worker_id FROM worker_heartbeats")))
-    assert report["worker_id"] in ids and report["worker_id"].startswith("batch:")
+    assert report["worker_id"] in ids and report["worker_id"].startswith("gha-4711-2:")
     assert "Worker batch: completed" in summary.read_text()
     # Production never accepts the owner-role override.
     prod = subprocess.run(

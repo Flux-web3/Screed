@@ -151,13 +151,13 @@ jobs:
           migrations/versions/0008_shared_rate_limits.py
           migrations/versions/0009_saved_searches_job_reports.py src/screed_api/db/roles.py
           tests/test_saved_searches_postgres.py tests/test_db_roles_postgres.py tests/test_onboarding_postgres.py
-          tests/test_operations_postgres.py tests/test_operations_unit.py tests/test_discovery_postgres.py tests/test_discovery_unit.py src/screed_api/catalogue/duplicates.py migrations/versions/0010_duplicate_review.py src/screed_api/backup_drill.py src/screed_api/heartbeat.py src/screed_api/ops_alert.py tests/test_backup_postgres.py tests/test_backup_role_postgres.py src/screed_api/worker/batch.py
+          tests/test_operations_postgres.py tests/test_operations_unit.py tests/test_discovery_postgres.py tests/test_discovery_unit.py src/screed_api/catalogue/duplicates.py migrations/versions/0010_duplicate_review.py src/screed_api/backup_drill.py src/screed_api/heartbeat.py src/screed_api/ops_alert.py tests/test_backup_postgres.py tests/test_backup_role_postgres.py src/screed_api/worker/batch.py src/screed_api/notifications/alert_health.py tests/test_alert_health_postgres.py
           tests/test_registration_abuse_postgres.py tests/test_password_denylist_unit.py
           src/screed_api/ratelimit src/screed_api/observability.py src/screed_api/models/ratelimit.py
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py
-          tests/test_deploy_config_unit.py
+          tests/test_deploy_config_unit.py tests/test_worker_workflow_postgres.py
           tests/live_fixtures.py tests/test_live_connectors_unit.py tests/test_live_sources_postgres.py
-          tests/test_notifications_unit.py tests/test_notifications_postgres.py
+          tests/test_notifications_unit.py tests/test_notifications_postgres.py tests/test_delivery_safety_postgres.py tests/test_reminder_hardening_postgres.py
           tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py
           tests/conftest.py tests/support.py
           tests/test_matching_unit.py tests/test_accounts_postgres.py tests/test_matching_postgres.py

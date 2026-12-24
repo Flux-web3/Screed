@@ -33,7 +33,9 @@ created while any notification for the same user and job is queued or
 processing, or within ``NOTIFY_UPDATE_COOLDOWN_HOURS`` of the last sent update
 alert; changes made meanwhile are coalesced, because the comparison is always
 against the last delivered snapshot. Cosmetic edits (description wording,
-formatting, URLs) change no fact and create nothing.
+formatting, URLs) change no fact and create nothing. An alert whose outcome is
+unknown (``delivery_unknown``) counts as delivered here, or the same change
+would be announced again.
 
 No backlog, ever (D-089). Alerts are opt-in, and a job counts as new only if
 SCREED found it (or it reopened) both
@@ -136,12 +138,14 @@ UPDATE_CANDIDATES = text(
     """
     WITH baseline AS (
         SELECT DISTINCT ON (n.user_id, n.job_id)
-            n.user_id, n.job_id, n.sent_at, n.job_facts
+            n.user_id, n.job_id, coalesce(n.sent_at, n.last_attempt_at) AS sent_at, n.job_facts
         FROM notifications n
         WHERE n.user_id = ANY(:user_ids)
-          AND n.status = 'sent'
-          AND n.sent_at > :lookback
-        ORDER BY n.user_id, n.job_id, n.sent_at DESC
+          -- An alert that may have arrived counts as delivered: never repeated.
+          AND (n.status = 'sent'
+               OR (n.status = 'failed' AND n.status_reason = 'delivery_unknown'))
+          AND coalesce(n.sent_at, n.last_attempt_at) > :lookback
+        ORDER BY n.user_id, n.job_id, coalesce(n.sent_at, n.last_attempt_at) DESC
     )
     SELECT DISTINCT ON (m.user_id, m.job_id)
         m.id AS match_id, m.user_id, m.job_id, m.preference_id, m.score, m.category,
@@ -180,8 +184,10 @@ UPDATE_CANDIDATES = text(
       AND NOT EXISTS (
           SELECT 1 FROM notifications u
           WHERE u.user_id = b.user_id AND u.job_id = b.job_id
-            AND u.kind = 'job_updated' AND u.status = 'sent'
-            AND u.sent_at > :cooldown_start)
+            AND u.kind = 'job_updated'
+            AND (u.status = 'sent'
+                 OR (u.status = 'failed' AND u.status_reason = 'delivery_unknown'))
+            AND coalesce(u.sent_at, u.last_attempt_at) > :cooldown_start)
     ORDER BY m.user_id, m.job_id, m.score DESC, m.computed_at DESC
     LIMIT :limit
     """

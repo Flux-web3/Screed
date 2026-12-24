@@ -41,6 +41,7 @@ from screed_api.telegram.client import (
     MAX_MESSAGE_LENGTH,
     RATE_LIMITED,
     RETRYABLE,
+    UNKNOWN_OUTCOME,
     SendThrottle,
     TelegramClient,
     TelegramError,
@@ -353,8 +354,10 @@ def test_send_message_posts_html_with_disabled_previews() -> None:
         (400, "Bad Request: wrong file id", BAD_REQUEST, True),
         (401, "Unauthorized", CONFIGURATION, False),
         (404, "Not Found", CONFIGURATION, False),
-        (500, "Internal Server Error", RETRYABLE, False),
-        (502, "Bad Gateway", RETRYABLE, False),
+        (409, "Conflict", RETRYABLE, False),
+        # Telegram's gateway answers 5xx for requests that it may have passed on.
+        (500, "Internal Server Error", UNKNOWN_OUTCOME, False),
+        (502, "Bad Gateway", UNKNOWN_OUTCOME, False),
     ],
 )
 def test_error_classification(status: int, description: str, kind: str, permanent: bool) -> None:
@@ -370,16 +373,30 @@ def test_error_classification(status: int, description: str, kind: str, permanen
 
 
 @pytest.mark.parametrize(
-    "failure",
-    [httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError, httpx.RemoteProtocolError],
+    ("failure", "kind"),
+    [
+        (httpx.ConnectTimeout, RETRYABLE),
+        (httpx.ConnectError, RETRYABLE),
+        (httpx.PoolTimeout, RETRYABLE),
+        (httpx.ProxyError, RETRYABLE),
+        # The request left, or part of it did: Telegram may have accepted it.
+        (httpx.ReadTimeout, UNKNOWN_OUTCOME),
+        (httpx.WriteTimeout, UNKNOWN_OUTCOME),
+        (httpx.ReadError, UNKNOWN_OUTCOME),
+        (httpx.WriteError, UNKNOWN_OUTCOME),
+        (httpx.RemoteProtocolError, UNKNOWN_OUTCOME),
+        (httpx.DecodingError, UNKNOWN_OUTCOME),
+    ],
 )
-def test_transport_errors_are_retryable_and_never_leak_the_url(failure: type[Exception]) -> None:
+def test_only_errors_before_sending_are_retryable_and_none_leaks_the_url(
+    failure: type[Exception], kind: str
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise failure(f"failed for {request.url}")  # the URL contains the token
 
     with pytest.raises(TelegramError) as caught:
         client_with(handler).send_message(1, "x")
-    assert caught.value.kind == RETRYABLE
+    assert caught.value.kind == kind and not caught.value.permanent
     assert TOKEN not in str(caught.value) and caught.value.__cause__ is None
     assert TOKEN not in repr(client_with(handler))
 
@@ -391,12 +408,13 @@ def test_transport_errors_are_retryable_and_never_leak_the_url(failure: type[Exc
         httpx.Response(200, json={"ok": True}),
         httpx.Response(200, json={"ok": True, "result": {"no": "message_id"}}),
         httpx.Response(200, json=["not", "an", "object"]),
+        httpx.Response(504, content=b"<html>gateway timeout</html>"),
     ],
 )
-def test_malformed_responses_are_retryable(response: httpx.Response) -> None:
+def test_an_unreadable_answer_is_an_unknown_outcome(response: httpx.Response) -> None:
     with pytest.raises(TelegramError) as caught:
         client_with(lambda request: response).send_message(1, "x")
-    assert caught.value.kind == RETRYABLE
+    assert caught.value.kind == UNKNOWN_OUTCOME
 
 
 def test_oversized_or_empty_text_is_rejected_before_sending() -> None:
