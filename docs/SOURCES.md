@@ -6,7 +6,9 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
 - **`himalayas`, `remoteok`, `jobsly` and `platsbanken` are approved in code and off** (D-107). A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
-- CI never calls a provider: connectors are tested against sanitized fixtures. Greenhouse, Lever and Adzuna are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
+- **`remotefirstjobs`, `realworkfromanywhere`, `web3career` and `usajobs` are approved in code and off** (D-110). The last two also need a free key. `weworkremotely`, `myjobmag-*` and `hotnigerianjobs` are built and tested but wait for the publisher's permission. None has run in production.
+- Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
+- CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and all boards of single employers are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
 
@@ -172,16 +174,80 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Coverage | Sweden, about 750 adverts, mostly in Swedish. The remote filter is the service's own phrase matching ("likely to allow remote work"), not the employer's statement, so these jobs are **not** marked remote. |
 | Completeness | **Partial**: an advert can leave the search while it still runs. It is closed only at its stated deadline. |
 
-### Assessed, not implemented
-| Source | Docs reviewed | Classification | Reason |
+### We Work Remotely RSS
+| Item | Finding |
+|---|---|
+| Access | `https://weworkremotely.com/remote-jobs.rss`, the newest 100 jobs. |
+| Permission | The feed page says anyone can use the feed if links are attributed to We Work Remotely. The page refuses automated requests, so this wording comes from search results, and other sites say job boards may not republish it. **Stays `pending_review`** until the owner reads https://weworkremotely.com/remote-job-rss-feed or We Work Remotely confirms. |
+| Data notes | A listed set of countries overrides "Anywhere in the World" when both are present. |
+
+For the boards below and all employer feeds, e-mail addresses and phone numbers are removed from the text before it is stored. The general boards return only their newest jobs or one search, so a job they stop returning leaves the search after 72 hours but is not declared closed (`close_when_unseen=False`). An employer's feed is its whole list, so a job that leaves it is closed after 21 days.
+
+### Remote First Jobs
+| Item | Finding |
+|---|---|
+| Access | `GET https://remotefirstjobs.com/api/search-jobs`, no key, 100 jobs a page, five pages for each search, jobs appear 24 hours late. Rules: https://remotefirstjobs.com/jobs-api |
+| Permission | The API rules are written permission to show the jobs on a job board. |
+| Conditions | Name Remote First Jobs and link to its job page. No onward feeds, no Google Jobs markup (`structured_data_allowed=False`). |
+| Coverage | About 800 new jobs a day. A run reads the newest 500, then searches for each country in `HIMALAYAS_COUNTRIES`. Only jobs that state no country, or name an African or configured one, are kept; the rest are skipped to save storage and are not counted as rejected. Kept on 2026-12-24: 10 of the 100 newest, 69 of 81 for "nigeria", 63 of 68 for "kenya". |
+| Data notes | A job lists at most three countries. When three are listed there may be more, so eligibility is "not stated". Salaries have no currency and are kept as metadata only. |
+
+### Real Work From Anywhere
+| Item | Finding |
+|---|---|
+| Access | `https://www.realworkfromanywhere.com/rss.xml`: the last 30 days, 140 jobs and 1.2 MB on 2026-12-24. |
+| Permission | "Can I show the jobs on my own site or app? Yes, you don't need to ask first." (https://www.realworkfromanywhere.com/rss-feeds) |
+| Conditions | Use the link in the feed; do not claim a partnership. |
+| Data notes | The board says all its jobs are open worldwide. The text of 9 of the 140 names a place of residence or work permit, so those are shown as "not stated". The check looks for common wordings and can miss others. |
+
+### web3.career
+| Item | Finding |
+|---|---|
+| Access | `GET https://web3.career/api/v1`, free personal token (`WEB3CAREER_API_TOKEN`), up to 100 jobs for each search, no further pages. Docs: https://docs.bondex.app/api-reference/web3-career-jobs-api/api-overview |
+| Conditions | Link with `apply_url` unchanged and followed (no `nofollow`); keep the token private. |
+| Status | Written and tested against the documented format only. **No real response has been read**, because that needs the token. |
+| Data notes | "Remote" alone does not mean worldwide. Salary is free text and is kept as metadata. |
+
+### USAJOBS
+| Item | Finding |
+|---|---|
+| Access | `GET https://data.usajobs.gov/api/Search`, free key (`USAJOBS_API_KEY`) and the e-mail address it was registered with (`USAJOBS_EMAIL`, sent with each request because the API requires it). |
+| Permission | Public data under an open licence (https://developer.usajobs.gov/guides/terms-of-service). No government seal, no implied affiliation. |
+| Coverage | Remote federal jobs open to the public, at most 500. Mostly for US citizens, so every job is shown as open to the United States only. |
+| Status | Written and tested against the documented format only; no real response has been read. |
+
+### MyJobMag
+| Item | Finding |
+|---|---|
+| Access | `/aggregate_feed.xml` on the Nigerian, Kenyan, Ghanaian and South African sites, each its own source (`myjobmag-ng`, `-ke`, `-gh`, `-za`): the 100 newest jobs with full text. |
+| Permission | The feeds page offers the feed, but the terms only mention passing on job alerts. **Stays `pending_review`** until MyJobMag confirms. |
+| Data notes | Contact persons in the feed are removed before anything is stored. Times carry no zone; the site's other feed labels the same times GMT. "Remote" does not say from where. |
+
+### Hot Nigerian Jobs
+| Item | Finding |
+|---|---|
+| Access | `https://www.hotnigerianjobs.com/feed/rss.xml`: about 280 posts with a short summary each. |
+| Permission | No terms page was found. **Stays `pending_review`** until the publisher confirms. |
+| Data notes | Posts that announce several jobs, or name no employer, are rejected: 37 of 283 on 2026-12-24. |
+
+### Ashby and Recruitee
+Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RECRUITEE_BOARDS`), the same position as Greenhouse and Lever: technically open, no licence for third parties stated. Each board stays `pending_review` until that employer gives permission. No board is configured.
+
+### More employer feeds
+Each needs that employer's permission, like Greenhouse. No board is configured.
+
+| System | Endpoint | Gives | Does not give |
 |---|---|---|---|
-| Remotive | https://github.com/remotive-com/remote-jobs-api | Not suitable | At most 4 calls/day, 24 h delay, must not submit jobs to third-party sites including Google Jobs; link-back required. |
-| Arbeitnow | https://www.arbeitnow.com/api | Unclear | Commercial use requires a paid arrangement. |
-| RemoteOK | https://remoteok.com/api | Unclear | Requires link-back with follow links; logo trademark restrictions; terms for redistribution unclear. |
-| SmartRecruiters | Posting API docs | Unclear | Requires an API key or OAuth; third-party terms not stated. |
-| Ashby, Workable | Public job-board endpoints | Unclear | Per-employer boards; third-party terms not stated — same employer-permission question as Greenhouse/Lever. |
-| Jobberman, BrighterMonday | Websites | Not suitable (no API) | No public API found; scraping is out of policy. |
-| MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
+| Pinpoint | `https://{company}.pinpointhq.com/postings.json` | Full text, work mode, pay when the employer shows it | Country, publication date |
+| Personio | `https://{company}.jobs.personio.de/xml` | Full text, offices, seniority | Country, work mode, publication date (only the date the position was created) |
+| Teamtailor | `https://{company}.teamtailor.com/jobs.rss`, 100 jobs a page | Full text, city and country, work mode | Employment type, pay |
+| Breezy HR | `https://{company}.breezy.hr/json` | Country, employment type, pay as text | Job description |
+| SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/{company}/postings`, then one request for each posting | Full text, country, employment type | Pay. Employers with more than 500 postings are refused |
+
+Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
+
+### Assessed, not implemented
+See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
 ## Coverage assessment
 **No coverage is claimed for a source that has not run in production.** Only Jobicy has; its jobs are for remote work and none names Nigeria. What one test import of the other four contained is in [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
@@ -229,6 +295,10 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Remote OK | API notice permits use with credit; commercial use not stated | Same | `approved` | No | Same |
 | jobs.ly | Terms permit use | Same | `approved` | No | Same |
 | Platsbanken | Open data (CC0) | Same | `approved` | No | Same |
-| Others above | Not suitable / Unclear | No | — | — | See table |
+| Remote First Jobs, Real Work From Anywhere | Terms permit use | Yes (fixtures only) | `approved` | No | Release, then an operator enables it |
+| web3.career, USAJOBS | Terms permit use | Yes (documented format only) | `approved` | No | Free key; then the same |
+| We Work Remotely, MyJobMag, Hot Nigerian Jobs | Publisher must confirm | Yes (fixtures only) | `pending_review` | No | Publisher's permission |
+| Ashby, Breezy, Personio, Pinpoint, Recruitee, SmartRecruiters, Teamtailor | Employer's permission per board | Yes (fixtures only) | `pending_review` | No | Employer permission |
+| All others | See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) | No | — | — | — |
 
 Source selection also depends on unresolved product decisions (launch countries and job categories — see `docs/DECISIONS.md`).

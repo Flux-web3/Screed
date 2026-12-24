@@ -21,7 +21,7 @@ from typing import Any
 import httpx
 
 from screed_api.config import EmployerBoard, Settings
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     default_client_factory,
@@ -192,7 +192,7 @@ def greenhouse_connectors(
 ) -> list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]]:
     client = default_client_factory(settings, frozenset({API_HOST}), transport=transport)
     result: list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]] = []
-    for board in settings.ingestion_greenhouse_boards:
+    for board in employer_boards("greenhouse", settings.ingestion_greenhouse_boards):
         descriptor = descriptor_for(board)
         result.append((descriptor, lambda d=descriptor, b=board: GreenhouseConnector(d, b, client)))
     return result

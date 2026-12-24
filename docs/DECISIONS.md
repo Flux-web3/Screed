@@ -442,6 +442,15 @@ Himalayas, jobs.ly and Platsbanken allow SCREED's use in writing. Remote OK's AP
 - **Contact details are removed from the text before it is stored:** e-mail addresses for all four sources, and phone numbers for Platsbanken. Database errors no longer print the values they were given, because worker logs are public.
 - **Search reads job titles as people write them.** A dash between spaces is punctuation, no longer "without the next word"; `-word` still excludes. Keywords also find an employer's jobs by its name, listed before jobs that only mention it. This changes search for Jobicy's jobs and saved searches too.
 
+### D-110 — Further boards and employer feeds, built once and off
+The connectors from pull requests #35, #47 and #48 are rebuilt on the rules of D-107 and replace those pull requests.
+- **Nothing switches itself on.** The automatic step those pull requests proposed (D-103 there) is not used.
+- **Contact details are removed** from every description before it is stored, by one shared function (`advert_text`).
+- **Absence closes a job only when the feed is complete**, which is true for an employer's own feed and for none of the general boards.
+- **An employer's agreement is recorded in code** (`EMPLOYER_AUTHORIZATIONS`), with its dates. It approves one board; after its last day the board no longer runs.
+- **A job that was posted before says so.** If the same employer closed a job with the same title and place in the last 180 days, the job page mentions it. The two are never merged.
+- No migration, no paid service, no new pipeline or table.
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.

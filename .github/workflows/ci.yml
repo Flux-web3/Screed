@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py apps/api/migrations/versions/0007_source_kill_switch.py apps/api/migrations/versions/0008_shared_rate_limits.py apps/api/migrations/versions/0009_saved_searches_job_reports.py apps/api/vercel.json apps/api/index.py apps/web/vercel.json docs/DEPLOYMENT.md docs/LAUNCH_READINESS.md docs/RECOVERY.md docs/SOURCE_COVERAGE.md docs/GLOBAL_DISCOVERY.md docs/PRODUCTION_LAUNCH.md .github/workflows/deploy.yml .github/workflows/monitor.yml .github/workflows/worker.yml ops/backup-repository/.github/workflows/backup.yml ops/backup-repository/README.md apps/api/requirements.lock apps/api/requirements.backup.lock workers/jobs/README.md database/migrations/README.md; do
+          for path in README.md CONTRIBUTING.md .gitignore .env.example docs/PRODUCT.md docs/ARCHITECTURE.md docs/DATABASE.md docs/SOURCES.md docs/SECURITY.md docs/OPERATIONS.md docs/ROADMAP.md docs/DECISIONS.md apps/web/README.md apps/web/package.json apps/web/package-lock.json apps/web/openapi.json apps/api/README.md apps/api/pyproject.toml apps/api/alembic.ini apps/api/migrations/versions/0001_initial_schema.py apps/api/migrations/versions/0002_ingestion_framework.py apps/api/migrations/versions/0003_intelligence_search_worker.py apps/api/migrations/versions/0004_accounts_prefs_matching.py apps/api/migrations/versions/0005_notifications_telegram.py apps/api/migrations/versions/0006_job_update_alerts.py apps/api/migrations/versions/0007_source_kill_switch.py apps/api/migrations/versions/0008_shared_rate_limits.py apps/api/migrations/versions/0009_saved_searches_job_reports.py apps/api/vercel.json apps/api/index.py apps/web/vercel.json docs/DEPLOYMENT.md docs/LAUNCH_READINESS.md docs/RECOVERY.md docs/SOURCE_COVERAGE.md docs/GLOBAL_DISCOVERY.md docs/SOURCE_INVENTORY.md docs/SOURCE_PERMISSIONS.md docs/SOURCE_INTEGRATION.md docs/PRODUCTION_LAUNCH.md .github/workflows/deploy.yml .github/workflows/monitor.yml .github/workflows/worker.yml ops/backup-repository/.github/workflows/backup.yml ops/backup-repository/README.md apps/api/requirements.lock apps/api/requirements.backup.lock workers/jobs/README.md database/migrations/README.md; do
             test -s "$path"
           done
 
@@ -319,8 +319,10 @@ jobs:
           print([(r["task_key"], r["status"]) for r in first])
           # These sources are approved in code but switched off, so their runs are
           # skipped (no request is sent).
-          off = [f"ingest:{s}" for s in ("himalayas", "jobicy", "jobsly", "platsbanken", "remoteok")]
-          assert len(first) == 14
+          off = [f"ingest:{s}" for s in (
+              "himalayas", "jobicy", "jobsly", "platsbanken", "realworkfromanywhere",
+              "remotefirstjobs", "remoteok", "usajobs", "web3career")]
+          assert len(first) == 18
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []
@@ -591,7 +593,7 @@ jobs:
             INSERT INTO saved_jobs (user_id, job_id, saved_at)
             SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 14, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 18, r"
 
       - name: Back up with the recovery CLI
         run: |
