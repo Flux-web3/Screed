@@ -91,14 +91,14 @@ Buying the same records does not give SCREED the original site's permission. Bef
 | Talent.com | 79 countries | Publisher API | Not stated | Partner approval | Not built | Live searches, 25 results a call |
 | Jooble | Many countries | Partner API | Not confirmed | Terms page refused access | Not built | Ask for terms |
 | Reed | UK | API with key | Not confirmed | Terms not reviewed | Not built | Review terms |
-| USAJobs | US government | API with free key | Free | Terms not reviewed | Not built | Mostly for US citizens |
+| USAJobs | US government | API with free key | Free | Open licence | Built, waits for the key | Mostly for US citizens |
 | LinkedIn Jobs | Global | Partner API that publishes jobs, not a search feed | n/a | LinkedIn says it is not taking new Job Posting API partners | No route today | Links submitted by users only |
 | Indeed | Global | No job search API found in its current documentation | n/a | Partner approval | No route today | |
 | Glassdoor, Monster, ZipRecruiter, CareerBuilder, SimplyHired, Dice, FlexJobs | Mostly US | Not confirmed | Not confirmed | Not confirmed | Not assessed | |
 | Google Jobs | Global | A search feature, no listings feed | n/a | n/a | Not a source | |
 | Jora, Jobrapido, Totaljobs, CV-Library, StepStone, Welcome to the Jungle, Wellfound | Europe, Australia, global | Not confirmed | Not confirmed | Not confirmed | Not assessed | |
 | Jobberman, BrighterMonday | Nigeria, Ghana, Kenya, Uganda | No public API found | n/a | Jobberman prohibits extraction without written approval | Permission needed | Ask for a partnership |
-| MyJobMag | Nigeria, Kenya, others | RSS and aggregate XML feeds | Free | Terms do not mention feed use | Permission needed | Ask for confirmation |
+| MyJobMag | Nigeria, Kenya, others | RSS and aggregate XML feeds | Free | Terms do not mention feed use | Permission needed | Connector built, off until MyJobMag confirms |
 | HotNigerianJobs, NgCareers, Joblist Nigeria, Fuzu, Careers24, PNet, JobMail | Africa | Not confirmed | Not confirmed | Not confirmed | Not assessed | Contact with the Jobberman group |
 | Remotive | Remote | Public API | Free | Does not fit SCREED's use | Not suitable | |
 | Arbeitnow | Germany, Europe | Public API | Paid for commercial use | Unclear | Not built | Ask for a price |

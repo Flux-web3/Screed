@@ -29,10 +29,10 @@ from screed_api.ingestion.connectors.common import (
     html_to_text,
     parse_timestamp,
     provenance,
+    raw_listings,
     require_dict,
     require_list,
     single_line,
-    text_id,
 )
 from screed_api.ingestion.contracts import (
     CandidateRejected,
@@ -96,15 +96,6 @@ def _descriptor(
     )
 
 
-def _listings(items: list[Any]) -> list[RawListing]:
-    return [
-        RawListing(payload=item, external_id=text_id(item.get("id")))
-        if isinstance(item, dict)
-        else RawListing(payload={"_invalid": repr(item)[:200]})
-        for item in items
-    ]
-
-
 def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -154,8 +145,8 @@ class AshbyConnector(SourceConnector):
         jobs = require_list(body.get("jobs"), "jobs")
         # Unlisted postings are reachable by link only; the employer did not publish them.
         return SourcePage(
-            listings=_listings(
-                [j for j in jobs if not (isinstance(j, dict) and j.get("isListed") is False)]
+            listings=raw_listings(
+                [j for j in jobs if not (isinstance(j, dict) and j.get("isListed") is False)], "id"
             )
         )
 
@@ -250,7 +241,7 @@ class RecruiteeConnector(SourceConnector):
                 client.get_json(f"https://{self.board.token}.recruitee.com/api/offers/"),
                 "offers response",
             )
-        return SourcePage(listings=_listings(require_list(body.get("offers"), "offers")))
+        return SourcePage(listings=raw_listings(require_list(body.get("offers"), "offers"), "id"))
 
     def normalize(self, listing: RawListing) -> JobCandidate:
         offer = listing.payload

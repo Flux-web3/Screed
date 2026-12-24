@@ -15,6 +15,12 @@ approval.
 
 ``himalayas``, ``jobsly``, ``platsbanken``, ``remoteok``: published terms permit
 showing the jobs with a linked credit (reviewed 2026-12-23, docs/SOURCES.md).
+
+``realworkfromanywhere``, ``remotefirstjobs``, ``usajobs``, ``web3career``: published
+terms permit it (reviewed 2026-12-24). The last two also need a free key and do
+nothing until it is configured. ``myjobmag-*`` and ``hotnigerianjobs`` stay pending:
+neither publisher has said that a job board may store and show its jobs.
+
 ``weworkremotely`` stays pending: its feed page allows use with credit, but
 whether that covers job boards is unconfirmed. Greenhouse, Ashby, Recruitee, Lever
 and Adzuna stay unapproved: no employer or licence permission is held.
@@ -26,7 +32,17 @@ from screed_api.ingestion.contracts import AuthorizationStatus
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
 APPROVED_SOURCES: frozenset[str] = frozenset(
-    {"himalayas", "jobicy", "jobsly", "platsbanken", "remoteok"}
+    {
+        "himalayas",
+        "jobicy",
+        "jobsly",
+        "platsbanken",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "usajobs",
+        "web3career",
+    }
 )
 
 #: Source keys the owner has decided must not be ingested.

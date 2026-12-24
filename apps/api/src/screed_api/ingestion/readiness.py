@@ -336,6 +336,118 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         rate_limits="Not published; one request per board per run.",
         evidence_required=("Written permission from the employer for this board",),
     ),
+    "remotefirstjobs": ProviderReadiness(
+        family="remotefirstjobs",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, Remote First Jobs",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.YES, "The API rules are written permission for job boards."
+        ),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(Known.YES, "Name Remote First Jobs as the source."),
+        application_link=Requirement(Known.YES, "Apply goes to the job page on Remote First Jobs."),
+        structured_data_allowed=Known.NO,
+        geography="Remote jobs; SCREED keeps those that state no country or name an African one.",
+        country_basis="Up to three country names for each job",
+        rate_limits="Not published; every 6 hours.",
+        evidence_required=("Merge of the change that approves it",),
+    ),
+    "realworkfromanywhere": ProviderReadiness(
+        family="realworkfromanywhere",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, Real Work From Anywhere",
+        credential_settings=(),
+        commercial_use=Requirement(Known.YES, "Showing the jobs on another site needs no request."),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(Known.YES, "Link each job to its page; claim no partnership."),
+        application_link=Requirement(Known.YES, "Use the link in the feed."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Remote jobs the board lists as open worldwide.",
+        country_basis="None",
+        rate_limits="Not published; one request every 6 hours.",
+        evidence_required=("Merge of the change that approves it",),
+    ),
+    "web3career": ProviderReadiness(
+        family="web3career",
+        classification="Terms permit use; free token needed",
+        review_reference="docs/SOURCES.md, web3.career",
+        credential_settings=("WEB3CAREER_API_TOKEN",),
+        commercial_use=Requirement(
+            Known.YES, "Displaying the jobs is allowed with the required link."
+        ),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(Known.YES, "A followed link; never nofollow."),
+        application_link=Requirement(Known.YES, "Use apply_url unchanged."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Web3 jobs worldwide.",
+        country_basis="Last part of the free-text location, when it is a country",
+        rate_limits="Limit not published; 2 requests every 3 hours.",
+        evidence_required=("Merge of the change that approves it",),
+    ),
+    "usajobs": ProviderReadiness(
+        family="usajobs",
+        classification="Open licence; free key needed",
+        review_reference="docs/SOURCES.md, USAJOBS",
+        credential_settings=("USAJOBS_API_KEY", "USAJOBS_EMAIL"),
+        commercial_use=Requirement(Known.YES, "Public data under an open licence."),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(Known.YES, "Name USAJOBS; no seal and no implied affiliation."),
+        application_link=Requirement(Known.YES, "Link to the official announcement."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Remote United States federal jobs, mostly for US citizens.",
+        country_basis="United States",
+        rate_limits="At most 5 requests every 12 hours.",
+        evidence_required=("Merge of the change that approves it",),
+    ),
+    "myjobmag": ProviderReadiness(
+        family="myjobmag",
+        classification="Publisher must confirm",
+        review_reference="docs/SOURCES.md, MyJobMag",
+        credential_settings=(),
+        commercial_use=Requirement(Known.UNKNOWN, "The terms only mention passing on job alerts."),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(Known.UNKNOWN, "Not stated; SCREED credits and links to MyJobMag."),
+        application_link=Requirement(
+            Known.UNKNOWN, "Not stated; SCREED uses the link in the feed."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Nigeria, Kenya, Ghana and South Africa, one source each.",
+        country_basis="The country site the feed belongs to",
+        rate_limits="Not published; one request every 3 hours for each site.",
+        evidence_required=("Written permission from MyJobMag to store and show the jobs",),
+    ),
+    "hotnigerianjobs": ProviderReadiness(
+        family="hotnigerianjobs",
+        classification="Publisher must confirm",
+        review_reference="docs/SOURCES.md, Hot Nigerian Jobs",
+        credential_settings=(),
+        commercial_use=Requirement(Known.UNKNOWN, "No terms page was found."),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(
+            Known.UNKNOWN, "Not stated; SCREED credits and links to the board."
+        ),
+        application_link=Requirement(
+            Known.UNKNOWN, "Not stated; SCREED uses the link in the feed."
+        ),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Nigeria.",
+        country_basis="The board lists jobs in Nigeria",
+        rate_limits="Not published; one request every 3 hours.",
+        evidence_required=("Written permission from Hot Nigerian Jobs to store and show the jobs",),
+    ),
 }
 
 UNKNOWN_PROVIDER = ProviderReadiness(

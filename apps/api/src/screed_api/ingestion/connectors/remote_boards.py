@@ -18,7 +18,6 @@ data. Terms, limits and evidence: ``docs/SOURCES.md``.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,16 +27,19 @@ from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
+    Registration,
     amount,
     default_client_factory,
     employment_type,
     html_to_text,
+    own_page,
     parse_http_date,
     parse_timestamp,
     provenance,
     register,
     require_dict,
     require_list,
+    single_country,
     single_line,
     text_id,
     xml_items,
@@ -57,28 +59,6 @@ from screed_api.ingestion.contracts import (
     SourcePolicy,
     WorkMode,
 )
-
-Registration = tuple[ConnectorDescriptor, Callable[[], SourceConnector]]
-
-
-def _single_country(eligibility: geo.Eligibility) -> str | None:
-    """A single eligible country is also the job's country; lists are not."""
-    if eligibility.scope == geo.COUNTRIES and len(eligibility.countries) == 1:
-        return eligibility.countries[0]
-    return None
-
-
-def _own_page(value: Any, host: str) -> str:
-    """The listing's page on the board itself; anything else is refused."""
-    url = value if isinstance(value, str) else ""
-    try:
-        parsed = httpx.URL(url)
-    except httpx.InvalidURL:
-        parsed = httpx.URL("")
-    if parsed.scheme != "https" or parsed.host.lower() != host:
-        raise CandidateRejected(RejectionReason.INVALID_URL, f"not a page on {host}")
-    return url
-
 
 # -- Himalayas ---------------------------------------------------------------
 
@@ -188,7 +168,7 @@ class HimalayasConnector(SourceConnector):
 
     def normalize(self, listing: RawListing) -> JobCandidate:
         job = listing.payload
-        url = _own_page(job.get("applicationLink"), HIMALAYAS_HOST)
+        url = own_page(job.get("applicationLink"), HIMALAYAS_HOST)
         if listing.external_id is None:
             raise CandidateRejected(RejectionReason.INVALID_EXTERNAL_ID, "guid is missing")
         places = job.get("locationRestrictions")
@@ -214,7 +194,7 @@ class HimalayasConnector(SourceConnector):
             company_name=single_line(job.get("companyName"), 240),
             description=html_to_text(job.get("description")),
             location_text=location[:500] or None,
-            country_code=_single_country(eligibility),
+            country_code=single_country(eligibility),
             work_mode=WorkMode.REMOTE,
             remote_scope=eligibility.scope,
             eligible_countries=eligibility.countries,
@@ -324,7 +304,7 @@ class RemoteOkConnector(SourceConnector):
 
     def normalize(self, listing: RawListing) -> JobCandidate:
         job = listing.payload
-        url = _own_page(job.get("url"), REMOTEOK_HOST)
+        url = own_page(job.get("url"), REMOTEOK_HOST)
         if listing.external_id is None:
             raise CandidateRejected(RejectionReason.INVALID_EXTERNAL_ID, "id is missing")
         place = single_line(job.get("location"), 500)
@@ -338,7 +318,7 @@ class RemoteOkConnector(SourceConnector):
             company_name=single_line(job.get("company"), 240),
             description=description,
             location_text=place,
-            country_code=_single_country(eligibility),
+            country_code=single_country(eligibility),
             work_mode=WorkMode.REMOTE,
             remote_scope=eligibility.scope,
             eligible_countries=eligibility.countries,
@@ -439,7 +419,7 @@ class WeWorkRemotelyConnector(SourceConnector):
 
     def normalize(self, listing: RawListing) -> JobCandidate:
         item = listing.payload
-        url = _own_page(item.get("link"), WWR_HOST)
+        url = own_page(item.get("link"), WWR_HOST)
         if listing.external_id is None:
             raise CandidateRejected(RejectionReason.INVALID_EXTERNAL_ID, "guid is missing")
         company, separator, title = (item.get("title") or "").partition(": ")
@@ -453,7 +433,7 @@ class WeWorkRemotelyConnector(SourceConnector):
             company_name=single_line(company, 240),
             description=html_to_text(item.get("description")),
             location_text=single_line(countries or item.get("region"), 500),
-            country_code=_single_country(eligibility),
+            country_code=single_country(eligibility),
             work_mode=WorkMode.REMOTE,
             remote_scope=eligibility.scope,
             eligible_countries=eligibility.countries,
