@@ -1,5 +1,7 @@
 # Global job discovery
 
+All 36 sources with their status, and the order, checks and way back for releasing them: [SOURCE_RELEASE.md](SOURCE_RELEASE.md).
+
 How SCREED goes from one source to several. Terms, limits and data notes for each source are in [SOURCES.md](SOURCES.md).
 
 **Implemented, released and live are three different things.** A source is live only after a scheduled production run has imported and stored real jobs that people can find in SCREED.
