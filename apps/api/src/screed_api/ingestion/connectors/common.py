@@ -69,21 +69,31 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data)
 
 
+#: A pair of tags in text that should have none: the feed encoded its HTML twice.
+_STILL_HTML = re.compile(r"<(p|div|ul|ol|li|h[1-6]|strong|span)(?:\s[^<>]*)?>.*?</\1>", re.DOTALL)
+
+
 def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
     """Plain text from source HTML (scripts/styles dropped, block structure kept).
 
     ``unescape_first`` handles providers that HTML-escape their HTML (Greenhouse).
+    A feed that does so only in some adverts is recognised by the tags left over.
     The result is stored and rendered as text, never as HTML.
     """
     if not isinstance(value, str) or not value.strip():
         return None
-    source = html.unescape(value) if unescape_first else value
+    text = _plain(html.unescape(value) if unescape_first else value)
+    if _STILL_HTML.search(text):
+        text = _plain(text)
+    return text[:100_000] or None
+
+
+def _plain(source: str) -> str:
     parser = _TextExtractor()
     parser.feed(source)
     parser.close()
     lines = [_SPACES.sub(" ", line).strip() for line in "".join(parser.parts).split("\n")]
-    text = _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
-    return text[:100_000] or None
+    return _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
 
 
 def single_line(value: Any, limit: int = 300) -> str | None:

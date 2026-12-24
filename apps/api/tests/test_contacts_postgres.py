@@ -109,6 +109,30 @@ def test_other_numbers_stay(words: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "number", ["212-555-0101", "(212) 555-0101", "1-212-555-0101", "212 555 0101"]
+)
+def test_an_american_number_is_removed_unless_it_is_a_service_line(number: str) -> None:
+    assert without_personal_contacts(f"Text Jane: {number}, ask") == (
+        f"Text Jane: {CONTACT_REMOVED}, ask"
+    )
+    for words in ("For an accommodation call", "Equal Employment Opportunity office, at"):
+        assert without_personal_contacts(f"{words} {number}.") == f"{words} {number}."
+
+
+def test_a_short_number_is_removed_only_next_to_a_contact_word() -> None:
+    assert without_personal_contacts("Send a WhatsApp to 9123 4567 now") == (
+        f"Send a WhatsApp to {CONTACT_REMOVED} now"
+    )
+    for words in (
+        "Postcode 9123 4567",
+        "from 8000 9000 users",
+        "Call 800-555-0101",
+        "ref 123-456-78901",
+    ):
+        assert without_personal_contacts(words) == words
+
+
+@pytest.mark.parametrize(
     "contact",
     [
         "jane at example dot com", "jane.doe [at] example [dot] com",

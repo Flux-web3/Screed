@@ -4,10 +4,11 @@ Runs in the pipeline for **every** source, before a record is stored.
 
 * **Kept:** shared mailboxes such as ``accommodations@``, ``careers@`` or
   ``recruiting@``. They name no person, and people need them: most are how an
-  applicant with a disability asks for help.
+  applicant with a disability asks for help. American numbers next to such words
+  stay for the same reason.
 * **Removed:** every other e-mail address (also "name at company dot com"),
   anything at a private mail provider, phone numbers written with a country code
-  or a leading 0, and WhatsApp or Telegram contacts. A person may
+  or a leading 0 or in the American way, and WhatsApp or Telegram contacts. A person may
   stand behind them. The applicant finds them on the original posting, which
   every job links to.
 
@@ -67,6 +68,21 @@ _CHAT = re.compile(
 _PHONE = re.compile(
     r"(?<![\w/+-])(?<!\d[\s.,:])(?:\+\d|0\d)(?:[^\S\n]?[-–.()/]{0,2}[^\S\n]?\d){6,13}(?!\d)"
 )
+#: "212-555-0101": the American way, without a country code. The lines for people who
+#: need an accommodation or report discrimination stay: they are how such a person applies.
+_PHONE_US = re.compile(
+    r"(?<![\d/+.-])(?<!\d\s)(?:1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])\d{3}[-. ]\d{4}(?![\d-])"
+)
+_SERVICE_LINE = re.compile(
+    r"accommodat|accessib|disab|equal employment|application or interview process|toll.?free",
+    re.IGNORECASE,
+)
+_TOLL_FREE = re.compile(r"(?:1[-. ])?\(?8(?:00|33|44|55|66|77|88)")
+#: "Whatsapp 9123 4567": eight digits are a number only next to such a word.
+_PHONE_SHORT = re.compile(
+    r"(?<=\W)((?:whats ?app|mobile|hp|call|text|tel|phone)\b[^\d\n]{0,20})[89]\d{3} ?\d{4}(?!\d)",
+    re.IGNORECASE,
+)
 #: Dates (24/12/2026), hours (0900-1700), grouped amounts (+10 000 000), free
 #: numbers of a company (+1 800 ..., 0800 ...).
 _NOT_A_PHONE = re.compile(
@@ -94,7 +110,15 @@ def without_personal_contacts(text: str | None) -> str | None:
     text = _IN_WORDS.sub(CONTACT_REMOVED, text)
     text = _SPELLED_OUT.sub(CONTACT_REMOVED, text)
     text = _CHAT.sub(lambda m: (m.group(1) or "") + CONTACT_REMOVED, text)
-    return _PHONE.sub(_phone, text)
+    text = _PHONE.sub(_phone, text)
+    text = _PHONE_SHORT.sub(lambda m: m.group(1) + CONTACT_REMOVED, text)
+
+    def american(match: re.Match[str]) -> str:
+        before = match.string[max(0, match.start() - 300) : match.start()]
+        keep = _TOLL_FREE.match(match.group()) or _SERVICE_LINE.search(before)
+        return match.group() if keep else CONTACT_REMOVED
+
+    return _PHONE_US.sub(american, text)
 
 
 def protect_contacts(candidate: JobCandidate) -> JobCandidate:

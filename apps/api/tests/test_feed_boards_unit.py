@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -12,6 +13,7 @@ from feed_board_answers import POSTER, answer, devit, rss, singapore
 
 from screed_api.config import Settings
 from screed_api.ingestion.approvals import OPEN_PERMISSIONS
+from screed_api.ingestion.connectors.common import html_to_text
 from screed_api.ingestion.connectors.feed_boards import BOARDS, feed_board_connectors
 from screed_api.ingestion.contracts import (
     AuthorizationStatus,
@@ -281,3 +283,13 @@ def test_a_long_list_is_read_once_and_handed_over_in_parts() -> None:
     for wrong in ("x", "1:x", "-1", "1:-5"):
         with pytest.raises(ConnectorError):
             source.fetch_page(wrong, FetchContext("devitjobs-us"))
+
+
+def test_html_that_a_feed_encoded_twice_becomes_text() -> None:
+    twice = (
+        "&lt;div class=&quot;intro&quot;&gt;&lt;p&gt;Hello &amp;amp; welcome&lt;/p&gt;&lt;/div&gt;"
+    )
+    assert html_to_text(twice) == "Hello & welcome"
+    assert html_to_text(f"Intro<br>{twice}") == "Intro\n\nHello & welcome"
+    for words in ("You know the &lt;div&gt; tag", "a &lt; b and c &gt; d"):
+        assert html_to_text(words) == html.unescape(words)
