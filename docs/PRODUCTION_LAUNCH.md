@@ -250,6 +250,15 @@ If any check fails, roll back (section 9).
 Nothing is rolled back automatically. The deploy workflow's summary states the
 next step on failure.
 
+**After a credential was rotated, roll back only with the deploy workflow.** A
+deployment keeps the environment variables it was built with, so *Instant
+Rollback* or *Promote* to an older one brings the old secrets back: the API would
+start with a database password that no longer works. The workflow builds the old
+commit with today's variables.
+
+**Keep alerts off on a release from before D-097.** Its worker puts an alert whose
+delivery Telegram never confirmed back in the queue, so it could arrive twice.
+
 ### Website-only release and rollback
 
 When the API and the schema are unchanged, run *Deploy website to production
@@ -305,7 +314,8 @@ Free and built in. No paid monitoring service.
 | The monitor or the backup itself stopped | Heartbeat service | Its own e-mail or Telegram message |
 | Stuck or repeatedly failing tasks | Admin health | `tasks_overdue`, `task_leases_expired`, `tasks_failing` (degraded) |
 | Ingestion failures | Admin health | `no_live_source`, `source_blocked`, `source_waiting`, `source_import_failed` the first time; `sources_failing` after 3 in a row (degraded) |
-| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h` (degraded) |
+| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, and `reminder_backlog`, `reminder_leases_expired`, `reminders_failed_24h`, `reminders_delivery_unknown_24h` (degraded) |
+| Alerts not delivered | Admin health, worker exit code 6 | `alerts_misconfigured`, `alerts_switched_off`, `alerts_rejected`, `alerts_delayed`, `alerts_unconfirmed` (degraded) |
 | Source authorization violation | Admin health | `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production` (all failing) |
 | Abnormal database growth | Admin health: database size > `OPS_DATABASE_SIZE_WARN_MB` | `database_size_high` (degraded) |
 

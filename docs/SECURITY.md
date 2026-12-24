@@ -212,7 +212,7 @@ Reviewed against the code. Items marked *owner/legal* need approval before launc
 - **Session revocation:** single session, all sessions, and automatically on a password change or reset or an account disable.
 - **Retention:**
   - sessions and tokens: 7 days after expiry or use;
-  - audit: 365 days (`SECURITY_AUDIT_RETENTION_DAYS`);
+  - audit: 365 days (`SECURITY_AUDIT_RETENTION_DAYS`), except the record that a user turned reminders on, kept as long as the account (D-097);
   - notification history: 180 days;
   - worker history: 30 days;
   - rate-limit counters: deleted once expired.

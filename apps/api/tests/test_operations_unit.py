@@ -570,6 +570,13 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
     assert step["env"]["OPS_WORKER_MODE"] == "scheduled"
     assert "python -m screed_api.worker.cli batch --max-seconds" in step["run"]
     assert "--allow-owner-role" not in step["run"]
+    switch = "vars.SCREED_ALERTS_ENABLED == 'true'"
+    # The switch travels apart from the token, so a missing token is noticed (D-106).
+    assert step["env"]["SCREED_ALERTS_ENABLED"] == f"${{{{ {switch} }}}}"
+    assert (
+        step["env"]["TELEGRAM_BOT_TOKEN"]
+        == f"${{{{ {switch} && secrets.TELEGRAM_BOT_TOKEN || '' }}}}"
+    )
     seconds = int(step["run"].split("--max-seconds")[1].split()[0])
     assert seconds < job["timeout-minutes"] * 60
 
