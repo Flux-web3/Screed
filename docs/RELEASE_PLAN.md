@@ -14,14 +14,17 @@ The order for the open pull requests, what must be true before each step, and ho
 ## Which change needs which
 | Release | Pull requests | Migration | Needs |
 |---|---|---|---|
-| A | **#52**, which contains #45 notification safety, #37 worker schedule, #50 reports about alerts that cannot be sent and #51 reasons for a failed run | none | Nothing. They belong together: #37 makes the worker run more often, #45 makes that safe, #50 and #51 say what went wrong |
+| A | **#52**, which contains #45 notification safety, #37 worker schedule, #50 reports about alerts that cannot be sent and #51 reasons for a failed run | none | **"Before anything" below, finished.** The scheduled worker runs `main`, so this merge changes production before any deployment. The four belong together: #37 makes the worker run more often, #45 makes that safe, #50 and #51 say what went wrong |
+| Runbooks | **#54**, this document, the recovery runbook and the tests of their commands | none | A. It is built on A's branch and needs no deployment |
 | S1 | **#53** Himalayas, Remote OK, jobs.ly, Platsbanken | none | A. Every source stays off until an operator enables it |
-| B | **`claude/career-release`**, which replaces #38, #40 and #49 and contains #46 and the career analytics | 0017 to 0020 | A, and a restore that has been rehearsed |
+| B | **`claude/career-release`**, which replaces #38, #40 and #49 and contains #46 and the career analytics | 0017 to 0020 | A and the runbooks, which it contains; a restore that has been rehearsed |
 | S2 | **`claude/more-job-sources`**, which replaces the source work of #35, #47 and #48 | none | S1 verified in production |
 
 S1 and B are independent. One release at a time, each verified before the next. Do not merge #35, #37, #38, #40, #45, #47, #48, #49, #50 or #51 on their own: their useful work is in the pull requests above. The production migration order is 0017, 0018, 0019, 0020; #46 carries the last one under the number 0017, so it must not be merged by itself either.
 
-Where these meet, conflicts are additions in the same place: keep both sides. Write `apps/web/openapi.json` and the TypeScript types again with the scripts instead of merging them by hand.
+**Order: credentials, A, runbooks, S1, B, S2.** S1 may also come after B, but S2 always comes after S1.
+
+Where these meet, conflicts are additions in the same place: keep both sides. **One exception:** S1 and B each add `catalogue/links.py`. Keep the one from S1, because it takes the link and the source credit from the same listing, and let `api/application_links.py` read the link from it. Two implementations could send someone to one site and credit another. Write `apps/web/openapi.json` and the TypeScript types again with the scripts instead of merging them by hand.
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
