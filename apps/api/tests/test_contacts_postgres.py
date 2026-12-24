@@ -100,7 +100,49 @@ def test_other_numbers_stay(words: str) -> None:
     assert without_personal_contacts(words) == words
 
 
-@pytest.mark.parametrize("value", ["a" * 200_000, "careers" * 20_000, "0 " * 50_000, "a." * 50_000])
+@pytest.mark.parametrize(
+    "contact",
+    [
+        "jane at example dot com", "jane.doe [at] example [dot] com",
+        "jane (at) example (dot) co (dot) uk", "https://wa.me/2348035550101",
+        "wa.me/+2348035550101", "https://api.whatsapp.com/send?phone=2348035550101&text=Hi",
+        "https://t.me/jane_doe", "t.me/jane_doe",
+    ],
+)  # fmt: skip
+def test_a_contact_written_another_way_is_removed(contact: str) -> None:
+    assert without_personal_contacts(f"Ask {contact} today") == f"Ask {CONTACT_REMOVED} today"
+
+
+def test_a_telegram_name_is_removed() -> None:
+    for words in ("Telegram: @", "telegram @", "Telegram me at @"):
+        assert without_personal_contacts(f"{words}jane_doe, ask") == (
+            f"{words[:-1]}{CONTACT_REMOVED}, ask"
+        )
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Experience with Telegram bots", "Build Telegram bots. Follow us @example on X",
+        "WhatsApp Business API", "careers at example dot com", "Work at example dot com",
+        "https://chat.whatsapp.com/abc", "https://example.com/t.me", "Meet at noon. Dot the i",
+    ],
+)  # fmt: skip
+def test_other_mentions_of_a_chat_or_a_place_stay(words: str) -> None:
+    assert without_personal_contacts(words) == words
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a at a dot " * 20_000,
+        "telegram " * 20_000,
+        "a" * 200_000,
+        "careers" * 20_000,
+        "0 " * 50_000,
+        "a." * 50_000,
+    ],
+)
 def test_a_hostile_text_is_read_quickly(value: str) -> None:
     import time
 
