@@ -28,6 +28,8 @@ from screed_api.ingestion.contracts import (
 
 KEYS = [board.key for board in BOARDS]
 PERMITTED = {"nycjobs", "pythonorg", "teachingvacancies"}
+#: Permitted, but not approved because of its data.
+HELD_BACK = {"pythonorg"}
 
 
 class Server:
@@ -107,7 +109,9 @@ def test_a_link_to_another_site_is_refused(key: str) -> None:
 def test_only_boards_with_a_published_licence_are_approved(monkeypatch: pytest.MonkeyPatch) -> None:
     from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 
-    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED
+    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK
+    assert {entry.key for entry in BOARDS if entry.held_back} == HELD_BACK
+    assert not HELD_BACK & SHIPPED_OPEN_PERMISSIONS.keys()  # no acknowledgement starts it
     assert set(KEYS) - PERMITTED <= SHIPPED_OPEN_PERMISSIONS.keys()
     for entry in BOARDS:
         asked = entry.commercial_use.startswith("Not confirmed")
@@ -154,6 +158,39 @@ def test_teaching_vacancies() -> None:
     assert only("teachingvacancies", reply).salary_max is None  # not a plain range
     del reply["data"][0]["baseSalary"]
     assert only("teachingvacancies", reply).salary_max is None
+
+
+def test_teaching_vacancies_follows_the_stated_pages() -> None:
+    first = answer("teachingvacancies")
+    for following, cursor in (("https://example.gov.uk/?page=2", "2"), (None, None)):
+        source, server = board("teachingvacancies", first | {"links": {"next": following}})
+        page = source.fetch_page(None, FetchContext("teachingvacancies"))
+        assert len(page.listings) == 1 and page.next_cursor == cursor
+        assert len(server.requests) == 1
+    source, _ = board("teachingvacancies", first | {"links": {"next": "x"}})
+    # Five pages are read on purpose; the last of them needs no further answer.
+    assert source.fetch_page("5", FetchContext("teachingvacancies")).next_cursor is None
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        "absent", None, {}, [], "text", 7, {"next": ""}, {"next": " "}, {"next": 3},
+        {"next": False}, {"next": {}}, {"prev": None, "last": None},
+    ],
+)  # fmt: skip
+def test_teaching_vacancies_without_a_stated_next_page_is_not_complete(links: Any) -> None:
+    reply = {k: v for k, v in answer("teachingvacancies").items() if k != "links"}
+    source, server = board(
+        "teachingvacancies", reply | ({} if links == "absent" else {"links": links})
+    )
+    page = source.fetch_page(None, FetchContext("teachingvacancies"))
+    assert len(page.listings) == 1  # what was sent is used
+    assert page.next_cursor is not None  # but the run does not end as complete
+    with pytest.raises(ConnectorError) as failed:
+        source.fetch_page(page.next_cursor, FetchContext("teachingvacancies"))
+    assert failed.value.code == "incomplete_feed" and not failed.value.retryable
+    assert len(server.requests) == 1  # nor is a page guessed
 
 
 def test_nyc_postings_stay_open_until_their_last_day_is_over() -> None:
@@ -293,6 +330,43 @@ def test_html_that_a_feed_encoded_twice_becomes_text() -> None:
     assert html_to_text(f"Intro<br>{twice}") == "Intro\n\nHello & welcome"
     for words in ("You know the &lt;div&gt; tag", "a &lt; b and c &gt; d"):
         assert html_to_text(words) == html.unescape(words)
+
+
+def test_an_encoded_tag_without_its_end_is_text() -> None:
+    for words in (
+        "Use &lt;p&gt; and &lt;div&gt;", "&lt;/p&gt; then &lt;p&gt;", "&lt;p&gt; ends &lt;/div&gt;",
+    ):  # fmt: skip
+        assert html_to_text(words) == html.unescape(words)
+    assert html_to_text("&lt;ul&gt; &lt;p&gt;a&lt;/p&gt;") == "a"  # any pair is enough
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "&lt;p&gt;", "&lt;div&gt;&lt;p&gt;", "&lt;p ", "&lt;/p&gt;&lt;p&gt;", "&lt;h1&gt;&lt;/h2&gt;",
+        "&amp;lt;p&amp;gt;", "<p>", "<", "</", "<!--", "<![CDATA[", "<a b='", "<script>",
+        "<script></", "<textarea>", "&#", " \n",
+    ],
+)  # fmt: skip
+def test_a_huge_or_malformed_advert_is_read_quickly(unit: str) -> None:
+    """Quadratic work would need minutes here; the limit is loose for a slow machine."""
+    import time
+
+    started = time.monotonic()
+    text = html_to_text(unit * (3_000_000 // len(unit)))
+    assert time.monotonic() - started < 10
+    assert len(text or "") <= 100_000
+
+
+def test_a_long_advert_is_cut_between_tags_and_keeps_its_cleanup() -> None:
+    paragraph = "<p class='x'>Build <b>things</b> &amp; more</p><script>steal()</script>"
+    text = html_to_text(paragraph * 2_000)
+    assert text is not None and text.count("Build things & more") == 2_000
+    assert "steal" not in text and "<" not in text
+    # The input ends inside a tag, or inside a script: neither is shown as text.
+    filler = "<i></i>" * 142_856  # 999,992 characters
+    assert html_to_text(f"Hello{filler[:-7]}<a href='https://example.com/x'>there</a>") == "Hello"
+    assert html_to_text(f"Hello<script>{filler}hidden</script>") == "Hello"
 
 
 def test_boards_that_show_only_their_newest_jobs_do_not_hide_the_others() -> None:

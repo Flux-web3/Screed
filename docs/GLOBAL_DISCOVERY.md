@@ -14,18 +14,18 @@ How SCREED goes from one source to several. Terms, limits and data notes for eac
 | Platsbanken | Sweden | This release, off | Never run | Open data (CC0), confirmed |
 
 ## What a test import showed
-On 24 December the scheduled worker's own code imported all four from the real providers into a local test database that already held 1,509 real Jobicy jobs. This is not production evidence.
+On 24 December, before 14:50 UTC, the scheduled worker's own code imported all four from the real providers into a local test database that already held 1,520 real Jobicy jobs. This is not production evidence. The table is the first import of that run only. Later imports of the same day are listed [below](#further-boards-built-off-tested-with-real-data); their counts differ because the feeds had moved on.
 
 | Source | Fetched | Stored | Rejected | Requests | Time |
 |---|---|---|---|---|---|
 | Himalayas | 700 | 643 (57 were seen twice in the run) | 0 | 35 | 68 s |
-| Remote OK | 100 | 100 | 0 | 1 | 2 s |
+| Remote OK | 100 | 100 | 0 | 1 | 3 s |
 | jobs.ly | 53 | 53 | 0 | 1 | under 1 s |
 | Platsbanken | 750 | 750 | 0 | 8 | 43 s |
 
-- **Jobicy unchanged.** The identity, text, link, closing date and status of all Jobicy jobs gave the same fingerprint before the first import, after it, and after a second one (repeated with 1,520 jobs on the final code).
+- **Jobicy unchanged.** The identity, text, link, closing date and status of all Jobicy jobs gave the same fingerprint before the first import, after it, and after a second one. An earlier run with 1,509 Jobicy jobs gave the same result.
 - No job was left without a listing, no ID appeared twice, and no raw provider answer was kept.
-- Importing the same feeds again stored only jobs that were new: none for jobs.ly, Platsbanken and Remote OK.
+- Importing the same feeds again stored only jobs that were new: 561 of the 681 Himalayas returned, and none for jobs.ly, Platsbanken and Remote OK.
 - No personal e-mail address or phone number was left in the text of the four sources.
 - **Found by people:** in a sample of 25 jobs per source, searches by title, employer, country, city, employment type, seniority and function returned the job, with its credit and the source's own link. The one miss was a title that contains "-Contract", which search reads as "without contract".
 - Few vacancies overlap: one pair was merged as certain.
@@ -40,6 +40,7 @@ Each step is a separate decision of the owner. The release itself starts nothing
 1. **Release** API and website first. The worker runs `main`, and the website must be able to show each credit before the jobs arrive.
 2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `permission_open`. They appear after the first worker run on the new code.
 3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. Then `remoteok`, if the owner decides to run it before Remote OK has answered: it needs `"acknowledge_open_permission": true` as well, and every operator view keeps showing the open question. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
+   The sources [below](#further-boards-built-off-tested-with-real-data) follow the same steps, one at a time.
 4. **Wait for the next scheduled run.** Do not start the worker by hand.
 5. **Check** before the next one:
    - `/v1/admin/runs`: the run succeeded; counts are close to the table above; look at every rejection reason.
@@ -89,15 +90,23 @@ Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
 ## Further boards: built, off, tested with real data
-On 24 December 2026 the import code read these boards into a local test database. This is not production evidence. "Permission" is about the right to show the jobs, not about whether the feed works: see [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md).
+On 24 December 2026 the import code read these boards into a local test database. This is not production evidence. There were two imports. **Counts belong to one of them and must not be mixed:** "fetched" is what the source returned, "stored" is how many different jobs that made.
+
+### Import 1: 15:42 to 15:51 UTC, into an empty database
+The database is kept, and the counts were read from it again. "Permission" is about the right to show the jobs, not about whether the feed works: see [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md).
 
 | Source | Fetched | Stored | Permission |
 |---|---|---|---|
+| `jobicy` | 1,531 | 1,531 | Allowed; already in production |
 | `nycjobs` | 1,479 | 1,472 | Allowed |
+| `platsbanken` | 750 | 750 | Allowed |
+| `himalayas` | 700 | 643 | Allowed |
 | `teachingvacancies` | 500 | 500 | Allowed |
 | `remotefirstjobs` | 400 | 329 | Allowed |
 | `realworkfromanywhere` | 140 | 140 | Allowed |
-| `pythonorg` | 20 | 20 | Allowed; hold back, see below |
+| `remoteok` | 100 | 100 | Open |
+| `jobsly` | 53 | 53 | Allowed |
+| `pythonorg` | 20 | 20 | Allowed, but **not approved**: see below |
 | `devitjobs-de`, `-us`, `-uk`, `-ch` | 2,084, 1,449, 1,139, 198 | all | Open |
 | `vuejobs` | 891 | 891 | Open |
 | `getonboard` | 707 | 707 | Open |
@@ -111,12 +120,32 @@ On 24 December 2026 the import code read these boards into a local test database
 | `euraxess`, `naturecareers`, `sciencecareers` | 20 each | all | Open |
 | `golangprojects`, `wordpressjobs` | 15, 8 | all | Open |
 
+Where fewer were stored than fetched, the source returned the same job more than once, except for the refused ones: 37 of `hotnigerianjobs` and 3 of `jobweb-ke`. `devitjobs-de`, `-us`, `-uk` and `vuejobs` failed at 15:42 and were read at 15:50.
+
 - `web3career` and `usajobs` need a free key and have never been read for real.
-- With every source together the database held 13,685 jobs in 125 MB, one listing for each job. After a repeat import no earlier listing was lost, moved to another job or given another link.
+- Together that is 13,685 listings in 125 MB, one for each job.
 - For 198 jobs, up to six from each of 33 sources, the page showed the credit and the original link. A search by title, or title and employer, found all of them: 196 on the first 50 results, two with common titles on later pages.
-- A second import with corrected rules changed 79 stored jobs in place and added 615 new ones; none was lost, moved or doubled.
+
+### Import 2: about 17:25 UTC, into a copy of that database, with corrected rules for pay and phone numbers
+It added 615 jobs and changed 79 in place. No listing was lost, moved to another job, doubled or given another link. The copy was deleted afterwards; the counts are from its log.
+
+| Source | Fetched | New | Changed | Same |
+|---|---|---|---|---|
+| `himalayas` | 681 | 564 | 0 | 117 |
+| `mycareersfuture` | 500 | 45 | 13 | 442 |
+| `remotefirstjobs` | 385 | 5 | 0 | 380 |
+| `teachingvacancies` | 500 | 1 | 2 | 497 |
+| `realworkfromanywhere` | 140 | 0 | 30 | 110 |
+| `ugandanjobline` | 30 | 0 | 29 | 1 |
+| `nycjobs` | 1,479 (6 of them repeated) | 0 | 5 | 1,468 |
+| `platsbanken` | 750 | 0 | 0 | 750 |
+
+The other sources that were read again brought nothing new.
+
+### What this means for each source
 - `teachingvacancies` had 8,328 open jobs and SCREED reads the newest 500 every 12 hours, so its coverage grows over days. Such a job stays in the search until its stated end.
-- **Hold `pythonorg` back:** 3 of the 20 jobs in its feed led to missing pages, and it gives no dates.
+- **`pythonorg` is not approved.** Its licence allows the use, but 3 of the 20 jobs in its feed led to missing pages, and it gives no dates. The connector stays; the switch refuses it, with or without an acknowledgement, until a reviewed code change approves it.
+- **`teachingvacancies` says whether another page follows.** If it ever stops saying so, the jobs it sent are kept, the run ends as `partial` with `incomplete_feed`, and no job is closed.
 - Jobs without a category are common outside technology (76 to 92% of `nycjobs`, `teachingvacancies`, `platsbanken`, `nhsjobs`): SCREED has no category for health or teaching yet. Search finds them; the category filter does not.
 - Some feeds give no job text; SCREED then shows none and links to the original.
 

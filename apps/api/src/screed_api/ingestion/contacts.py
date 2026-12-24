@@ -12,8 +12,12 @@ Runs in the pipeline for **every** source, before a record is stored.
   stand behind them. The applicant finds them on the original posting, which
   every job links to.
 
-The links of a listing are never touched. ``PERSONAL_EMAIL`` uses only syntax that PostgreSQL
-reads the same way: ``docs/OPERATIONS.md`` applies it to stored jobs.
+The links of a listing are never touched. Inside a link in the text, digits stay as they are:
+they are far more often the number of a job than of a person, and without them the link is
+broken. Chat links and personal e-mail addresses are removed there as well.
+
+``PERSONAL_EMAIL`` uses only syntax that PostgreSQL reads the same way: ``docs/OPERATIONS.md``
+applies it to stored jobs.
 """
 
 from __future__ import annotations
@@ -65,6 +69,19 @@ _CHAT = re.compile(
     r"|(?<=telegram)(\W{1,3}(?:(?:me|us|id|handle|username|on|at)\W{1,3}){0,2})@\w{4,}",
     re.IGNORECASE,
 )
+#: A web address. One without a scheme counts only with a query, so that "Thanks.Tel/SMS:"
+#: is not taken for one. Punctuation ends a path, unless a query follows; "(1)" inside it
+#: does not. The lengths are limited to keep the search quick in any text.
+_LINK = re.compile(
+    r"(?:https?://|(?<![\w.])www\.)"
+    r"(?:[^\s<>\"'|?#]{0,1000}[?#][\w/!%][^\s<>\"'|]*|(?:[^\s<>\"'|?#,;()]|\(\w{0,7}\))*)"
+    r"|(?<![\w@.-])(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}(?::\d{1,5})?/?[^\s<>\"'|?#]{0,500}[?#]"
+    r"[\w.\[\]%-]{1,60}=[^\s<>\"'|]*",
+    re.IGNORECASE,
+)
+#: Stands for one link while phone numbers are looked for.
+_LINK_MARK = "\ue000"
+_LINK_OR_MARK = re.compile(f"{_LINK.pattern}|{_LINK_MARK}", re.IGNORECASE)
 _PHONE = re.compile(
     r"(?<![\w/+-])(?<!\d[\s.,:])(?:\+\d|0\d)(?:[^\S\n]?[-–.()/]{0,2}[^\S\n]?\d){6,13}(?!\d)"
 )
@@ -110,6 +127,14 @@ def without_personal_contacts(text: str | None) -> str | None:
     text = _IN_WORDS.sub(CONTACT_REMOVED, text)
     text = _SPELLED_OUT.sub(CONTACT_REMOVED, text)
     text = _CHAT.sub(lambda m: (m.group(1) or "") + CONTACT_REMOVED, text)
+    # A mark that is already in the text is put back like a link.
+    links: list[str] = []
+
+    def aside(match: re.Match[str]) -> str:
+        links.append(match.group())
+        return _LINK_MARK
+
+    text = _LINK_OR_MARK.sub(aside, text)
     text = _PHONE.sub(_phone, text)
     text = _PHONE_SHORT.sub(lambda m: m.group(1) + CONTACT_REMOVED, text)
 
@@ -118,7 +143,11 @@ def without_personal_contacts(text: str | None) -> str | None:
         keep = _TOLL_FREE.match(match.group()) or _SERVICE_LINE.search(before)
         return match.group() if keep else CONTACT_REMOVED
 
-    return _PHONE_US.sub(american, text)
+    text = _PHONE_US.sub(american, text)
+    if not links:
+        return text
+    put_back = iter(links)
+    return re.sub(_LINK_MARK, lambda _: next(put_back), text)
 
 
 def protect_contacts(candidate: JobCandidate) -> JobCandidate:

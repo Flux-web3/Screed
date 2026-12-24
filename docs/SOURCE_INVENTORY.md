@@ -26,12 +26,11 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 
 Every source below is off until an operator switches it on. Only Jobicy is on in production.
 
-### 1. Ready and permitted (11)
+### 1. Ready and permitted (10)
 
 - **web3.career** (Web3 jobs worldwide): The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed.
 - **Himalayas** (Remote jobs worldwide; SCREED reads worldwide jobs and jobs open to Nigeria, Ghana, Kenya and South Africa): Job boards may show the jobs without asking. They must not be passed on to other boards or Google Jobs.
 - **Jobicy** (Remote jobs worldwide, mostly United States): Free for commercial job boards. The paid option only adds direct employer links, which SCREED does not use.
-- **Python Job Board** (Python jobs worldwide; the newest 20): Posts are licensed to all users of the site to reproduce, distribute and display.
 - **Real Work From Anywhere** (Jobs open to people anywhere in the world): 'Can I show the jobs on my own site or app? Yes, you don't need to ask first.'
 - **Remote First Jobs** (Remote jobs worldwide, including African countries): The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup.
 - **Jobs NYC (NYC Open Data)** (City government jobs in New York, open to the public): Open data: city law allows no licence requirement or limits on use.
@@ -40,9 +39,9 @@ Every source below is off until an operator switches it on. Only Jobicy is on in
 - **Teaching Vacancies (GOV.UK)** (Schools and colleges in England): Open Government Licence; no fee may be charged for contacting, interviewing or hiring.
 - **USAJOBS** (United States federal jobs, mostly for US citizens): Commercial redistribution is allowed without approval. No government seal and no implied affiliation.
 
-### 2. Implemented but not approved for activation (31)
+### 2. Implemented but not approved for activation (32)
 
-Sources marked `*` can run if the owner decides so without the publisher's answer, with an explicit acknowledgement. The others cannot run at all.
+Sources marked `*` can run if the owner decides so without the publisher's answer, with an explicit acknowledgement. The others cannot run at all: the switch refuses them until a reviewed code change approves them.
 
 - **DevITjobs UK**`*` (Developer jobs in UK): Not confirmed: the terms page has no text that can be read without its scripts.
 - **DevITjobs US**`*` (Developer jobs in USA): Not confirmed: the terms page has no text that can be read without its scripts.
@@ -50,6 +49,7 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **GermanTechJobs**`*` (Developer jobs in Germany): Not confirmed: the terms page has no text that can be read without its scripts.
 - **Golangprojects**`*` (Go jobs, many of them remote): Not confirmed: the terms do not mention the feed.
 - **Nature Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
+- **Python Job Board** (Python jobs worldwide; the newest 20): Posts are licensed to all users of the site to reproduce, distribute and display. Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates.
 - **Remote OK**`*` (Remote jobs, mostly United States): The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage.
 - **Science Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
 - **SwissDevJobs**`*` (Developer jobs in Switzerland): Not confirmed: the terms page has no text that can be read without its scripts.
@@ -473,9 +473,9 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off |
+| Enabled | Not enabled |
 | Permission | Permitted |
-| Finding | Posts are licensed to all users of the site to reproduce, distribute and display. |
+| Finding | Posts are licensed to all users of the site to reproduce, distribute and display. Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates. |
 | Coverage | Python jobs worldwide; the newest 20 |
 | Access | Public feed or API |
 | Cost | Free |

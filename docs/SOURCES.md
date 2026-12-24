@@ -5,7 +5,7 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **Ten more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `pythonorg`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Built and off, permission open:** 24 source keys (`remoteok`, `myjobmag-*`, `hotnigerianjobs` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Built and off, permission open:** 24 source keys (`remoteok`, `myjobmag-*`, `hotnigerianjobs` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. **Built, permitted and not approved:** `pythonorg`, held back because of its data; it cannot run either. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 - CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and every employer board (Greenhouse, Lever, Ashby and the others) are `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
@@ -244,13 +244,13 @@ Each needs that employer's permission, like Greenhouse. No board is configured.
 Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
 
 ### Boards read through one connector
-`connectors/feed_boards.py` holds one record for each of 21 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it, its key in `APPROVED_SOURCES`.
+`connectors/feed_boards.py` holds one record for each of 21 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it and its jobs are sound, its key in `APPROVED_SOURCES`.
 
-Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). For the other 18 the publisher has not confirmed the use. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
+Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). The first two are approved. The Python Job Board is not: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates. For the other 18 the publisher has not confirmed the use. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
 Rules they all share:
 
-- None is known to return its complete list, so a job is never closed for being absent.
+- None is known to return its complete list, so a job is never closed for being absent. When a feed does not say whether more pages follow, the run ends as `partial`, not as a success.
 - A link must lead to the board's own page; any other link is refused. Tracking parameters are removed.
 - The name of the person who posted a job is never read.
 - Facts are kept only when stated plainly. A board that gives no employer (WordPress Jobs, Vacancy Mail) shows none; the DevITjobs feeds hold no job text; pay that is not a plain range is left out.
@@ -269,7 +269,7 @@ For the owner to send; it has not been sent. An answer counts only if it covers 
 > Every job would name Remote OK as its source and link to its Remote OK page with a followed link, also for applying. We do not use your logo, and we do not pass the jobs on to other job boards. Is there anything you would like us to do differently, or any fee? Thank you.
 
 ### Contact details in adverts (all sources)
-The import removes personal e-mail addresses and phone numbers from the title, text and location before anything is stored (`ingestion/contacts.py`), and points to the original posting instead. Shared mailboxes such as `accommodations@` or `careers@` stay: they name no person, and applicants need them. The application link is never changed. Anything not clearly shared counts as personal. A person's name in the text can remain, and so can a phone number without a country code or a leading 0.
+The import removes personal e-mail addresses and phone numbers from the title, text and location before anything is stored (`ingestion/contacts.py`), and points to the original posting instead. Shared mailboxes such as `accommodations@` or `careers@` stay: they name no person, and applicants need them. The application link is never changed. Links inside the text keep their numbers, except chat links to one person (WhatsApp, Telegram); a personal e-mail address goes there too. Anything not clearly shared counts as personal. A person's name in the text can remain, and so can a phone number without a country code or a leading 0.
 
 ### Assessed, not implemented
 See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).

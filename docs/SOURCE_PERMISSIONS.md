@@ -32,6 +32,9 @@ A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, b
 
 The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
 
+## Permitted, but held back
+Permission is necessary, not sufficient. `pythonorg` may be shown, but part of its links lead nowhere, so its key is not in `APPROVED_SOURCES`. The switch refuses it like any source without approval (409), also with `acknowledge_open_permission`: there is no open permission to acknowledge. To approve it, check that its links work, then add the key in a reviewed change and remove `held_back` from its record in `feed_boards.py`.
+
 ## Recording a permission
 **A publisher or employer agrees in writing.** Record it in the pull request that adds the approval:
 

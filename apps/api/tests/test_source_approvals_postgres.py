@@ -39,7 +39,6 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "jobsly",
         "nycjobs",
         "platsbanken",
-        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
         "teachingvacancies",

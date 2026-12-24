@@ -3,6 +3,8 @@ sources, and the storage stop. No network."""
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import random
 import re
@@ -13,6 +15,7 @@ from uuid import UUID
 import httpx
 import pytest
 from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
+from feed_board_answers import teaching
 from sqlalchemy import String, cast, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
@@ -31,12 +34,13 @@ from screed_api.catalogue.links import shown_listings
 from screed_api.config import Settings
 from screed_api.ingestion import approvals, cli
 from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors.feed_boards import feed_board_connectors
 from screed_api.ingestion.connectors.national_boards import national_board_connectors
 from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
-from screed_api.ingestion.contracts import JobCandidate
+from screed_api.ingestion.contracts import AuthorizationStatus, JobCandidate
 from screed_api.ingestion.persistence import PreparedCandidate, SourceContext, write_batch
 from screed_api.ingestion.pipeline import IngestionPipeline
-from screed_api.ingestion.registry import ConnectorRegistry
+from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable, sync_source
 from screed_api.ingestion.resilience import Clock
 from screed_api.ingestion.runs import finish_run, start_run
 from screed_api.models import Job, JobSource, ScheduledTask, Source, SourceRun
@@ -266,6 +270,144 @@ def test_each_source_has_its_own_switch(network: Network) -> None:
     network.worker.start()
     network.now += timedelta(hours=7)
     assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped")
+
+
+@pytest.mark.parametrize("key", ["pythonorg", "remoteok", "weworkremotely"])
+def test_an_unapproved_source_is_refused_by_the_switch_and_never_asked(
+    shipped: None,
+    pg_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    """Built, and even with terms that permit it, a source without approval stays off."""
+
+    def refuse(*args: Any) -> httpx.Response:
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    worker = start_worker(pg_session_factory, settings())
+    client = make_client(pg_session_factory)
+    url = f"/v1/admin/sources/{key}/status"
+    assert client.post(url, headers=HEADERS, json={"enabled": True}).status_code == 409
+    if key != "remoteok":  # the only one of them that an owner's stated decision can start
+        body = {"enabled": True, "acknowledge_open_permission": True}
+        assert client.post(url, headers=HEADERS, json=body).status_code == 409
+    items = client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
+    [row] = [r for r in items if r["source_key"] == key]
+    assert (row["authorization_status"], row["is_enabled"], row["runnable"]) == (
+        "pending_review", False, False,
+    )  # fmt: skip
+    assert row["readiness_state"] in ("awaiting_approval", "permission_open")
+    worker.run_due()
+    if key == "pythonorg":
+        assert "missing pages" in repr(row["blockers"])
+        # Not even a row that is already switched on, e.g. in a restored database, runs.
+        with pg_session_factory() as session, session.begin():
+            session.execute(update(Source).where(Source.source_key == key).values(is_enabled=True))
+        worker.start()
+        with pg_session_factory() as session, session.begin():
+            session.execute(update(ScheduledTask).values(next_run_at=NOW))
+        assert f"ingest:{key}" not in {r["task_key"] for r in worker.run_due().ran}
+        [(_, make)] = [p for p in feed_board_connectors(settings()) if p[0].source_key == key]
+        with pytest.raises(SourceNotRunnable):
+            IngestionPipeline(pg_session_factory, settings()).run(make(), trigger="test")
+    with pg_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(SourceRun)) == 0
+
+
+SEVEN = {
+    "himalayas": "himalayas.app",
+    "jobsly": "jobs.ly",
+    "nycjobs": "data.cityofnewyork.us",
+    "platsbanken": "jobsearch.api.jobtechdev.se",
+    "realworkfromanywhere": "www.realworkfromanywhere.com",
+    "remotefirstjobs": "remotefirstjobs.com",
+    "teachingvacancies": "teaching-vacancies.service.gov.uk",
+}
+
+
+def test_the_seven_approved_sources_are_switched_one_by_one(
+    shipped: None, pg_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Switching one on asks its provider and no other, and switches nothing else."""
+    asked: set[str] = set()
+
+    def down(self: Any, request: httpx.Request) -> httpx.Response:
+        asked.add(request.url.host)
+        return httpx.Response(404, request=request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", down)
+    config = settings()
+    now = [NOW]
+    worker = Worker(pg_session_factory, config, build_default_registry(config), now=lambda: now[0])
+    worker.start()
+    worker.run_due()
+    assert asked == set()
+    client = make_client(pg_session_factory)
+    for key, host in SEVEN.items():
+        url = f"/v1/admin/sources/{key}/status"
+        assert client.post(url, headers=HEADERS, json={"enabled": True}).status_code == 200
+        on = {k for k, s in sources(pg_session_factory).items() if s.is_enabled}
+        assert on == {key}
+        now[0] += timedelta(hours=25)
+        worker.run_due()
+        assert asked == {host}, key
+        off = {"enabled": False, "reason": "test"}
+        assert client.post(url, headers=HEADERS, json=off).status_code == 200
+        asked.clear()
+        now[0] += timedelta(hours=25)
+        worker.run_due()
+        assert asked == set(), key
+
+
+def test_an_unfinished_feed_is_partial_and_closes_nothing(
+    shipped: None, pg_session_factory: sessionmaker[Session]
+) -> None:
+    """Teaching Vacancies stops saying whether pages follow: the run is not a success."""
+    reply = teaching("Teach.")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
+    config = settings()
+    [(descriptor, make)] = [
+        pair
+        for pair in feed_board_connectors(config, transport=transport)
+        if pair[0].source_key == "teachingvacancies"
+    ]
+    clock = FakeClock()
+    now = [NOW]
+    pipeline = IngestionPipeline(
+        pg_session_factory,
+        config,
+        clock=Clock(clock.monotonic, clock.sleep),
+        rng=random.Random(1),
+        now=lambda: now[0],
+    )
+    with pg_session_factory() as session, session.begin():
+        sync_source(session, dataclasses.replace(
+            descriptor, authorization_status=AuthorizationStatus.APPROVED
+        ))  # fmt: skip
+        session.execute(update(Source).values(is_enabled=True))
+
+    def state() -> tuple[int, int, int]:
+        with pg_session_factory() as session:
+            count = select(func.count()).select_from(JobSource)
+            return (
+                session.scalar(count),
+                session.scalar(count.where(JobSource.missing_since.is_not(None))),
+                session.scalar(select(func.count()).select_from(Job).where(Job.status != "open")),
+            )
+
+    reply["links"] = {"next": None}
+    assert pipeline.run(make(), trigger="test").status == "succeeded"
+    assert state() == (1, 0, 0)
+    second = copy.deepcopy(reply["data"][0])
+    second["url"] += "-2"
+    second["title"] = "Head of Music"
+    reply["data"] = [second]
+    del reply["links"]["next"]
+    now[0] += timedelta(hours=13)
+    report = pipeline.run(make(), trigger="test")
+    assert (report.status, report.error_code, report.inserted) == ("partial", "incomplete_feed", 1)
+    assert state() == (2, 0, 0)  # the new job is kept, and the one that is absent stays open
 
 
 def test_an_open_permission_is_run_only_by_a_stated_decision_and_stays_visible(

@@ -14,8 +14,10 @@ approval.
 ``himalayas``, ``jobsly``, ``platsbanken``, ``realworkfromanywhere``,
 ``remotefirstjobs``, ``usajobs``, ``web3career``: published terms permit showing
 the jobs with a linked credit (reviewed 2026-12-24, docs/SOURCES.md). The last two
-also need a free key. ``nycjobs``, ``pythonorg`` and ``teachingvacancies`` are published
-for anyone to reuse. Merging a key starts nothing: each source stays off until an
+also need a free key. ``nycjobs`` and ``teachingvacancies`` are published for anyone to
+reuse. So is ``pythonorg``, but it is **not approved** because of its data: 3 of the 20
+jobs in its feed led to missing pages (2026-12-24), and it gives no dates. Its connector
+stays, and the switch refuses it like every unapproved source. Merging a key starts nothing: each source stays off until an
 operator enables it. Greenhouse, Lever, the other employer feeds and Adzuna stay
 unapproved: no employer's or licensor's permission is held. ``weworkremotely`` is
 built but cannot run: its feed page allows use with credit, its API terms forbid
@@ -44,7 +46,6 @@ APPROVED_SOURCES: frozenset[str] = frozenset(
         "jobsly",
         "nycjobs",
         "platsbanken",
-        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
         "teachingvacancies",

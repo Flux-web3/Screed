@@ -803,7 +803,7 @@ def _feeds() -> Iterable[CatalogueEntry]:
             "Public feed or API",
             P.ASK if asked else P.PERMITTED,
             S.TESTED,
-            f"{board.commercial_use}.",
+            f"{board.commercial_use}." + (f" {board.held_back}." if board.held_back else ""),
             attribution="Name the board with a link",
             evidence=board.terms_url or board.url,
             family=board.provider_family,
@@ -921,7 +921,8 @@ def _roadmap() -> list[str]:
         if number is Group.BUILT_NOT_APPROVED:
             lines += [
                 "Sources marked `*` can run if the owner decides so without the publisher's "
-                "answer, with an explicit acknowledgement. The others cannot run at all.",
+                "answer, with an explicit acknowledgement. The others cannot run at all: the "
+                "switch refuses them until a reviewed code change approves them.",
                 "",
             ]
         for entry in members:

@@ -218,9 +218,9 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    # Seven maintenance and notification tasks, two fixtures and the eleven approved
+    # Seven maintenance and notification tasks, two fixtures and the ten approved
     # live sources, which are skipped because no operator has enabled them.
-    assert len(ran) == 20 and set(ran.values()) == {1}
+    assert len(ran) == 19 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
@@ -238,7 +238,6 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
                 "jobsly",
                 "nycjobs",
                 "platsbanken",
-                "pythonorg",
                 "realworkfromanywhere",
                 "remotefirstjobs",
                 "teachingvacancies",

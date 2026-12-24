@@ -4,7 +4,8 @@ A record says where the feed is, how to read a page and how one entry becomes a
 job; :class:`FeedBoardConnector` does the rest the same way for all of them. Three
 are published for anyone to reuse: Teaching Vacancies (Open Government Licence),
 Jobs NYC (New York City's open data law) and the Python Job Board (its legal page
-licenses posts to every user of the site). The others answer without a key, but
+licenses posts to every user of the site). The last one is held back because of its
+data (:attr:`Board.held_back`). The others answer without a key, but
 their publishers have not said whether a job board may store and show the jobs;
 see ``approvals.OPEN_PERMISSIONS`` and docs/SOURCE_PERMISSIONS.md.
 
@@ -62,8 +63,9 @@ from screed_api.ingestion.contracts import (
 from screed_api.ingestion.http import HttpJsonClient
 
 Item = dict[str, Any]
-#: (client, board, page from 1) -> (entries, whether another page follows)
-Fetch = Callable[[HttpJsonClient, "Board", int], tuple[list[Any], bool]]
+#: (client, board, page from 1) -> (entries, whether another page follows). ``None``: the
+#: board did not say, so what was read may not be all.
+Fetch = Callable[[HttpJsonClient, "Board", int], tuple[list[Any], bool | None]]
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,8 @@ class Board:
     #: Set when only the newest jobs are read and each says when it ends: newer ones
     #: push a job out of view long before that, so until then it stays in the search.
     newest_days: int | None = None
+    #: Why a board that may be read is not approved: something is wrong with its data.
+    held_back: str | None = None
     family: str = ""
 
     @property
@@ -95,6 +99,10 @@ class Board:
     @property
     def host(self) -> str:
         return httpx.URL(self.url).host
+
+
+#: Cursor after a page that does not say whether another one follows.
+_UNSTATED = "unstated"
 
 
 class FeedBoardConnector(SourceConnector):
@@ -107,11 +115,18 @@ class FeedBoardConnector(SourceConnector):
         self.descriptor = descriptor
         self._board = board
         self._client = client
-        self._read: tuple[int, list[Any], bool] | None = None
+        self._read: tuple[int, list[Any], bool | None] | None = None
 
     def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
         # "2" is the board's second page, "2:500" the rest of it after 500 entries:
         # some boards answer with one list longer than the pipeline takes at once.
+        if cursor == _UNSTATED:
+            # The jobs read so far are stored. The run ends as partial, never as complete.
+            raise ConnectorError(
+                "incomplete_feed",
+                "the feed does not say whether more pages follow",
+                retryable=False,
+            )
         number, _, start = (cursor or "1").partition(":")
         if not number.isdecimal() or not (start or "0").isdecimal():
             raise ConnectorError("invalid_cursor", "unknown page", retryable=False)
@@ -123,8 +138,10 @@ class FeedBoardConnector(SourceConnector):
         end = offset + context.max_items_per_page
         if end < len(items):
             following: str | None = f"{page}:{end}"
+        elif page >= self._board.pages or more is False:
+            following = None
         else:
-            following = str(page + 1) if more and page < self._board.pages else None
+            following = str(page + 1) if more else _UNSTATED
         return SourcePage(
             listings=raw_listings(items[offset:end], self._board.id_field), next_cursor=following
         )
@@ -231,10 +248,17 @@ _ROUND_UP = re.compile(
 # -- Teaching Vacancies (England) ------------------------------------------------------
 
 
-def _teaching_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bool]:
+def _teaching_page(
+    client: HttpJsonClient, board: Board, page: int
+) -> tuple[list[Any], bool | None]:
     body = require_dict(client.get_json(board.url, {"page": page}), "vacancies response")
+    jobs = require_list(body.get("data"), "data")
     links = body.get("links")
-    return require_list(body.get("data"), "data"), bool(isinstance(links, dict) and links["next"])
+    # A link to the next page, or null on the last one. Anything else does not say which.
+    following = links.get("next", "") if isinstance(links, dict) else ""
+    if following is None:
+        return jobs, False
+    return jobs, True if isinstance(following, str) and following.strip() else None
 
 
 _POUNDS = re.compile(r"£\s?(\d[\d,]*(?:\.\d+)?)(?:\s*(?:-|–|to)\s*£?\s?(\d[\d,]*(?:\.\d+)?))?")
@@ -732,6 +756,8 @@ BOARDS: tuple[Board, ...] = (
         _rss, _python, "www.python.org", "Python jobs worldwide; the newest 20",
         "Posts are licensed to all users of the site to reproduce, distribute and display",
         terms_url="https://www.python.org/about/legal/",
+        held_back="Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December "
+        "2026, and it gives no dates",
     ),
     Board(
         "workingnomads", "Working Nomads", "https://www.workingnomads.com/api/exposed_jobs/",

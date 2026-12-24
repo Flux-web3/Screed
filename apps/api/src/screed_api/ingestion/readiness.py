@@ -110,7 +110,11 @@ def _feed_board(board: Board) -> ProviderReadiness:
     open_question = board.commercial_use.startswith("Not confirmed")
     return ProviderReadiness(
         family=board.provider_family,
-        classification="Publisher must confirm" if open_question else "Terms permit use",
+        classification="Publisher must confirm"
+        if open_question
+        else "Terms permit use; held back because of its data"
+        if board.held_back
+        else "Terms permit use",
         review_reference="docs/SOURCES.md, Boards read through one connector",
         credential_settings=(),
         commercial_use=Requirement(
@@ -130,6 +134,8 @@ def _feed_board(board: Board) -> ProviderReadiness:
         rate_limits="Not published; the shared connector's own limits apply.",
         evidence_required=("Written permission from the publisher to store and show the jobs",)
         if open_question
+        else (f"{board.held_back}. Approval is a reviewed code change.",)
+        if board.held_back
         else ("An operator enables it",),
     )
 

@@ -164,9 +164,81 @@ def test_other_mentions_of_a_chat_or_a_place_stay(words: str) -> None:
     assert without_personal_contacts(words) == words
 
 
+NUMBERS_LIKE_PHONES = [
+    "0123456789", "212-555-0101", "1-212-555-0101", "+46701234567", "070-123.45.67",
+    "0046701234567", "(212)555-0101",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("number", NUMBERS_LIKE_PHONES)
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://jobs.example.com/apply?id={}", "http://example.com:8080/a?x=1&ref={}&lang=en",
+        "https://example.com/jobs/{}", "https://example.com/apply/{}/start", "HTTPS://EXAMPLE.COM/?ID={}",
+        "https://example.com/careers#job={}", "https://example.com/apply#/position/{}",
+        "www.example.com/apply?jid={}", "jobs.example.com/apply?gh_jid={}",
+        "https://example.com/a,b;c=1/apply?id={}", "https://example.com/go?to=https%3A%2F%2Fx.example%2F{}",
+        "https://example.com/apply?ids[]={}&utm_source=board", "https://user.example.co.uk/jobs-{}",
+        "https://xn--exmple-cua.example/jobb?annons={}", "https://example.com/apply.php?id={}~2",
+    ],
+)  # fmt: skip
+def test_a_link_in_the_text_keeps_its_numbers(link: str, number: str) -> None:
+    link = link.format(number)
+    for words in (
+        "{}", "Apply: {}", "Call us, or apply at {} today.", "({} )", "<{}>", '"{}"',
+        "Mobile {}\nnext line", "{} {}",
+    ):  # fmt: skip
+        words = words.replace("{}", link)
+        assert without_personal_contacts(words) == words
+
+
+def test_a_number_beside_a_link_is_still_removed() -> None:
+    link = "https://jobs.example.com/apply?id=0123456789"
+    assert without_personal_contacts(
+        f"Apply at {link} or call 0701234567. Text Jane: 212-555-0101, WhatsApp 9123 4567, {link}"
+    ) == (
+        f"Apply at {link} or call {CONTACT_REMOVED}. Text Jane: {CONTACT_REMOVED}, "
+        f"WhatsApp {CONTACT_REMOVED}, {link}"
+    )
+    # Not links, or the link is over before the number begins.
+    for before in (
+        "tel:", "sms:", "callto:", "www.example.com, ", "www.example.com;Tel:", "example.com ",
+        "Thanks.Tel/SMS:", "https://example.com/jobs;", "https://example.com/jobs,Tel:",
+        "Questions? ", "www.example.com|", "(https://example.com/jobs)",
+    ):  # fmt: skip
+        assert without_personal_contacts(f"{before}0701234567?") == f"{before}{CONTACT_REMOVED}?"
+
+
+def test_a_contact_in_a_link_is_still_removed() -> None:
+    """A chat with one person and a personal address go, whatever the link around them."""
+    for contact in (
+        "https://wa.me/2348035550101", "https://api.whatsapp.com/send?phone=2348035550101",
+        "https://t.me/jane_doe", "mailto:jane.doe@example.com",
+    ):  # fmt: skip
+        cleaned = without_personal_contacts(
+            f"Ask {contact} or see https://example.com/?id=0123456789"
+        )
+        assert "2348035550101" not in cleaned and "jane" not in cleaned
+        assert cleaned.endswith("or see https://example.com/?id=0123456789")
+    kept = "https://example.com/apply?to=jobs@example.com&id=0123456789"
+    assert without_personal_contacts(kept) == kept
+
+
+def test_a_mark_for_links_that_is_already_in_the_text_changes_nothing() -> None:
+    for words in ("\ue000", "a \ue000 https://example.com/?id=0123456789 \ue000 b"):
+        assert without_personal_contacts(words) == words
+
+
 @pytest.mark.parametrize(
     "value",
     [
+        "https://," * 20_000,
+        "https://example.com/?id=0123456789 " * 5_000,
+        "a.bb/," * 30_000,
+        "www." * 50_000,
+        "a." * 40 + "com/?" * 30_000,
+        "\ue000" * 200_000,
         "a at a dot " * 20_000,
         "telegram " * 20_000,
         "a" * 200_000,

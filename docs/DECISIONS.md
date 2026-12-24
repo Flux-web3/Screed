@@ -453,7 +453,7 @@ The connectors from pull requests #35, #47 and #48 are rebuilt on the rules of D
 - No migration, no paid service, no new pipeline or table.
 
 ### D-111 — Small boards share one connector, and an open question is not an approval
-Boards that offer a plain feed or API without a key are records in one connector (`feed_boards.py`), not a class each. All of them can be built and tested before the publisher has answered, because building shows nobody anything. Only a published licence puts a key in `APPROVED_SOURCES`. The others stay in `OPEN_PERMISSIONS`, are not scheduled while off, and need the owner's stated acknowledgement to run. (2026-12-24)
+Boards that offer a plain feed or API without a key are records in one connector (`feed_boards.py`), not a class each. All of them can be built and tested before the publisher has answered, because building shows nobody anything. Only a published licence, with data good enough to show, puts a key in `APPROVED_SOURCES`; the Python Job Board has the first and not the second, so it is not approved. The others stay in `OPEN_PERMISSIONS`, are not scheduled while off, and need the owner's stated acknowledgement to run. (2026-12-24)
 
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.

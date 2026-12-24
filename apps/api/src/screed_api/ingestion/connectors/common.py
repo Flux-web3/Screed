@@ -69,8 +69,11 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data)
 
 
-#: A pair of tags in text that should have none: the feed encoded its HTML twice.
-_STILL_HTML = re.compile(r"<(p|div|ul|ol|li|h[1-6]|strong|span)(?:\s[^<>]*)?>.*?</\1>", re.DOTALL)
+#: An advert's HTML beyond this is not read. The longest real advert has about 21,000
+#: characters of text, and 100,000 are kept.
+_MAX_SOURCE = 1_000_000
+_MAX_TEXT = 100_000
+_OPENING_TAG = re.compile(r"<(p|div|ul|ol|li|h[1-6]|strong|span)(?:\s[^<>]*)?>")
 
 
 def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
@@ -82,10 +85,29 @@ def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
     """
     if not isinstance(value, str) or not value.strip():
         return None
+    if len(value) > _MAX_SOURCE:
+        value = value[:_MAX_SOURCE]
+        # Never end inside a tag: the rest of it would be read as text.
+        value = value[: value.rfind("<")] if value.rfind("<") > value.rfind(">") else value
     text = _plain(html.unescape(value) if unescape_first else value)
-    if _STILL_HTML.search(text):
+    if _still_html(text):
         text = _plain(text)
-    return text[:100_000] or None
+    return text[:_MAX_TEXT] or None
+
+
+def _still_html(text: str) -> bool:
+    """Whether text that should have no tags holds a pair: the feed encoded its HTML twice.
+
+    Each tag name is looked up once, so the time grows with the length of the text only.
+    """
+    seen: set[str] = set()
+    for tag in _OPENING_TAG.finditer(text):
+        name = tag.group(1)
+        if name not in seen:
+            if text.rfind(f"</{name}>") >= tag.end():
+                return True
+            seen.add(name)  # a later one of the same name has no end either
+    return False
 
 
 def _plain(source: str) -> str:

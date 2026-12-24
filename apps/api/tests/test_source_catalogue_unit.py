@@ -10,6 +10,7 @@ from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion import approvals, source_catalogue
 from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors.feed_boards import BOARDS
 from screed_api.ingestion.contracts import SourceKind
 from screed_api.ingestion.readiness import PROVIDERS
 from screed_api.ingestion.source_catalogue import (
@@ -52,7 +53,8 @@ def test_only_permitted_sources_are_approved(shipped: None) -> None:
     assert approved
     assert all(e.permission in permitted and e.stage is Stage.TESTED for e in approved)
     # And the other way round: a finished, permitted connector is not left switched off.
-    finished = {e.key for e in CATALOGUE if e.permission in permitted and e.family}
+    held_back = {board.key for board in BOARDS if board.held_back}
+    finished = {e.key for e in CATALOGUE if e.permission in permitted and e.family} - held_back
     assert finished == {e.key for e in approved}
 
 
