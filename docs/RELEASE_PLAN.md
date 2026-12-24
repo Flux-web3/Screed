@@ -7,7 +7,7 @@ The order for the open pull requests, what must be true before each step, and ho
 |---|---|
 | Production API and website | `f23847e` |
 | Production database | revision `0016_remote_eligibility`, 0 applications, 1,842 jobs, 57.9 MB (09:30 UTC) |
-| Snapshots | one, taken 24 December, 09:47 UTC; restored to a separate branch and found identical |
+| Snapshots | one, taken 24 December, 09:47 UTC; restored to a separate branch and found identical. **Most accounts that exist now were created after it** (checked 12:54 UTC) |
 | Neon branches | 9 of 10 used. A `pre-deploy-…` name says when a branch was made; none of those eight has been checked |
 | Scheduled worker | last run 24 December, 08:27 UTC, the first on today's `main` (`163e54e`): Jobicy imported, 1,558 read, 69 new, none refused. The run before it was almost seven hours earlier. The worker runs `main`, so **a merge changes the worker before any deployment** |
 
@@ -36,18 +36,20 @@ After S meets B, write `apps/web/openapi.json` and the TypeScript types again wi
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
 2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself, and a missing switch means off.
-3. ✅ **Have one restore point that has been restored once** (next section). Before Release B it must be renewed.
+3. 🔒 **Have a restore point that holds the current accounts.** The restore has been rehearsed once, but the snapshot of 09:47 UTC is older than most accounts. Make a new one just before Release A (next section), and again before Release B.
 
 ## A restore point that works
 **Done on 24 December 2026, with the owner's approval.** The snapshot `screed-production-20261224-main-163e54e-rev0016` holds production as of 09:47:09 UTC. It was restored to a separate branch and found identical; RECOVERY.md, "Evidence", has the details. The oldest branch, `pre-deploy-a377f8f`, was deleted to make room, so 9 of 10 branches are used and the 6-hour history can be restored as well.
 
 What it does not cover:
-- **It ages.** Everything entered after 09:47 UTC is missing from it. Before Release B, take a new one and restore it once.
+- **It ages.** Everything entered after 09:47 UTC is missing from it. By 12:54 UTC that was already most accounts, with their sign-ins and Telegram links. No job had been added or changed since. Do not use it to undo a release.
 - **Neon Free keeps one manual snapshot.** 🔒 A new one means deleting this one first; the owner decides. Until the new one has been restored once, the 6-hour history is the only cover.
 - **It lives in the same Neon account.** The encrypted backup in a private repository (`ops/backup-repository/README.md`) is the independent route. It is built and tested, and not switched on.
 - **Swapping a restored copy into production has not been tried.** Only the restore to a separate branch has.
 
-To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
+**For Release A, use the free branch place.** 🔒 Just before the merge, with alerts off and no worker run active, create a branch of `production` from its current data, for example `pre-release-a-1a8c247`. It holds every account of that moment, needs no deletion and keeps the snapshot. Check it with `fingerprint` and `verify` as below. All 10 branches are then in use, so an instant restore may be refused until one is deleted (RECOVERY.md, "Restore points and the branch limit").
+
+To repeat the snapshot test: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
 **Sole candidate: #52 at `1a8c247689811e0f6ae870433e19ce8f655157f1`** (branch `claude/integration-37-45-50-51`), by the owner's decision of 24 December 2026. It contains #45 (`2a6d38e`), #37 (`2cb930f`), #50 (`1eed5eb`) and #51 (`0ea1e43`). Its five required checks passed on that commit ([run 51582456710](https://github.com/Flux-web3/Screed/actions/runs/51582456710): 1,545 API and 21 migration tests, 186 website unit tests, 129 browser tests, 21 website-to-API tests and the recovery drill, none skipped). Merged into today's `main` (`163e54e`) it gives exactly the files that were tested.
@@ -60,7 +62,7 @@ The two commits after `e0ed9f6` close two gaps in the alert switch. Before, a mi
 
 **The release is not authorized yet.** The steps below prepare it; they are not permission to start.
 
-**Vercel's limit.** The free plan allows 100 deployments in 24 hours for the whole account, previews of every project included. On 24 December it refused some between 09:57 and 10:46 UTC and accepted previews again at 11:37 and 11:48. Its messages said "24 hours" and that was not when it recovered, so **do not rely on a reset time**. One accepted preview does not prove room for the four or more deployments this needs either. The first deployment of step A is the real test, and it is safe to fail there. Push nothing from then until step E is done: every push uses up a deployment.
+**Vercel's limit.** The free plan allows 100 deployments in 24 hours for the whole account, previews of every project included. On 24 December it refused some between 09:57 and 10:46 UTC and accepted previews again at 11:37 and 11:48. Its messages said "24 hours" and that was not when it recovered, so **do not rely on a reset time**. Vercel's own list cannot show the room either: it held 83 deployments of the last 24 hours when Vercel was refusing them, and 83 again at 12:55. One accepted preview does not prove room for the four or more deployments this needs either. The first deployment of step A is the real test, and it is safe to fail there. Push nothing from then until step E is done: every push uses up a deployment.
 
 Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
 
@@ -97,7 +99,7 @@ Actions → *Deploy to production (manual)* → Run workflow, branch `main`; the
 ```bash
 SHA=$(gh api repos/$R/commits/main --jq .sha)   # must be the merge commit
 gh workflow run deploy.yml -R $R --ref main -f commit=$SHA \
-  -f restore_point=screed-production-20261224-main-163e54e-rev0016 -f confirm="deploy production"
+  -f restore_point=pre-release-a-1a8c247 -f confirm="deploy production"   # the name of the new restore point
 ```
 **Expected:** the migration step changes nothing, the API and then the website serve the commit, and the verification passes.
 **If it fails:** before the API step nothing has changed. "Deployment rate limited" means Vercel's daily limit: wait, then run it again. If the API is new and the website old, correct the cause and run it again, or go back (below).
