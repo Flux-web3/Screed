@@ -7,8 +7,8 @@ The order for the open pull requests, what must be true before each step, and ho
 |---|---|
 | Production API and website | `f23847e` |
 | Production database | revision `0016_remote_eligibility`, 0 applications, 1,842 jobs, 57.9 MB (09:30 UTC) |
-| Snapshots | none |
-| Neon branches | 10 of 10 used. A `pre-deploy-…` name says when a branch was made; none has been restored or checked |
+| Snapshots | one, taken 24 December, 09:47 UTC; restored to a separate branch and found identical |
+| Neon branches | 9 of 10 used. A `pre-deploy-…` name says when a branch was made; none of those eight has been checked |
 | Scheduled worker | last run 24 December, 08:27 UTC, the first on today's `main` (`163e54e`): Jobicy imported, 1,558 read, 69 new, none refused. The run before it was almost seven hours earlier. The worker runs `main`, so **a merge changes the worker before any deployment** |
 
 ## Which change needs which
@@ -36,17 +36,18 @@ After S meets B, write `apps/web/openapi.json` and the TypeScript types again wi
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
 2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. This shows that run only: the setting can change, and an empty line cannot tell "off" from "token missing".
-3. 🔒 **Have one restore point that has been restored once** (next section).
+3. ✅ **Have one restore point that has been restored once** (next section). Before Release B it must be renewed.
 
 ## A restore point that works
-Neon Free allows 10 branches, one manual snapshot and 6 hours of history. A restore needs a free branch, so today even the 6-hour history may be unusable.
+**Done on 24 December 2026, with the owner's approval.** The snapshot `screed-production-20261224-main-163e54e-rev0016` holds production as of 09:47:09 UTC. It was restored to a separate branch and found identical; RECOVERY.md, "Evidence", has the details. The oldest branch, `pre-deploy-a377f8f`, was deleted to make room, so 9 of 10 branches are used and the 6-hour history can be restored as well.
 
-1. 🔒 Delete the oldest branch, `pre-deploy-a377f8f` (22 December, 31 MB). It holds the database as it was before the first real import, so it is the least useful of the ten. Once deleted it may not be recoverable.
-2. 🔒 Take the one free snapshot of `production`.
-3. 🔒 Restore it **to a new branch, never onto `production`**, and compare: `python -m screed_api.recovery fingerprint` on both, and `verify` on the copy. Then delete the copy.
-4. Record the date and result in RECOVERY.md, "Evidence".
+What it does not cover:
+- **It ages.** Everything entered after 09:47 UTC is missing from it. Before Release B, take a new one and restore it once.
+- **Neon Free keeps one manual snapshot.** 🔒 A new one means deleting this one first; the owner decides. Until the new one has been restored once, the 6-hour history is the only cover.
+- **It lives in the same Neon account.** The encrypted backup in a private repository (`ops/backup-repository/README.md`) is the independent route. It is built and tested, and not switched on.
+- **Swapping a restored copy into production has not been tried.** Only the restore to a separate branch has.
 
-If the restore asks for a second free slot, the next oldest branch is `pre-deploy-cbca873`. The encrypted backup in a private repository (`ops/backup-repository/README.md`) is the second, independent route. It is built and tested, and not switched on.
+To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
 1. 🔒 Set `SCREED_WORKER_ENABLED=false` and wait until no worker run is active.
@@ -92,7 +93,7 @@ Fixing forward:
 5. **Restore** only for lost or damaged data. It loses everything entered since the restore point.
 
 ## What is not proven
-- No restore has been carried out on production's data.
+- A restored copy has not been swapped into production, and the application has not been run against one.
 - No scheduled run started by Vercel has been seen.
 - The Mini App has not been tested on real iOS and Android devices for these releases.
 - web3.career and USAJOBS have never answered a request from SCREED.

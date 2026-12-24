@@ -90,7 +90,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 4. Restore by path A **or** path B.
 
    *Path A.*
-   1. **Check the number of branches first.** Neon keeps the state from before the restore as a new branch, `production_old_<time>`, and the Free plan allows 10 branches. On 23 December 2026 all 10 were in use, so Neon may refuse the restore. Deleting a restore point to make room needs the owner's approval ("Restore points and the branch limit" below). If the 6 hours are running out, that decision is urgent.
+   1. **Check the number of branches first.** Neon keeps the state from before the restore as a new branch, `production_old_<time>`, and the Free plan allows 10 branches. On 24 December 2026, 9 were in use. If all 10 are, Neon may refuse the restore. Deleting a restore point to make room needs the owner's approval ("Restore points and the branch limit" below). If the 6 hours are running out, that decision is urgent.
    2. Find the last good moment with Time Travel Assist and confirm that it is inside the history window.
    3. Console → `production` → *Backup & Restore* → *Restore from history*. The address stays the same, which is why step 2 comes first.
    4. The `_old_` branch has no compute. Add one (*Branches* → the branch → *Computes*), then copy its **direct** address: it is `SCREED_PREVIOUS_URL` in step 6.
@@ -731,19 +731,28 @@ Neon suggests 7 days for production.
 - On the Free plan, a mistake noticed more than 6 hours later can only be repaired from a `pg_dump` file or a manual snapshot.
 - The independent copy is the encrypted backup in a private repository (`ops/backup-repository/README.md`). It is off until the owner sets it up.
 
-**Restore points and the branch limit.** Neon Free allows 10 branches, and on 23 December 2026 all 10 were in use: `production` and nine `pre-deploy-*` / `pre-redeploy-*` branches.
+**Restore points and the branch limit.** Neon Free allows 10 branches. Since 24 December 2026, 9 are in use: `production` and eight `pre-deploy-*` / `pre-redeploy-*` branches. Keep one free.
 - Backups and their restore check no longer need a branch, so the limit does not affect them.
 - **An instant restore does need one:** Neon keeps the previous state [in a new branch](https://neon.com/docs/postgres/backup-restore/branch-restore#automatic-backups). With all 10 in use it may be refused. Until a branch is free or the independent backup runs, do not count on the 6-hour history.
 - A deployment does not need a new branch either. Its workflow asks for the *name* of a restore point. Before a deployment **without** a migration, the 6-hour history covers a mistake. Before one **with** a migration, run the backup by hand and wait for it to pass, or take the one manual snapshot Neon Free includes, and give that name.
 - So backups and deployments do not wait for a branch to be deleted; a quick recovery by path A may. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
-- The four oldest (`pre-deploy-a377f8f`, `pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
-- Keep all of them until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
+- The three oldest (`pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
+- `pre-deploy-a377f8f` was deleted on 24 December 2026 with the owner's approval, to make room for the restore test. It held the data of 22 December, 12:27:22 UTC (position 0/1B372F8), had never had a compute and had never been written to.
+- Keep the others until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
 
 ---
 
 ## Evidence
 
-All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts, and a fake Telegram API.
+**Production's own data, 24 December 2026.** The Neon snapshot `screed-production-20261224-main-163e54e-rev0016` (position 0/E5E4B58, 09:47:09 UTC, revision 0016, 57.9 MB) was restored to a separate branch, with production left alone.
+- The row counts and content checksums of all 55 tables were the same as production's at that position. So was one checksum over 1,368 schema objects: columns, constraints, indexes, functions, triggers, owners and permissions. The roles were there too.
+- All 93 foreign keys were validated and no index was invalid.
+- The application's own role could sign in, read and write there.
+- Production's checksums were the same before the snapshot, after it and after the test. The restored branch was then deleted.
+- From taking the snapshot to the last check took about a minute.
+- Not tried: running the application against the copy, or swapping it into production.
+
+The rest was done on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts, and a fake Telegram API.
 
 | Area | Test |
 |---|---|
