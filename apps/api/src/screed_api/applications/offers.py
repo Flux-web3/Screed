@@ -22,6 +22,7 @@ from screed_api.applications.service import (
     _sent_at,
     event,
     is_over,
+    lock,
     sync_reminders,
 )
 from screed_api.config import Settings
@@ -66,6 +67,7 @@ def save(
     via: str = "web",
 ) -> ApplicationOffer:
     """Add or change the offer. The first time also moves the application to "offer"."""
+    lock(session, app)
     offer = get(session, app)
     today = _day(session, settings, app.user_id, now)
     if offer is None:
@@ -162,6 +164,7 @@ def remove(
     session: Session, settings: Settings, app: Application, now: datetime, *, via: str = "web"
 ) -> None:
     """Delete the offer's details for good, for example after a mistake."""
+    lock(session, app)
     offer = get(session, app)
     if offer is None:
         raise LookupError("offer not found")

@@ -247,7 +247,7 @@ describe("next actions", () => {
       detail: "You applied on 2 Nov 2026.",
       href: "/applications/now#follow-up",
     });
-    expect(actions[1]?.title).toBe("2 reminders did not reach you");
+    expect(actions[1]?.title).toBe("2 reminders may not have reached you");
   });
 
   it("quotes the stored score of the top match", () => {

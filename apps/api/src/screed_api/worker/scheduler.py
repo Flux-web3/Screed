@@ -6,7 +6,8 @@ claim the same task). If a worker dies, its lease expires and the task becomes
 claimable again; the orphaned ``task_runs`` row is closed as ``failed``.
 
 Retry policy: a failed task is retried after ``base * 2**(failures-1)`` seconds
-(capped, never later than its normal interval) with up to 10% jitter.
+(capped, never later than its normal interval) with up to 10% jitter, and never
+sooner than the task's ``min_retry_seconds`` parameter.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ from sqlalchemy.orm import Session, aliased
 from screed_api.models import ScheduledTask, TaskRun, WorkerHeartbeat
 
 MAX_ERROR_LENGTH = 1000
+#: Task parameter: a failed run is not retried sooner than this many seconds.
+MIN_RETRY_SECONDS = "min_retry_seconds"
 
 
 @dataclass(frozen=True)
@@ -189,8 +192,12 @@ def complete(
     retry_base_seconds: int = 60,
     retry_cap_seconds: int = 3600,
     rng: random.Random | None = None,
+    retry_at: datetime | None = None,
 ) -> datetime:
-    """Record the outcome, release the lease and schedule the next run."""
+    """Record the outcome, release the lease and schedule the next run.
+
+    ``retry_at`` marks work that is still due but was not allowed to start yet: it
+    runs from then on, and a failure streak is neither extended nor cleared."""
     if status not in ("succeeded", "failed", "skipped"):
         raise ValueError(f"invalid task status {status!r}")
     rng = rng or random.Random()
@@ -199,10 +206,13 @@ def complete(
         delay = retry_delay(
             failures, task.interval_seconds, retry_base_seconds, retry_cap_seconds, rng
         )
+        delay = max(delay, float(task.params.get(MIN_RETRY_SECONDS, 0)))
     else:
         failures = 0
         delay = task.interval_seconds + rng.uniform(0, min(60.0, task.interval_seconds * 0.05))
     next_run = now + timedelta(seconds=delay)
+    if retry_at is not None:
+        failures, next_run = task.consecutive_failures, max(now, retry_at)
     session.execute(
         update(ScheduledTask)
         .where(ScheduledTask.id == task.id, ScheduledTask.lease_owner == worker_id)

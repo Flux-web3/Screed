@@ -18,7 +18,7 @@ import {
   statusLabel,
 } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
-import { formatDate, humanize } from "@/lib/format";
+import { deliveryLabel, formatDate, humanize } from "@/lib/format";
 
 import { ApplicationContacts } from "./ApplicationContacts";
 import { SubmissionFields } from "./ApplicationForm";
@@ -368,7 +368,9 @@ export function ApplicationDetailView({
                       <span className="muted">
                         {[
                           REMINDER_LABELS[r.kind] ?? humanize(r.kind),
-                          r.undelivered ? "not delivered" : r.status,
+                          r.undelivered && r.status_reason !== "delivery_unknown"
+                            ? "not delivered"
+                            : deliveryLabel(r.status, r.status_reason),
                           r.note,
                         ]
                           .filter(Boolean)

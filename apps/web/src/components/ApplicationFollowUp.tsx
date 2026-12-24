@@ -153,7 +153,7 @@ function Suggestion({ app, send, busy }: Props) {
           disabled={busy}
           onClick={() => send("", "PATCH", { next_follow_up_at: suggestion.at })}
         >
-          Remind me <When mid iso={suggestion.at} />
+          {app.reminders_active ? "Remind me" : "Plan for"} <When mid iso={suggestion.at} />
         </button>
       </span>
       <Reveal label="Dismiss this suggestion">
@@ -590,7 +590,7 @@ export function ApplicationFollowUp({ app, send, busy }: Props) {
           ? `This application is ${archived ? "archived" : "closed"}, so no reminders are sent.`
           : app.reminders_active
             ? "You get a Telegram reminder at the follow-up time (respecting your quiet hours and pause)."
-            : "Telegram reminders are not switched on for SCREED yet; follow-ups still show here and in /followups."}
+            : "No Telegram reminder is sent: reminders are off in your alert settings, or not yet available in SCREED. Follow-ups still show here and in /followups."}
       </p>
       {active ? (
         <>

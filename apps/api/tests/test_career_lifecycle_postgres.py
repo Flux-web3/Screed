@@ -295,6 +295,7 @@ def test_a_reminder_that_failed_is_visible_and_can_be_sent_again(env: AppEnv) ->
 
 def test_a_retry_needs_telegram_and_respects_quiet_hours(env: AppEnv) -> None:
     ada = env.user("ada@example.com")
+    assert env.alerts(ada, reminders_enabled=True).status_code == 200
     app = env.manual(ada, next_follow_up_at=iso(env.clock()))
     env.deliver_reminders()
     [row] = env.reminder_rows()

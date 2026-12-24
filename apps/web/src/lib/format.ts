@@ -41,6 +41,11 @@ export function humanize(value: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The state of a Telegram message. One that Telegram never confirmed may have arrived. */
+export function deliveryLabel(status: string, reason?: string | null): string {
+  return status === "failed" && reason === "delivery_unknown" ? "not confirmed" : status;
+}
+
 const PERIODS: Record<string, string> = {
   year: "year",
   month: "month",

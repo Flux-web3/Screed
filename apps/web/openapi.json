@@ -526,7 +526,7 @@
             "title": "Quiet Hours Start"
           },
           "reminders_enabled": {
-            "default": true,
+            "default": false,
             "title": "Reminders Enabled",
             "type": "boolean"
           },

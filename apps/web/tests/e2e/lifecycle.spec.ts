@@ -256,7 +256,7 @@ test("a reminder Telegram did not take is shown and can be sent again", async ({
   await expect(reminders).toContainText("not delivered");
   await page.goto("/dashboard");
   await page
-    .getByRole("link", { name: /A reminder did not reach you|See the reminder/ })
+    .getByRole("link", { name: /A reminder may not have reached you|See the reminder/ })
     .first()
     .click();
   await reminders.getByRole("button", { name: "Send again" }).click();

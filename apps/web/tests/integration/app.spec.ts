@@ -862,7 +862,7 @@ test("from applied to offer against the real API: follow-up, interview, preparat
   await expect(suggested).toContainText("general guidance");
 
   // Accepting it makes one reminder, however often the application is saved after that.
-  await suggested.getByRole("button", { name: /^Remind me/ }).click();
+  await suggested.getByRole("button", { name: /^(Remind me|Plan for)/ }).click();
   await expect(suggested).toHaveCount(0);
   const reminders = async () =>
     (await proxy(page, `me/applications/${id}`)).body.reminders.filter(

@@ -79,9 +79,14 @@ class AppEnv(NotifyEnv):
             remaining=lambda: 1000.0,
         )
 
-    def linked_user(self, email: str = "ada@example.com", tg: int = 1001) -> dict[str, str]:
+    def linked_user(
+        self, email: str = "ada@example.com", tg: int = 1001, *, reminders: bool = True
+    ) -> dict[str, str]:
+        """A user with Telegram who asked for application reminders, or did not."""
         headers = self.user(email)
         self.link(headers, tg)
+        if reminders:
+            assert self.alerts(headers, reminders_enabled=True).status_code == 200
         self.telegram.sent.clear()
         return headers
 
@@ -411,8 +416,9 @@ def test_ineligible_reminders_are_cancelled_not_sent(env: AppEnv) -> None:
     assert env.reminder_rows(status="pending") == []
     assert env.alerts(ada, reminders_enabled=True).json()["reminders_enabled"] is True
     assert len(env.reminder_rows(status="pending")) == 1
-    # Without a linked Telegram account nothing is sent.
+    # Without a linked Telegram account nothing is sent, even to a user who asked for it.
     bob = env.user("bob@example.com")
+    env.alerts(bob, reminders_enabled=True)
     env.manual(bob, next_follow_up_at=iso(env.clock() + timedelta(minutes=1)))
     env.clock.advance(minutes=2)
     result = env.deliver_reminders()

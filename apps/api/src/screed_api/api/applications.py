@@ -42,6 +42,7 @@ from screed_api.models.application import (
     SUBMISSION_CHANNELS,
     WORK_MODES,
 )
+from screed_api.notifications.service import wants_reminders
 from screed_api.preferences import valid_timezone
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
@@ -860,7 +861,9 @@ def detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) ->
         else None,
         events=[_event_out(e, app.user_id) for e in activity.timeline(db, app)],
         reminders=[_reminder_out(r) for r in reminders],
-        reminders_active=settings.application_reminders_enabled and settings.telegram_enabled,
+        reminders_active=settings.application_reminders_enabled
+        and settings.telegram_enabled
+        and app.user_id in wants_reminders(db, [app.user_id]),
     )
 
 

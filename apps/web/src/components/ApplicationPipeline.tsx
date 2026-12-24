@@ -71,8 +71,8 @@ function Card({
           <p className={overdue ? "app-card__due due" : "app-card__due"}>
             {isUnsent(app.status)
               ? overdue
-                ? "Reminder overdue: "
-                : "Reminder "
+                ? "Overdue, planned for "
+                : "Planned for "
               : overdue
                 ? "Follow-up overdue: "
                 : "Follow up "}

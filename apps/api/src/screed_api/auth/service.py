@@ -85,6 +85,12 @@ def normalize_email(value: str) -> str:
     return email
 
 
+#: The user turned application reminders on. The settings column alone does not show
+#: it: older code wrote ``true`` for users who never chose (D-097). Kept for as long
+#: as the account exists.
+REMINDERS_CHOSEN = "application_reminders_chosen"
+
+
 def audit(
     session: Session, event_type: str, user_id: UUID | None, now: datetime, **details: Any
 ) -> None:
@@ -772,7 +778,11 @@ def prune_auth_records(
     )
     events = (
         session.execute(
-            delete(SecurityAuditEvent).where(SecurityAuditEvent.created_at < now - audit_retention)
+            delete(SecurityAuditEvent).where(
+                SecurityAuditEvent.created_at < now - audit_retention,
+                (SecurityAuditEvent.event_type != REMINDERS_CHOSEN)
+                | SecurityAuditEvent.user_id.is_(None),
+            )
         ).rowcount
         or 0
     )

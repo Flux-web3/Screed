@@ -185,8 +185,8 @@ export function nextActions({
   if (lost[0]) {
     actions.push({
       key: "undelivered",
-      title: `${lost.length === 1 ? "A reminder" : `${lost.length} reminders`} did not reach you`,
-      detail: `Telegram did not deliver ${lost.length === 1 ? "it" : "them"}. Check the connection, then send again.`,
+      title: `${lost.length === 1 ? "A reminder" : `${lost.length} reminders`} may not have reached you`,
+      detail: `Telegram did not confirm ${lost.length === 1 ? "it" : "them"}. Check the connection, then send again.`,
       cta: "See the reminder",
       href: `/applications/${lost[0].application_id}`,
     });

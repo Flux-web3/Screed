@@ -26,7 +26,7 @@ from screed_api.applications import service as applications
 from screed_api.documents import analysis, builder, render, service
 from screed_api.models import CareerDocument, DocumentVersion
 from screed_api.notifications.service import active_channel
-from screed_api.telegram.client import BLOCKED, TelegramError
+from screed_api.telegram.client import BLOCKED, UNKNOWN_OUTCOME, TelegramError
 
 logger = logging.getLogger(__name__)
 
@@ -614,11 +614,11 @@ def send_version(
         client.send_document(chat_id, name, body)
     except TelegramError as error:
         logger.warning("document not sent", extra={"kind": error.kind, "status": error.status})
-        message = (
-            "Telegram says the SCREED bot is blocked. Unblock it, then try again."
-            if error.kind == BLOCKED
-            else "Telegram did not accept the file. Please try again."
-        )
+        message = {
+            BLOCKED: "Telegram says the SCREED bot is blocked. Unblock it, then try again.",
+            UNKNOWN_OUTCOME: "Telegram did not confirm the file. "
+            "Look in the chat before you try again: it may have arrived.",
+        }.get(error.kind, "Telegram did not accept the file. Please try again.")
         return _error(service.DocumentError(message, "telegram_failed", 502))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

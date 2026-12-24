@@ -150,7 +150,7 @@ jobs:
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py
           tests/test_deploy_config_unit.py
           tests/live_fixtures.py tests/test_live_connectors_unit.py tests/test_live_sources_postgres.py
-          tests/test_notifications_unit.py tests/test_notifications_postgres.py
+          tests/test_notifications_unit.py tests/test_notifications_postgres.py tests/test_delivery_safety_postgres.py tests/test_reminder_hardening_postgres.py
           tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py
           tests/conftest.py tests/support.py
           tests/test_matching_unit.py tests/test_accounts_postgres.py tests/test_matching_postgres.py
@@ -178,7 +178,7 @@ jobs:
           migrations/versions/0018_capture_and_activity.py src/screed_api/captures src/screed_api/api/captures.py
           tests/test_activity_postgres.py tests/test_capture_postgres.py tests/test_capture_extract_unit.py
           migrations/versions/0019_career_lifecycle.py src/screed_api/applications src/screed_api/prep
-          tests/test_career_lifecycle_postgres.py tests/test_prep_lifecycle_postgres.py tests/test_follow_up_unit.py
+          tests/test_career_lifecycle_postgres.py tests/test_combined_reminders_postgres.py tests/test_prep_lifecycle_postgres.py tests/test_follow_up_unit.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

@@ -51,7 +51,7 @@ screed-ingest list                    # registered connectors and authorization 
 screed-ingest run fixture_board_a     # one run now; prints a JSON run report
 ```
 
-Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress. Scheduled runs are executed by the worker (below).
+Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such limits, D-093), `5` blocked: an earlier import ended before Jobicy's answer was recorded ([recovery](#jobicys-answer-was-not-recorded)). Scheduled runs are executed by the worker (below).
 
 A run whose connector returns a cursor it already returned ends as `partial` with `error_code = cursor_loop` instead of looping. Only connectors that declare `full_snapshot=True` (every successful run returns the complete current set) mark absent listings `missing_since`, and only after a `succeeded` run.
 
@@ -65,6 +65,41 @@ A run whose connector returns a cursor it already returned ends as `partial` wit
 | `failed`    | Nothing committed (failure on the first page), or reclaimed as `abandoned`.                           |
 
 Source health: `healthy` after a success; `degraded` after 1–2 consecutive failures/partials; `failing` after 3 or more. A run whose heartbeat is older than `INGESTION_STALE_RUN_AFTER_SECONDS` (default 1800) is marked `failed/abandoned` when the next run starts.
+
+### Jobicy's answer was not recorded
+
+Jobicy may answer a request with a wait (HTTP 429, or 503 with `Retry-After`). So that such a wait is never lost, SCREED marks every Jobicy request in the database before sending it (`unanswered_run` in `sources.sync_state`) and removes the mark in the transaction that records the answer. If the mark cannot be written, the request is not sent. If the answer cannot be written, the import tries again for about five minutes.
+
+If the database stays unavailable for longer, or the process is killed while a request is under way, the mark stays. **Every Jobicy import is then refused, however much time passes**: the worker task `ingest:jobicy` fails with `answer_unknown` (the workflow run turns red), the command line exits `5` and "run now" returns 409. Nothing clears it automatically, because SCREED cannot know what Jobicy asked for. Other sources are not affected.
+
+To recover:
+
+1. Find the import that was cut off. It is the `abandoned` or `interrupted` run in `source_runs`; its `started_at` gives the time. Open the worker run of that time in GitHub Actions (or the terminal it ran in).
+2. Search its log for `jobicy wants no request before`. The last such line gives the time to record, in UTC. SCREED writes it before it tries the database.
+3. No such line means that Jobicy's answer is unknown. Record a day after the import started, or the time Jobicy gives you if you ask. Do not assume there was no wait.
+4. As the database owner (Neon SQL editor), put that time in the first line and run:
+
+```sql
+WITH answer AS (SELECT timestamptz '2000-01-01 00:00:00+00' AS wait_until)
+UPDATE sources
+SET sync_state = (sync_state - 'unanswered_run') || jsonb_build_object(
+      'not_before',
+      to_char(
+        greatest(answer.wait_until, (sync_state ->> 'not_before')::timestamptz) AT TIME ZONE 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"'
+      )
+    )
+FROM answer
+WHERE source_key = 'jobicy'
+  AND sync_state ? 'unanswered_run'
+  AND answer.wait_until > timestamptz '2020-01-01 00:00:00+00'
+  AND NOT EXISTS (
+    SELECT 1 FROM source_runs WHERE source_id = sources.id AND status = 'running'
+  )
+RETURNING sync_state;
+```
+
+One row means it is settled: imports start again by themselves once both that time and the 61 minutes have passed. No row means that the date was not filled in, that nothing is blocked, or that the import still counts as running; in the last case wait for the next worker run, which closes it after 30 minutes. The statement never shortens a wait that is already saved.
 
 ### Useful queries
 
@@ -87,7 +122,9 @@ Only `jobicy` is approved (D-068), and it stays disabled until an operator enabl
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting: three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
-- Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) applied with `Retry-After` support; `sources.rate_limit_per_minute` can only tighten it.
+- Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
+- Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
+- Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
 
 ## Running the worker (Batch 2)
 
@@ -116,7 +153,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | `notifications:deliver`     | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due alerts (≤ `NOTIFY_DELIVERY_MAX_PER_RUN` 500, ≤ `NOTIFY_DELIVERY_TIME_BUDGET_SECONDS` 240). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set.**                                                 |
 | `applications:reminders`    | 5 min                         | `NOTIFY_DELIVERY_INTERVAL_MINUTES`                                      | Send due application reminders (follow-up, interview, preparation, closing date, offer, custom). **Only scheduled when `TELEGRAM_BOT_TOKEN` is set and `APPLICATION_REMINDERS_ENABLED=true` (default false).**                                    |
 
-Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
+Outcomes: `succeeded`; `skipped` (source disabled/not runnable or busy — not counted as a failure); `failed` (retried after `min(retry max, interval, base × 2^(n−1))` + jitter, `WORKER_RETRY_BASE_SECONDS`=60, `WORKER_RETRY_MAX_SECONDS`=3600; a failed Jobicy import waits at least 61 minutes). A `partial` ingestion run counts as a succeeded task (committed work is kept and the run is visible in `source_runs`). Schedules removed from the plan (for example fixture sources in production) are disabled, not deleted.
 
 `maintenance:matching` (every `MATCH_REFRESH_INTERVAL_MINUTES`, default 60) recalculates up to `MATCH_MAX_PROFILES_PER_RUN` (200) due preference profiles, one short transaction each: incremental (only jobs changed since the last run) unless the criteria or scoring model changed, it was never calculated, or the last full run is over 24 h old. A failing profile is counted in the task details and retried next run without blocking others. `maintenance:prune` also deletes expired/revoked sessions and used tokens (7-day grace) and audit events older than `SECURITY_AUDIT_RETENTION_DAYS`.
 
@@ -176,7 +213,10 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
   are marked `superseded`.
 - `POST /v1/admin/tasks/{task_key}/run-now` brings an idempotent task forward. It
   covers `ingest:*`, reclassify, duplicates, lifecycle and matching. Ingestion still
-  requires an approved, enabled source.
+  requires an approved, enabled source. If the source may not start an import yet
+  (Jobicy, D-093), `earliest_start_at` says when it may and the task is queued for then;
+  otherwise it is `null`. 409 when Jobicy's last answer was not recorded
+  ([recovery](#jobicys-answer-was-not-recorded)).
 - `INGESTION_MAX_REQUESTS_PER_RUN` caps fetch attempts per run, retries included. A
   run that reaches the cap ends `partial` with `request_budget_exhausted`.
 
@@ -197,7 +237,7 @@ Nothing below has been run against a real bot: no token has been provided, no we
 
 Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 minutes, single use). Unlinking: `DELETE /v1/me/telegram` or `/unlink` in the bot.
 
-Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
+Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error, 6 attempts, or `delivery_unknown`) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
 
 Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_NEW_JOB_HOURS=24` (no backlog, D-089), `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
@@ -219,7 +259,7 @@ SELECT status, status_reason, count(*) FROM notification_channels GROUP BY 1, 2;
 SELECT outcome, count(*) FROM telegram_updates WHERE received_at > now() - interval '1 day' GROUP BY 1;
 ```
 
-Duplicate risk: delivery is at-least-once. If a worker dies between Telegram accepting a message and the outcome commit, the lease (`NOTIFY_LEASE_SECONDS`, 300) expires and the alert is sent again; such rows show `lease_expired` in their transitions.
+Lost answers (D-097): Telegram has no idempotency key, so exactly-once delivery is impossible. If the answer to a message is lost (timeout, disconnect, 5xx, or a worker that died while sending), the alert becomes `failed` with the reason `delivery_unknown` and is **not** sent again; the user still sees it in the app. The admin retry endpoint refuses such rows with 409. A row left as `processing` / `sending` is one whose worker stopped mid-send; it becomes unknown when its lease (`NOTIFY_LEASE_SECONDS`, 300) ends. A row that was only claimed is sent normally, with `lease_expired` in its transitions. The log line `telegram confirmed a message that could not be saved` names the rows and the Telegram message id: that message did arrive. Many `delivery_unknown` rows, or a run that stops with `telegram_unavailable`, mean Telegram or the network is failing.
 
 A token rejected by Telegram (401/404) fails `notifications:deliver` with "telegram rejected the bot token" and leaves alerts queued; fix the token and the next run continues.
 
@@ -250,6 +290,7 @@ Start with configurable 30–60 minute batches during development and beta. Tune
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
   - `worker_not_running` (no heartbeat for 10 min); `tasks_overdue` (15 min past due); `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
   - `sources_failing`; `notification_backlog` (queued for 30+ min); `notification_leases_expired`; `notifications_failed_24h`;
+  - `reminder_backlog` and `reminder_leases_expired` (only while `APPLICATION_REMINDERS_ENABLED` is on); `reminders_failed_24h`; `reminders_delivery_unknown_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -295,6 +336,8 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `tasks_overdue` / `task_leases_expired` / `tasks_failing`                           | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error.                                                                                                                                                                                      |
 | `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
+| `reminder_backlog` / `reminder_leases_expired` / `reminders_failed_24h`             | degraded | `RECOVERY.md` section 5; the reasons are in the `reminders` section of `/v1/admin/notifications/health`.                                                                                                                                                                                          |
+| `reminders_delivery_unknown_24h`                                                    | degraded | Telegram did not confirm a reminder. SCREED repeats it once by itself; do not send it by hand. Several at once: check the network and Telegram's status.                                                                                                                                          |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
 | `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late under load). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
@@ -354,7 +397,7 @@ These are internal guardrails, not Neon limits or guarantees.
 ## Recovery
 
 - Source failures: exponential backoff, source disable switch and visible run status.
-- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications leased by a dead worker are retried after their lease (at-least-once; see Telegram bot and alerts).
+- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications a dead worker had claimed but not started to send are retried after their lease; one it was sending has an unknown outcome (D-097; see Telegram bot and alerts).
 - Stuck task: inspect `scheduled_tasks.lease_owner/lease_expires_at`; it is reclaimed automatically after the lease. To pause a task, `UPDATE scheduled_tasks SET enabled = false WHERE task_key = '...'` (the next worker start re-enables tasks that are still planned — remove the source's approval or disable the source instead for a durable stop).
 - Telegram failure: transient errors and 429s retry with backoff; a blocked bot or missing chat marks the channel `blocked` and cancels its queued alerts until the user writes to the bot again; invalid formatting fails the notification permanently; a rejected token stops delivery runs. Failed alerts can be requeued through the admin API.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
@@ -373,21 +416,44 @@ alerts. There is no second scheduler.
 - Off by default: set `APPLICATION_REMINDERS_ENABLED=true` only after production
   Telegram delivery has been verified. Until then reminders are recorded but
   not sent, and the UI says so.
+- Off for each user too, until that user turns them on in alert settings
+  (`reminders_enabled`). No settings row means off, and job alerts do not turn
+  them on (D-097). A `true` written by older code does not count either: the
+  user's choice must be on record (audit event `application_reminders_chosen`).
+  Deploy the API before setting `APPLICATION_REMINDERS_ENABLED`; choices made
+  through the older API have to be made again.
 - Each reminder is claimed under a lease (`FOR UPDATE SKIP LOCKED`); a lease
-  left by a crashed worker is retried after `NOTIFY_LEASE_SECONDS`.
-- At claim time a reminder is cancelled, never sent, when the application was
-  deleted, archived, rejected or withdrawn, the interview is no longer upcoming, the user
-  turned reminders off (`reminders_enabled` in alert settings), the account is
-  not active or no Telegram channel is active. Reminders more than 48 hours late
-  expire.
+  left by a worker that had not started sending is retried after
+  `NOTIFY_LEASE_SECONDS`.
+- If Telegram's answer is lost, the reminder is sent **once** more, with a line
+  saying that it may be a repeat. If that answer is lost too, it is `failed` with
+  the reason `delivery_unknown` and stays visible on the application.
+- A reminder is cancelled, never sent, when the application was deleted,
+  archived, rejected or withdrawn, the follow-up or interview was moved or cleared, the
+  interview is no longer upcoming, the user has not turned reminders on, the
+  account is not active or no Telegram channel is active. All of this, and pause
+  and quiet hours, is checked when it is claimed and again just before sending.
+  Reminders more than 48 hours late expire; time spent in a pause does not count.
+- Each run first puts back reminders whose reason for stopping has passed, such as
+  a bot the user has unblocked, if they are at most 48 hours late (`restored` in
+  the task details).
+- After three unknown outcomes in a row the worker stops sending alerts and
+  reminders for `NOTIFY_RETRY_MAX_SECONDS` (`stopped: telegram_unavailable`).
+  The next scheduled run continues from the `breaker` entry in the task details.
+- `/v1/admin/notifications/health` and `/v1/admin/health` have a `reminders`
+  section: counts by status, the oldest one due, stale leases, possible repeats
+  waiting, and for the last 24 hours what was created, sent, retried, expired, not
+  confirmed, and failed or cancelled by reason. Counts and reason codes only.
 - Each follow-up time and each interview time is reminded once. An unrelated
-  edit, or turning reminders off and on, never sends it again; a new time does.
+  edit, archiving and restoring, or turning reminders off and on, never sends it
+  again; a new time does.
 - Kinds: follow-up, interview, preparation, closing date, offer and the user's own.
   What is due together for one user goes out as one message, split only at
   Telegram's length limit. There is no daily limit.
 - A reminder that failed or expired is listed as not delivered on the
   application and the dashboard. The user can send it again there; nothing is
-  marked as sent before Telegram accepted it.
+  marked as sent before Telegram accepted it. Sending again needs reminders to
+  be on. If the outcome was unknown, the message says that it may be a repeat.
 - Suggested follow-up dates are computed when read and are never sent. Only a
   date the user accepted becomes a reminder. Defaults:
   `FOLLOW_UP_AFTER_APPLICATION_DAYS`=10, `FOLLOW_UP_AFTER_CONTACT_DAYS`=7,
