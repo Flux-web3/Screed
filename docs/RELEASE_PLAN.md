@@ -14,7 +14,7 @@ The order for the open pull requests, what must be true before each step, and ho
 ## Which change needs which
 | Release | Pull requests | Migration | Needs |
 |---|---|---|---|
-| A | #50, which contains #45 notification safety, #37 worker schedule and its own reports about alerts that cannot be sent | none | Nothing. The three belong together: #37 makes the worker run more often, #45 makes that safe, #50 says when alerts do not arrive |
+| A | **#37**, which contains #45 notification safety, #50 reports about alerts that cannot be sent, #51 reasons for a failed run, and its own worker schedule | none | Nothing. They belong together: #37 makes the worker run more often, #45 makes that safe, #50 and #51 say what went wrong |
 | S | #35 sources, then #47 job boards, then #48 employer feeds | none | A. More imports need a reliable schedule |
 | B | #38 career workspace, then #40 career lifecycle, then #49 community posts | 0017 and 0018, then 0019 | A, and a restore that has been rehearsed. #40 is built on #38, #49 on #40 |
 
@@ -31,11 +31,11 @@ S and B are independent. All of them were merged together in a trial on 24 Decem
 
 After S meets B, write `apps/web/openapi.json` and the TypeScript types again with the scripts instead of merging them by hand.
 
-#50 was not part of that trial. S and B now meet it too, in `api/admin.py`, `worker/tasks.py`, `config.py` and the operations documents: keep both sides, but not the reason `notifications_failed_24h`, which #50 replaces.
+#50 and #51 were not part of that trial. S and B now meet them too, in `api/admin.py`, `worker/tasks.py`, `config.py` and the operations documents: keep both sides, but not the reason `notifications_failed_24h`, which #50 replaces.
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
-2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself.
+2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself.
 3. ✅ **Have one restore point that has been restored once** (next section). Before Release B it must be renewed.
 
 ## A restore point that works
@@ -50,20 +50,110 @@ What it does not cover:
 To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
-**One merge: #50.** It contains #45 and #37 with their conflicts resolved, and its checks ran on exactly the code that will be on `main`. Use *Create a merge commit*; GitHub then marks #45 and #37 as merged too. Merging the three one by one means resolving the same conflicts again.
+**One merge: #37.** It contains #45, #50 and #51 with their conflicts resolved, and its checks ran on exactly the code that will be on `main`. #50 alone is **not** the release: its branch holds only its own change. The combination was on it for twenty minutes on 24 December and then moved here.
 
-1. 🔒 Set `SCREED_WORKER_ENABLED=false` and wait until no worker run is active. Set `SCREED_ALERTS_ENABLED=false`, as a repository variable and, if it exists there, in the `production-worker` environment.
-2. If `main` has moved since #50's last checks, update #50 from it and wait for all five.
-3. 🔒 Mark #50 ready and merge it.
-4. 🔒 Run *Deploy to production (manual)* with the merge commit. There is no migration: it must report revision `0016_remote_eligibility` before and after.
-5. Check `/health/live` (the new commit), `/health/ready` (`ok`), `/healthz` on the website, and `/v1/admin/health`: it has an `alerts` and a `reminders` block.
-6. 🔒 Set `SCREED_WORKER_ENABLED=true`. In the next scheduled run: `SCREED_ALERTS_ENABLED: false`, an empty `TELEGRAM_BOT_TOKEN:`, "Alerts: switched off" in the summary, and a completed Jobicy import when one was due.
-7. After a full day, count the runs. About 20 confirm the new schedule; about 4 mean it did not help (`WORKER_SCHEDULING.md`).
-8. 🔒 Set up the Vercel schedule (`WORKER_SCHEDULING.md`, "Setup"). It counts as working only after a run that Vercel itself started.
+Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
 
-Turning alerts on is a separate decision, after steps 1 to 7 and a test on a real phone. Reminders cannot be turned on by a setting alone: `worker.yml` does not pass one.
+### A. Rotate exposed credentials
+RECOVERY.md section 7, "Rotating several at once". Leave the worker off at the end and go on with step B.
+**Stop if** its first deployment fails: nothing has been lost at that point.
 
-**To go back:** deploy `f23847e` again and revert the merge on `main`, because the worker follows `main`. No data format changes.
+### B. Worker and alerts off
+| Setting | Where | Must be |
+|---|---|---|
+| `SCREED_WORKER_ENABLED` | **Repository** variable. GitHub decides whether to start the job before it reads the environment, so one in `production-worker` does nothing | `false` |
+| `SCREED_ALERTS_ENABLED` | Repository variable, **and** in `production-worker` if it exists there, because that one wins | `false` |
+| `TELEGRAM_BOT_TOKEN` | Secret in `production-worker`. The workflow hands it over only while alerts are on. Deleting it there is an extra lock; the API has its own copy in Vercel | absent, or kept unused |
+| `APPLICATION_REMINDERS_ENABLED` | Vercel `screed-api`; not passed by `worker.yml` | absent |
+
+GitHub → Settings → Secrets and variables → Actions → *Variables*, and Settings → Environments → `production-worker`. Or:
+```bash
+gh variable set SCREED_WORKER_ENABLED -R $R --body false
+gh variable set SCREED_ALERTS_ENABLED -R $R --body false
+gh variable list -R $R; gh variable list -R $R --env production-worker; gh secret list -R $R --env production-worker
+gh run list -R $R --workflow worker.yml --limit 5
+```
+**Go on when** no run is `queued`, `waiting` or `in_progress`. A run that already started keeps the settings it started with. While the worker is off, GitHub shows its runs as *skipped*.
+
+### C. Review and merge
+1. #37 still has the commit named in its description, and its five required checks are green. If `main` has moved, update #37 from it and wait for all five again.
+2. Mark it ready and use **Create a merge commit**. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too.
+3. Wait for the five checks on the merge commit on `main`; the deployment refuses to start without them.
+
+**Stop if** #45, #50 or #51 received a new commit. It would not be in the release, and that pull request would stay open.
+
+### D. Deploy
+Actions → *Deploy to production (manual)* → Run workflow, branch `main`; then *Review deployments* → `production` → Approve.
+```bash
+SHA=$(gh api repos/$R/commits/main --jq .sha)   # must be the merge commit
+gh workflow run deploy.yml -R $R --ref main -f commit=$SHA \
+  -f restore_point=screed-production-20261224-main-163e54e-rev0016 -f confirm="deploy production"
+```
+**Expected:** the migration step changes nothing, the API and then the website serve the commit, and the verification passes.
+**If it fails:** before the API step nothing has changed. "Deployment rate limited" means Vercel's daily limit: wait, then run it again. If the API is new and the website old, correct the cause and run it again, or go back (below).
+
+### E. Check production
+```bash
+curl -s https://screed-api.vercel.app/health/live; curl -s https://screed-api.vercel.app/health/ready
+curl -s https://screed-flux-build.vercel.app/healthz
+read -rs T   # paste the new admin token; it is not shown
+curl -s -H "Authorization: Bearer $T" https://screed-api.vercel.app/v1/admin/health |
+  jq '{status, reasons, alerts, reminders: .notifications.reminders, database, configuration_problems}'; unset T
+```
+| Check | Expected |
+|---|---|
+| `/health/live`, `/healthz` | `commit` is the merge commit |
+| `/health/ready` | `ready`; database, migrations and configuration `ok` |
+| `database` | current and expected revision `0016_remote_eligibility` |
+| `alerts` | `delivery: "switched_off"`, `status: "ok"`, no problems |
+| `reminders` | `enabled: false`; nothing due, sent or being sent |
+| Neon SQL Editor: `SELECT (SELECT count(*) FROM notifications), (SELECT count(*) FROM application_reminders)` | `0, 0`, as before the release, unless users created reminders since |
+
+`worker_runs_missing` is expected once the worker has been off for more than 12 hours.
+**Go back if** `/health/ready` is not 200 for ten minutes, sign-in fails, or any message was sent.
+
+### F. Worker on, alerts still off
+```bash
+gh variable set SCREED_WORKER_ENABLED -R $R --body true
+```
+Leave `SCREED_ALERTS_ENABLED` at `false`. Do not start a run by hand; the next one starts by itself within hours.
+
+### G. The next run
+Actions → *Scheduled worker* → the newest run that is not skipped.
+
+| Look at | Expected |
+|---|---|
+| Event and commit | `schedule`, the merge commit |
+| Log of "Run due tasks", its `env` list | `SCREED_ALERTS_ENABLED: false`; nothing after `TELEGRAM_BOT_TOKEN:` |
+| Summary | `completed`, exit code 0, "Alerts: switched off", no `notifications:generate`, `notifications:deliver` or `applications:reminders` |
+| `ingest:jobicy` | `succeeded`, if its last import was more than 61 minutes ago; `/v1/admin/sources` shows the counts. A run without it proves the worker, not the import |
+
+**Stop** (`SCREED_WORKER_ENABLED=false`) **if** the log shows `***` after `TELEGRAM_BOT_TOKEN:`, the switch says `true`, or an alert task ran. Exit codes: `OPERATIONS.md`.
+
+### H. A full day
+```bash
+gh run list -R $R --workflow worker.yml --event schedule --limit 40 --json createdAt,conclusion \
+  --jq '[.[]|select(.conclusion!="skipped")]|map([.createdAt,.conclusion]|@tsv)|.[]'
+```
+Count the runs of 24 hours after step F, and the longest gap. Before the release there were four a day, up to eight hours apart. **20 or more, none over 3 hours apart:** the schedule works. **5 to 19:** better, not reliable. **4 or fewer:** it did not help; Vercel's schedule (I) is then needed, not optional. Also look at the compute used in Neon: the free plan has 100 hours a month.
+
+### I. Vercel's schedule, later and separately
+`WORKER_SCHEDULING.md`, "Setup". It needs another deployment. It counts as working only after a run named "Scheduled worker (Vercel schedule …)" that nobody started by hand.
+
+### J. Real phones, before any decision about alerts
+On an iPhone and an Android phone, in the Telegram app: open the bot and the Mini App; sign in; search and filter; open a job and its original listing; save it; add an application; change the settings; close the app and open it again; use the back button, the keyboard, and light and dark mode. Write down device, Telegram version and result.
+
+Turning alerts on is a separate decision after steps E to J. Reminders cannot be turned on by a setting alone: `worker.yml` does not pass one.
+
+### Going back from Release A
+Four different things. Usually only the first is needed.
+
+| What | How | Limits |
+|---|---|---|
+| **Code** | 1. `SCREED_WORKER_ENABLED=false`, wait for the run. 2. Step D with `commit=f23847e77162f3c7bf22a43888b62f9e309532a8`. 3. *Revert* on #37 and merge that, because the worker follows `main`; wait for the checks. 4. Worker on | Safe also after people used the release: no migration, no new status or stage. Checked on 24 December: the API of `f23847e` answered 200 on every page tried over applications, notifications and admin data written by this release. **The HTTP 500 described under Release B does not apply here.** To release A again later, revert the revert first |
+| **Worker and notifications** | The two variables of step B. Works within one run and needs no deployment | **Keep alerts off on the old code.** Its worker puts an alert whose delivery Telegram never confirmed back in the queue, so it could arrive twice |
+| **Credentials** | None. Never return to an old value; replace it with another new one | After a rotation, Vercel's *Instant Rollback* and *Promote* bring back the old variables with the old deployment. Use the workflow |
+| **Database** | Not part of going back. `f23847e` uses the same revision 0016 | Restoring the snapshot erases every account, application and job added after 24 December, 09:47 UTC, and returns the import times of that moment (RECOVERY.md section 1). Only for lost or damaged data, and the owner decides |
 
 ## Release S (sources)
 1. 🔒 Merge #35, then the pull requests on top of it, one at a time. After each merge the next worker run switches on the newly approved sources.
