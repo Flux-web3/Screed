@@ -395,6 +395,8 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 - Heartbeats written before this release carry no mark and count as continuous. Expect `worker_not_running` until the first batch of the new release has run.
 - Set the mode by hand only if both kinds run against one database.
 
+A Vercel schedule can also start the scheduled worker, every two hours (off until set up): see [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md).
+
 At the end of a batch, matching and the alert tasks run once more if jobs were imported after they
 ran (D-092), so the same task can appear twice in one run's summary.
 

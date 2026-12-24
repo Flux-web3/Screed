@@ -341,6 +341,9 @@ A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compar
 - **Dates show in the reader's time zone** in the browser; the server still renders UTC.
 - **Focused Mini App screens use Telegram's main button** and hide the tab bar meanwhile.
 
+### D-079 — A Vercel schedule starts the GitHub worker; GitHub's schedule stays as fallback
+GitHub started its half-hourly schedule 4–10 hours apart. A Vercel Schedule (not a legacy Cron Job, which Hobby limits to once a day) now calls a private function every two hours, and that function starts the existing `worker.yml`. Vercel holds no ingestion code and no database access. A trigger counts as successful only when GitHub names the run it created. It fires at minute 10 because Jobicy asks for passes away from minute 00; imports follow about every 3.5 hours, within Jobicy's advice of a few passes a day. The function lives in the website project because the FastAPI build emits no second function and Vercel's Python schedules are still experimental. Origin, times and run ID are stored in the existing `task_runs.details` and `worker_id`, so no migration was needed. GitHub access is a GitHub App through Vercel Connect (owner decision, replacing a stored personal token): each trigger gets a token that lasts at most an hour, limited to this repository and `Actions: write`, and no GitHub credential is stored in the project. It uses the documented REST call rather than the SDK, which would add 19 packages. Off until the owner authorises the connector and sets `SCREED_WORKER_TRIGGER_ENABLED=true`. Runbook: `docs/WORKER_SCHEDULING.md`.
+
 ### D-084 — Deleting, signing out and exporting work for Telegram accounts
 Three production defects found in the release-readiness check, fixed together. No migration. (D-079 to D-083 belong to open branches.)
 - **Deletion without a password.** Accounts created from Telegram have no password, so `DELETE /v1/me` always refused them. They now send `confirm: "DELETE"` from a session opened in the last 15 minutes; an older one gets 403 `reauthentication_required`. Without a password every session was opened by a sign-in Telegram verified, so a recent session is the proof a password would be. Accounts with a password still need it, even in the Mini App. `GET /v1/me` has a new `has_password` field.
@@ -471,6 +474,9 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
+
+### D-102 — The worker aims to start every two hours, and GitHub's schedule is split over twelve lines
+One half-hourly cron line got under four starts a day, 4.6 to 9.8 hours apart, while a daily line was late but never lost. That fits GitHub keeping one late event per line, so the schedule is now twelve lines with two starts a day each, one an hour in total. This is an inference from three days of history and has to be confirmed on `main`; if it is wrong the schedule is no worse than before. The aim is a run at least every two hours; more than three since the last finished run is reported by the run itself. The Vercel schedule (D-079) stays the way to get there without depending on GitHub's. No new service, no change to import intervals. Figures, targets and options: `docs/WORKER_SCHEDULING.md`.
 
 ### D-106 — Alerts that cannot be sent are reported
 On 24 December a run had alert delivery off and still ended as a success. The worker got no token and could not tell "switched off" from "the token is missing". Admin health did not mention it either.
