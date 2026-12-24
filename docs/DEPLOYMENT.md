@@ -155,7 +155,11 @@ The gated form of this procedure is `release preflight` followed by `release mig
 2. From a trusted machine with the repository at the commit to deploy, run:
    ```bash
    cd apps/api
-   export DATABASE_URL='<pooled url>' DATABASE_DIRECT_URL='<direct url>'   # never commit these
+   {  # paste the whole block; the URLs are asked for and not shown
+     printf 'Pooled URL (hidden): '; read -rs DATABASE_URL; echo
+     printf 'Direct URL (hidden): '; read -rs DATABASE_DIRECT_URL; echo
+     export DATABASE_URL DATABASE_DIRECT_URL
+   }
    alembic current          # expect the previous head
    alembic upgrade head
    alembic current          # expect the new head (0009_saved_searches_job_reports)

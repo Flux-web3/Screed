@@ -109,9 +109,13 @@ gh workflow run deploy.yml -R $R --ref main -f commit=$SHA \
 ```bash
 curl -s https://screed-api.vercel.app/health/live; curl -s https://screed-api.vercel.app/health/ready
 curl -s https://screed-flux-build.vercel.app/healthz
-read -rs T   # paste the new admin token; it is not shown
-curl -s -H "Authorization: Bearer $T" https://screed-api.vercel.app/v1/admin/health |
-  jq '{status, reasons, alerts, reminders: .notifications.reminders, database, configuration_problems}'; unset T
+(
+  set +x
+  printf 'New admin token (hidden): '; read -rs V; echo
+  if [ "${#V}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit; fi
+  printf 'Authorization: Bearer %s\n' "$V" | curl -q -s -H @- https://screed-api.vercel.app/v1/admin/health |
+    jq '{status, reasons, alerts, reminders: .notifications.reminders, database, configuration_problems}'
+)
 ```
 | Check | Expected |
 |---|---|

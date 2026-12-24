@@ -157,7 +157,7 @@ Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELE
 
 ### 9. Admin access
 
-- **Technical:** `curl -H "Authorization: Bearer $ADMIN_API_TOKEN" https://<api>/v1/admin/health` (token from the password manager, typed into a local shell only).
+- **Technical:** `printf 'Authorization: Bearer %s\n' "$ADMIN_API_TOKEN" | curl -q -H @- https://<api>/v1/admin/health` (token from the password manager, set in a local shell with `read -rs`).
 - **Expected:** status `ok` or `degraded` with reason codes (e.g. no sources, no worker heartbeat), no personal data.
 - **Optional 🔒:** enable the console (`SCREED_ADMIN_UI_ENABLED=true` on the web service and GitHub variable), redeploy, sign in at `/admin`.
 - **Failure:** 401 → token mismatch; rotate per `PRODUCTION_LAUNCH.md` §2. **Cost:** $0.

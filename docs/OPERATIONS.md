@@ -201,7 +201,7 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 ### Accounts (Batch 3)
 
 - Disable or re-enable an account (revokes its sessions on disable):
-  `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status`
+  `printf 'Authorization: Bearer %s\n' "$ADMIN_API_TOKEN" | curl -q -X POST -H @- -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status` (set the variable with `read -rs`, never in the command; the pipe keeps the token out of the process list)
 - No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
 - Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
 - Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`

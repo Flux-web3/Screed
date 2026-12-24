@@ -497,9 +497,9 @@ Password hashes are Argon2. Session and one-time tokens are stored as digests on
 
 ### Rotating several at once
 
-For credentials seen outside their store. **Known on 24 December 2026:** SCREED values were kept in plain text in a document outside the password manager. That is confirmed. Whether they are the live ones was not tested, and there is no evidence that anyone misused them. The logs that can be read were checked on 24 December and show nothing unusual, but they cannot rule it out: Vercel keeps one hour of requests, Neon's log shows errors and not successful connections, and the document's own access history was not available. Rotate them anyway: a copy cannot be ruled out. Other projects' credentials found in the same place are rotated separately, in their own systems. Every step needs the owner. Plan 40 minutes; sign-in and saved data are unavailable for a few of them. There are two deployments on purpose: the first proves that deploying works before the database password is changed.
+For credentials seen outside their store. **Known on 24 December 2026:** SCREED values were kept in plain text in a document outside the password manager. That is confirmed. Whether they are the live ones is not confirmed, and there is no evidence that anyone misused them. The logs that can be read were checked on 24 December and show nothing unusual, but they cannot rule it out: Vercel keeps one hour of requests, Neon's log shows errors and not successful connections, and the document's own access history was not available. Rotate them anyway: a copy cannot be ruled out. Other projects' credentials found in the same place are rotated separately, in their own systems. Every step needs the owner. Plan 40 minutes; sign-in and saved data are unavailable for a few of them. There are two deployments on purpose: the first proves that deploying works before the database password is changed.
 
-1. **Contain it first.** Save the values that are still needed in a password manager. Find out which ones are live ("Is an exposed value live?" below). Then take them out of the place where they were seen, including its version history and copies, and stop sharing it. In Google Docs an edit leaves the old text in the version history: only deleting the document for good removes that. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out.
+1. **Contain it first.** Save the values that are still needed in a password manager. Then take them out of the place where they were seen, including its version history and copies, and stop sharing it. In Google Docs an edit leaves the old text in the version history: only deleting the document for good removes that. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out. After that, find out which ones are live ("Is an exposed value live?" below); do not let the test delay this step.
 2. Check that `SCREED_ALERTS_ENABLED` is `false`. **The worker stays on until step 8:** it only needs `RATE_LIMIT_HASH_SECRET` to be set, not to match the API's, and it uses none of the other three.
 3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked: on 24 December previews were accepted again within an hour of a refusal that said 24 hours. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 9 is done.
 4. Generate the new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 32 or more letters and digits. Never type them into a chat, an issue or a command line.
@@ -507,7 +507,7 @@ For credentials seen outside their store. **Known on 24 December 2026:** SCREED 
    - Vercel, Production only: all four in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
    - GitHub: `TELEGRAM_WEBHOOK_SECRET` in `production`, `RATE_LIMIT_HASH_SECRET` in `production-worker`, and the admin token as `SCREED_ADMIN_TOKEN` in `production-monitor` if that environment exists.
 6. **First deployment.** Run *Deploy to production (manual)* for the commit that is live now, and approve it. If it fails, stop here: the database password is still the old one and the site is up.
-7. Actions → *Telegram bot operator* → Run workflow: action `set-webhook`, confirmation `change production bot`; then approve it. From step 6 until here the bot's messages are refused; Telegram sends them again. Then check that the old admin token gets 401 and the new one 200.
+7. Actions → *Telegram bot operator* → Run workflow: action `set-webhook`, confirmation `change production bot`; then approve it. From step 6 until here the bot's messages are refused; Telegram sends them again. Then check that the old admin token gets 401 and the new one 200, with the block below.
 8. **Pause the worker:** set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch) and wait until no *Scheduled worker* run is queued or in progress. Then reset the password of `screed_app` **on the branch `production`** in the Neon Console. Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too. At once put the new **pooled** URL in `DATABASE_URL` of `screed-api`. **The outage starts here.**
 9. **Second deployment,** the same way. **The outage ends** when the API step is done.
 10. End the sessions opened with the old password, in the SQL Editor as `screed_owner`. The API reconnects by itself:
@@ -518,7 +518,7 @@ For credentials seen outside their store. **Known on 24 December 2026:** SCREED 
 12. **Check that the new values work and the old ones do not.**
     - `/health/ready` is 200, signing in works, and `webhook-info` shows no recent error.
     - Admin token: the old one gets 401, the new one 200.
-    - Database: `psql` with the old URL ends with "password authentication failed". Let `psql` ask for the password; do not type it into the command.
+    - Database: the `psql` command below ends with "password authentication failed" for the old password and prints `screed_app` for the new one.
     - Webhook secret: a message to the bot gets an answer. If the bot token was revoked in BotFather, Telegram refuses the old one from that moment; the operator's `me` shows that the new one works.
     - `RATE_LIMIT_HASH_SECRET` and the visitor-address secret are not logins, so nothing can be tried with the old value. Check that both places were changed and both projects deployed after that.
 
@@ -531,17 +531,50 @@ If step 9 fails, the site stays down until the API has a working `DATABASE_URL`:
 
 ### Is an exposed value live?
 
-Only the owner does this, on their own computer. `read -rs` asks for the value without showing it, so it does not end up in the shell history. Nothing is changed or sent.
+**Exposed and live are two different facts.** Exposed means that a value was seen outside its store. It stays exposed, whatever a test says. Live means that the running system accepts it now. A test only answers the second question.
 
+| Answer | What it proves | What it does not prove |
+|---|---|---|
+| Accepted | The value is live: replace it first | That nobody used it |
+| Refused | The running API or database does not accept exactly what was entered, now | That it was never exposed or never used, or that it is not in use elsewhere (staging, GitHub, an older database branch) |
+| Anything else: 404, 429, 5xx, `000`, a timeout | Nothing. Try again later | |
+
+Only the owner does this, on their own computer. Take the value from the password manager, not from the document.
+- Never run it in GitHub Actions, a shared or recorded terminal, or an AI assistant's session. Report only the name and the number, never the value.
+- Paste a **whole** block, press Enter, and enter the value only when it asks. The round brackets matter: without them a terminal can take the next line of the block for the value, and then show the real value and keep it in its history.
+- A value that was copied stays in the clipboard, and in a clipboard history if there is one. Clear both afterwards.
+
+The value then goes over HTTPS to SCREED's own API and nowhere else. It is not shown, not an argument that other programs can see, not in the shell history and not in a file. The API logs the path and the number, not the value. `curl -q` ignores a personal `.curlrc`, which could switch on tracing. Do not add `-v`, `--trace` or `-L`.
+
+**Admin token:** 200 is accepted, 401 is refused. It only reads the worker's status.
 ```bash
-read -rs T   # admin token: 200 means live, 401 means it is not
-curl -s -o /dev/null -w '%{http_code}\n' -H @- https://screed-api.vercel.app/v1/admin/worker <<< "Authorization: Bearer $T"; unset T
-read -rs W   # webhook secret: 400 means live (the empty update is refused), 401 means it is not
-curl -s -o /dev/null -w '%{http_code}\n' -H @- -d '{}' https://screed-api.vercel.app/v1/telegram/webhook <<< "X-Telegram-Bot-Api-Secret-Token: $W"; unset W
+(
+  set +x
+  printf 'Admin token (hidden): '; read -rs V; echo
+  if [ "${#V}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit; fi
+  printf 'Authorization: Bearer %s\n' "$V" |
+    curl -q -s -o /dev/null -w 'admin token: %{http_code}\n' -H @- https://screed-api.vercel.app/v1/admin/worker
+)
 ```
-- **Password of `screed_app`:** Neon Console → *Connect*, role `screed_app`, show the password and compare it by eye.
-- **`RATE_LIMIT_HASH_SECRET` and the visitor-address secret:** cannot be tested, and Vercel does not show them again. Treat them as live.
-- A value that is not live needs no rotation. If there is any doubt, rotate it.
+**Webhook secret:** 400 is accepted (the secret is checked first, then the empty update is turned away before anything is stored), 401 is refused.
+```bash
+(
+  set +x
+  printf 'Webhook secret (hidden): '; read -rs V; echo
+  if [ "${#V}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit; fi
+  printf 'X-Telegram-Bot-Api-Secret-Token: %s\n' "$V" |
+    curl -q -s -o /dev/null -w 'webhook secret: %{http_code}\n' -H @- -d '{}' https://screed-api.vercel.app/v1/telegram/webhook
+)
+```
+**Password of `screed_app`:** `psql` asks for it without showing it. Neon Console → *Connect* → branch `production`, role `screed_app`: copy only the host name (the part between `@` and `/`), and leave the password hidden. Replace `HOST`:
+```bash
+psql -X -W -At -P pager=off -c 'SELECT current_user' "host=HOST dbname=screed user=screed_app sslmode=require channel_binding=require connect_timeout=15"
+```
+`screed_app` is accepted; `password authentication failed` is refused; anything else proves nothing. Never put the password or the whole connection string into the command. Without `psql`, do not compare it on the screen: treat it as live.
+
+**`RATE_LIMIT_HASH_SECRET` and the visitor-address secret:** cannot be tested, and Vercel does not show them again. Treat them as live.
+
+**What to do with the answer.** Every exposed value that is live, cannot be tested or gave no clear answer is replaced. A refused one is out of use only when the owner has also checked that no other place still has it; if in doubt, replace it. The search for misuse (step 13) is needed in every case.
 
 ### Changing the backup password
 
