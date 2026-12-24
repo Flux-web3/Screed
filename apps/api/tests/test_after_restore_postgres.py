@@ -335,7 +335,8 @@ def test_alerts_stay_off_until_they_are_reconciled_and_then_follow_the_latest_ch
     production.generate()
     assert production.deliver().sent > 0
     restore = back_up()
-    assert production.alerts(ada, enabled=False).status_code == 200  # opted out since
+    # Since the backup Ada opted out of alerts, but chose reminders.
+    assert production.alerts(ada, enabled=False, reminders_enabled=True).status_code == 200
     assert production.alerts(linus, min_score=90).status_code == 200
 
     new = restore()
