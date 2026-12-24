@@ -619,7 +619,12 @@ test("resume import against the real API: parse, review, profile, export, deleti
   const detail = await proxy(page, `me/resumes/${resumeId}`);
   expect(detail.status).toBe(200);
   expect(JSON.stringify(detail.body)).not.toContain("alex@example.invalid");
-  expect(JSON.stringify(detail.body)).not.toContain("7946");
+  // Random record ids and times can hold the same four digits as the phone number.
+  const withoutIds = JSON.stringify(detail.body).replace(
+    /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\.\d{1,6}Z/g,
+    "",
+  );
+  expect(withoutIds).not.toContain("7946");
   expect(detail.body.items.every((i: { decision: string }) => i.decision === "pending")).toBe(true);
   const before = await proxy(page, "me/profile/experience");
   expect(before.body).toEqual([]);
