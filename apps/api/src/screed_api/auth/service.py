@@ -737,11 +737,16 @@ def delete_account(
         if opened_at is None or now - opened_at > DELETION_SIGN_IN_WINDOW:
             audit(session, "account_deletion_failed", user.id, now, reason="sign_in_too_old")
             raise ReauthenticationRequired()
+    erase_account(session, user_id=user.id, now=now)
+
+
+def erase_account(session: Session, *, user_id: UUID, now: datetime, **details: Any) -> None:
+    """Delete an account and all its data. The caller has decided that it may."""
     # Webhook records are kept by Telegram user id, not account id. The rows stay
     # until they age out so a repeated update is still ignored, but not whose they were.
     telegram_ids = session.scalars(
         select(UserIdentity.provider_subject).where(
-            UserIdentity.user_id == user.id, UserIdentity.provider == "telegram"
+            UserIdentity.user_id == user_id, UserIdentity.provider == "telegram"
         )
     ).all()
     if telegram_ids:
@@ -750,9 +755,9 @@ def delete_account(
             .where(TelegramUpdate.telegram_user_id.in_(telegram_ids))
             .values(telegram_user_id=None)
         )
-    audit(session, "account_deleted", user.id, now)
+    audit(session, "account_deleted", user_id, now, **details)
     session.flush()
-    session.execute(delete(User).where(User.id == user.id))
+    session.execute(delete(User).where(User.id == user_id))
 
 
 def prune_auth_records(

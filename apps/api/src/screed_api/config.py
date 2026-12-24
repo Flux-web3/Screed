@@ -107,11 +107,11 @@ class Settings(BaseSettings):
     #: The plan's storage limit, for the storage forecast.
     ops_database_limit_mb: int = Field(default=1024, ge=1)
     ops_api_error_threshold: int = Field(default=10, ge=1)
-    #: How the worker runs: "continuous" (a long-running process) or "scheduled"
-    #: (short ``screed-worker batch`` runs from GitHub Actions). In scheduled mode
-    #: admin health expects a completed run within ``ops_worker_max_gap_minutes``
-    #: instead of a live heartbeat.
-    ops_worker_mode: Literal["continuous", "scheduled"] = "continuous"
+    #: How the worker runs: "continuous" (a long-running process), "scheduled"
+    #: (short ``screed-worker batch`` runs from GitHub Actions) or "auto" (as its
+    #: latest heartbeat says). In scheduled mode admin health expects a completed
+    #: run within ``ops_worker_max_gap_minutes`` instead of a live heartbeat.
+    ops_worker_mode: Literal["auto", "continuous", "scheduled"] = "auto"
     ops_worker_max_gap_minutes: int = Field(default=720, ge=5)
     #: An enabled source with no successful ingestion for this long is stale.
     ops_ingestion_stale_hours: int = Field(default=36, ge=1)

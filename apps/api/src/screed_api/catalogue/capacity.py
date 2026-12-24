@@ -14,6 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 MIB = 1024 * 1024
+#: Every database, because the limit covers them all, and any login role can store
+#: large objects in ``postgres`` too.
+TOTAL_BYTES = """(SELECT sum(pg_database_size(oid))::bigint FROM pg_database
+    WHERE has_database_privilege(oid, 'CONNECT'))"""
 #: Fewer jobs than this give no usable bytes-per-job figure (empty indexes and
 #: page overhead dominate).
 MIN_JOBS = 200
@@ -21,8 +25,8 @@ MIN_JOBS = 200
 FALLBACK_OPEN_DAYS = 21.0
 
 _MEASURE = text(
-    """
-    SELECT pg_database_size(current_database()) AS database_bytes,
+    f"""
+    SELECT {TOTAL_BYTES} AS database_bytes,
            pg_total_relation_size('jobs') + pg_total_relation_size('job_sources')
              + pg_total_relation_size('job_matches') AS catalogue_bytes,
            count(*) AS jobs,
@@ -30,7 +34,7 @@ _MEASURE = text(
            avg(extract(epoch FROM closes_at - listed_at)) FILTER
              (WHERE closes_at > listed_at) / 86400.0 AS open_days
     FROM jobs
-    """
+    """  # noqa: S608 - a constant
 )
 
 

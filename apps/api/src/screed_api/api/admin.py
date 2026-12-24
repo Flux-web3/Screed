@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text
 
 from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
 from screed_api.api.health import database_checks
+from screed_api.api.telegram_webhook import telegram_client
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
 from screed_api.catalogue import capacity
@@ -22,6 +23,7 @@ from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
@@ -46,7 +48,8 @@ from screed_api.models import (
 from screed_api.notifications.maintenance import queue_health, reminder_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
-from screed_api.telegram.client import UNKNOWN_OUTCOME
+from screed_api.telegram.client import CONFIGURATION, UNKNOWN_OUTCOME, TelegramError
+from screed_api.worker.liveness import SILENT_AFTER, worker_liveness
 
 logger = logging.getLogger("screed.admin")
 
@@ -579,9 +582,6 @@ def admin_resolve_reports(
 
 
 #: Operational thresholds for ``/v1/admin/health`` (engineering defaults).
-WORKER_SILENT_AFTER = timedelta(minutes=10)
-TASK_OVERDUE_AFTER = timedelta(minutes=15)
-DELIVERY_BACKLOG_AFTER = timedelta(minutes=30)
 FAILING_STREAK = 3
 #: Tables reported in the storage section (largest first).
 STORAGE_TOP_TABLES = 8
@@ -591,6 +591,14 @@ STORAGE = text(
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind = 'r'
     ORDER BY bytes DESC, c.relname LIMIT :limit
+    """
+)
+#: SCREED stores none, but no login role can be kept from creating them
+#: (docs/SECURITY.md, "The backup role"). Owners are recorded for every database at once.
+LARGE_OBJECTS = text(
+    """
+    SELECT EXISTS (SELECT 1 FROM pg_largeobject_metadata) OR EXISTS (
+        SELECT 1 FROM pg_shdepend WHERE classid = 'pg_largeobject'::regclass AND deptype = 'o')
     """
 )
 
@@ -603,7 +611,8 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
     docs/RECOVERY.md, retention), so its exact count is reported separately.
     """
     return {
-        "database_bytes": db.scalar(text("SELECT pg_database_size(current_database())")),
+        "database_bytes": db.scalar(text(f"SELECT {capacity.TOTAL_BYTES}")),
+        "large_objects": db.scalar(LARGE_OBJECTS),
         "largest_tables": [
             {"table": name, "bytes": size, "rows_estimate": rows}
             for name, size, rows in db.execute(STORAGE, {"limit": STORAGE_TOP_TABLES})
@@ -627,25 +636,17 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     """
     reasons: list[str] = []
     failing: list[str] = []
-    last_seen = db.scalar(
-        select(func.max(WorkerHeartbeat.last_seen_at)).where(WorkerHeartbeat.stopped_at.is_(None))
+    worker = worker_liveness(
+        db,
+        now,
+        configured=settings.ops_worker_mode,
+        max_gap=timedelta(minutes=settings.ops_worker_max_gap_minutes),
     )
-    worker_age = (now - last_seen).total_seconds() if last_seen else None
-    if settings.ops_worker_mode == "scheduled":
-        # Scheduled batches stop cleanly between runs, so a live heartbeat is not
-        # expected; the latest run (running or stopped) must be recent instead.
-        last_run = db.scalar(select(func.max(WorkerHeartbeat.last_seen_at)))
-        worker_age = (now - last_run).total_seconds() if last_run else None
-        if last_run is None or now - last_run > timedelta(
-            minutes=settings.ops_worker_max_gap_minutes
-        ):
-            failing.append("worker_runs_missing")
-    elif last_seen is None or now - last_seen > WORKER_SILENT_AFTER:
-        failing.append("worker_not_running")
+    failing += worker.reasons
     overdue = db.scalar(
         select(func.count()).where(
             ScheduledTask.enabled.is_(True),
-            ScheduledTask.next_run_at < now - TASK_OVERDUE_AFTER,
+            ScheduledTask.next_run_at < worker.tasks_due_by,
             ScheduledTask.lease_owner.is_(None),
         )
     )
@@ -673,7 +674,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     unclean = db.scalar(
         select(func.count()).where(
             WorkerHeartbeat.stopped_at.is_(None),
-            WorkerHeartbeat.last_seen_at < now - WORKER_SILENT_AFTER,
+            WorkerHeartbeat.last_seen_at < now - SILENT_AFTER,
             WorkerHeartbeat.last_seen_at > now - timedelta(days=7),
         )
     )
@@ -692,6 +693,14 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     )
     if failing_sources:
         reasons.append("sources_failing")
+    # Some problems do not end by themselves: reported at once, not after a streak.
+    attention = sources_needing_attention(db, now)
+    if attention.blocked:
+        reasons.append("source_blocked")
+    if attention.waiting:
+        reasons.append("source_waiting")
+    if attention.import_failed:
+        reasons.append("source_import_failed")
     # Freshness: an enabled live source that has not ingested successfully for
     # too long (or never) is stale even if no run reported a failure.
     stale_sources = list(
@@ -722,15 +731,14 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     def unapproved(key: str) -> bool:
         return authorization_for(key) is not AuthorizationStatus.APPROVED
 
-    enabled_unapproved = sorted(
-        key
-        for key in db.scalars(
-            select(Source.source_key).where(
-                Source.source_kind == "live", Source.is_enabled.is_(True)
-            )
-        )
-        if unapproved(key)
-    )
+    enabled_live = db.scalars(
+        select(Source.source_key).where(Source.source_kind == "live", Source.is_enabled.is_(True))
+    ).all()
+    enabled_unapproved = sorted(filter(unapproved, enabled_live))
+    # The checks above look at sources that are on. With none, nothing would ever be
+    # imported and every one of them would pass. An unapproved source cannot run either.
+    if not set(enabled_live) - set(enabled_unapproved):
+        reasons.append("no_live_source")
     recent_runs = db.execute(
         select(Source.source_key, Source.source_kind)
         .join(SourceRun, SourceRun.source_id == Source.id)
@@ -749,7 +757,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     if api_stats["server_errors"] >= settings.ops_api_error_threshold:
         reasons.append("api_server_errors")
     queue = queue_health(db, now)
-    if queue["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+    if now - timedelta(seconds=queue["due_backlog_oldest_seconds"]) < worker.notifications_due_by:
         reasons.append("notification_backlog")
     if queue["stale_leases"]:
         reasons.append("notification_leases_expired")
@@ -757,7 +765,8 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         reasons.append("notifications_failed_24h")
     reminders = reminder_health(db, now)
     if settings.application_reminders_enabled:  # while switched off they simply wait
-        if reminders["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+        oldest = now - timedelta(seconds=reminders["due_backlog_oldest_seconds"])
+        if oldest < worker.notifications_due_by:
             reasons.append("reminder_backlog")
         if reminders["stale_leases"]:
             reasons.append("reminder_leases_expired")
@@ -777,6 +786,8 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         storage = storage_snapshot(db, settings, now)
         if storage["database_bytes"] > settings.ops_database_size_warn_mb * 1024 * 1024:
             reasons.append("database_size_high")
+        if storage["large_objects"]:
+            reasons.append("large_objects_found")
         if capacity.is_low(storage["forecast"]):
             reasons.append("database_capacity_low")
     status_value = "failing" if failing else "degraded" if reasons else "ok"
@@ -785,7 +796,10 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "reasons": failing + reasons,
         "generated_at": now,
         "worker": {
-            "last_seen_seconds_ago": int(worker_age) if worker_age is not None else None,
+            "mode": worker.mode,
+            "last_seen_seconds_ago": (
+                int(worker.age.total_seconds()) if worker.age is not None else None
+            ),
             "overdue_tasks": overdue,
             "expired_task_leases": expired_leases,
             "oldest_task_lease_seconds": (
@@ -796,6 +810,9 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         },
         "ingestion": {
             "failing_enabled_sources": failing_sources,
+            "blocked_sources": attention.blocked,
+            "waiting_sources": attention.waiting,
+            "import_failed_sources": attention.import_failed,
             "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,
@@ -829,6 +846,37 @@ def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> 
             "enabled": settings.application_reminders_enabled,
             **reminder_health(db, now),
         },
+    }
+
+
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and value >= 0 else 0
+
+
+@router.get("/telegram/webhook", summary="Webhook registration, as Telegram reports it")
+def admin_telegram_webhook(request: Request, now: NowDep) -> dict[str, Any]:
+    """Asks Telegram (read-only ``getWebhookInfo``). The registered address holds no
+    secret: Telegram sends that in a header and never returns it."""
+    client = telegram_client(request)
+    if client is None:
+        return {"state": "not_configured"}
+    try:
+        info = client.get_webhook_info()
+    except TelegramError as error:
+        return {"state": "token_rejected" if error.kind == CONFIGURATION else "unreachable"}
+    if not isinstance(info, dict):
+        return {"state": "unreachable"}
+    last_error = _count(info.get("last_error_date"))
+    updates = info.get("allowed_updates")
+    return {
+        "state": "ok",
+        "url": str(info.get("url") or ""),
+        "pending_updates": _count(info.get("pending_update_count")),
+        "last_error_seconds_ago": (
+            max(0, int(now.timestamp()) - last_error) if last_error else None
+        ),
+        # Empty means Telegram's default set, which includes both kinds the bot needs.
+        "allowed_updates": [str(u) for u in updates] if isinstance(updates, list) else [],
     }
 
 

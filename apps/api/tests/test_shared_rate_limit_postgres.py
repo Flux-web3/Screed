@@ -13,11 +13,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 from test_search_api_postgres import ADMIN_TOKEN, ingest
+from test_start_interval_postgres import SHIPPED_APPROVALS
 
 from screed_api.auth.mailer import MemoryMailer
 from screed_api.config import Settings
+from screed_api.ingestion import approvals
 from screed_api.main import create_app
-from screed_api.models import Job, RateLimitCounter, WorkerHeartbeat
+from screed_api.models import Job, RateLimitCounter, Source, WorkerHeartbeat
 from screed_api.ratelimit import PostgresRateLimiter, prune_rate_limits
 
 pytestmark = pytest.mark.postgres
@@ -261,7 +263,8 @@ def test_readiness_checks_database_and_migration_head(pg_session_factory) -> Non
             session.execute(text("UPDATE alembic_version SET version_num = :v"), {"v": head})
 
 
-def test_admin_health_reports_worker_and_delivery_state(pg_session_factory) -> None:
+def test_admin_health_reports_worker_and_delivery_state(pg_session_factory, monkeypatch) -> None:
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
     clock = Clock(T0)
     client = instance(pg_session_factory, clock)
     assert client.get("/v1/admin/health").status_code == 401
@@ -276,6 +279,20 @@ def test_admin_health_reports_worker_and_delivery_state(pg_session_factory) -> N
     }
     with pg_session_factory() as session, session.begin():
         session.add(WorkerHeartbeat(worker_id="w-1", started_at=T0, last_seen_at=T0))
+    report = client.get("/v1/admin/health", headers=HEADERS).json()
+    assert (report["status"], report["reasons"]) == ("degraded", ["no_live_source"])
+    with pg_session_factory() as session, session.begin():
+        session.add(
+            Source(
+                source_key="jobicy",
+                display_name="Jobicy",
+                base_url="https://jobicy.example",
+                source_kind="live",
+                authorization_status="approved",
+                is_enabled=True,
+                last_success_at=T0,
+            )
+        )
     report = client.get("/v1/admin/health", headers=HEADERS).json()
     assert report["status"] == "ok" and report["reasons"] == []
     assert report["worker"]["last_seen_seconds_ago"] == 0
