@@ -779,9 +779,9 @@ def _ats() -> Iterable[CatalogueEntry]:
     ]  # fmt: skip
     for key, name, url, access, evidence in verified:
         yield e(key, name, url, C.ATS, "Whatever each employer posts", access, P.EMPLOYER,
-                S.ACCESS_ASSESSED,
+                S.TESTED,
                 "Public endpoint; nothing grants third parties the right to republish.",
-                apply_link=EMPLOYER_PAGE, alternative=CAPTURE, evidence=evidence)  # fmt: skip
+                apply_link=EMPLOYER_PAGE, alternative=CAPTURE, evidence=evidence, family=key)  # fmt: skip
     yield e(
         "workable",
         "Workable",

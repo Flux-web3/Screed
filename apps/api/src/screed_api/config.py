@@ -25,6 +25,13 @@ class EmployerBoard(BaseModel):
     company: str = Field(min_length=1, max_length=200)
     #: Lever only: "global" (api.lever.co) or "eu" (api.eu.lever.co).
     region: Literal["global", "eu"] = "global"
+    #: Breezy, Personio, Pinpoint and Teamtailor: the careers site's own domain, when the
+    #: employer does not use the usual address, e.g. "careers.example.com".
+    host: str | None = Field(
+        default=None,
+        max_length=253,
+        pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",
+    )
 
 
 class Settings(BaseSettings):
@@ -78,6 +85,11 @@ class Settings(BaseSettings):
     #: JSON lists of employer boards, as for Greenhouse; each needs that employer's permission.
     ingestion_ashby_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_recruitee_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_breezy_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_personio_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_pinpoint_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_smartrecruiters_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_teamtailor_boards: list[EmployerBoard] = Field(default_factory=list)
     #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
     himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])
     #: Free keys. A source that needs one starts once it is set.
@@ -198,7 +210,9 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None
     #: Bot username without "@", used to build t.me deep links.
-    telegram_bot_username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{5,32}$")
+    telegram_bot_username: str | None = Field(
+        default=None, max_length=253, pattern=r"^[A-Za-z0-9_]{5,32}$"
+    )
     telegram_api_base_url: str = "https://api.telegram.org"
     telegram_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     #: Per-process sending budget. Telegram allows about 30 messages/second per
@@ -213,7 +227,7 @@ class Settings(BaseSettings):
     telegram_init_data_max_age_seconds: int = Field(default=3600, ge=60, le=86_400)
     #: Public website origin for "View on SCREED" buttons; unset hides them
     #: (no public website exists yet).
-    public_web_url: str | None = Field(default=None, pattern=r"^https://[^\s]+$")
+    public_web_url: str | None = Field(default=None, max_length=253, pattern=r"^https://[^\s]+$")
 
     # Notifications (Batch 4). Provisional, configurable defaults used when a
     # user has not chosen a value; none is a commercial policy.

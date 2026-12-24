@@ -81,6 +81,29 @@ class ProviderReadiness:
 
 _NA = Requirement(Known.NOT_APPLICABLE, "Synthetic development data.")
 
+
+def _employer_feed(family: str, country_basis: str | None, rate: str) -> ProviderReadiness:
+    return ProviderReadiness(
+        family=family,
+        classification="Conditionally suitable (per-employer permission)",
+        review_reference="docs/SOURCES.md, More employer feeds",
+        credential_settings=(),
+        commercial_use=Requirement(Known.UNKNOWN, "Not addressed for third parties."),
+        employer_permission=Requirement(
+            Known.YES, "Each employer's permission is required per board (owner decision)."
+        ),
+        attribution=Requirement(
+            Known.UNKNOWN, "Not specified; SCREED shows the employer and links to the posting."
+        ),
+        application_link=Requirement(Known.YES, "Applicants go to the employer's own posting."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Whatever the employer posts.",
+        country_basis=country_basis,
+        rate_limits=rate,
+        evidence_required=("Written permission from the employer for this board",),
+    )
+
+
 PROVIDERS: dict[str, ProviderReadiness] = {
     "fixture": ProviderReadiness(
         family="fixture",
@@ -335,6 +358,31 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         country_basis="The posting's own country field",
         rate_limits="Not published; one request per board per run.",
         evidence_required=("Written permission from the employer for this board",),
+    ),
+    "breezy": _employer_feed(
+        "breezy",
+        "The posting's own country field",
+        "Not published; a run at most every 3 hours.",
+    ),
+    "personio": _employer_feed(
+        "personio",
+        None,
+        "Not published; a run at most every 3 hours.",
+    ),
+    "pinpoint": _employer_feed(
+        "pinpoint",
+        None,
+        "Not published; a run at most every 3 hours.",
+    ),
+    "smartrecruiters": _employer_feed(
+        "smartrecruiters",
+        "The posting's own country field",
+        "Not published; a run at most every 6 hours.",
+    ),
+    "teamtailor": _employer_feed(
+        "teamtailor",
+        "The posting's own locations, when all are in one country",
+        "Not published; a run at most every 3 hours.",
     ),
     "remotefirstjobs": ProviderReadiness(
         family="remotefirstjobs",
