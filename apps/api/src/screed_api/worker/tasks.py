@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +30,7 @@ from screed_api.models import SourceRun, SourceRunRejection
 from screed_api.notifications.delivery import deliver
 from screed_api.notifications.generation import generate
 from screed_api.notifications.maintenance import run_maintenance
+from screed_api.notifications.outcomes import Breaker
 from screed_api.ratelimit import prune_rate_limits
 from screed_api.telegram.client import SendThrottle, TelegramClient
 from screed_api.worker.scheduler import (
@@ -69,6 +70,12 @@ class TaskContext:
     telegram_factory: Callable[[], TelegramClient | None] | None = None
     monotonic: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
+    #: Stops alerts and reminders alike when Telegram's answers keep getting lost. It
+    #: lives as long as the worker process, so it holds across batches and task runs.
+    breaker: Breaker = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.breaker = Breaker(self.settings.notify_retry_max_seconds, self.monotonic)
 
 
 Handler = Callable[[TaskContext, dict[str, Any]], dict[str, Any]]
@@ -291,6 +298,7 @@ def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str,
             worker_id=ctx.worker_id,
             throttle=throttle,
             remaining=lambda: budget - (ctx.monotonic() - started),
+            breaker=ctx.breaker,
         )
     finally:
         if ctx.telegram_factory is None:
@@ -337,6 +345,7 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
             worker_id=ctx.worker_id,
             throttle=throttle,
             remaining=lambda: budget - (ctx.monotonic() - started),
+            breaker=ctx.breaker,
         )
     finally:
         if ctx.telegram_factory is None:

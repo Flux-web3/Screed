@@ -290,6 +290,7 @@ Start with configurable 30–60 minute batches during development and beta. Tune
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
   - `worker_not_running` (no heartbeat for 10 min); `tasks_overdue` (15 min past due); `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
   - `sources_failing`; `notification_backlog` (queued for 30+ min); `notification_leases_expired`; `notifications_failed_24h`;
+  - `reminder_backlog` and `reminder_leases_expired` (only while `APPLICATION_REMINDERS_ENABLED` is on); `reminders_failed_24h`; `reminders_delivery_unknown_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -335,6 +336,8 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `tasks_overdue` / `task_leases_expired` / `tasks_failing`                           | degraded | `RECOVERY.md` section 4 (worker outage). Inspect `/v1/admin/worker` for the failing task and its last error.                                                                                                                                                                                      |
 | `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
+| `reminder_backlog` / `reminder_leases_expired` / `reminders_failed_24h`             | degraded | `RECOVERY.md` section 5; the reasons are in the `reminders` section of `/v1/admin/notifications/health`.                                                                                                                                                                                          |
+| `reminders_delivery_unknown_24h`                                                    | degraded | Telegram did not confirm a reminder. SCREED repeats it once by itself; do not send it by hand. Several at once: check the network and Telegram's status.                                                                                                                                          |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
 | `worker_runs_missing`                                                               | failing  | Scheduled mode (`OPS_WORKER_MODE=scheduled`): no worker batch within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late under load). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), or GitHub skipped schedules under load. Run it manually to recover.       |
@@ -415,19 +418,31 @@ alerts. There is no second scheduler.
   not sent, and the UI says so.
 - Off for each user too, until that user turns them on in alert settings
   (`reminders_enabled`). No settings row means off, and job alerts do not turn
-  them on (D-097). Before setting `APPLICATION_REMINDERS_ENABLED`, check for
-  settings rows written by older code, whose `true` nobody chose.
+  them on (D-097). A `true` written by older code does not count either: the
+  user's choice must be on record (audit event `application_reminders_chosen`).
+  Deploy the API before setting `APPLICATION_REMINDERS_ENABLED`; choices made
+  through the older API have to be made again.
 - Each reminder is claimed under a lease (`FOR UPDATE SKIP LOCKED`); a lease
   left by a worker that had not started sending is retried after
   `NOTIFY_LEASE_SECONDS`.
 - If Telegram's answer is lost, the reminder is sent **once** more, with a line
   saying that it may be a repeat. If that answer is lost too, it is `failed` with
   the reason `delivery_unknown` and stays visible on the application.
-- At claim time a reminder is cancelled, never sent, when the application was
-  deleted, rejected or withdrawn, the interview is no longer upcoming, the user
-  has not turned reminders on, the account is not active or no Telegram channel
-  is active. The last three are checked again just before sending. Reminders
-  more than 48 hours late expire.
+- A reminder is cancelled, never sent, when the application was deleted,
+  rejected or withdrawn, the follow-up or interview was moved or cleared, the
+  interview is no longer upcoming, the user has not turned reminders on, the
+  account is not active or no Telegram channel is active. All of this, and pause
+  and quiet hours, is checked when it is claimed and again just before sending.
+  Reminders more than 48 hours late expire; time spent in a pause does not count.
+- Each run first puts back reminders whose reason for stopping has passed, such as
+  a bot the user has unblocked, if they are at most 48 hours late (`restored` in
+  the task details).
+- After three unknown outcomes in a row the worker stops sending alerts and
+  reminders for `NOTIFY_RETRY_MAX_SECONDS` (`stopped: telegram_unavailable`).
+- `/v1/admin/notifications/health` and `/v1/admin/health` have a `reminders`
+  section: counts by status, the oldest one due, stale leases, possible repeats
+  waiting, and for the last 24 hours what was created, sent, retried, expired, not
+  confirmed, and failed or cancelled by reason. Counts and reason codes only.
 - Messages contain the job title, company, time and the user's short reminder
   note, never private application notes. Application notes are not shown in any
   admin view or log.

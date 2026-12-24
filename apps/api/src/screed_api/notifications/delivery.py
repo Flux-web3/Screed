@@ -54,7 +54,7 @@ from screed_api.models import Job, Notification, NotificationChannel, User, User
 from screed_api.models.notification import QUEUED_STATUSES
 from screed_api.notifications import facts, schedule
 from screed_api.notifications.cards import load_cards
-from screed_api.notifications.outcomes import MAX_UNKNOWN_IN_A_ROW, SENDING, T, persist
+from screed_api.notifications.outcomes import SENDING, Breaker, T, persist
 from screed_api.notifications.render import (
     AlertItem,
     OutboundMessage,
@@ -669,14 +669,20 @@ def deliver(
     worker_id: str,
     throttle: SendThrottle,
     remaining: Callable[[], float],
+    breaker: Breaker | None = None,
 ) -> DeliveryResult:
     """Deliver due notifications until none are due, ``NOTIFY_DELIVERY_MAX_PER_RUN``
-    is reached or the time budget (``remaining()`` seconds) runs out."""
+    is reached, the time budget (``remaining()`` seconds) runs out or ``breaker``
+    (the worker's own, shared by all its runs) opens."""
     result = DeliveryResult()
+    breaker = breaker or Breaker(settings.notify_retry_max_seconds, throttle.monotonic)
     with session_factory() as session:
         result.recovered_leases = recover_leases(session, settings, clock())
         session.commit()
     while result.claimed < settings.notify_delivery_max_per_run:
+        if breaker.is_open:
+            result.stopped = "telegram_unavailable"
+            break
         if remaining() <= 0:
             result.stopped = "time_budget"
             break
@@ -696,7 +702,16 @@ def deliver(
         if not batch:
             break
         if not _send_batch(
-            session_factory, settings, client, batch, clock, worker_id, throttle, remaining, result
+            session_factory,
+            settings,
+            client,
+            batch,
+            clock,
+            worker_id,
+            throttle,
+            remaining,
+            result,
+            breaker,
         ):
             break
     return result
@@ -712,8 +727,10 @@ def _send_batch(
     throttle: SendThrottle,
     remaining: Callable[[], float],
     result: DeliveryResult,
+    breaker: Breaker | None = None,
 ) -> bool:
     """Send one claimed batch; False when the run must stop."""
+    breaker = breaker or Breaker(settings.notify_retry_max_seconds, throttle.monotonic)
 
     def save(work: Callable[[Session], T]) -> T:
         return persist(session_factory, work, result, throttle.sleep)
@@ -728,7 +745,6 @@ def _send_batch(
         result.stopped = reason
         save(work)
 
-    unknown_in_a_row = 0
     for index, out in enumerate(batch):
         if remaining() <= throttle.paused_for() + 1:
             hand_back(batch[index:], "backpressure", throttle.paused_for())
@@ -752,8 +768,8 @@ def _send_batch(
                     "notifications": len(out.message.notification_ids),
                 },
             )
-            if error.kind == RATE_LIMITED and error.retry_after:
-                throttle.pause(error.retry_after)
+            if error.kind == RATE_LIMITED:
+                throttle.pause(error.retry_after or settings.notify_retry_base_seconds)
             save(
                 lambda session, out=out, error=error: record_failure(
                     session, settings, out, worker_id, error, clock(), result
@@ -765,14 +781,13 @@ def _send_batch(
                     batch[index + 1 :], "configuration_error", settings.notify_retry_max_seconds
                 )
                 return False
-            unknown_in_a_row = unknown_in_a_row + 1 if error.kind == UNKNOWN_OUTCOME else 0
-            if unknown_in_a_row >= MAX_UNKNOWN_IN_A_ROW:
+            if breaker.record(error.kind):
                 hand_back(
                     batch[index + 1 :], "telegram_unavailable", settings.notify_retry_base_seconds
                 )
                 return False
             continue
-        unknown_in_a_row = 0
+        breaker.record(None)
         try:
             save(
                 lambda session, out=out, sent=sent: record_sent(

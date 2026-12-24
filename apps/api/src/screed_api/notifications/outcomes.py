@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+
+from screed_api.telegram.client import RATE_LIMITED, RETRYABLE, UNKNOWN_OUTCOME
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +37,41 @@ SENDING = "sending"
 #: Seconds between attempts to save an outcome: about half a minute, enough for a
 #: database restart, and well inside the default lease (300 s).
 PERSIST_DELAYS = (0.5, 1.0, 2.0, 4.0, 8.0, 15.0)
-#: After this many unknown outcomes in a row Telegram itself is in trouble. The run
-#: stops and hands the rest back, so that an outage costs a few messages, not all.
+#: After this many unknown outcomes in a row Telegram itself is in trouble (``Breaker``).
 MAX_UNKNOWN_IN_A_ROW = 3
+#: Errors that do not show that Telegram is answering: the count goes on.
+_NO_ANSWER = (RETRYABLE, RATE_LIMITED)
+
+
+class Breaker:
+    """Stops sending when Telegram's answers keep getting lost, so that an outage
+    costs a few messages, not all.
+
+    One breaker serves a whole worker process: every batch, every run and both job
+    alerts and reminders. It opens after ``MAX_UNKNOWN_IN_A_ROW`` unknown outcomes
+    with no answer in between. After ``cooldown`` seconds it lets messages through
+    again, and a single further unknown outcome opens it again.
+    """
+
+    def __init__(self, cooldown: float, monotonic: Callable[[], float] = time.monotonic) -> None:
+        self.cooldown = cooldown
+        self.monotonic = monotonic
+        self._unknown = 0
+        self._open_until = float("-inf")
+
+    @property
+    def is_open(self) -> bool:
+        return self.monotonic() < self._open_until
+
+    def record(self, error_kind: str | None) -> bool:
+        """Note how a message ended (``None``: confirmed); True when sending must stop."""
+        if error_kind == UNKNOWN_OUTCOME:
+            self._unknown += 1
+            if self._unknown >= MAX_UNKNOWN_IN_A_ROW:
+                self._open_until = self.monotonic() + self.cooldown
+        elif error_kind not in _NO_ANSWER:
+            self._unknown = 0
+        return self.is_open
 
 
 def persist(

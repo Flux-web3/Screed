@@ -8,17 +8,18 @@ network I/O.
 from __future__ import annotations
 
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, select, update
 from sqlalchemy.orm import Session
 
 from screed_api.auth import tokens
 from screed_api.auth.errors import IdentityAlreadyLinked
-from screed_api.auth.service import audit, has_password, link_identity
+from screed_api.auth.service import REMINDERS_CHOSEN, audit, has_password, link_identity
 from screed_api.config import Settings
 from screed_api.models import (
     Application,
@@ -26,12 +27,14 @@ from screed_api.models import (
     Notification,
     NotificationChannel,
     NotificationTransition,
+    SecurityAuditEvent,
     TelegramLinkChallenge,
     TelegramUpdate,
     User,
     UserIdentity,
     UserNotificationSettings,
 )
+from screed_api.models.application import ACTIVE_REMINDER_STATUSES
 from screed_api.models.notification import QUEUED_STATUSES
 from screed_api.notifications import schedule
 from screed_api.preferences import AlertSettingsUpdate
@@ -115,6 +118,27 @@ def settings_row(
     return session.get(UserNotificationSettings, user_id)
 
 
+def reminders_on() -> ColumnElement[bool]:
+    """SQL condition on ``UserNotificationSettings``: this user chose application
+    reminders. The switch alone is not enough, because older code turned it on for
+    users who never chose; the choice itself is on record (D-097)."""
+    return UserNotificationSettings.reminders_enabled.is_(True) & exists().where(
+        SecurityAuditEvent.user_id == UserNotificationSettings.user_id,
+        SecurityAuditEvent.event_type == REMINDERS_CHOSEN,
+    )
+
+
+def wants_reminders(session: Session, user_ids: Iterable[UUID]) -> set[UUID]:
+    """Those of ``user_ids`` who turned application reminders on."""
+    return set(
+        session.scalars(
+            select(UserNotificationSettings.user_id).where(
+                UserNotificationSettings.user_id.in_(set(user_ids)), reminders_on()
+            )
+        )
+    )
+
+
 def _ensure_row(session: Session, user_id: UUID, now: datetime) -> UserNotificationSettings:
     row = settings_row(session, user_id, lock=True)
     if row is None:
@@ -189,20 +213,27 @@ def update_alert_settings(
         setattr(row, name, value)
     _touch(row, now)
     session.flush()
-    if "reminders_enabled" in update_.model_fields_set and not row.reminders_enabled:
-        session.execute(
-            update(ApplicationReminder)
-            .where(
-                ApplicationReminder.user_id == user_id,
-                ApplicationReminder.status.in_(("pending", "retrying")),
-            )
-            .values(status="cancelled", status_reason="reminders_disabled", updated_at=now)
-        )
-    elif "reminders_enabled" in update_.model_fields_set:
-        from screed_api.applications.service import sync_reminders  # avoid import cycle
+    if "reminders_enabled" in update_.model_fields_set:
+        from screed_api.applications.service import stop, sync_reminders  # avoid import cycle
 
-        for app in session.scalars(select(Application).where(Application.user_id == user_id)):
-            sync_reminders(session, settings, app, now)
+        if row.reminders_enabled:
+            if user_id not in wants_reminders(session, [user_id]):
+                audit(session, REMINDERS_CHOSEN, user_id, now)
+            for app in session.scalars(
+                select(Application).where(Application.user_id == user_id).order_by(Application.id)
+            ).all():
+                sync_reminders(session, settings, app, now)
+        else:
+            for reminder in session.scalars(
+                select(ApplicationReminder)
+                .where(
+                    ApplicationReminder.user_id == user_id,
+                    ApplicationReminder.status.in_(ACTIVE_REMINDER_STATUSES),
+                )
+                .order_by(ApplicationReminder.id)
+                .with_for_update()
+            ).all():
+                stop(reminder, "reminders_disabled", now)
     if not row.enabled:
         cancel_queued(session, user_id=user_id, reason="alerts_disabled", now=now)
     else:
@@ -225,7 +256,9 @@ def pause(
 
 def resume(session: Session, *, user_id: UUID, now: datetime) -> UserNotificationSettings:
     row = _ensure_row(session, user_id, now)
-    row.paused_until = None
+    if row.paused_until is not None:
+        # Keep when the pause ended: a reminder that fell due during it is not late.
+        row.paused_until = min(row.paused_until, now)
     _touch(row, now)
     return row
 

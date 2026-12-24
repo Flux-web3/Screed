@@ -26,13 +26,13 @@ from screed_api.models import (
     ApplicationReminder,
     Job,
     ResumeDocument,
-    UserNotificationSettings,
     UserProfile,
 )
 from screed_api.models.application import (
     APPLICATION_STATUSES,
     INTERVIEW_KINDS,
 )
+from screed_api.notifications.service import wants_reminders
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
@@ -346,7 +346,6 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
         .order_by(ApplicationReminder.remind_at.desc())
         .limit(50)
     ).all()
-    preferences = db.get(UserNotificationSettings, app.user_id)
     return ApplicationDetail(
         **base.model_dump(),
         interviews=[InterviewOut.model_validate(i) for i in interviews],
@@ -366,8 +365,7 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
         reminders=[ReminderOut.model_validate(r) for r in reminders],
         reminders_active=settings.application_reminders_enabled
         and settings.telegram_enabled
-        and preferences is not None
-        and preferences.reminders_enabled,
+        and app.user_id in wants_reminders(db, [app.user_id]),
     )
 
 

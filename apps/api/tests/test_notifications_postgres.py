@@ -1618,7 +1618,7 @@ def test_alerts_are_edited_with_buttons_in_the_chat(env: NotifyEnv) -> None:
     assert saved().paused_until == env.clock() + timedelta(days=7)
     assert "alerts:resume" in offered(env.telegram.edits[-1]["reply_markup"])
     env.callback("alerts:resume", tg=77)
-    assert saved().paused_until is None
+    assert saved().paused_until == env.clock()  # over from now on
     env.callback("alerts:off", tg=77)
     assert saved().enabled is False
     assert set(offered(env.telegram.edits[-1]["reply_markup"])) == {"alerts:on"}

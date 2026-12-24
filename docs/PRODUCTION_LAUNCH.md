@@ -301,7 +301,7 @@ Free and built in. No paid monitoring service.
 | Worker down, stale heartbeat | Admin health: no heartbeat within the silence window | `worker_not_running` (failing) |
 | Stuck or repeatedly failing tasks | Admin health | `tasks_overdue`, `task_leases_expired`, `tasks_failing` (degraded) |
 | Ingestion failures | Admin health | `sources_failing` (degraded) |
-| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h` (degraded) |
+| Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h`, and `reminder_backlog`, `reminder_leases_expired`, `reminders_failed_24h`, `reminders_delivery_unknown_24h` (degraded) |
 | Source authorization violation | Admin health | `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production` (all failing) |
 | Abnormal database growth | Admin health: database size > `OPS_DATABASE_SIZE_WARN_MB` | `database_size_high` (degraded) |
 

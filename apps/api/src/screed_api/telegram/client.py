@@ -21,14 +21,19 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from screed_api.config import Settings
+from screed_api.ingestion.http import requested_wait
 
 MAX_MESSAGE_LENGTH = 4096
 MAX_CALLBACK_DATA = 64
+#: The longest wait taken from a ``Retry-After`` header (Telegram's own ``retry_after``
+#: is always kept in full).
+MAX_HEADER_WAIT = 3600.0
 
 
 def text_length(text: str) -> int:
@@ -102,6 +107,31 @@ def classify(status: int, description: str) -> str:
     return RETRYABLE
 
 
+def _retry_after(response: httpx.Response) -> float | None:
+    """The wait a ``Retry-After`` header asks for, at most ``MAX_HEADER_WAIT``."""
+    value = response.headers.get("retry-after")
+    wait = requested_wait(value, datetime.now(UTC)) if value else None
+    return None if wait is None else min(wait, MAX_HEADER_WAIT)
+
+
+def _not_telegram(response: httpx.Response, what: str) -> TelegramError:
+    """An answer that is not the Bot API's own, such as a proxy's error page. It says
+    nothing about the chat, the message or the token, so it is never permanent."""
+    status = response.status_code
+    if status == 429:
+        kind = RATE_LIMITED
+    elif status >= 500 or response.is_success:
+        kind = UNKNOWN_OUTCOME  # the request may have been passed on
+    else:
+        kind = RETRYABLE  # turned away on the way
+    return TelegramError(
+        kind,
+        f"{what} (HTTP {status})",
+        status=status,
+        retry_after=_retry_after(response) if status == 429 else None,
+    )
+
+
 @dataclass(frozen=True)
 class SentMessage:
     message_id: int
@@ -162,25 +192,19 @@ class TelegramClient:
         try:
             body = response.json()
         except (json.JSONDecodeError, ValueError):
-            raise TelegramError(
-                UNKNOWN_OUTCOME
-                if response.status_code >= 500 or response.is_success
-                else BAD_REQUEST,
-                f"non-JSON response (HTTP {response.status_code})",
-                status=response.status_code,
-            ) from None
+            raise _not_telegram(response, "non-JSON response") from None
         if not isinstance(body, dict) or not isinstance(body.get("ok"), bool):
-            raise TelegramError(
-                UNKNOWN_OUTCOME, "malformed response envelope", status=response.status_code
-            )
+            raise _not_telegram(response, "malformed response envelope")
         if body["ok"]:
             if "result" not in body:
                 raise TelegramError(
                     UNKNOWN_OUTCOME, "response without result", status=response.status_code
                 )
             return body["result"]
+        status = body.get("error_code")
+        if not isinstance(status, int) or isinstance(status, bool):
+            raise _not_telegram(response, "error without a code")
         description = str(body.get("description") or "unknown error")
-        status = int(body.get("error_code") or response.status_code)
         parameters = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
         retry_after = parameters.get("retry_after")
         kind = classify(status, description)
@@ -190,7 +214,11 @@ class TelegramClient:
             kind,
             description,
             status=status,
-            retry_after=float(retry_after) if isinstance(retry_after, int | float) else None,
+            retry_after=(
+                float(retry_after)
+                if isinstance(retry_after, int | float) and not isinstance(retry_after, bool)
+                else _retry_after(response)
+            ),
         )
 
     def send_message(

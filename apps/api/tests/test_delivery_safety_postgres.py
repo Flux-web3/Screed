@@ -705,9 +705,9 @@ def _move_chat_to_bob(env: SafetyEnv, ada: dict[str, str]) -> None:
         (
             lambda env, ada: env.client.delete("/v1/me/telegram", headers=ada),
             "channel_inactive",
-            "channel_inactive",
+            "no_active_channel",
         ),
-        (_move_chat_to_bob, "channel_inactive", "channel_inactive"),
+        (_move_chat_to_bob, "channel_inactive", "no_active_channel"),
     ],
     ids=["consent withdrawn", "account disabled", "unlinked", "chat now another user's"],
 )
@@ -785,7 +785,8 @@ def test_a_pause_after_the_claim_holds_the_messages(env: SafetyEnv) -> None:
             result,
         )
     assert env.telegram.sent == []
-    assert env.deliver().rescheduled == 1 and env.run_reminders().deferred == 1
+    assert env.deliver().rescheduled == 1 and env.run_reminders().claimed == 0
+    assert iso(reminder(env).deliver_at) == until
     env.clock.advance(hours=6)
     assert env.deliver().sent == 1 and env.run_reminders().sent == 1
 

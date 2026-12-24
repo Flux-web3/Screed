@@ -43,7 +43,7 @@ from screed_api.models import (
     User,
     WorkerHeartbeat,
 )
-from screed_api.notifications.maintenance import queue_health
+from screed_api.notifications.maintenance import queue_health, reminder_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
 from screed_api.telegram.client import UNKNOWN_OUTCOME
@@ -755,6 +755,16 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         reasons.append("notification_leases_expired")
     if sum(queue["failed_last_24h_by_error"].values()):
         reasons.append("notifications_failed_24h")
+    reminders = reminder_health(db, now)
+    if settings.application_reminders_enabled:  # while switched off they simply wait
+        if reminders["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+            reasons.append("reminder_backlog")
+        if reminders["stale_leases"]:
+            reasons.append("reminder_leases_expired")
+    if sum(reminders["failed_last_24h_by_reason"].values()):
+        reasons.append("reminders_failed_24h")
+    if reminders["delivery_unknown_last_24h"]:
+        reasons.append("reminders_delivery_unknown_24h")
     email = delivery_mode(get_mailer(request))
     readiness = database_checks(request)
     if readiness["migrations"] != "ok":
@@ -796,6 +806,10 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
+            "reminders": {
+                "enabled": settings.application_reminders_enabled,
+                **reminders,
+            },
         },
         "email_delivery": email,
         "database": {**readiness, **revisions},
@@ -811,6 +825,10 @@ def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> 
         "telegram_configured": settings.telegram_enabled,
         "webhook_secret_configured": settings.telegram_webhook_secret is not None,
         **queue_health(db, now),
+        "reminders": {
+            "enabled": settings.application_reminders_enabled,
+            **reminder_health(db, now),
+        },
     }
 
 

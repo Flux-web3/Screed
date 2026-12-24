@@ -166,25 +166,31 @@ def unlink_telegram(
 # --- settings ---------------------------------------------------------------------------
 
 
-def _settings_out(db: DbDep, settings: SettingsDep, user_id: UUID) -> AlertSettingsOut:
+def _settings_out(
+    db: DbDep, settings: SettingsDep, user_id: UUID, now: datetime
+) -> AlertSettingsOut:
     row = service.settings_row(db, user_id)
     eff = schedule.effective(row, settings)
     data = eff.as_dict()
+    if not eff.is_paused(now):
+        data["paused_until"] = None  # over
     defaults = [
         name
         for name in ("frequency", "min_score", "timezone")
         if row is None or getattr(row, name) is None
     ]
     return AlertSettingsOut(
-        **data, reminders_enabled=row.reminders_enabled if row else False, defaults=defaults
+        **data,
+        reminders_enabled=user_id in service.wants_reminders(db, [user_id]),
+        defaults=defaults,
     )
 
 
 @router.get("/notifications/settings", response_model=AlertSettingsOut, summary="Alert settings")
 def get_alert_settings(
-    principal: PrincipalDep, db: DbDep, settings: SettingsDep
+    principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> AlertSettingsOut:
-    return _settings_out(db, settings, principal.user_id)
+    return _settings_out(db, settings, principal.user_id, now)
 
 
 @router.patch(
@@ -205,7 +211,7 @@ def update_alert_settings(
         )
     service.update_alert_settings(db, settings, user_id=principal.user_id, update_=body, now=now)
     commit(db, settings)
-    return _settings_out(db, settings, principal.user_id)
+    return _settings_out(db, settings, principal.user_id, now)
 
 
 @router.post("/notifications/pause", response_model=AlertSettingsOut, summary="Pause alerts")
@@ -219,7 +225,7 @@ def pause_alerts(
     except service.NotificationError as error:
         return _error(error)
     commit(db, settings)
-    return _settings_out(db, settings, principal.user_id)
+    return _settings_out(db, settings, principal.user_id, now)
 
 
 @router.post("/notifications/resume", response_model=AlertSettingsOut, summary="Resume alerts")
@@ -228,7 +234,7 @@ def resume_alerts(
 ) -> AlertSettingsOut:
     service.resume(db, user_id=principal.user_id, now=now)
     commit(db, settings)
-    return _settings_out(db, settings, principal.user_id)
+    return _settings_out(db, settings, principal.user_id, now)
 
 
 # --- history ----------------------------------------------------------------------------

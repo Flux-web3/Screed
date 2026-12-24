@@ -9,11 +9,16 @@ and unreachable-channel handling. Each reminder is claimed under a lease
 Reminders are opt-in (D-097): one is sent only to a user who turned reminders
 on. No settings row, or job alerts alone, means no reminder.
 
-Eligibility is re-checked at claim time: a reminder for a deleted, closed
-(rejected/withdrawn) application, a cancelled or past interview, a user who
-has not turned reminders on or whose account is not active, or a user without
-an active Telegram channel is cancelled, never sent. Consent, account, pause
-and channel are checked again right before each message.
+Eligibility is decided twice, by the same rules (``Facts``): when a reminder is
+claimed, and again in the transaction right before its message leaves. A reminder
+is cancelled, not sent, when its application was deleted or closed, its follow-up
+or interview was moved, cleared, cancelled or has passed, the user has not turned
+reminders on, the account is not active, or no Telegram chat is linked. A pause or
+quiet hours hold it back. A user's edit can also take a reminder away from the
+worker that holds it (``service.stop``); that worker then sends nothing.
+
+``restore`` runs first and queues reminders again whose reason for stopping has
+passed, such as a blocked bot that the user has unblocked.
 
 Unknown outcomes (``notifications.outcomes``) are treated differently from job
 alerts. A missed alert is still in the app; a missed interview reminder may cost
@@ -21,22 +26,31 @@ the interview. So a reminder that may not have arrived is sent **once** more,
 after the full eligibility check, and says that it may be a repeat. If that
 outcome is unknown too, it ends as ``failed`` / ``delivery_unknown`` and shows
 on the application. ``last_error_code`` stays ``delivery_unknown`` from the first
-unknown outcome on, so no later error earns the reminder another repeat.
+unknown outcome on, through every later error, edit, switch and restart, so no
+reminder earns a second repeat.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, exists, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from screed_api.applications.service import (
+    ALREADY_HANDLED,
+    CANCELLED_BY_USER,
+    CHAT_LOST,
+    INTERVIEW_REMINDER_LEAD,
+    STALE_AFTER,
+    sync_reminders,
+)
 from screed_api.config import Settings
 from screed_api.models import (
     Application,
@@ -48,9 +62,13 @@ from screed_api.models import (
 )
 from screed_api.models.application import CLOSED_STATUSES
 from screed_api.notifications import schedule
-from screed_api.notifications.outcomes import MAX_UNKNOWN_IN_A_ROW, SENDING, T, persist
+from screed_api.notifications.outcomes import SENDING, Breaker, T, persist
 from screed_api.notifications.render import esc
-from screed_api.notifications.service import mark_channel_unreachable
+from screed_api.notifications.service import (
+    mark_channel_unreachable,
+    reminders_on,
+    wants_reminders,
+)
 from screed_api.telegram.client import (
     BLOCKED,
     CONFIGURATION,
@@ -64,8 +82,11 @@ from screed_api.telegram.client import (
 
 logger = logging.getLogger(__name__)
 
-#: A reminder more than this late (worker down, long pause) is not sent.
-STALE_AFTER = timedelta(hours=48)
+#: Reasons for a cancelled reminder that can pass: it is queued again when they have
+#: (``restore``). The reasons for a failed one are in ``service.CHAT_LOST``.
+PASSING = ("no_active_channel", "channel_inactive", "reminders_disabled", "account_inactive")
+#: Applications looked at per run by ``restore``.
+RESTORE_LIMIT = 500
 QUEUED = ("pending", "retrying")
 MAYBE_REPEATED = (
     "<i>You may have this reminder already: Telegram did not confirm the first one.</i>"
@@ -75,6 +96,8 @@ MAYBE_REPEATED = (
 @dataclass
 class ReminderResult:
     recovered_leases: int = 0
+    #: Reminders put (back) in the queue: see ``restore``.
+    restored: int = 0
     claimed: int = 0
     sent: int = 0
     retrying: int = 0
@@ -97,9 +120,9 @@ class ReminderResult:
 class Outbound:
     reminder_id: UUID
     user_id: UUID
+    application_id: UUID
     channel_id: UUID
     chat_id: str
-    text: str
 
 
 def _chat(address: str) -> int | str:
@@ -192,7 +215,7 @@ def recover_leases(session: Session, settings: Settings, now: datetime) -> int:
     ).all()
     for r in rows:
         if r.status_reason == SENDING:
-            _unknown(r, settings, now, retry_at=now)
+            _unknown(r, now, retry_at=now)
         elif r.attempt_count >= settings.notify_max_attempts:
             _close(r, "failed", "attempts_exhausted", now)
         else:
@@ -201,11 +224,10 @@ def recover_leases(session: Session, settings: Settings, now: datetime) -> int:
     return len(rows)
 
 
-def _unknown(
-    r: ApplicationReminder, settings: Settings, now: datetime, *, retry_at: datetime
-) -> None:
-    """The one repeat of a reminder that may not have arrived, or the end of it."""
-    again = r.last_error_code != UNKNOWN_OUTCOME and r.attempt_count < settings.notify_max_attempts
+def _unknown(r: ApplicationReminder, now: datetime, *, retry_at: datetime) -> None:
+    """The one repeat of a reminder that may not have arrived, or the end of it. The
+    repeat does not depend on how many confirmed failures came before."""
+    again = r.last_error_code != UNKNOWN_OUTCOME
     r.last_error_code = UNKNOWN_OUTCOME
     _close(r, "retrying" if again else "failed", UNKNOWN_OUTCOME, now)
     if again:
@@ -217,25 +239,188 @@ def _close(r: ApplicationReminder, status: str, reason: str, now: datetime) -> N
     r.lease_owner = r.lease_expires_at = None
 
 
-def claim(
-    session: Session,
-    settings: Settings,
-    now: datetime,
-    worker_id: str,
-    limit: int,
-    result: ReminderResult,
-) -> list[Outbound]:
-    due = session.scalars(
-        select(ApplicationReminder)
-        .where(ApplicationReminder.status.in_(QUEUED), ApplicationReminder.deliver_at <= now)
-        .order_by(ApplicationReminder.deliver_at, ApplicationReminder.id)
-        .with_for_update(skip_locked=True)
-        .limit(limit)
-    ).all()
-    if not due:
-        return []
-    user_ids = {r.user_id for r in due}
-    users = dict(session.execute(select(User.id, User.status).where(User.id.in_(user_ids))).all())
+def restore(session_factory: Callable[[], Session], settings: Settings, now: datetime) -> int:
+    """Queue reminders that ought to be waiting and are not. Returns how many.
+
+    * One that was stopped for a reason that has passed: Telegram was blocked,
+      disconnected or not yet linked, reminders were off, the account was disabled.
+      It goes out if its time was at most ``STALE_AFTER`` ago; an older one stays
+      as it ended, visible on the application.
+    * One that is due and has no row, because older code left it out when the user
+      moved the time during a delivery.
+    * One held by a pause that the user ended early.
+    """
+    recent = now - STALE_AFTER
+    stopped = exists().where(
+        ApplicationReminder.application_id == Application.id,
+        ApplicationReminder.remind_at >= recent,
+        (ApplicationReminder.kind != "follow_up")
+        | (ApplicationReminder.remind_at == Application.next_follow_up_at),
+        and_(
+            ApplicationReminder.status == "cancelled",
+            ApplicationReminder.status_reason.in_(PASSING),
+        )
+        | and_(
+            ApplicationReminder.status == "failed", ApplicationReminder.status_reason.in_(CHAT_LOST)
+        ),
+    )
+    follow_up_missing = Application.next_follow_up_at.between(recent, now) & ~exists().where(
+        ApplicationReminder.application_id == Application.id,
+        ApplicationReminder.kind == "follow_up",
+        ApplicationReminder.remind_at == Application.next_follow_up_at,
+    )
+    interview_missing = exists().where(
+        ApplicationInterview.application_id == Application.id,
+        ApplicationInterview.status == "scheduled",
+        ApplicationInterview.scheduled_at > now,
+        ApplicationInterview.scheduled_at <= now + INTERVIEW_REMINDER_LEAD,
+        ~exists().where(
+            ApplicationReminder.interview_id == ApplicationInterview.id,
+            ApplicationReminder.remind_at
+            >= ApplicationInterview.scheduled_at - INTERVIEW_REMINDER_LEAD,
+        ),
+    )
+    with session_factory() as session:
+        due = session.scalars(
+            select(Application.id)
+            .join(User, User.id == Application.user_id)
+            .join(UserNotificationSettings, UserNotificationSettings.user_id == User.id)
+            .where(
+                User.status == "active",
+                reminders_on(),
+                exists().where(
+                    NotificationChannel.user_id == User.id,
+                    NotificationChannel.channel == "telegram",
+                    NotificationChannel.status == "active",
+                ),
+                Application.status.not_in(CLOSED_STATUSES),
+                stopped | follow_up_missing | interview_missing,
+            )
+            .order_by(Application.id)
+            .limit(RESTORE_LIMIT)
+        ).all()
+        held = session.scalars(
+            select(ApplicationReminder)
+            .where(
+                ApplicationReminder.status == "pending",
+                ApplicationReminder.status_reason == "paused",
+                ApplicationReminder.deliver_at > now,
+                ~exists().where(
+                    UserNotificationSettings.user_id == ApplicationReminder.user_id,
+                    UserNotificationSettings.paused_until > now,
+                ),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(RESTORE_LIMIT)
+        ).all()
+        for r in held:
+            r.deliver_at, r.updated_at = now, now
+        session.commit()
+    queued = len(held)
+    for application_id in due:
+        with session_factory() as session:
+            app = session.scalar(
+                select(Application)
+                .where(Application.id == application_id)
+                .with_for_update(skip_locked=True)
+            )
+            if app is not None:  # being edited: that edit, or the next run, sees to it
+                queued += sync_reminders(session, settings, app, now)
+            session.commit()
+    return queued
+
+
+@dataclass
+class Facts:
+    """What decides whether a reminder may be sent, read at that moment."""
+
+    app: Application | None
+    interview: ApplicationInterview | None
+    account_active: bool
+    wanted: bool
+    channel: NotificationChannel | None
+    eff: schedule.EffectiveSettings
+    #: Earlier reminders for the same time (``_history``): one had its chance; the
+    #: outcome of one is unknown.
+    handled: bool
+    uncertain: bool
+
+    def refusal(self, r: ApplicationReminder, now: datetime) -> str | None:
+        """Why the reminder must not be sent at all."""
+        if self.app is None:
+            return "application_deleted"
+        if self.app.status in CLOSED_STATUSES:
+            return f"application_{self.app.status}"
+        if not self.account_active:
+            return "account_inactive"
+        if not self.wanted:
+            return "reminders_disabled"
+        if self.channel is None:
+            return "no_active_channel"
+        if r.kind == "follow_up" and self.app.next_follow_up_at != r.remind_at:
+            return "rescheduled" if self.app.next_follow_up_at else "follow_up_cleared"
+        if r.kind == "interview":
+            if (
+                self.interview is None
+                or self.interview.status != "scheduled"
+                or self.interview.scheduled_at <= now
+            ):
+                return "interview_not_upcoming"
+            if r.remind_at < self.interview.scheduled_at - INTERVIEW_REMINDER_LEAD:
+                return "rescheduled"
+        return ALREADY_HANDLED if self.handled else None
+
+    def late(self, r: ApplicationReminder, now: datetime) -> timedelta:
+        """How late it is. A pause that has ended does not count as lateness."""
+        due, pause_end = r.remind_at, self.eff.paused_until
+        return now - (max(due, pause_end) if pause_end and pause_end <= now else due)
+
+    def hold(self, now: datetime) -> tuple[str, datetime] | None:
+        """Why, and until when, the user does not want messages now."""
+        if self.eff.paused_until is not None and self.eff.is_paused(now):
+            return "paused", self.eff.paused_until
+        if schedule.in_quiet_hours(now, self.eff):
+            return "quiet_hours", schedule.quiet_hours_end(now, self.eff)
+        return None
+
+
+def _history(
+    r: ApplicationReminder,
+    interview: ApplicationInterview | None,
+    others: Sequence[ApplicationReminder],
+) -> tuple[bool, bool]:
+    """Whether an earlier reminder for the same time had its chance, and whether the
+    outcome of one is unknown. SCREED now keeps one reminder per time, but older code
+    replaces it on every edit; what happened to the replaced one still counts. A time
+    the user moved away from and back to is a new choice, so the search ends there."""
+    handled = uncertain = False
+    due = interview.scheduled_at - INTERVIEW_REMINDER_LEAD if interview else r.remind_at
+    for o in others:  # newest first
+        if (o.kind, o.interview_id) != (r.kind, r.interview_id) or (o.created_at, o.id) >= (
+            r.created_at,
+            r.id,
+        ):
+            continue
+        if not (due <= o.remind_at < interview.scheduled_at if interview else o.remind_at == due):
+            break
+        handled |= (
+            o.status in ("sent", "expired")
+            or (o.status == "failed" and o.status_reason not in CHAT_LOST)
+            or (o.status == "cancelled" and o.status_reason in (CANCELLED_BY_USER, ALREADY_HANDLED))
+        )
+        uncertain |= o.last_error_code == UNKNOWN_OUTCOME
+    return handled, uncertain
+
+
+def _facts(
+    session: Session, settings: Settings, rows: Sequence[ApplicationReminder]
+) -> dict[UUID, Facts]:
+    """The current facts for each of ``rows``, by reminder id."""
+    user_ids = {r.user_id for r in rows}
+    active = set(
+        session.scalars(select(User.id).where(User.id.in_(user_ids), User.status == "active"))
+    )
+    wanted = wants_reminders(session, user_ids)
     prefs = {
         p.user_id: p
         for p in session.scalars(
@@ -255,70 +440,90 @@ def claim(
     apps = {
         a.id: a
         for a in session.scalars(
-            select(Application).where(Application.id.in_({r.application_id for r in due}))
+            select(Application).where(Application.id.in_({r.application_id for r in rows}))
         )
     }
-    interview_ids = {r.interview_id for r in due if r.interview_id}
-    interviews = (
-        {
-            i.id: i
-            for i in session.scalars(
-                select(ApplicationInterview).where(ApplicationInterview.id.in_(interview_ids))
+    interview_ids = {r.interview_id for r in rows if r.interview_id}
+    interviews = {
+        i.id: i
+        for i in session.scalars(
+            select(ApplicationInterview).where(ApplicationInterview.id.in_(interview_ids))
+        )
+    }
+    others: dict[UUID, list[ApplicationReminder]] = {}
+    for o in session.scalars(
+        select(ApplicationReminder)
+        .where(
+            ApplicationReminder.application_id.in_(
+                {r.application_id for r in rows if r.kind != "custom"}
             )
-        }
-        if interview_ids
-        else {}
-    )
+        )
+        .order_by(ApplicationReminder.created_at.desc(), ApplicationReminder.id.desc())
+    ):
+        others.setdefault(o.application_id, []).append(o)
+    known = {}
+    for r in rows:
+        interview = interviews.get(r.interview_id) if r.interview_id else None
+        handled, uncertain = (
+            (False, False)
+            if r.kind == "custom"  # already one per time in older code
+            else _history(r, interview, others.get(r.application_id, []))
+        )
+        known[r.id] = Facts(
+            app=apps.get(r.application_id),
+            interview=interview,
+            account_active=r.user_id in active,
+            wanted=r.user_id in wanted,
+            channel=channels.get(r.user_id),
+            eff=schedule.effective(prefs.get(r.user_id), settings),
+            handled=handled,
+            uncertain=uncertain,
+        )
+    return known
+
+
+def claim(
+    session: Session,
+    settings: Settings,
+    now: datetime,
+    worker_id: str,
+    limit: int,
+    result: ReminderResult,
+) -> list[Outbound]:
+    due = session.scalars(
+        select(ApplicationReminder)
+        .where(ApplicationReminder.status.in_(QUEUED), ApplicationReminder.deliver_at <= now)
+        .order_by(ApplicationReminder.deliver_at, ApplicationReminder.id)
+        .with_for_update(skip_locked=True)
+        .limit(limit)
+    ).all()
+    if not due:
+        return []
+    facts = _facts(session, settings, due)
     batch: list[Outbound] = []
     for r in due:
-        app = apps.get(r.application_id)
-        pref = prefs.get(r.user_id)
-        eff = schedule.effective(pref, settings)
-        interview = interviews.get(r.interview_id) if r.interview_id else None
-        reason = None
-        if app is None:
-            reason = "application_deleted"
-        elif app.status in CLOSED_STATUSES:
-            reason = f"application_{app.status}"
-        elif users.get(r.user_id) != "active":
-            reason = "account_inactive"
-        elif pref is None or not pref.reminders_enabled:
-            reason = "reminders_disabled"
-        elif r.user_id not in channels:
-            reason = "no_active_channel"
-        elif r.kind == "interview" and (
-            interview is None or interview.status != "scheduled" or interview.scheduled_at <= now
-        ):
-            reason = "interview_not_upcoming"
-        if reason:
+        known = facts[r.id]
+        if reason := known.refusal(r, now):
             _close(r, "cancelled", reason, now)
             result.cancelled += 1
             continue
-        if now - r.remind_at > STALE_AFTER:
+        if known.late(r, now) > STALE_AFTER:
             _close(r, "expired", "stale", now)
             result.expired += 1
             continue
-        if eff.is_paused(now):
-            assert eff.paused_until is not None
-            r.deliver_at, r.status_reason, r.updated_at = eff.paused_until, "paused", now
+        if hold := known.hold(now):
+            (r.status_reason, r.deliver_at), r.updated_at = hold, now
             result.deferred += 1
             continue
-        if schedule.in_quiet_hours(now, eff):
-            r.deliver_at = schedule.quiet_hours_end(now, eff)
-            r.status_reason, r.updated_at = "quiet_hours", now
-            result.deferred += 1
-            continue
-        assert app is not None
-        channel = channels[r.user_id]
+        assert known.channel is not None
         r.status, r.status_reason, r.updated_at = "processing", "claimed", now
         r.attempt_count += 1
         r.lease_owner = worker_id
         r.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
         result.claimed += 1
-        text = render(settings, r, app, interview, eff, _prep_for(session, r, interview))
-        if r.last_error_code == UNKNOWN_OUTCOME:
-            text += "\n" + MAYBE_REPEATED
-        batch.append(Outbound(r.id, r.user_id, channel.id, channel.address, text))
+        batch.append(
+            Outbound(r.id, r.user_id, r.application_id, known.channel.id, known.channel.address)
+        )
     return batch
 
 
@@ -365,52 +570,65 @@ def begin_send(
     worker_id: str,
     now: datetime,
     result: ReminderResult,
-) -> bool:
+) -> str | None:
     """The last check before a reminder leaves, and the mark that it is leaving.
-    False when it must not be sent. Safe to repeat."""
+    Returns the message, written from what is true now, or None when it must not be
+    sent. Safe to repeat.
+
+    The application is locked first, as an edit does (``service.lock``): an edit that
+    is under way is waited for and respected, and one that comes later finds the mark."""
+    session.scalar(
+        select(Application.id)
+        .where(Application.id == out.application_id)
+        .with_for_update(read=True)
+    )
     r = _leased(session, out.reminder_id, worker_id)
     if r is None:
-        result.lost_leases += 1  # recovered meanwhile; whoever has it now decides
-        return False
-    pref = session.get(UserNotificationSettings, out.user_id)
-    channel = session.scalar(
-        select(NotificationChannel.id).where(
-            NotificationChannel.id == out.channel_id,
-            NotificationChannel.user_id == out.user_id,
-            NotificationChannel.status == "active",
-            NotificationChannel.address == out.chat_id,
-        )
-    )
-    reason = None
-    if session.scalar(select(User.status).where(User.id == out.user_id)) != "active":
-        reason = "account_inactive"
-    elif pref is None or not pref.reminders_enabled:
-        reason = "reminders_disabled"
-    elif channel is None:
+        result.lost_leases += 1  # recovered or cancelled meanwhile
+        return None
+    known = _facts(session, settings, [r])[r.id]
+    reason = known.refusal(r, now)
+    channel = known.channel
+    if reason is None and (
+        channel is None or (channel.id, channel.address) != (out.channel_id, out.chat_id)
+    ):
         reason = "channel_inactive"
     if reason:
         release(session, out, worker_id, now, reason, result, cancel=True)
-        return False
-    if schedule.effective(pref, settings).is_paused(now):
-        release(session, out, worker_id, now, "paused", result)  # the next claim defers it
-        return False
+        return None
+    if hold := known.hold(now):
+        release(session, out, worker_id, now, hold[0], result, when=hold[1])
+        return None
+    assert known.app is not None
+    prep = _prep_for(session, r, known.interview)
+    text = render(settings, r, known.app, known.interview, known.eff, prep)
+    if known.uncertain:
+        r.last_error_code = UNKNOWN_OUTCOME
+    if r.last_error_code == UNKNOWN_OUTCOME:
+        text += "\n" + MAYBE_REPEATED
     r.status_reason, r.updated_at = SENDING, now
     r.lease_expires_at = now + timedelta(seconds=settings.notify_lease_seconds)
-    return True
+    return text
 
 
 def record_sent(
     session: Session, out: Outbound, worker_id: str, now: datetime, result: ReminderResult
 ) -> None:
-    """Telegram confirmed the message. Safe to repeat. A confirmation that comes after
-    the lease ran out still settles a reminder whose outcome was unknown, unless a
-    repeat of it is on its way already."""
-    r = _leased(session, out.reminder_id, worker_id) or session.scalar(
+    """Telegram confirmed the message. Safe to repeat. A confirmation that comes late
+    settles a reminder whose outcome was unknown, whatever has become of it since: a
+    repeat that is only claimed is then not sent, because its lease is gone."""
+    r = session.scalar(
         select(ApplicationReminder)
         .where(
             ApplicationReminder.id == out.reminder_id,
-            ApplicationReminder.status.in_((*QUEUED, "failed")),
-            ApplicationReminder.last_error_code == UNKNOWN_OUTCOME,
+            and_(
+                ApplicationReminder.status == "processing",
+                ApplicationReminder.lease_owner == worker_id,
+            )
+            | and_(
+                ApplicationReminder.status != "sent",
+                ApplicationReminder.last_error_code == UNKNOWN_OUTCOME,
+            ),
         )
         .with_for_update()
     )
@@ -435,7 +653,7 @@ def record_failure(
     if r is not None:
         retry_at = now + schedule.retry_delay(r.attempt_count, settings, error.retry_after)
         if error.kind == UNKNOWN_OUTCOME:
-            _unknown(r, settings, now, retry_at=retry_at)
+            _unknown(r, now, retry_at=retry_at)
         else:
             if r.last_error_code != UNKNOWN_OUTCOME:
                 r.last_error_code = error.kind
@@ -465,13 +683,21 @@ def deliver(
     worker_id: str,
     throttle: SendThrottle,
     remaining: Callable[[], float],
+    breaker: Breaker | None = None,
 ) -> ReminderResult:
+    """Send due reminders until none are due, the run's limit or time budget is
+    reached, or ``breaker`` (the worker's own, shared by all its runs) opens."""
     result = ReminderResult()
+    breaker = breaker or Breaker(settings.notify_retry_max_seconds, throttle.monotonic)
     with session_factory() as session:
         result.recovered_leases = recover_leases(session, settings, clock())
         session.commit()
+    result.restored = restore(session_factory, settings, clock())
     cap = settings.notify_delivery_max_per_run
     while result.claimed < cap:
+        if breaker.is_open:
+            result.stopped = "telegram_unavailable"
+            break
         if remaining() <= 0:
             result.stopped = "time_budget"
             break
@@ -488,7 +714,16 @@ def deliver(
         if not batch:
             break
         if not _send_batch(
-            session_factory, settings, client, batch, clock, worker_id, throttle, remaining, result
+            session_factory,
+            settings,
+            client,
+            batch,
+            clock,
+            worker_id,
+            throttle,
+            remaining,
+            result,
+            breaker,
         ):
             break
     return result
@@ -504,38 +739,41 @@ def _send_batch(
     throttle: SendThrottle,
     remaining: Callable[[], float],
     result: ReminderResult,
+    breaker: Breaker | None = None,
 ) -> bool:
     """Send one claimed batch; False when the run must stop."""
+    breaker = breaker or Breaker(settings.notify_retry_max_seconds, throttle.monotonic)
 
     def save(work: Callable[[Session], T]) -> T:
         return persist(session_factory, work, result, throttle.sleep)
 
     def hand_back(rest: list[Outbound], reason: str, seconds: float) -> None:
-        def work(session: Session) -> None:
-            now = clock()
-            for out in rest:
-                when = now + timedelta(seconds=seconds)
-                release(session, out, worker_id, now, reason, result, when=when)
-
+        # One transaction each: an edit may hold several of these rows in another order.
         result.stopped = reason
-        save(work)
+        for out in rest:
+            when = clock() + timedelta(seconds=seconds)
+            save(
+                lambda session, out=out, when=when: release(
+                    session, out, worker_id, clock(), reason, result, when=when
+                )
+            )
 
-    unknown_in_a_row = 0
     for index, out in enumerate(batch):
         if remaining() <= throttle.paused_for() + 1:
             hand_back(batch[index:], "backpressure", throttle.paused_for())
             return False
         throttle.wait(out.chat_id)
-        if not save(
+        text = save(
             lambda session, out=out: begin_send(session, settings, out, worker_id, clock(), result)
-        ):
+        )
+        if text is None:
             continue
         try:
-            sent = client.send_message(_chat(out.chat_id), out.text)
+            sent = client.send_message(_chat(out.chat_id), text)
         except TelegramError as error:
             logger.warning("application reminder delivery failed", extra={"kind": error.kind})
-            if error.kind == RATE_LIMITED and error.retry_after:
-                throttle.pause(error.retry_after)
+            if error.kind == RATE_LIMITED:
+                throttle.pause(error.retry_after or settings.notify_retry_base_seconds)
             if error.kind == CONFIGURATION:
                 # A wrong or revoked token says nothing about these reminders: keep them all.
                 result.errors[error.kind] = result.errors.get(error.kind, 0) + 1
@@ -546,14 +784,13 @@ def _send_batch(
                     session, settings, out, worker_id, error, clock(), result
                 )
             )
-            unknown_in_a_row = unknown_in_a_row + 1 if error.kind == UNKNOWN_OUTCOME else 0
-            if unknown_in_a_row >= MAX_UNKNOWN_IN_A_ROW:
+            if breaker.record(error.kind):
                 hand_back(
                     batch[index + 1 :], "telegram_unavailable", settings.notify_retry_base_seconds
                 )
                 return False
             continue
-        unknown_in_a_row = 0
+        breaker.record(None)
         try:
             save(lambda session, out=out: record_sent(session, out, worker_id, clock(), result))
         except SQLAlchemyError:
