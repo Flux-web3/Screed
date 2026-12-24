@@ -104,6 +104,11 @@ class JobDetail(JobSummary):
     last_verified_at: datetime | None
     closed_at: datetime | None
     closed_reason: str | None
+    #: The same listing was gone and came back on this day.
+    reopened_at: datetime | None
+    #: When an earlier vacancy with the same company, title and place closed: this may be
+    #: the same one posted again.
+    earlier_posting_closed_at: datetime | None
     apply_url: str | None
     quality_flags: list[str]
     field_provenance: dict[str, Any]

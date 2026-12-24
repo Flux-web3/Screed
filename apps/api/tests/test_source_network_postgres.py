@@ -254,3 +254,47 @@ def test_catalogue_joins_research_with_what_was_imported(
     assert only["total"] == len(only["items"]) > 5
     assert {row["permission"] for row in only["items"]} == {"prohibited"}
     assert client.get(url, params={"stage": 9}, headers=HEADERS).status_code == 422
+
+
+def test_a_vacancy_posted_again_is_mentioned_and_never_merged(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    client = make_client(pg_session_factory)
+    names = {
+        "again": {"title": "Data Engineer (m/f/d)"},
+        "elsewhere": {"title": "Data Engineer", "country_code": "KE"},
+        "other_title": {"title": "Senior Data Engineer"},
+        "other_company": {"company_name": "Another Corp"},
+    }
+    with pg_session_factory() as session, session.begin():
+        board = add_source(session, "first")
+        write(session, board, NOW - timedelta(days=40), external_id="old",
+              original_url="https://first.example/old")  # fmt: skip
+        old = session.scalar(select(Job.id))
+        ended = NOW - timedelta(days=5)
+        session.execute(
+            update(Job).values(status="closed", closed_reason="delisted", closed_at=ended)
+        )
+        for name, values in names.items():
+            write(session, board, NOW, external_id=name,
+                  original_url=f"https://first.example/{name}", **values)  # fmt: skip
+        ids = dict(session.execute(select(JobSource.external_job_id, JobSource.job_id)).all())
+
+    def earlier(name: str) -> str | None:
+        return client.get(f"/v1/jobs/{ids[name]}").json()["earlier_posting_closed_at"]
+
+    assert len(set(ids.values())) == 5  # five vacancies stay five
+    assert datetime.fromisoformat(earlier("again")) == ended
+    assert [earlier(n) for n in ("old", "elsewhere", "other_title", "other_company")] == [None] * 4
+    with pg_session_factory() as session, session.begin():
+        assert session.get(Job, old).status == "closed"
+        # Too long ago to mean anything; and a merged duplicate was never a posting of its own.
+        session.execute(
+            update(Job).where(Job.id == old).values(closed_at=NOW - timedelta(days=200))
+        )
+    assert earlier("again") is None
+    with pg_session_factory() as session, session.begin():
+        session.execute(
+            update(Job).where(Job.id == old).values(closed_at=ended, closed_reason="duplicate")
+        )
+    assert earlier("again") is None

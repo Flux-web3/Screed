@@ -118,6 +118,12 @@ export default async function JobPage({ params }: Props) {
               : "This listing has not been re-confirmed recently and may be closed."}
           </p>
         ) : null}
+        {job.status !== "closed" && job.earlier_posting_closed_at ? (
+          <p className="notice">
+            {job.company?.name ?? "This employer"} listed a job with this title before, until{" "}
+            {formatDate(job.earlier_posting_closed_at)}. This may be the same vacancy posted again.
+          </p>
+        ) : null}
       </header>
 
       <div className="job-bar" role="group" aria-label="Actions for this job">

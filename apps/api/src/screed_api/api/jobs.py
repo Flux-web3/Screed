@@ -25,6 +25,7 @@ from screed_api.api.schemas import (
     SourceCredit,
 )
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
+from screed_api.catalogue.duplicates import earlier_posting
 from screed_api.catalogue.links import shown_listings
 from screed_api.intelligence import taxonomy
 from screed_api.models import Company, Job, JobSource, Source
@@ -240,6 +241,7 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
             )
         )
     shown = shown_listings(db, [job.id]).get(job.id)
+    earlier = earlier_posting(db, job)
     return JobDetail(
         **summary_fields(job, company_name),
         source_credit=SourceCredit(name=shown.credit, url=shown.credit_url)
@@ -253,6 +255,8 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         last_verified_at=job.last_verified_at,
         closed_at=job.closed_at,
         closed_reason=job.closed_reason,
+        reopened_at=job.reopened_at,
+        earlier_posting_closed_at=earlier.closed_at if earlier else None,
         apply_url=shown.apply_url if shown else None,
         quality_flags=list(job.quality_flags or []),
         field_provenance=job.field_provenance or {},
