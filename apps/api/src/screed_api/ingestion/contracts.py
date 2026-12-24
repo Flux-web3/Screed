@@ -98,6 +98,10 @@ class SourcePolicy:
     #: listing leaving it says nothing about the job. While the source's own
     #: closing date is ahead, such a job stays open (``catalogue.lifecycle``).
     feed_window_days: int | None = None
+    #: ``False`` for a feed that returns only part of the source's jobs: a job it
+    #: stops returning leaves the search as ``possibly_stale`` but is closed only
+    #: at its own closing date, never for its absence.
+    close_when_unseen: bool = True
     #: Date the provider's terms were last reviewed (YYYY-MM-DD).
     terms_reviewed_on: str | None = None
 
@@ -119,6 +123,7 @@ class SourcePolicy:
             "structured_data_allowed": self.structured_data_allowed,
             "terms_reviewed_on": self.terms_reviewed_on,
             "feed_window_days": self.feed_window_days,
+            "close_when_unseen": self.close_when_unseen,
         }
 
 

@@ -25,6 +25,7 @@ import httpx
 from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
+    CONTACT_REMOVED,
     ClientFactory,
     amount,
     default_client_factory,
@@ -37,6 +38,7 @@ from screed_api.ingestion.connectors.common import (
     require_list,
     single_line,
     text_id,
+    without_contacts,
 )
 from screed_api.ingestion.contracts import (
     AuthorizationStatus,
@@ -98,13 +100,14 @@ HIMALAYAS_POLICY = SourcePolicy(
     retention_policy="'remove jobs once they expire'; each job states its expiry",
     commercial_use="Permitted on sites and apps SCREED operates, with visible credit",
     geographic_coverage="Remote jobs worldwide; eligible countries listed per job",
-    rate_limit_notes="Shared public allowance without a key; responses cached for 4 hours",
+    rate_limit_notes="Shared public allowance without a key; responses cached for up to 4 hours",
     store_raw_payload=False,
     review_reference="docs/SOURCES.md#himalayas-remote-jobs-api",
     structured_data_allowed=False,
-    terms_reviewed_on="2026-12-23",
+    terms_reviewed_on="2026-12-24",
     # Each run sees only part of the feed, so absence says nothing.
     feed_window_days=30,
+    close_when_unseen=False,
 )
 
 HIMALAYAS = ConnectorDescriptor(
@@ -208,7 +211,9 @@ class HimalayasConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(job.get("title")) or "",
             company_name=single_line(job.get("companyName"), 240),
-            description=html_to_text(job.get("description")),
+            description=without_contacts(
+                html_to_text(job.get("description")), note=CONTACT_REMOVED
+            ),
             location_text=location[:500] or None,
             country_code=_single_country(eligibility),
             work_mode=WorkMode.REMOTE,
@@ -274,14 +279,16 @@ REMOTEOK_POLICY = SourcePolicy(
     attribution_text="Remote OK",
     attribution_url="https://remoteok.com",
     attribution_follow=True,
-    retention_policy="Not stated. SCREED closes jobs it can no longer verify.",
+    retention_policy="Not stated; jobs not seen for 72 hours leave the search",
     commercial_use="Not restricted by the API notice; requires a followed link and a mention",
     geographic_coverage="Remote jobs, mostly United States; location label per job",
     rate_limit_notes="No published limit; one request per run, at most every 2 hours",
     store_raw_payload=False,
     review_reference="docs/SOURCES.md#remote-ok-api",
     structured_data_allowed=False,
-    terms_reviewed_on="2026-12-23",
+    terms_reviewed_on="2026-12-24",
+    # Only the newest 100 jobs.
+    close_when_unseen=False,
 )
 
 REMOTEOK = ConnectorDescriptor(
@@ -332,7 +339,7 @@ class RemoteOkConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(job.get("position")) or "",
             company_name=single_line(job.get("company"), 240),
-            description=description,
+            description=without_contacts(description, note=CONTACT_REMOVED),
             location_text=place,
             country_code=_single_country(eligibility),
             work_mode=WorkMode.REMOTE,

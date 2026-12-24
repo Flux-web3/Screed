@@ -4,6 +4,7 @@ fictional record in the shape the provider really returns (checked 2026-12-23)."
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion import approvals
 from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors.common import CONTACT_REMOVED, without_contacts
 from screed_api.ingestion.connectors.national_boards import national_board_connectors
 from screed_api.ingestion.connectors.remote_boards import (
     HIMALAYAS_WALK_PAGES,
@@ -335,7 +337,58 @@ def test_platsbanken_removes_addresses_an_employer_wrote_into_the_text() -> None
     job = only(
         connector("platsbanken", {"hits": [{**PLATSBANKEN_AD, "description": {"text": text}}]})[0]
     )
-    assert job.description == "Frågor? [e-post: se annonsen]. Lön: 30 000 kr @ månad."
+    assert job.description == "Frågor? [kontaktuppgift: se annonsen]. Lön: 30 000 kr @ månad."
+
+
+@pytest.mark.parametrize(
+    "contact",
+    [
+        "a.b@example.se", "a.b (at) example.se", "a.b[at]example.se", "070-123 45 67",
+        "08-123 456 78", "0701234567", "+46 (0)70-123 45 67", "+46701234567", "Tel:0123 – 45 67 89",
+    ],
+)  # fmt: skip
+def test_contact_details_are_recognised(contact: str) -> None:
+    kept = without_contacts(f"Ring {contact}, tack", note="#", phones=True)
+    assert not re.search(r"\d|example", kept) and kept.endswith("#, tack")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Lön 30 000-45 000 kr", "2026-12-24 08:00-17:00", "ref 2026-000123456", "50 000 000 kr",
+        "Follow @example", "10.000.000", "python@3", "org.nr 556123-4567", "24/7, 100%",
+    ],
+)  # fmt: skip
+def test_other_numbers_and_signs_are_kept(text: str) -> None:
+    assert without_contacts(text, note="#", phones=True) == text
+
+
+def test_every_new_source_removes_addresses_from_its_text() -> None:
+    text = "Write to jane.doe@example.com now"
+    jobs = [
+        only(connector("himalayas", himalayas_page(description=text))[0]),
+        only(remoteok(description=text)),
+        only(connector("jobsly", f"<jobs>{jobsly_job(1, description=text)}</jobs>")[0]),
+    ]
+    assert {j.description for j in jobs} == {f"Write to {CONTACT_REMOVED} now"}
+
+
+def test_jobsly_never_believes_an_empty_feed() -> None:
+    source, _ = connector("jobsly", "<source></source>")
+    with pytest.raises(ConnectorError) as refused:
+        source.fetch_page(None, FetchContext("x"))
+    assert refused.value.code == "empty_snapshot"
+
+
+def test_only_a_complete_list_may_close_jobs() -> None:
+    """Absence closes a job only for a source confirmed to return all its jobs."""
+    registry = build_default_registry(Settings(_env_file=None))
+    complete = {
+        d.source_key
+        for d in map(registry.descriptor, ("himalayas", "jobsly", "platsbanken", "remoteok"))
+        if d.full_snapshot or d.policy.close_when_unseen
+    }
+    assert complete == {"jobsly"}
 
 
 def test_platsbanken_pages_stop_at_the_documented_offset() -> None:

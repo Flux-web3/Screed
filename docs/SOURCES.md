@@ -141,15 +141,17 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Conditions | Every Apply action uses the API's `applicationLink`; a visible link credits Himalayas; jobs are removed once they expire; request limits are respected. |
 | Must not | Pass jobs on to other boards, aggregators, Google Jobs or LinkedIn Jobs, including through feeds or JobPosting data (`structured_data_allowed=False`). |
 | Coverage | SCREED reads jobs open worldwide and those naming the countries in `HIMALAYAS_COUNTRIES` (default Nigeria, Ghana, Kenya, South Africa), not the whole feed of over 100,000. |
-| How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. |
+| How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. The allowance without a key is shared with every other caller, so a refusal (429) is possible; the run then stops and continues next time. |
+| Completeness | **Partial**: each run sees a part. A job stays open until its stated expiry, at most 35 days after it was last seen, and is never closed for being absent. |
 
-### Remote OK API — Terms permit use · approved in code, off
+### Remote OK API — API notice permits use with credit; two points open · approved in code, off
 | Item | Finding (notice inside the API response, read 2026-12-24) |
 |---|---|
 | Access | `GET https://remoteok.com/api`, the newest 100 or so jobs, no key. One request, at most every 2 hours. |
 | Conditions | "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source." The logo may not be used. `attribution_follow=True` makes the job page leave out `nofollow`. |
-| Not stated | Commercial use, storage. Nothing in the notice restricts them. |
-| Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. Salaries have no currency or period, so they are never shown as pay. No closing date: a job not seen for 72 hours is shown as possibly stale and closed after 21 days. |
+| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). **Open question for the owner:** accept this notice as the permission, or ask Remote OK first. |
+| Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. So are e-mail addresses (in about 1 of 4 adverts). Salaries have no currency or period, so they are never shown as pay. |
+| Completeness | **Partial**: the newest 100 only, and no closing dates. A job not seen for 72 hours leaves the search as possibly stale; it is not closed for being absent. |
 | Coverage | Mostly for the United States. |
 
 ### jobs.ly feeds — Terms permit use · approved in code, off
@@ -157,16 +159,18 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 |---|---|
 | Access | `GET https://jobs.ly/feeds/aggregators.xml?lang=en`, published for job aggregators; the complete list each time. One request, at most every 2 hours (limit: 120 a minute). |
 | Conditions | Link every job to its jobs.ly page, say where the jobs come from, never present them as one's own, never ask job seekers for money. |
-| Data notes | The salary has no period, so none is claimed. At 5,000 jobs the feed is cut off, and the run then fails instead of closing jobs. |
+| Data notes | The salary has no period, so none is claimed. |
+| Completeness | **Complete** below 5,000 jobs ("Up to 5,000 open jobs"); on 2026-12-24 it held the same 53 jobs as the board's own API. Jobs of employers who opted out, or without a known posting date, are left out. Absence therefore means the job is gone: it leaves the search at once and closes after 21 days. A feed that is empty or reaches 5,000 fails the run and changes nothing. |
 | Coverage | Libya; about 50 jobs. |
 
 ### Platsbanken JobSearch API — Open data · approved in code, off
 | Item | Finding (https://jobsearch.api.jobtechdev.se/) |
 |---|---|
 | Access | `GET /search?remote=true`, Swedish public employment service, no key. About 8 requests, at most every 6 hours. |
-| Permission | "Ads are licensed under CC0" (recorded 2026-12-23; the page is built by a script and was not re-read as text on the 24th). Credit is not required; SCREED gives it. |
-| Personal data | The contact fields are never read. Employers also write addresses into the advert itself (about 4 in 10 adverts), so e-mail addresses are removed from the text; applicants find them on the original. Names and phone numbers an employer wrote into the text can remain. |
-| Coverage | Sweden, about 750 adverts, mostly in Swedish. The remote filter is the service's own text search, not the employer's statement, so these jobs are **not** marked remote. |
+| Permission | Confirmed on 2026-12-24: the official API description (https://jobsearch.api.jobtechdev.se/swagger.json, field `license`) states "Ads are licensed under CC0" and links the CC0 1.0 deed. Credit is not required; SCREED gives it. |
+| Personal data | CC0 covers copyright, not data protection. The contact fields are never read. Employers also write contacts into the advert itself (e-mail in about 4 of 10 adverts, a phone number in about 1 of 4), so both are removed from the text before anything is stored; applicants find them on the original. Names an employer wrote into the text can remain. |
+| Coverage | Sweden, about 750 adverts, mostly in Swedish. The remote filter is the service's own phrase matching ("likely to allow remote work"), not the employer's statement, so these jobs are **not** marked remote. |
+| Completeness | **Partial**: an advert can leave the search while it still runs. It is closed only at its stated deadline. |
 
 ### Assessed, not implemented
 | Source | Docs reviewed | Classification | Reason |
@@ -222,7 +226,7 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
 | Jobicy API | Terms permit use | Yes | `approved` | **Yes, in production** | None |
 | Himalayas | Terms permit use | Yes (fixtures; real import into a test database) | `approved` | No | Release, then an operator enables it |
-| Remote OK | Terms permit use | Same | `approved` | No | Same |
+| Remote OK | API notice permits use with credit; commercial use not stated | Same | `approved` | No | Same |
 | jobs.ly | Terms permit use | Same | `approved` | No | Same |
 | Platsbanken | Open data (CC0) | Same | `approved` | No | Same |
 | Others above | Not suitable / Unclear | No | — | — | See table |

@@ -225,6 +225,21 @@ def test_unverified_jobs_go_stale_then_close(pg_session_factory) -> None:
         assert reasons == {"unverified"}
 
 
+def test_a_partial_feed_never_closes_a_job_for_its_absence(pg_session_factory) -> None:
+    run_board(pg_session_factory)
+    with pg_session_factory() as session, session.begin():
+        source = session.scalar(select(Source))
+        source.policy = {**source.policy, "close_when_unseen": False}
+    result = lifecycle(pg_session_factory, T0 + CLOSE + timedelta(hours=1))
+    # Out of the search, but not declared closed; only a stated closing date does that.
+    assert (result["unverified"], result["delisted"], result["stale"]) == (0, 0, 9)
+    result = lifecycle(pg_session_factory, datetime(2027, 2, 1, tzinfo=UTC))
+    assert (result["expired"], result["unverified"]) == (1, 0)
+    run_board(pg_session_factory, at=datetime(2027, 2, 2, tzinfo=UTC))
+    with pg_session_factory() as session:
+        assert job_by_title(session, "Marketing Lead").status == "open"
+
+
 def test_closing_date_expires_jobs(pg_session_factory) -> None:
     run_board(pg_session_factory)
     after_close = datetime(2027, 2, 1, tzinfo=UTC)

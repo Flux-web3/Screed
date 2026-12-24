@@ -2,11 +2,12 @@
 
 * **jobs.ly** — ``GET https://jobs.ly/feeds/aggregators.xml?lang=en``: the feed
   the board publishes for job aggregators, up to 5,000 open jobs in one
-  document. A run that returns fewer is the complete set.
+  document. Below that limit it is the complete list (checked against the total of
+  the board's own API on 2026-12-24: 53 and 53), except for employers who opted out.
 * **Platsbanken** — the Swedish public employment service's JobSearch API,
   ``GET https://jobsearch.api.jobtechdev.se/search``. Adverts are CC0. SCREED
   reads the adverts the service marks as possibly remote. The contact fields are
-  never read, and e-mail addresses inside the text are removed.
+  never read, and e-mail addresses and phone numbers inside the text are removed.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import httpx
 from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
+    CONTACT_REMOVED,
     ClientFactory,
     amount,
     default_client_factory,
@@ -34,6 +36,7 @@ from screed_api.ingestion.connectors.common import (
     require_list,
     single_line,
     text_id,
+    without_contacts,
     xml_items,
 )
 from screed_api.ingestion.contracts import (
@@ -73,7 +76,7 @@ JOBSLY_POLICY = SourcePolicy(
     store_raw_payload=False,
     review_reference="docs/SOURCES.md#jobsly-feeds",
     structured_data_allowed=False,
-    terms_reviewed_on="2026-12-23",
+    terms_reviewed_on="2026-12-24",
 )
 
 JOBSLY = ConnectorDescriptor(
@@ -96,13 +99,20 @@ class JobsLyConnector(SourceConnector):
     def __init__(self, descriptor: ConnectorDescriptor, client: ClientFactory) -> None:
         self.descriptor = descriptor
         self._client = client
+        self._items: list[dict[str, str]] | None = None
 
     def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
-        # The feed is one document; it is cut into pages in memory of the size the
-        # pipeline accepts, and read again only when there is a next page.
+        # The feed is one document, read once per run and cut into pages of the
+        # size the pipeline accepts, so that all pages come from the same moment.
         start = int(cursor) if cursor and cursor.isdecimal() else 0
-        with self._client() as client:
-            items = xml_items(client.get_xml(JOBSLY_URL, {"lang": "en"}), "job")
+        if start == 0 or self._items is None:
+            with self._client() as client:
+                self._items = xml_items(client.get_xml(JOBSLY_URL, {"lang": "en"}), "job")
+        items = self._items
+        if not items:
+            # A whole country without one open job is a fault, not news: believing
+            # it would mark every job as gone.
+            raise ConnectorError("empty_snapshot", "jobs.ly feed holds no jobs", retryable=False)
         if len(items) >= JOBSLY_FEED_LIMIT:
             # Capped at the provider's limit: treating it as complete would close jobs.
             raise ConnectorError(
@@ -141,7 +151,9 @@ class JobsLyConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(item.get("title")) or "",
             company_name=company,
-            description=html_to_text(item.get("description")),
+            description=without_contacts(
+                html_to_text(item.get("description")), note=CONTACT_REMOVED
+            ),
             location_text=", ".join(
                 filter(None, [city, geo.country_name(country) if country else None])
             )
@@ -192,9 +204,7 @@ PLATSBANKEN_PAGE_SIZE = 100
 #: The API refuses offsets above 2,000.
 PLATSBANKEN_MAX_OFFSET = 2000
 _STOCKHOLM = ZoneInfo("Europe/Stockholm")
-#: Adverts often name a recruiter's own address. Applicants find it on the advert.
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_EMAIL_REMOVED = "[e-post: se annonsen]"
+_CONTACT_REMOVED = "[kontaktuppgift: se annonsen]"
 _HOURS = {"heltid": "full_time", "deltid": "part_time"}
 
 PLATSBANKEN_POLICY = SourcePolicy(
@@ -204,14 +214,16 @@ PLATSBANKEN_POLICY = SourcePolicy(
     attribution_required=True,
     attribution_text="Platsbanken (Arbetsförmedlingen)",
     attribution_url="https://arbetsformedlingen.se/platsbanken/",
-    retention_policy="CC0; SCREED closes adverts when they leave the search or pass their deadline",
+    retention_policy="CC0; closed at the stated deadline, never for leaving the search",
     commercial_use="'Ads are licensed under CC0'",
     geographic_coverage="Sweden",
     rate_limit_notes="No published limit; at most 21 requests per run, every 6 hours",
     store_raw_payload=False,
     review_reference="docs/SOURCES.md#platsbanken-jobsearch-api",
     structured_data_allowed=True,
-    terms_reviewed_on="2026-12-23",
+    terms_reviewed_on="2026-12-24",
+    # A phrase search, read up to 2,000 adverts: not a complete list.
+    close_when_unseen=False,
 )
 
 PLATSBANKEN = ConnectorDescriptor(
@@ -281,9 +293,11 @@ class PlatsbankenConnector(SourceConnector):
         if country is None and str(address.get("country")).casefold() == "sverige":
             country = "SE"
         city = single_line(address.get("city") or address.get("municipality"), 160)
-        description = html_to_text(_part(ad.get("description")).get("text"))
-        if description:
-            description = _EMAIL.sub(_EMAIL_REMOVED, description)
+        description = without_contacts(
+            html_to_text(_part(ad.get("description")).get("text")),
+            note=_CONTACT_REMOVED,
+            phones=True,
+        )
         hours = str(_part(ad.get("working_hours_type")).get("label")).casefold()
         return JobCandidate(
             external_id=listing.external_id,
@@ -313,7 +327,7 @@ class PlatsbankenConnector(SourceConnector):
                     external_id="id",
                     title="headline",
                     company_name="employer.name",
-                    description="description.text (e-mail addresses removed)",
+                    description="description.text (e-mail addresses and phone numbers removed)",
                     country_code="workplace_address.country",
                     city="workplace_address.city or municipality",
                     employment_type="working_hours_type",

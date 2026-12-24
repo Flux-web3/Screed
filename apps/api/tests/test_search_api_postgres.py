@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
 
@@ -23,7 +23,7 @@ from screed_api.ingestion.connectors.fixture import (
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.resilience import Clock
 from screed_api.main import create_app
-from screed_api.models import Job
+from screed_api.models import Company, Job
 
 pytestmark = pytest.mark.postgres
 
@@ -98,6 +98,40 @@ def test_full_text_search_ranks_title_matches_first(client: TestClient) -> None:
     assert set(titles(client.get("/v1/jobs", params={"q": '"data analyst"'}))) == {"Data Analyst"}
     excluded = titles(client.get("/v1/jobs", params={"q": "engineer -frontend", "limit": 50}))
     assert excluded and "Frontend Engineer" not in excluded
+
+
+def test_a_dash_between_spaces_is_punctuation_not_an_exclusion(client: TestClient) -> None:
+    for q in (
+        "Senior - Backend Engineer",
+        "Senior Backend - Engineer",
+        "- Senior Backend Engineer",
+    ):
+        assert "Senior Backend Engineer" in titles(client.get("/v1/jobs", params={"q": q})), q
+    assert "Frontend Engineer" not in titles(
+        client.get("/v1/jobs", params={"q": "engineer -frontend"})
+    )
+    assert titles(client.get("/v1/jobs", params={"q": "-"})) == []
+
+
+def test_search_finds_an_employers_jobs_by_name_and_keeps_filters(
+    client: TestClient, catalogue: sessionmaker[Session]
+) -> None:
+    with catalogue.begin() as session:
+        job = session.scalar(select(Job).where(Job.title == "Data Analyst"))
+        session.get(Company, job.company_id).name = "Zanzibarium Holdings"
+        same = session.scalars(select(Job.title).where(Job.company_id == job.company_id)).all()
+        other = session.scalar(select(Job).where(Job.title == "Frontend Engineer"))
+        assert other.company_id != job.company_id
+        other.description = f"{other.description} Our client is Zanzibarium."
+    found = titles(client.get("/v1/jobs", params={"q": "zanzibarium", "limit": 50}))
+    assert "Data Analyst" in found[: len(same)]  # its own jobs first
+    assert found[-1] == "Frontend Engineer"  # then the job that mentions it
+    none = client.get("/v1/jobs", params={"q": "zanzibarium", "country": "JP"})
+    assert "Data Analyst" not in titles(none)
+    # An exclusion looks at the job text only, so the name cannot get around it.
+    assert "Data Analyst" not in titles(
+        client.get("/v1/jobs", params={"q": "zanzibarium -analyst", "limit": 50})
+    )
 
 
 @pytest.mark.parametrize(

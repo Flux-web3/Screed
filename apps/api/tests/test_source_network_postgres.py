@@ -4,6 +4,7 @@ sources, and the storage stop. No network."""
 from __future__ import annotations
 
 import random
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -11,7 +12,8 @@ from uuid import UUID
 import httpx
 import pytest
 from conftest import SHIPPED_APPROVALS
-from sqlalchemy import func, select, update
+from sqlalchemy import String, cast, func, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
 from test_search_api_postgres import ADMIN_TOKEN, make_client
@@ -209,6 +211,44 @@ def test_a_second_import_changes_nothing_and_bad_records_are_refused(network: Ne
     assert network.runs() == {
         "jobsly": (2, 0, 2, 0), "platsbanken": (1, 0, 1, 0), "remoteok": (4, 0, 1, 3),
     }  # fmt: skip
+
+
+def test_contact_details_reach_no_table_answer_or_log(
+    network: Network, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for field, value in {
+        "description": {"text": "Utvecklare. Ring Anna 070-987 65 43, anna.zqleak@example.se"},
+        "employer": {"name": "Exempel AB", "email": "boss.zqleak@example.se"},
+        "application_details": {"email": "apply.zqleak@example.se"},
+    }.items():
+        monkeypatch.setitem(PLATSBANKEN_AD, field, value)
+    monkeypatch.setitem(REMOTEOK_JOB, "description", "Python. Mail rob.zqleak@example.com")
+    for key in NEW_SOURCES:
+        network.switch(key, True)
+    with caplog.at_level("DEBUG"):
+        network.run()
+        client = make_client(network.factory)
+        listed = client.get("/v1/jobs", params={"limit": 50}).json()["items"]
+        seen = [client.get(f"/v1/jobs/{job['id']}").text for job in listed]
+    assert len(seen) == 5
+    with network.factory() as session:
+        tables = session.scalars(
+            text("SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = current_schema()")
+        ).all()
+        for table in tables:
+            # Includes derived columns, such as the search index.
+            rows = session.scalars(text(f"SELECT t::text FROM {table} t")).all()
+            assert not [r for r in rows if re.search(r"zqleak|65.?43", r)], table
+        kept = select(func.count()).where(cast(JobSource.raw_payload, String) != "null")
+        assert session.scalar(kept) == 0
+    assert "zqleak" not in "".join(seen) + caplog.text
+    assert client.get("/v1/jobs", params={"q": "zqleak"}).json()["items"] == []
+
+
+def test_a_database_error_does_not_print_stored_text(network: Network) -> None:
+    with network.factory() as session, pytest.raises(DBAPIError) as raised:
+        session.execute(text("SELECT CAST(:value AS integer)"), {"value": "private words"})
+    assert "parameters hidden" in str(raised.value)
 
 
 # --- one job, several sources --------------------------------------------------------------
