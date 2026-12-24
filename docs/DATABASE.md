@@ -18,11 +18,19 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0007_source_kill_switch` (Batch 6, additive) | `sources.disabled_reason` (TEXT, nullable, check `ck_sources_disabled_reason_length` ≤ 500 characters) and `sources.enabled_changed_at` (timestamptz, nullable): why and when an operator last switched a source. Existing rows keep their `is_enabled` value and get NULLs (no invented reason). The downgrade drops both columns and keeps every source row (verified in CI, `scripts/migration_probe_0007.py`). |
 | `0008_shared_rate_limits` (Batch 7, additive) | New table `rate_limit_counters`. Columns: `key_hash` (64-char HMAC-SHA-256, primary key), `scope`, `period_seconds`, `window_start`, `current_count`, `previous_count`, `expires_at`. Checks `ck_rate_limit_counters_nonnegative_counts` and `ck_rate_limit_counters_positive_period`; index `ix_rate_limit_counters_expires_at` for pruning. Holds shared rate-limit state across API instances (D-047). No raw IP addresses or emails, only keyed hashes. Rows expire after two windows and are pruned by the worker. Existing data is untouched; the downgrade drops only this table (verified in CI, `scripts/migration_probe_0008.py`). |
 | `0009_saved_searches_job_reports` (additive) | New table `saved_searches` (`user_id` → users ON DELETE CASCADE, `name` unique per user, `query` JSON of `GET /v1/jobs` filters, `alerts_enabled`, `checked_through` alert watermark; partial index `ix_saved_searches_alerts`). New table `job_reports` (one per user and job, `reason` ∈ expired/spam/inaccurate/duplicate/other, `status` open/resolved/dismissed). Notification kind `saved_search` added to `ck_notifications_valid_kind`. The downgrade deletes saved-search notifications and drops both tables. |
+| `0010_duplicate_review` (additive) | `job_duplicate_candidates`, `jobs.duplicate_of_job_id` and the closed reason `duplicate`. |
+| `0011_applications` (additive) | `applications`, `application_events`, `application_interviews`, `application_reminders`; `user_notification_settings.reminders_enabled`. |
+| `0012_candidate_profile` (additive) | Structured profile: `candidate_skills`, `profile_experiences`, `profile_education`, `profile_certifications`, `profile_projects`, `profile_languages`; `resume_documents` and `resume_extractions` (resume files are not stored); `profile_change_events`. `applications` records the resume and profile version used. |
+| `0013_interview_prep` (additive) | `prep_plans`, `prep_tasks`, `prep_questions`, `star_answers`, `practice_sessions`, `practice_responses`, `prep_events`. |
+| `0014_career_documents` (additive) | `career_documents`, `document_versions`, `application_documents`, `document_events`. Generated files are never stored. |
+| `0015_telegram_login` (additive) | `telegram_login_requests`: sign-in confirmed in the bot. |
 | `0016_remote_eligibility` (additive) | `jobs.remote_scope` (nullable; check `ck_jobs_valid_remote_scope`: worldwide, countries, regions, unspecified), `eligible_countries` and `eligible_regions` (JSONB lists, default `[]`): who may apply to a remote job (D-069). Older code still runs. |
 | `0017_application_stages` | `applications`: statuses `interested` and `preparing`; `applied_on` may be empty, but only for an application that was not sent (`ck_applications_sent_has_date`); `submission_channel`, `confirmation_reference`, `archived_at`; one **open** application per user and job (`uq_applications_user_open_job`, partial) instead of one ever. `application_events`: `occurred_at`, `note`, kinds `archived` and `restored`. Existing rows keep their values. Older code runs until rows use the new options; the downgrade refuses while any do (D-081). |
 | `0018_capture_and_activity` | New `application_contacts` (several per application; at least a name, email or phone) and `captured_vacancies` (a vacancy read from a link, text, file or picture: the text, what was read with rule, excerpt and confidence, the values the user confirmed and their origin; at most one per application). Both cascade from the user and the application. `applications.deadline_on`. `application_events`: kinds for calls, emails, messages, meetings, assessments, offers, contacts and vacancy changes; `contact_id`; `corrects_id`, so a correction is a new row. Existing contact columns are copied to the new table and kept for the release before this one. The downgrade refuses while it would lose anything (D-083). |
 | `0019_career_lifecycle` | New `application_offers` (one per application: status, dates, amount with currency and pay period, benefits, place, start, private notes). `applications.employer_reply_by`, `no_follow_up` and `follow_up_draft`. `application_interviews`: `round`, `label`, `timezone` (an IANA name; the time itself stays UTC), `contact_id`, `instructions`, `review`. `application_reminders`: kinds for preparation, deadlines and offers, and `retried_at`. `prep_tasks.priority`; new `prep_notes` (research with source and day, points to make, questions to ask). New event kinds for a suggestion dismissed, a message drafted, an interview reviewed and an offer changed. Existing rows are not rewritten. The downgrade refuses while it would lose anything (D-086 to D-088). |
 | `0020_application_link_visits` (additive) | New table `application_link_visits` (D-109): `user_id` → users and `job_id` → jobs, both ON DELETE CASCADE and together the primary key; `opened_at`; `expires_at`, indexed for cleanup; check `ck_application_link_visits_expires_after_opening`. The previous release ignores it. The downgrade drops it. |
+
+Every user-owned table deletes its rows with the account. Migrations 0017 to 0020 exist only in the draft career release; see [RELEASE_PLAN.md](RELEASE_PLAN.md) for why they cannot be rolled back once used.
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -79,10 +87,10 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | jobs | Canonical vacancy |
 | job_sources | Original source records and provenance |
 | job_history | Material changes to a job |
-| saved_searches | User-owned search and alert rules |
+| saved_searches | User-owned search and alert rules (implemented) |
 | saved_jobs | User bookmarks (implemented, Batch 3) |
 | application_link_visits | Application links a user opened, for 72 hours |
-| applications | User-managed application pipeline |
+| applications | User-managed application pipeline (implemented) |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |
 | taxonomy | Controlled role, industry and seniority classifications |
@@ -135,6 +143,15 @@ Internal alert suggestions: 60 CU-hours/month (warning), 80 (high warning), and 
 - Development: Neon Free with sample data, autosuspend and strict metering.
 - Limited beta: Free only while measured usage, latency and availability are acceptable.
 - Public production: select capacity from observed compute, concurrency, storage, egress, backup and recovery needs. Do not promise production uptime on a capped Free allowance.
+
+### Measured (production, 24 December 2026)
+| | |
+|---|---|
+| Database `screed` | 57 MB with 1,773 jobs from Jobicy; 81 MB for the whole branch |
+| Jobs and their source records | 38.9 MB, about 22 KB for each job including indexes |
+| Limit | 1 GB on Neon Free. At this size that is about 40,000 jobs |
+
+Old closed jobs are removed only if `SCREED_JOB_RETENTION_ENABLED` is `true` (off). Jobs that someone saved, applied to or was notified about are kept.
 
 ## Portability
 - Keep SQL migrations in version control.

@@ -162,5 +162,5 @@ jobs:
             echo "## Website deploy failed - nothing was rolled back automatically"
             echo "- The API and the database were not touched."
             echo "- Before the deploy step: no production change was made."
-            echo "- To roll back, use Instant Rollback on the website's Vercel project, or run this workflow with the previous commit."
+            echo "- To roll back, run this workflow with the previous commit. Instant Rollback is faster, but never use it for a deployment from before a credential rotation: it brings the old values back."
           } >> "$GITHUB_STEP_SUMMARY"

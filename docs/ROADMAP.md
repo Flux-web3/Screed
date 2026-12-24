@@ -23,7 +23,16 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 
 **Release consolidation (2026-12-20).** Build 1 and Batches 1–10 were merged to `main` in a single merge commit, `4e16c6320965cd1586f0d2356c6245ba42146015`, through PR #14 (which carried the full stacked chain plus a monitor-workflow fix). All 73 original commits are preserved; all five required CI checks passed on that commit ([run 50623329776](https://github.com/Flux-web3/Screed/actions/runs/50623329776)). PRs #2 and #4–#13 were closed as superseded. `main` is protected (five required checks, no force pushes or deletions).
 
-**What is complete and what is not.** The engineering work in the table is *integrated*. Nothing is *deployed* or *production verified*: no Neon or Render resource exists, no production migration has run, and no backup has been taken on real infrastructure. `APPROVED_SOURCES` is empty and production refuses fixture sources, so a production deployment today would serve an **empty job catalogue**, not a working job-discovery service. Remaining gates are infrastructure (R2/R3: `docs/INFRASTRUCTURE_READINESS.md`, `docs/PRIVATE_STAGING_RUNBOOK.md`) and owner approvals (sources, worker hosting, Telegram, email, legal review, billing: `docs/PRODUCTION_LAUNCH.md`).
+**Where production stands (2026-12-24).** The API and website run on Vercel and the database on Neon, all on free plans, at commit `f23847e` with migration 0016. The Telegram bot is live. The worker runs from GitHub Actions. Jobicy is the only source that has imported jobs. Nothing below this line that is marked "draft" is in production.
+
+| Open work | Pull request | State |
+|---|---|---|
+| Release A: alert and reminder safety, reliable worker schedule | #52 (holds #37, #45, #50, #51) | Draft, tested, frozen by the owner |
+| First four further sources | #53 | Draft; every source stays off until an operator enables it |
+| Career release: capture, stages, activity, reminders, calendar, offers, community posts, analytics, opened links | `claude/career-release` (replaces #38, #40, #49; holds #46) | Draft; migrations 0017 to 0020; needs a proven restore point first |
+| Further job boards and employer feeds | `claude/more-job-sources` (replaces the source work of #35, #47, #48) | Draft, on top of #53; all off |
+
+Candidates cannot yet add vacancies from a link, screenshot or message: that is in the career release. The order and the checks: [RELEASE_PLAN.md](RELEASE_PLAN.md).
 
 The older milestone list below is retained for its acceptance criteria; the batch table above is the current plan.
 
