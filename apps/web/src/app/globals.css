@@ -1801,6 +1801,9 @@ th {
     padding: var(--s3) var(--s4);
     border-bottom: 1px solid var(--line);
   }
+  .panel:not(.panel--flush) > .table--stack tr {
+    padding-inline: 0;
+  }
   .table--stack tr:last-child {
     border-bottom: 0;
   }

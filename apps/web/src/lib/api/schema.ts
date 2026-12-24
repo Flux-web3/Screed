@@ -2821,6 +2821,10 @@ export interface components {
         Analytics: {
             /** Average Days To Response */
             average_days_to_response: number | null;
+            /** By Channel */
+            by_channel: components["schemas"]["Breakdown"][];
+            /** By Source */
+            by_source: components["schemas"]["Breakdown"][];
             /** By Status */
             by_status: {
                 [key: string]: number;
@@ -2829,8 +2833,11 @@ export interface components {
             definitions: {
                 [key: string]: string;
             };
+            follow_ups: components["schemas"]["FollowUpResults"];
             interview_rate: components["schemas"]["Rate"];
             offer_rate: components["schemas"]["Rate"];
+            /** Other Sources */
+            other_sources: number;
             /** Outstanding Follow Ups */
             outstanding_follow_ups: number;
             /** Over Time */
@@ -2844,6 +2851,8 @@ export interface components {
             response_rate: components["schemas"]["Rate"];
             /** Responses Measured */
             responses_measured: number;
+            /** Time In Stage */
+            time_in_stage: components["schemas"]["StageTime"][];
             /** Total */
             total: number;
             /** Upcoming Interviews */
@@ -3209,6 +3218,16 @@ export interface components {
             id: string;
             /** Status */
             status: string;
+        };
+        /** Breakdown */
+        Breakdown: {
+            interview_rate: components["schemas"]["Rate"];
+            /** Name */
+            name: string | null;
+            offer_rate: components["schemas"]["Rate"];
+            response_rate: components["schemas"]["Rate"];
+            /** Total */
+            total: number;
         };
         /** Calendar */
         Calendar: {
@@ -4229,6 +4248,12 @@ export interface components {
             suggestion: components["schemas"]["FollowUpSuggestion"] | null;
             /** Warnings */
             warnings: string[];
+        };
+        /** FollowUpResults */
+        FollowUpResults: {
+            answered: components["schemas"]["Rate"];
+            /** Applications */
+            applications: number;
         };
         /** FollowUpSuggestion */
         FollowUpSuggestion: {
@@ -6401,6 +6426,19 @@ export interface components {
             enabled: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /** StageTime */
+        StageTime: {
+            /** Longest Now Days */
+            longest_now_days: number | null;
+            /** Measured */
+            measured: number;
+            /** Median Days */
+            median_days: number | null;
+            /** Stage */
+            stage: string;
+            /** There Now */
+            there_now: number;
         };
         /** StarAnswerIn */
         StarAnswerIn: {

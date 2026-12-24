@@ -1,9 +1,9 @@
 import Link from "next/link";
 
-import type { ApplicationRate } from "@/lib/api/types";
+import type { ApplicationAnalytics, ApplicationRate } from "@/lib/api/types";
 import { StageStrip } from "@/components/StageStrip";
 import { Meter, PageHead } from "@/components/ui";
-import { rateText } from "@/lib/applications";
+import { SUBMISSION_CHANNELS, days, rateText, statusLabel } from "@/lib/applications";
 import { formatDate } from "@/lib/format";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -46,6 +46,59 @@ function Metric({
   );
 }
 
+type Group = ApplicationAnalytics["by_source"][number];
+
+/** A share in a table: the percentage, or the bare count where one would mislead. */
+function share(rate: ApplicationRate): string {
+  const count = `${rate.numerator} of ${rate.denominator}`;
+  return rate.value === null ? count : `${rateText(rate)} (${count})`;
+}
+
+function Groups({
+  title,
+  column,
+  groups,
+  name,
+  note,
+}: {
+  title: string;
+  column: string;
+  groups: Group[];
+  name: (group: Group) => string;
+  note?: string;
+}) {
+  return (
+    <section className="panel" aria-label={title}>
+      <h2>{title}</h2>
+      <table className="table--stack">
+        <thead>
+          <tr>
+            <th scope="col">{column}</th>
+            <th scope="col">Sent</th>
+            <th scope="col">Answered</th>
+            <th scope="col">Interview</th>
+            <th scope="col">Offer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((group) => (
+            <tr key={group.name ?? ""}>
+              <td>
+                <strong>{name(group)}</strong>
+              </td>
+              <td data-label="Sent">{group.total}</td>
+              <td data-label="Answered">{share(group.response_rate)}</td>
+              <td data-label="Interview">{share(group.interview_rate)}</td>
+              <td data-label="Offer">{share(group.offer_rate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note ? <p className="small muted">{note}</p> : null}
+    </section>
+  );
+}
+
 export default async function AnalyticsPage({
   searchParams,
 }: {
@@ -59,6 +112,7 @@ export default async function AnalyticsPage({
     if (typeof v === "string" && DATE.test(v)) query.set(key, v);
   }
   const data = await me.applicationAnalytics(query);
+  const stages = data.time_in_stage.filter((s) => s.measured + s.there_now > 0);
   const max = Math.max(1, ...data.over_time.map((w) => Number(w.applications)));
   return (
     <>
@@ -110,7 +164,7 @@ export default async function AnalyticsPage({
                   <dd>
                     {data.average_days_to_response === null
                       ? `Not enough data (${data.responses_measured} response${data.responses_measured === 1 ? "" : "s"} recorded)`
-                      : `${data.average_days_to_response} days`}
+                      : days(data.average_days_to_response)}
                   </dd>
                 </div>
               </dl>
@@ -131,7 +185,70 @@ export default async function AnalyticsPage({
               rate={data.offer_rate}
               definition={data.definitions.offer_rate ?? ""}
             />
+            <section className="panel" aria-label="Follow-ups">
+              <h2>Answered after a follow-up</h2>
+              <p className={data.follow_ups.answered.value === null ? undefined : "figure"}>
+                {rateText(data.follow_ups.answered)}
+              </p>
+              <p className="small muted">
+                {data.follow_ups.applications === 0
+                  ? "No follow-ups sent before an answer yet. "
+                  : `${data.follow_ups.answered.numerator} of ${data.follow_ups.answered.denominator}. `}
+                {data.definitions.follow_ups}
+              </p>
+            </section>
           </div>
+          <section className="panel" aria-label="Time in each stage">
+            <h2>Time in each stage</h2>
+            <table className="table--stack">
+              <thead>
+                <tr>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Typical time</th>
+                  <th scope="col">There now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stages.map((s) => (
+                  <tr key={s.stage}>
+                    <td>
+                      <strong>{statusLabel(s.stage)}</strong>
+                    </td>
+                    <td data-label="Typical time">
+                      {s.median_days === null
+                        ? `Not enough data (${s.measured} finished)`
+                        : `${days(s.median_days)} (${s.measured} finished)`}
+                    </td>
+                    <td data-label="There now">
+                      {s.there_now === 0
+                        ? "None"
+                        : s.longest_now_days === null
+                          ? s.there_now
+                          : `${s.there_now}, longest ${days(s.longest_now_days)}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="small muted">{data.definitions.time_in_stage}</p>
+          </section>
+          <Groups
+            title="By source"
+            column="Where you found it"
+            groups={data.by_source}
+            name={(g) => g.name ?? "Not stated"}
+            note={
+              data.other_sources
+                ? `${data.other_sources} more from smaller sources. ${data.definitions.breakdown}`
+                : data.definitions.breakdown
+            }
+          />
+          <Groups
+            title="By how you applied"
+            column="How you applied"
+            groups={data.by_channel}
+            name={(g) => (g.name ? (SUBMISSION_CHANNELS[g.name] ?? g.name) : "Not stated")}
+          />
           <section className="panel" aria-label="Applications per week">
             <h2>Applications per week</h2>
             <table>

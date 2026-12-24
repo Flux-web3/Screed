@@ -72,7 +72,7 @@ flowchart LR
 
 ## 3. Requirements against the code
 
-State after batch 4. "Partial" says what is missing.
+State after batch 5. "Partial" says what is missing.
 
 | Requirement | State | Missing |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ State after batch 4. "Partial" says what is missing.
 | Exact document versions per application | Met | |
 | Interview rounds, time zone, reschedule, cancel, self-review | Met in batch 4 | scheduling needs the website or the Mini App |
 | Offers: amount, deadline, comparison | Met in batch 4 | one offer per application; no currency conversion |
-| Analytics with denominators and sample sizes | Partial | no time in stage, no split by source or channel, offer rate counts only applications now at Offer |
+| Analytics with denominators and sample sizes, time in stage, results by source and channel, results of follow-ups | Met in batch 5 | the bot shows counts only |
 | Calendar page | Met in batch 3 | |
 | One timeline over all applications, with filters | Met in batch 3 | |
 | Same workflow on website, Mini App and bot | Met for capture, tracking, status, what happened, follow-ups, calendar, archive and applying again | reviewing every field of a captured vacancy, contacts and corrections need the Mini App or the website |
@@ -218,6 +218,25 @@ flowchart LR
 
 **Limits.** Rules, not AI: an unusual phrase in a posting may be missed, and the user can record what it says. Telegram offers no key against duplicates, so if the worker stops in the moment between sending and saving, that message is sent again: a reminder can arrive twice, but is never lost silently. Everything here needs batches 1 to 3 released first.
 
+## 8a. Batch 5: what the applications add up to
+
+CM-08. No migration: everything is worked out from the history when it is asked for (`applications/analytics.py`, decision D-108).
+
+- **New:** the typical time in each stage and the longest wait now; response, interview and offer rates by source and by how the user applied; how many applications were answered after a follow-up.
+- **Small samples stay hidden.** A rate needs 5 applications and a duration 3; below that the page shows the bare counts.
+
+Five defects, each shown by a test:
+
+| Before | Now |
+| --- | --- |
+| An offer stopped counting once it was declined, or the application ended | It counts for good, unless the user takes it back |
+| A mistaken tap on Interview or Rejected, put right by moving back to Applied, counted as an answer forever | It no longer counts, and the application is waiting again |
+| An application added after the employer had answered got today as the day of the answer, which made the average wrong | Its response time is unknown and left out |
+| Outstanding follow-ups and upcoming interviews stopped at 20, and interviews more than 30 days ahead were missing | Real counts |
+| Response days compared the user's own date with a UTC date | Both are the user's own days |
+
+`tests/test_private_routes_postgres.py` reads the list of private routes from the API's own description. Without signing in each answers 401. With another user's ids each answers 404, and that user's export is the same before and after. A new route is covered the day it is added.
+
 ## 9. Release and live test
 
 Not started. Nothing here may run without the owner's approval.
@@ -267,8 +286,8 @@ For each step, keep the time and compare it with the rows in `applications` and 
 
 The approved roadmap groups the work into four iterations. Iteration 1 is the audit above. Batches 1 to 3 are iteration 2 (CM-02, CM-03 and CM-04): built and tested, not released. It is complete when section 9 has been done. Batch 4 is iteration 3 (CM-05, CM-06 and CM-07): built and tested, not released.
 
-| Iteration | Batch | Package | Content | Needs |
-| --- | --- | --- | --- | --- |
-| 4 | 5 | CM-08 | Time in stage; response time; results by source and channel with sample sizes; offer rate from history; follow-up results | Stable events from the batches above |
+Batch 5 is iteration 4 (CM-08): built and tested, not released. That completes the roadmap.
+
+Not built: **the posting as it was when the user applied.** For a vacancy from elsewhere SCREED keeps the reviewed text. For a SCREED job it keeps company, title, link and place, and shows the listing as it is now, which the source can change. Keeping a copy needs a migration, because `captured_vacancies.method` allows no value for it: proposed as `0020`, after 0019.
 
 Open decision for the owner: whether SCREED may open a link the user pastes. It works without.

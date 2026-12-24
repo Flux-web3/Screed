@@ -562,6 +562,18 @@ export function handleApplications(u, method, path, url, body, send, error) {
     for (const a of sent) by_status[a.status] = (by_status[a.status] || 0) + 1;
     const interviewed = sent.filter((a) => ["interview", "offer"].includes(a.status)).length;
     const responded = sent.filter((a) => a.first_response_at).length;
+    const group = (field) =>
+      [...new Set(sent.map((a) => a[field] ?? null))].map((name) => {
+        const of = sent.filter((a) => (a[field] ?? null) === name);
+        const count = (test) => rate(of.filter(test).length, of.length);
+        return {
+          name,
+          total: of.length,
+          response_rate: count((a) => a.first_response_at),
+          interview_rate: count((a) => ["interview", "offer"].includes(a.status)),
+          offer_rate: count((a) => a.status === "offer"),
+        };
+      });
     send(200, {
       range: { start: url.searchParams.get("start"), end: url.searchParams.get("end") },
       total: sent.length,
@@ -572,6 +584,20 @@ export function handleApplications(u, method, path, url, body, send, error) {
       response_rate: rate(responded, sent.length),
       average_days_to_response: null,
       responses_measured: responded,
+      time_in_stage: [...UNSENT, "applied", "assessment", "interview", "offer"].map((stage) => {
+        const there = sent.filter((a) => a.status === stage).length;
+        return {
+          stage,
+          median_days: stage === "applied" ? 6.5 : null,
+          measured: stage === "applied" ? 3 : 0,
+          there_now: there,
+          longest_now_days: there ? 21 : null,
+        };
+      }),
+      by_source: group("source"),
+      other_sources: 0,
+      by_channel: group("submission_channel"),
+      follow_ups: { applications: 0, answered: rate(0, 0) },
       upcoming_interviews: 0,
       outstanding_follow_ups: 0,
       definitions: {
@@ -580,6 +606,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
         offer_rate: "Applications at Offer, divided by all.",
         response_rate: "Applications the employer answered, divided by those old enough.",
         average_days_to_response: "Mean days to first response; needs 3 responses.",
+        time_in_stage: "Half of the finished stays were shorter than this, half longer.",
+        breakdown: "A higher rate is a hint, not proof that it works better.",
+        follow_ups: "It does not show that the follow-up was the reason.",
         minimum_sample: "Rates need at least 5 applications.",
       },
     });

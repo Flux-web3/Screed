@@ -1,5 +1,5 @@
 """Application tracking: pipeline changes with history, interviews, reminder
-scheduling, the workspace overview and personal analytics.
+scheduling and the workspace overview.
 
 Every function takes the owner's ``user_id`` and only ever reads or writes
 that user's rows; the API never resolves an application by ID alone.
@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -75,13 +75,6 @@ CHAT_LOST = (BLOCKED, INVALID_CHAT)
 #: Statuses that count as an employer response.
 RESPONSE_STATUSES = ("assessment", "interview", "offer", "rejected")
 INTERVIEW_OR_LATER = ("interview", "offer")
-#: Below this many applications a rate is not shown (it would mislead).
-MIN_RATE_SAMPLE = 5
-#: Applications younger than this are not counted as "no response" yet.
-RESPONSE_WINDOW_DAYS = 14
-
-#: ``status_reason`` of a reminder the user cancelled.
-CANCELLED_BY_USER = "cancelled_by_user"
 #: How a follow-up can end, and how it was made.
 FOLLOW_UP_OUTCOMES = ("sent", "dismissed")
 FOLLOW_UP_CHANNELS = ("email", "phone", "message", "in_person", "other")
@@ -262,9 +255,13 @@ def _reopen(session: Session, app: Application, **values: Any) -> None:
         raise
 
 
+def user_timezone(session: Session, settings: Settings, user_id: UUID) -> ZoneInfo:
+    return _effective(session, settings, user_id).tz
+
+
 def _day(session: Session, settings: Settings, user_id: UUID, moment: datetime) -> date:
     """The calendar day it is for this user."""
-    return moment.astimezone(_effective(session, settings, user_id).tz).date()
+    return moment.astimezone(user_timezone(session, settings, user_id)).date()
 
 
 def _sent_at(
@@ -500,6 +497,8 @@ def _move(
         answered = status in RESPONSE_STATUSES and (sending or app.applied_on is not None)
         if answered and app.first_response_at is None:
             values["first_response_at"] = at
+        if status == "applied":  # moved back to waiting: the answer was a mistake
+            values |= {"first_response_at": None, "reached_interview": False}
         if status in INTERVIEW_OR_LATER:
             values["reached_interview"] = True
     values |= {"status": status, "status_changed_at": at}
@@ -1488,95 +1487,6 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
         "follow_ups_due_soon": list(due_soon),
         "deadlines": list(deadlines),
         "recently_updated": list(recent),
-    }
-
-
-def _rate(numerator: int, denominator: int) -> dict[str, Any]:
-    if denominator < MIN_RATE_SAMPLE:
-        return {
-            "value": None,
-            "numerator": numerator,
-            "denominator": denominator,
-            "reason": f"needs at least {MIN_RATE_SAMPLE} applications",
-        }
-    return {
-        "value": round(numerator / denominator, 4),
-        "numerator": numerator,
-        "denominator": denominator,
-        "reason": None,
-    }
-
-
-def analytics(
-    session: Session, user_id: UUID, now: datetime, start: date | None, end: date | None
-) -> dict[str, Any]:
-    """Personal job-search metrics for applications sent in ``[start, end]``.
-    One that was never sent has no date and is not counted; an archived one is.
-
-    Rates are withheld (``value: null`` with a reason) below
-    ``MIN_RATE_SAMPLE`` applications, so a single application never shows as
-    "100%". Definitions are returned with the numbers.
-    """
-    conditions = [Application.user_id == user_id, Application.applied_on.is_not(None)]
-    if start:
-        conditions.append(Application.applied_on >= start)
-    if end:
-        conditions.append(Application.applied_on <= end)
-    rows = session.scalars(select(Application).where(*conditions)).all()
-    apps = [(a, a.applied_on) for a in rows if a.applied_on is not None]
-    total = len(apps)
-    by_status = Counter(a.status for a, _ in apps)
-    weeks: Counter[str] = Counter()
-    for _, sent_on in apps:
-        monday = sent_on - timedelta(days=sent_on.weekday())
-        weeks[monday.isoformat()] += 1
-    interviewed = sum(1 for a, _ in apps if a.reached_interview)
-    offers = sum(1 for a, _ in apps if a.status == "offer")
-    # Response rate: only applications old enough to expect an answer, and not withdrawn
-    # before one came.
-    window_end = now.date() - timedelta(days=RESPONSE_WINDOW_DAYS)
-    eligible = [
-        (a, sent_on)
-        for a, sent_on in apps
-        if a.first_response_at is not None or (a.status != "withdrawn" and sent_on <= window_end)
-    ]
-    responded = [(a, sent_on) for a, sent_on in eligible if a.first_response_at is not None]
-    response_days = [
-        (a.first_response_at.astimezone(UTC).date() - sent_on).days
-        for a, sent_on in responded
-        if a.first_response_at is not None
-    ]
-    response_days = [d for d in response_days if d >= 0]
-    overview_now = overview(session, user_id, now)
-    return {
-        "range": {"start": start, "end": end},
-        "total": total,
-        "by_status": dict(by_status),
-        "over_time": [{"week": w, "applications": n} for w, n in sorted(weeks.items())],
-        "interview_rate": _rate(interviewed, total),
-        "offer_rate": _rate(offers, total),
-        "response_rate": _rate(len(responded), len(eligible)),
-        "average_days_to_response": (
-            round(sum(response_days) / len(response_days), 1) if len(response_days) >= 3 else None
-        ),
-        "responses_measured": len(response_days),
-        "upcoming_interviews": len(overview_now["upcoming_interviews"]),
-        "outstanding_follow_ups": len(overview_now["overdue_follow_ups"])
-        + len(overview_now["follow_ups_due_soon"]),
-        "definitions": {
-            "applications": "Applications you marked as sent, including archived ones. Those "
-            "still at Interested or Preparing are not counted.",
-            "interview_rate": "Applications that reached the Interview or Offer stage, divided "
-            "by all applications in the range.",
-            "offer_rate": "Applications currently at Offer, divided by all applications in the "
-            "range.",
-            "response_rate": "Applications the employer answered (assessment, interview, offer "
-            f"or rejection), divided by applications older than {RESPONSE_WINDOW_DAYS} days or "
-            "already answered; withdrawn applications without an answer are excluded.",
-            "average_days_to_response": "Mean days from the application date to the first "
-            "employer response; shown once at least 3 responses are recorded.",
-            "minimum_sample": f"Rates need at least {MIN_RATE_SAMPLE} applications.",
-        },
     }
 
 

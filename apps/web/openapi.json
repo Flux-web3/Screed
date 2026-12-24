@@ -655,6 +655,20 @@
             ],
             "title": "Average Days To Response"
           },
+          "by_channel": {
+            "items": {
+              "$ref": "#/components/schemas/Breakdown"
+            },
+            "title": "By Channel",
+            "type": "array"
+          },
+          "by_source": {
+            "items": {
+              "$ref": "#/components/schemas/Breakdown"
+            },
+            "title": "By Source",
+            "type": "array"
+          },
           "by_status": {
             "additionalProperties": {
               "type": "integer"
@@ -669,11 +683,18 @@
             "title": "Definitions",
             "type": "object"
           },
+          "follow_ups": {
+            "$ref": "#/components/schemas/FollowUpResults"
+          },
           "interview_rate": {
             "$ref": "#/components/schemas/Rate"
           },
           "offer_rate": {
             "$ref": "#/components/schemas/Rate"
+          },
+          "other_sources": {
+            "title": "Other Sources",
+            "type": "integer"
           },
           "outstanding_follow_ups": {
             "title": "Outstanding Follow Ups",
@@ -709,6 +730,13 @@
             "title": "Responses Measured",
             "type": "integer"
           },
+          "time_in_stage": {
+            "items": {
+              "$ref": "#/components/schemas/StageTime"
+            },
+            "title": "Time In Stage",
+            "type": "array"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -728,6 +756,11 @@
           "response_rate",
           "average_days_to_response",
           "responses_measured",
+          "time_in_stage",
+          "by_source",
+          "other_sources",
+          "by_channel",
+          "follow_ups",
           "upcoming_interviews",
           "outstanding_follow_ups",
           "definitions"
@@ -2041,6 +2074,43 @@
           "created_at"
         ],
         "title": "Attempt",
+        "type": "object"
+      },
+      "Breakdown": {
+        "properties": {
+          "interview_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "offer_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "response_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "total",
+          "response_rate",
+          "interview_rate",
+          "offer_rate"
+        ],
+        "title": "Breakdown",
         "type": "object"
       },
       "Calendar": {
@@ -5297,6 +5367,23 @@
           "draft"
         ],
         "title": "FollowUpOut",
+        "type": "object"
+      },
+      "FollowUpResults": {
+        "properties": {
+          "answered": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "applications": {
+            "title": "Applications",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applications",
+          "answered"
+        ],
+        "title": "FollowUpResults",
         "type": "object"
       },
       "FollowUpSuggestion": {
@@ -12206,6 +12293,53 @@
           "enabled"
         ],
         "title": "SourceStatusChange",
+        "type": "object"
+      },
+      "StageTime": {
+        "properties": {
+          "longest_now_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest Now Days"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "median_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Days"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "there_now": {
+            "title": "There Now",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stage",
+          "median_days",
+          "measured",
+          "there_now",
+          "longest_now_days"
+        ],
+        "title": "StageTime",
         "type": "object"
       },
       "StarAnswerIn": {

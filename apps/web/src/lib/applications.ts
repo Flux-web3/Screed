@@ -334,6 +334,10 @@ export function isoToZonedInput(iso: string | null | undefined, timeZone: string
   return new Date(wallClock(at, timeZone)).toISOString().slice(0, 16);
 }
 
+export function days(n: number): string {
+  return n > 0 && n < 1 ? "less than a day" : `${n} ${n === 1 ? "day" : "days"}`;
+}
+
 /** A rate the API may withhold on small samples; never shows a misleading %. */
 export function rateText(rate: { value: number | null; reason: string | null }): string {
   if (rate.value === null) return `Not enough data (${rate.reason ?? "too few applications"})`;

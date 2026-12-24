@@ -555,6 +555,14 @@ SCREED does not read Telegram, Reddit, X or LinkedIn itself: their terms or cost
 - **Nothing is blocked.** Small employers do use free email addresses and WhatsApp, above all where career pages are rare.
 - **Nothing is stored or shared.** Warnings are worked out when a draft is shown, so better rules apply to old drafts at once. A user's post never becomes a public job. (2026-12-24)
 
+### D-108 — Analytics replay the history
+CM-08 of `docs/CAREER_MANAGEMENT.md`. No migration and nothing stored.
+- **The history as it now reads decides,** with corrected dates, not the present status. An offer that was declined was still an offer.
+- **Moving back is a correction.** Nobody returns from Interview to Applied, so doing that takes the later stages out. Going from Interview to Assessment does happen, and keeps both.
+- **Unknown stays unknown.** An application added when it was already further along has no response time, instead of a wrong one.
+- **Medians for time in a stage,** because one forgotten application would pull a mean up. Unfinished stays are shown apart, as the longest wait now.
+- **Groups are compared, not explained.** Each source or channel shows its counts, and a percentage only from 5 applications. The page says that a higher rate is a hint, and that an answer after a follow-up is not proof that it helped. (2026-12-24)
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

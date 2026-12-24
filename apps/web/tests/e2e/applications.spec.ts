@@ -96,7 +96,7 @@ test("manual applications: duplicate warning, list view, filters and quick statu
   await expect(list.locator("> li")).toHaveCount(3); // clearing keeps the list view
 });
 
-test("convert a saved job, analytics withhold small-sample rates", async ({ page }) => {
+test("convert a saved job, analytics withhold small-sample rates @mobile", async ({ page }) => {
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
@@ -112,6 +112,15 @@ test("convert a saved job, analytics withhold small-sample rates", async ({ page
     "Not enough data",
   );
   await expect(page.getByRole("region", { name: "Interview rate" })).not.toContainText("%");
+  const stages = page.getByRole("region", { name: "Time in each stage" });
+  await expect(stages.getByRole("row", { name: /Applied/ })).toContainText("6.5 days (3 finished)");
+  await expect(stages.getByRole("row", { name: /Applied/ })).toContainText("1, longest 21 days");
+  const sources = page.getByRole("region", { name: "By source" });
+  await expect(sources.getByRole("row", { name: /SCREED/ })).toContainText("0 of 1");
+  await expect(sources).not.toContainText("%"); // one application proves nothing
+  await expect(page.getByRole("region", { name: "By how you applied" })).toContainText(
+    "Not stated",
+  );
   await expectAccessible(page);
 });
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, mod
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.applications import activity, calendar, follow_up, offers, service
+from screed_api.applications import activity, analytics, calendar, follow_up, offers, service
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.captures import service as captures
 from screed_api.models import (
@@ -651,6 +651,31 @@ class Rate(BaseModel):
     reason: str | None
 
 
+class StageTime(BaseModel):
+    stage: str
+    #: None below the minimum sample.
+    median_days: float | None
+    #: Finished stays with a known beginning and end.
+    measured: int
+    there_now: int
+    longest_now_days: int | None
+
+
+class Breakdown(BaseModel):
+    #: The source in the user's words, or a submission channel. None: not stated.
+    name: str | None
+    total: int
+    response_rate: Rate
+    interview_rate: Rate
+    offer_rate: Rate
+
+
+class FollowUpResults(BaseModel):
+    #: Followed up on while no answer had come.
+    applications: int
+    answered: Rate
+
+
 class Analytics(BaseModel):
     range: dict[str, date | None]
     total: int
@@ -661,6 +686,12 @@ class Analytics(BaseModel):
     response_rate: Rate
     average_days_to_response: float | None
     responses_measured: int
+    time_in_stage: list[StageTime]
+    by_source: list[Breakdown]
+    #: Applications from sources beyond the ones listed.
+    other_sources: int
+    by_channel: list[Breakdown]
+    follow_ups: FollowUpResults
     upcoming_interviews: int
     outstanding_follow_ups: int
     definitions: dict[str, str]
@@ -1063,13 +1094,14 @@ def get_overview(
 def get_analytics(
     principal: PrincipalDep,
     db: DbDep,
+    settings: SettingsDep,
     now: NowDep,
     start: date | None = None,
     end: date | None = None,
 ) -> Analytics:
     if start and end and start > end:
         raise HTTPException(422, "start must not be after end")
-    return Analytics(**service.analytics(db, principal.user_id, now, start, end))
+    return Analytics(**analytics.analytics(db, settings, principal.user_id, now, start, end))
 
 
 @router.get(
