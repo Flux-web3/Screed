@@ -22,6 +22,11 @@
 # SCREED_WORKER_ENABLED must be a repository variable: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
+# Two schedulers start it (docs/WORKER_SCHEDULING.md): the Vercel schedule
+# "production-worker" dispatches it through the GitHub API every two hours, off
+# until the owner sets it up, and GitHub's own schedule below stays as a fallback.
+# The run's name says which one started it.
+#
 # Safety:
 # - Runs only for main (schedule, or a manual dispatch from main). Pull requests
 #   and other branches cannot reach the environment or its secrets.
@@ -29,18 +34,51 @@
 #   in the database make even an overlapping run safe.
 # - Bounded: the batch stops claiming tasks after 13 minutes and the job is
 #   killed at 20; an interrupted task's lease expires and it is claimed again.
-# - Twice an hour, not more: every run wakes the database for about seven minutes
-#   and Neon Free allows 100 compute hours a month. GitHub starts scheduled runs
-#   late or not at all under load (5-10 hours apart in December 2026). No job is
-#   lost: every due task runs at the next start and Jobicy's feed covers 7 days.
+# - At most about 36 runs a day (24 from GitHub, 12 from Vercel): every run wakes the
+#   database for about seven minutes and Neon Free allows 100 compute hours a month.
+#   A late or missing run loses no job: every due task runs at the next start and
+#   Jobicy's feed covers 7 days.
 # - The worker refuses a database whose schema is behind its code (exit 3), so
 #   a run during a deploy waits for the migration instead of failing tasks.
 name: Scheduled worker
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Scheduled worker (GitHub schedule)'
+  || inputs.execution_id && format('Scheduled worker (Vercel schedule {0})', inputs.execution_id)
+  || 'Scheduled worker (manual)' }}
 
 on:
   schedule:
-    - cron: "4,34 * * * *"
+    # One start an hour, on twelve lines on purpose (D-102). GitHub starts an event
+    # hours late and seems to keep only one waiting per line: a single line asking
+    # for 48 starts a day got 4. Each line fires twice a day, so late ones overlap.
+    - cron: "4 0,12 * * *"
+    - cron: "4 1,13 * * *"
+    - cron: "4 2,14 * * *"
+    - cron: "4 3,15 * * *"
+    - cron: "4 4,16 * * *"
+    - cron: "4 5,17 * * *"
+    - cron: "4 6,18 * * *"
+    - cron: "4 7,19 * * *"
+    - cron: "4 8,20 * * *"
+    - cron: "4 9,21 * * *"
+    - cron: "4 10,22 * * *"
+    - cron: "4 11,23 * * *"
   workflow_dispatch:
+    inputs:
+      # Set only by the Vercel schedule; leave them empty for a manual run.
+      # Recorded, never used to decide what runs.
+      execution_id:
+        description: "Vercel execution ID (leave empty for a manual run)"
+        type: string
+        default: ""
+      scheduled_at:
+        description: "Vercel scheduled time (leave empty for a manual run)"
+        type: string
+        default: ""
+      received_at:
+        description: "When Vercel's function received it (leave empty for a manual run)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -89,12 +127,16 @@ jobs:
           JOB_RETENTION_ENABLED: ${{ vars.SCREED_JOB_RETENTION_ENABLED == 'true' }}
           APP_BASE_URL: ${{ vars.SCREED_WEB_URL }}
           PUBLIC_WEB_URL: ${{ vars.SCREED_WEB_URL }}
+          TRIGGER_EXECUTION_ID: ${{ inputs.execution_id }}
+          TRIGGER_SCHEDULED_AT: ${{ inputs.scheduled_at }}
+          TRIGGER_RECEIVED_AT: ${{ inputs.received_at }}
         run: |
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
-          python -m screed_api.worker.cli batch --max-seconds 780
-          code=$?
+          # GitHub's shell stops at a failing command, so the exit code is caught here.
+          code=0
+          python -m screed_api.worker.cli batch --max-seconds 780 || code=$?
           case "$code" in
             0) ;;
             1) echo "::error::one or more tasks failed (they retry with backoff on the next run)";;

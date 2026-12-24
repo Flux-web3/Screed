@@ -86,7 +86,8 @@ def test_vercel_projects_run_in_frankfurt_and_never_deploy_from_git(config) -> N
     # builds from Git; the website keeps pull-request previews but never
     # deploys main by itself.
     enabled = config["git"]["deploymentEnabled"]
-    assert enabled is False or enabled == {"main": False}
+    # Listing a branch may only switch its deployments off, never on.
+    assert enabled is False or (enabled["main"] is False and not any(enabled.values()))
 
 
 def test_no_secret_value_is_committed() -> None:

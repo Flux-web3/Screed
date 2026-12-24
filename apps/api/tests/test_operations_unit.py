@@ -577,7 +577,6 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
         step["env"]["TELEGRAM_BOT_TOKEN"]
         == f"${{{{ {switch} && secrets.TELEGRAM_BOT_TOKEN || '' }}}}"
     )
-    assert workflow("worker.yml")["on"]["schedule"] == [{"cron": "4,34 * * * *"}]
     seconds = int(step["run"].split("--max-seconds")[1].split()[0])
     assert seconds < job["timeout-minutes"] * 60
 

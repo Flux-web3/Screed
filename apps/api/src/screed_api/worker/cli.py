@@ -32,6 +32,7 @@ from screed_api.worker.batch import (
 )
 from screed_api.worker.liveness import BATCH_PREFIX, SCHEDULED_PREFIXES
 from screed_api.worker.runner import SchemaNotReady, Worker
+from screed_api.worker.trigger import trigger_from_env
 
 
 def _status() -> dict[str, object]:
@@ -81,11 +82,18 @@ def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: objec
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
     result = run_batch(worker, max_seconds=max_seconds, require_restricted=restricted)
-    summary = {"worker_id": worker.worker_id, **result.summary()}
+    summary = {
+        "worker_id": worker.worker_id,
+        "trigger": worker.trigger.as_dict() if worker.trigger else None,
+        **result.summary(),
+    }
     print(json.dumps(summary, indent=2))
     write_step_summary(summary)
     if result.alerts == "not_configured":
         _annotate_missing_token()
+    if result.late and os.environ.get("GITHUB_ACTIONS") == "true":
+        hours = summary["minutes_since_last_run"] / 60
+        print(f"::warning::late: the last finished run was {hours:.1f} hours ago")
     return result.exit_code
 
 
@@ -131,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             build_default_registry(),
             release_connections=dispose_engine,
             require_current_schema=True,
+            trigger=trigger_from_env(os.environ) if args.command == "batch" else None,
         )
         if args.command == "batch":
             return _batch(worker, args.max_seconds, not args.allow_owner_role, settings)
