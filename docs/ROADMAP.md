@@ -26,8 +26,8 @@ Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*,
 
 | Open work | Pull request | State |
 |---|---|---|
-| Reminder consent and delivery safety | #45, in #37 | Draft, tested; release A |
-| Reliable worker schedule through Vercel | #37 | Draft, tested; release A; needs the owner to authorize Vercel Connect |
+| Reminder consent and delivery safety | #45, in #52 | Draft, tested; release A |
+| Reliable worker schedule through Vercel | #37, in #52 | Draft, tested; release A; needs the owner to authorize Vercel Connect |
 | Career management: capture, activity, reminders, calendar | #38, #40 | Draft; release B; migrations 0017–0019; needs a proven restore point first |
 | Permitted sources, source catalogue, one source per job | #35 | Draft |
 | Further sources (Web3, African boards, employer systems, global boards) | Stacked on #35 | Draft |

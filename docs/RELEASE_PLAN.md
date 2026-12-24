@@ -14,7 +14,7 @@ The order for the open pull requests, what must be true before each step, and ho
 ## Which change needs which
 | Release | Pull requests | Migration | Needs |
 |---|---|---|---|
-| A | **#37**, which contains #45 notification safety, #50 reports about alerts that cannot be sent, #51 reasons for a failed run, and its own worker schedule | none | Nothing. They belong together: #37 makes the worker run more often, #45 makes that safe, #50 and #51 say what went wrong |
+| A | **#52**, which contains #45 notification safety, #37 worker schedule, #50 reports about alerts that cannot be sent and #51 reasons for a failed run | none | Nothing. They belong together: #37 makes the worker run more often, #45 makes that safe, #50 and #51 say what went wrong |
 | S | #35 sources, then #47 job boards, then #48 employer feeds | none | A. More imports need a reliable schedule |
 | B | #38 career workspace, then #40 career lifecycle, then #49 community posts | 0017 and 0018, then 0019 | A, and a restore that has been rehearsed. #40 is built on #38, #49 on #40 |
 
@@ -50,7 +50,13 @@ What it does not cover:
 To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
-**One merge: #37 at `0d627b11a08cb68835c206f1ef1517f49f1b4311`.** The owner chose it on 24 December 2026. It contains #45 (`2a6d38e`), #50 (`1eed5eb`) and #51 (`0ea1e43`) with their conflicts resolved, and its checks ran on exactly the code that will be on `main` ([run 51566632996](https://github.com/Flux-web3/Screed/actions/runs/51566632996)). **#52 combines the same four in another way and is not merged.** #50 alone is not the release either.
+**Sole candidate: #52 at `e0ed9f6b7a44dd0bf43a8359d03dcde746ac766e`** (branch `claude/integration-37-45-50-51`), by the owner's decision of 24 December 2026. It contains #45 (`2a6d38e`), #37 (`2cb930f`), #50 (`1eed5eb`) and #51 (`0ea1e43`). Its five required checks passed on that commit ([run 51568699920](https://github.com/Flux-web3/Screed/actions/runs/51568699920)), which is exactly the code that would be on `main`.
+
+**#37 must stay unmerged.** Since `0d627b1` it holds a second combination of the same four, kept for reference only. #45, #50 and #51 are not merged on their own either.
+
+> **Correction, 24 December 2026:** earlier versions of this plan named #50 and then #37 as the release. Neither is.
+
+**The release is not authorized yet.** The steps below prepare it; they are not permission to start.
 
 **Not before** Vercel accepts deployments again: 24 hours after its last "Deployment rate limited", with no pushes in between.
 
@@ -78,8 +84,8 @@ gh run list -R $R --workflow worker.yml --limit 5
 **Go on when** no run is `queued`, `waiting` or `in_progress`. A run that already started keeps the settings it started with. While the worker is off, GitHub shows its runs as *skipped*.
 
 ### C. Review and merge
-1. #37 is still at `0d627b1…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
-2. Mark it ready (*Ready for review*) and use **Create a merge commit**, or `gh pr merge 37 -R $R --merge --match-head-commit 0d627b11a08cb68835c206f1ef1517f49f1b4311`, which refuses any other commit. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too.
+1. The owner has authorized the release. #52 is still at `e0ed9f6…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
+2. Mark it ready (*Ready for review*) and use **Create a merge commit**, or `gh pr merge 52 -R $R --merge --match-head-commit e0ed9f6b7a44dd0bf43a8359d03dcde746ac766e`, which refuses any other commit. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too. #37 stays open, because its later commits are not in #52; do not merge it.
 3. Wait for the five checks on the merge commit on `main`; the deployment refuses to start without them.
 
 **Stop if** #45, #50 or #51 received a new commit. It would not be in the release, and that pull request would stay open.
@@ -107,7 +113,7 @@ curl -s -H "Authorization: Bearer $T" https://screed-api.vercel.app/v1/admin/hea
 | `/health/live`, `/healthz` | `commit` is the merge commit |
 | `/health/ready` | `ready`; database, migrations and configuration `ok` |
 | `database` | current and expected revision `0016_remote_eligibility` |
-| `alerts` | `delivery: "switched_off"`, `status: "ok"`, no problems |
+| `alerts` | `status: "ok"`, no problems. That does not prove the switch is off: the settings of step B do, and the summary of the next run (step G) |
 | `reminders` | `enabled: false`; nothing due, sent or being sent |
 | Neon SQL Editor: `SELECT (SELECT count(*) FROM notifications), (SELECT count(*) FROM application_reminders)` | `0, 0`, as before the release, unless users created reminders since |
 
@@ -152,7 +158,7 @@ Four different things. Usually only the first is needed.
 
 | What | How | Limits |
 |---|---|---|
-| **Code** | 1. `SCREED_WORKER_ENABLED=false`, wait for the run. 2. Step D with `commit=f23847e77162f3c7bf22a43888b62f9e309532a8`. 3. *Revert* on #37 and merge that, because the worker follows `main`; wait for the checks. 4. Worker on | Safe also after people used the release: no migration, no new status or stage. Checked on 24 December: the API of `f23847e` answered 200 on every page tried over applications, notifications and admin data written by this release. **The HTTP 500 described under Release B does not apply here.** To release A again later, revert the revert first |
+| **Code** | 1. `SCREED_WORKER_ENABLED=false`, wait for the run. 2. Step D with `commit=f23847e77162f3c7bf22a43888b62f9e309532a8`. 3. *Revert* on #52 and merge that, because the worker follows `main`; wait for the checks. 4. Worker on | Safe also after people used the release: no migration, no new status or stage. Checked on 24 December: the API of `f23847e` answered 200 on every page tried over applications, notifications and admin data written by an earlier combination of #45, #37 and #50 (`7a11684`). #52 has the same schema; it was not tried itself. **The HTTP 500 described under Release B does not apply here.** To release A again later, revert the revert first |
 | **Worker and notifications** | The two variables of step B. Works within one run and needs no deployment | **Keep alerts off on the old code.** Its worker puts an alert whose delivery Telegram never confirmed back in the queue, so it could arrive twice |
 | **Credentials** | None. Never return to an old value; replace it with another new one | After a rotation, Vercel's *Instant Rollback* and *Promote* bring back the old variables with the old deployment. Use the workflow |
 | **Database** | Not part of going back. `f23847e` uses the same revision 0016 | Restoring the snapshot erases every account, application and job added after 24 December, 09:47 UTC, and returns the import times of that moment (RECOVERY.md section 1). Only for lost or damaged data, and the owner decides |
