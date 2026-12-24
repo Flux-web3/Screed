@@ -635,17 +635,20 @@ def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
             timeout=300,
         )
 
+    env.pop("GITHUB_RUN_ID", None)  # started by hand
     refused = cli("--max-seconds", "60")
     assert refused.returncode == batch.UNSAFE_ROLE
+    assert json.loads(refused.stdout)["worker_id"].startswith("batch:")
     assert json.loads(refused.stdout)["outcome"] == "unsafe_database_role"
     assert url.split("@")[0] not in refused.stdout + refused.stderr  # no credentials
+    env |= {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "4711", "GITHUB_RUN_ATTEMPT": "2"}
     done = cli("--max-seconds", "300", "--allow-owner-role")
     assert done.returncode == 0, done.stderr[-2000:]
     report = json.loads(done.stdout)
     assert report["outcome"] == "completed" and report["tasks"]
     with pg_engine.connect() as connection:  # the id health recognises a batch by
         ids = list(connection.scalars(text("SELECT worker_id FROM worker_heartbeats")))
-    assert report["worker_id"] in ids and report["worker_id"].startswith("batch:")
+    assert report["worker_id"] in ids and report["worker_id"].startswith("gha-4711-2:")
     assert "Worker batch: completed" in summary.read_text()
     # Production never accepts the owner-role override.
     prod = subprocess.run(
