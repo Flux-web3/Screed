@@ -501,7 +501,7 @@ For credentials seen outside their store. Every step needs the owner. Plan 40 mi
 
 1. **Remove the exposure first:** take the values out of the place where they were seen, including its version history and copies, and stop sharing it. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out.
 2. Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch). Wait until no *Scheduled worker* run is queued or in progress.
-3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. While a pull request shows "Deployment rate limited", do not start. Push nothing until step 9 is done.
+3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. After a "Deployment rate limited" on a pull request, wait 24 hours from that message and push nothing in between; the mark itself stays on the old commit. Step 6 is the real test. Push nothing until step 9 is done.
 4. Generate the new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 32 or more letters and digits. Never type them into a chat, an issue or a command line.
 5. Store them. Nothing changes for visitors yet.
    - Vercel, Production only: all four in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
