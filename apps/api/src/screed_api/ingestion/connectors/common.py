@@ -86,35 +86,6 @@ def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
     return text[:100_000] or None
 
 
-_EMAIL = re.compile(
-    r"[\w.+-]+(?:@|\s?[(\[](?:at|snabel-?a)[)\]]\s?)[\w-]+(?:\.[\w-]+)+", re.IGNORECASE
-)
-#: Swedish and international numbers as adverts write them: a leading 0 or +,
-#: then 7-13 more digits on the same line.
-_PHONE = re.compile(
-    r"(?<![\w/-])(?<!\d[.,:])(?:\+\d|00?[1-9])(?:[^\S\n]?[-–/()]?[^\S\n]?\d){6,12}(?!\d)"
-)
-CONTACT_REMOVED = "[contact details: see the original posting]"
-
-
-def without_contacts(text: str | None, *, note: str, phones: bool = False) -> str | None:
-    """Remove the e-mail addresses (and phone numbers) people wrote into an advert.
-
-    They are personal data SCREED has no use for; applicants find them on the
-    original posting. Runs before anything is stored.
-    """
-    if not text:
-        return text
-    text = _EMAIL.sub(note, text)
-    return _PHONE.sub(note, text) if phones else text
-
-
-def advert_text(*parts: Any) -> str | None:
-    """An advert's HTML parts as one text, without the contact details in it."""
-    text = "\n\n".join(filter(None, map(html_to_text, parts)))
-    return without_contacts(text, note=CONTACT_REMOVED, phones=True) or None
-
-
 def single_line(value: Any, limit: int = 300) -> str | None:
     text = html_to_text(value)
     if text is None:

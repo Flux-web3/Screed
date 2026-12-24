@@ -15,7 +15,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 
-from screed_api.ingestion.approvals import APPROVED_SOURCES
+from screed_api.ingestion.approvals import APPROVED_SOURCES, OPEN_PERMISSIONS
+from screed_api.ingestion.connectors.feed_boards import BOARDS
 from screed_api.ingestion.readiness import PROVIDERS
 
 
@@ -263,9 +264,9 @@ def _global() -> Iterable[CatalogueEntry]:
         C.GLOBAL,
         "Remote jobs, mostly United States",
         "JSON API",
-        P.PERMITTED,
+        P.ASK,
         S.TESTED,
-        "The API's own notice asks for a followed link and a mention. The feed holds about 100 jobs.",
+        "The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage.",
         attribution="Followed link and a mention; never the logo",
         evidence="https://remoteok.com/api",
         family="remoteok",
@@ -407,17 +408,6 @@ def _global() -> Iterable[CatalogueEntry]:
         evidence="https://landing.jobs/tos",
     )
     yield e(
-        "workingnomads",
-        "Working Nomads",
-        "https://www.workingnomads.com",
-        C.GLOBAL,
-        "Remote jobs",
-        "JSON endpoint",
-        P.UNVERIFIED,
-        S.ENDPOINT_VERIFIED,
-        "The endpoint answers, but no terms page exists.",
-    )
-    yield e(
         "authenticjobs",
         "Authentic Jobs",
         "https://authenticjobs.com",
@@ -428,29 +418,6 @@ def _global() -> Iterable[CatalogueEntry]:
         S.ACCESS_ASSESSED,
         "Terms do not mention use of the feed.",
         evidence="https://authenticjobs.com/terms/",
-    )
-    yield e(
-        "devitjobs",
-        "DevITjobs UK and GermanTechJobs",
-        "https://devitjobs.uk",
-        C.GLOBAL,
-        "Technology jobs in the United Kingdom and Germany",
-        "XML feeds (4.7 MB and 9.7 MB)",
-        P.UNVERIFIED,
-        S.ENDPOINT_VERIFIED,
-        "The terms page has no readable text without running its scripts.",
-    )
-    yield e(
-        "pythonjobs",
-        "Python Job Board",
-        "https://www.python.org/jobs/",
-        C.GLOBAL,
-        "Python jobs",
-        "RSS",
-        P.ASK,
-        S.ACCESS_ASSESSED,
-        "The legal page does not mention reuse of job posts.",
-        evidence="https://www.python.org/about/legal/",
     )
     yield e(
         "themuse",
@@ -644,8 +611,6 @@ def _africa() -> Iterable[CatalogueEntry]:
         ("careers24", "Careers24", "https://www.careers24.com", "South Africa", "Website only", S.RESEARCHED, "The site refuses automated reading."),
         ("jobmail", "JobMail", "https://www.jobmail.co.za", "South Africa", "Website only", S.RESEARCHED, "No terms page was found."),
         ("joblistnigeria", "Joblist Nigeria", "https://joblistnigeria.com", "Nigeria", "RSS, last updated June 2025", S.ENDPOINT_VERIFIED, "The feed is out of date and there are no terms."),
-        ("ugandanjobline", "The Ugandan Jobline", "https://www.theugandanjobline.com", "Uganda", "RSS", S.ENDPOINT_VERIFIED, "No terms on reuse were found."),
-        ("jobwebafrica", "Jobweb Kenya and Jobweb Ghana", "https://jobwebghana.com", "Kenya and Ghana", "RSS", S.ENDPOINT_VERIFIED, "The terms do not mention the feed."),
         ("corporatestaffing", "Corporate Staffing Services", "https://www.corporatestaffing.co.ke", "Kenya", "RSS", S.ENDPOINT_VERIFIED, "No terms on reuse were found."),
         ("jobsinghana", "Jobs in Ghana", "https://www.jobsinghana.com", "Ghana", "Website only", S.DISCOVERED, "No terms page was found."),
         ("ethiojobs", "Ethiojobs", "https://ethiojobs.net", "Ethiopia", "Website only", S.DISCOVERED, "No terms page was found."),
@@ -747,11 +712,9 @@ def _country() -> Iterable[CatalogueEntry]:
         ("devnetjobs", "DevNetJobs", "https://devnetjobs.org", "Development jobs worldwide", "Website only", P.UNVERIFIED, S.DISCOVERED, "No terms on reuse were found."),
         ("impactpool", "Impactpool, Devex and UN Jobs", "https://www.impactpool.org", "International organisations", "Website only", P.UNVERIFIED, S.RESEARCHED, "The sites refuse automated reading."),
         ("bundesagentur", "Bundesagentur für Arbeit", "https://www.arbeitsagentur.de/jobsuche/", "Germany", "Unofficial API", P.PROHIBITED, S.ACCESS_ASSESSED, "The site's terms forbid robots and similar technology, and the API is not offered to third parties."),
-        ("mycareersfuture", "MyCareersFuture", "https://www.mycareersfuture.gov.sg", "Singapore", "JSON endpoint", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The terms page has no readable text without running its scripts."),
         ("francetravail", "France Travail", "https://francetravail.io", "France", "JSON API with an account", P.UNVERIFIED, S.DISCOVERED, "The terms are shown after sign-up."),
         ("eures", "EURES", "https://eures.europa.eu", "European Union", "Website only", P.UNVERIFIED, S.RESEARCHED, "No feed or reuse terms for vacancies were found."),
         ("jobbankcanada", "Job Bank Canada", "https://www.jobbank.gc.ca", "Canada", "Monthly historical files", P.PERMITTED, S.ACCESS_ASSESSED, "Open data, but the files are past months, not current vacancies. Not useful as a source."),
-        ("getonboard", "Get on Board", "https://www.getonbrd.com", "Latin America", "JSON API", P.UNVERIFIED, S.DISCOVERED, "The API documentation could not be read."),
     ]  # fmt: skip
     for key, name, url, coverage, access, permission, stage, finding in rest:
         yield e(key, name, url, C.COUNTRY, coverage, access, permission, stage, finding)
@@ -822,6 +785,50 @@ def _ats() -> Iterable[CatalogueEntry]:
                 apply_link=EMPLOYER_PAGE, alternative=OWN_FEED)  # fmt: skip
 
 
+def _feeds() -> Iterable[CatalogueEntry]:
+    """Boards read through one connector; what is known about each is in its record."""
+    places = {
+        "mycareersfuture": C.COUNTRY, "nhsjobs": C.COUNTRY, "nycjobs": C.COUNTRY,
+        "teachingvacancies": C.COUNTRY, "getonboard": C.COUNTRY, "jobweb-ke": C.AFRICA,
+        "jobweb-gh": C.AFRICA, "ugandanjobline": C.AFRICA, "vacancymail": C.AFRICA,
+    }  # fmt: skip
+    for board in BOARDS:
+        asked = board.commercial_use.startswith("Not confirmed")
+        yield CatalogueEntry(
+            board.key,
+            board.name,
+            f"https://{board.page_host}",
+            places.get(board.key, C.GLOBAL),
+            board.covers,
+            "Public feed or API",
+            P.ASK if asked else P.PERMITTED,
+            S.TESTED,
+            f"{board.commercial_use}.",
+            attribution="Name the board with a link",
+            evidence=board.terms_url or board.url,
+            family=board.provider_family,
+        )
+
+
+def _looked_at() -> Iterable[CatalogueEntry]:
+    """Feeds that answer, and why no connector was built for them."""
+    rows = [
+        ("uncareers", "UN Careers", "https://careers.un.org", C.SOCIAL, "United Nations jobs worldwide", "RSS with about 510 jobs", P.PROHIBITED, S.ACCESS_ASSESSED, "The UN site terms allow personal, non-commercial use without redistribution. Its coverage makes it the first publisher to ask.", "https://www.un.org/en/about-us/terms-of-use"),
+        ("latviavacancies", "State Employment Agency of Latvia", "https://data.gov.lv/dati/lv/dataset/vakances", C.COUNTRY, "Latvia, in Latvian", "Open data, about 1,080 vacancies", P.PERMITTED, S.ACCESS_ASSESSED, "CC0, but the data names no employer (only its registration number) and holds no job text. Not useful as a source.", "https://data.gov.lv/dati/lv/dataset/vakances"),
+        ("jobadlinks", "JobTech JobAd Links", "https://links.api.jobtechdev.se", C.COUNTRY, "Sweden", "JSON API", P.PERMITTED, S.ACCESS_ASSESSED, "Links to adverts on other Swedish sites, mostly those Platsbanken already holds. It gives no job text.", None),
+        ("czechvacancies", "Czech Labour Office", "https://data.mpsv.cz", C.COUNTRY, "Czechia, in Czech", "One file of 17 MB compressed", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The whole country comes in one file, larger than a run may read.", None),
+        ("nofluffjobs", "No Fluff Jobs", "https://nofluffjobs.com", C.GLOBAL, "Technology jobs in Central Europe", "JSON answer of 125 MB", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The answer is larger than a run may read, and no terms for it were found.", None),
+        ("epso", "EU Careers (EPSO)", "https://eu-careers.europa.eu", C.COUNTRY, "European Union institutions", "RSS", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The feed holds news and competitions, not vacancies with an employer and a closing date.", None),
+        ("opportunitiesforafricans", "Opportunities for Africans", "https://www.opportunitiesforafricans.com", C.AFRICA, "Africa", "RSS", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "Mostly scholarships and grants, not jobs.", None),
+        ("unjobs", "UNjobs", "https://unjobs.org", C.SOCIAL, "International organisations", "Website only", P.UNVERIFIED, S.RESEARCHED, "The site blocks automated reading, which SCREED does not work around.", None),
+    ]  # fmt: skip
+    for key, name, url, category, coverage, access, permission, stage, finding, evidence in rows:
+        yield CatalogueEntry(
+            key, name, url, category, coverage, access, permission, stage, finding,
+            evidence=evidence,
+        )  # fmt: skip
+
+
 def _social() -> Iterable[CatalogueEntry]:
     e = CatalogueEntry
     rows = [
@@ -839,7 +846,16 @@ def _social() -> Iterable[CatalogueEntry]:
 
 CATALOGUE: tuple[CatalogueEntry, ...] = tuple(
     sorted(
-        (*_web3(), *_global(), *_africa(), *_country(), *_ats(), *_social()),
+        (
+            *_web3(),
+            *_global(),
+            *_africa(),
+            *_country(),
+            *_ats(),
+            *_social(),
+            *_feeds(),
+            *_looked_at(),
+        ),
         key=lambda entry: (
             list(Category).index(entry.category),
             -entry.stage,
@@ -852,8 +868,71 @@ CATALOGUE: tuple[CatalogueEntry, ...] = tuple(
 def approved_in_code(entry: CatalogueEntry) -> bool:
     """Whether a connector of this family may run once it is switched on."""
     return entry.family is not None and any(
-        key == entry.family or key.startswith(f"{entry.family}-") for key in APPROVED_SOURCES
+        key in (entry.key, entry.family) or key.startswith(f"{entry.family}-")
+        for key in APPROVED_SOURCES
     )
+
+
+class Group(IntEnum):
+    """Where a source stands in the expansion roadmap."""
+
+    READY = 1
+    BUILT_NOT_APPROVED = 2
+    AWAITING_PERMISSION = 3
+    PAID = 4
+    UNSUITABLE = 5
+
+
+GROUP_LABELS = {
+    Group.READY: "Ready and permitted",
+    Group.BUILT_NOT_APPROVED: "Implemented but not approved for activation",
+    Group.AWAITING_PERMISSION: "Awaiting permission",
+    Group.PAID: "Requires paid access and therefore excluded",
+    Group.UNSUITABLE: "Technically or legally unsuitable",
+}
+
+
+def group(entry: CatalogueEntry) -> Group:
+    if entry.permission is Permission.PAID:
+        return Group.PAID
+    if approved_in_code(entry):
+        return Group.READY
+    if entry.family is not None:
+        return Group.BUILT_NOT_APPROVED
+    if entry.permission is Permission.PROHIBITED:
+        return Group.UNSUITABLE
+    if entry.permission in (Permission.ASK, Permission.EMPLOYER):
+        return Group.AWAITING_PERMISSION
+    # Free to use yet not built, or nothing usable was found: the finding says why.
+    return Group.UNSUITABLE
+
+
+def _roadmap() -> list[str]:
+    lines = [
+        "## Roadmap",
+        "",
+        "Every source below is off until an operator switches it on. Only Jobicy is on in "
+        "production.",
+        "",
+    ]
+    for number in Group:
+        members = [entry for entry in CATALOGUE if group(entry) is number]
+        lines += [f"### {number.value}. {GROUP_LABELS[number]} ({len(members)})", ""]
+        if number is Group.BUILT_NOT_APPROVED:
+            lines += [
+                "Sources marked `*` can run if the owner decides so without the publisher's "
+                "answer, with an explicit acknowledgement. The others cannot run at all.",
+                "",
+            ]
+        for entry in members:
+            openly = entry.family is not None and any(
+                key == entry.family or key.startswith(f"{entry.family}-") or key == entry.key
+                for key in OPEN_PERMISSIONS
+            )
+            mark = "`*`" if number is Group.BUILT_NOT_APPROVED and openly else ""
+            lines.append(f"- **{entry.name}**{mark} ({entry.coverage}): {entry.finding}")
+        lines.append("")
+    return lines
 
 
 def current_stage(entry: CatalogueEntry, *, enabled: bool, verified: bool) -> Stage:
@@ -883,7 +962,7 @@ def markdown() -> str:
         "Rules behind the permission column: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). How "
         "connectors work: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).",
         "",
-        "Adding a vacancy by link, text, screenshot or file belongs to the career release, which "
+        "Adding a vacancy by link, text, screenshot or file is built in draft pull request #38 and "
         "is not in production yet.",
         "",
         "| Status | Sources |",
@@ -891,9 +970,10 @@ def markdown() -> str:
         *[f"| {stage.value}. {STAGE_LABELS[stage]} | {counts[stage]} |" for stage in Stage],
         "",
         "Status 7 is set by a deployment, not by this document. A source marked **Approved** "
-        "below stays off until an operator switches it on.",
+        "may run once an operator switches it on. Nothing switches itself on.",
         "",
     ]
+    lines += _roadmap()
     for category in Category:
         lines += [f"## {CATEGORY_LABELS[category]}", ""]
         for entry in (e for e in CATALOGUE if e.category is category):
@@ -901,7 +981,7 @@ def markdown() -> str:
             enablement = (
                 "Enabled in production"
                 if entry.production_check
-                else "Approved; off until an operator switches it on"
+                else "Approved; off"
                 if approved_in_code(entry)
                 else "Not enabled"
             )

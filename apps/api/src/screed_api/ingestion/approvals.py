@@ -9,20 +9,23 @@ keys in :data:`REJECTED_SOURCES` are recorded as ``rejected``.
 ``jobicy`` (all regions): published terms permit commercial use, storage and
 redistribution with a linked credit and apply links to Jobicy (reviewed again
 2026-12-22, docs/SOURCES.md). The owner's merge of the change adding it is the
-approval. Greenhouse, Lever and Adzuna stay unapproved: none has permission.
+approval.
 
-``himalayas``, ``jobsly``, ``platsbanken``, ``remoteok``: published terms permit
-showing the jobs with a linked credit (reviewed 2026-12-24, docs/SOURCES.md).
-Merging them starts nothing: each stays off until an operator enables it.
+``himalayas``, ``jobsly``, ``platsbanken``, ``realworkfromanywhere``,
+``remotefirstjobs``, ``usajobs``, ``web3career``: published terms permit showing
+the jobs with a linked credit (reviewed 2026-12-24, docs/SOURCES.md). The last two
+also need a free key. ``nycjobs``, ``pythonorg`` and ``teachingvacancies`` are published
+for anyone to reuse. Merging a key starts nothing: each source stays off until an
+operator enables it. Greenhouse, Lever, the other employer feeds and Adzuna stay
+unapproved: no employer's or licensor's permission is held. ``weworkremotely`` is
+built but cannot run: its feed page allows use with credit, its API terms forbid
+storing the data, and the publisher has to say which one applies.
 
-``realworkfromanywhere``, ``remotefirstjobs``, ``usajobs``, ``web3career``: published
-terms permit it (reviewed 2026-12-24). The last two also need a free key.
-They stay off in the same way. ``myjobmag-*`` and ``hotnigerianjobs`` stay pending:
-neither publisher has said that a job board may store and show its jobs.
-``weworkremotely`` stays pending: whether its feed page covers job boards is
-unconfirmed. An employer's own board (Ashby, Breezy, Greenhouse, Lever, Personio,
-Pinpoint, Recruitee, SmartRecruiters, Teamtailor) needs that employer's agreement,
-recorded in :data:`EMPLOYER_AUTHORIZATIONS`; none is held.
+:data:`OPEN_PERMISSIONS` holds sources that are built and tested, but whose
+publisher has not clearly allowed SCREED's use. They stay ``pending_review``: a
+public endpoint is not permission. The owner may still run one: an operator then
+enables it with an explicit acknowledgement, and every operator view keeps
+showing the question. Never list a source here whose terms forbid the use.
 """
 
 from __future__ import annotations
@@ -39,14 +42,54 @@ APPROVED_SOURCES: frozenset[str] = frozenset(
         "himalayas",
         "jobicy",
         "jobsly",
+        "nycjobs",
         "platsbanken",
+        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
-        "remoteok",
+        "teachingvacancies",
         "usajobs",
         "web3career",
     }
 )
+
+#: Source key -> what the publisher still has to confirm.
+OPEN_PERMISSIONS: dict[str, str] = {
+    "remoteok": (
+        "The API notice asks for a followed link and a mention. It does not say whether a "
+        "commercial service may store and show the jobs."
+    ),
+    **{
+        f"myjobmag-{site}": (
+            "The feeds page offers the feed, but the terms only mention passing on job alerts."
+        )
+        for site in ("gh", "ke", "ng", "za")
+    },
+    "hotnigerianjobs": "The site publishes an RSS feed and no terms of use.",
+    **dict.fromkeys(
+        (
+            "euraxess",
+            "getonboard",
+            "golangprojects",
+            "jobweb-gh",
+            "jobweb-ke",
+            "naturecareers",
+            "nhsjobs",
+            "sciencecareers",
+            "ugandanjobline",
+            "vacancymail",
+            "vuejobs",
+            "wordpressjobs",
+            "workingnomads",
+        ),
+        "The feed is public, but nothing found says that a job board may store and show the jobs.",
+    ),
+    **dict.fromkeys(
+        ("devitjobs-ch", "devitjobs-de", "devitjobs-uk", "devitjobs-us", "mycareersfuture"),
+        "The feed is public. The terms page has no text that can be read without its scripts, so "
+        "a person has to read it.",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -71,8 +114,8 @@ class EmployerAuthorization:
         return f"{self.family}-{self.board.token}"
 
 
-#: Employers that agreed. An entry both configures the board and approves it, so
-#: an operator can then switch it on. After ``expires_on`` the board no longer runs.
+#: Employers that agreed. An entry configures the board and approves it; an operator
+#: still switches it on. After ``expires_on`` the board no longer runs.
 EMPLOYER_AUTHORIZATIONS: tuple[EmployerAuthorization, ...] = ()
 
 
@@ -86,6 +129,13 @@ def employer_boards(family: str, configured: list[EmployerBoard]) -> list[Employ
 
 #: Source keys the owner has decided must not be ingested.
 REJECTED_SOURCES: frozenset[str] = frozenset()
+
+
+def may_run(source_key: str, status: AuthorizationStatus) -> bool:
+    """Approved, or pending with a recorded open question (the switch decides)."""
+    if status is AuthorizationStatus.APPROVED:
+        return True
+    return status is AuthorizationStatus.PENDING_REVIEW and source_key in OPEN_PERMISSIONS
 
 
 def authorization_for(

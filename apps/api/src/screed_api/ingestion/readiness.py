@@ -8,10 +8,8 @@ assumed:
 * ``unknown``: the documentation is silent or could not be verified.
 * ``not_applicable``: the question does not arise, e.g. for synthetic fixtures.
 
-Readiness is a *view*. It never approves or enables anything. The authorization
-model is unchanged: code-level approval (``APPROVED_SOURCES``) plus the
-operator's kill switch (``sources.is_enabled``). Approval never enables
-ingestion on its own.
+Readiness never approves anything: code-level approval (``APPROVED_SOURCES``) and
+the operator's kill switch (``sources.is_enabled``) both apply to every run.
 """
 
 from __future__ import annotations
@@ -22,6 +20,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS
+from screed_api.ingestion.connectors.feed_boards import BOARDS, Board
 from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
 from screed_api.ingestion.registry import not_runnable_reason
 
@@ -43,6 +43,8 @@ class ReadinessState(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"  # pending_review: no owner approval in code
     APPROVED_BLOCKED = "approved_blocked"  # approved, but something else prevents a run
     APPROVED_DISABLED = "approved_disabled"  # approved and ready; the kill switch is off
+    PERMISSION_OPEN = "permission_open"  # built, off; the publisher has not confirmed
+    ENABLED_PERMISSION_OPEN = "enabled_permission_open"  # runs by the owner's decision
     ENABLED = "enabled"  # approved, enabled and runnable
 
 
@@ -104,7 +106,36 @@ def _employer_feed(family: str, country_basis: str | None, rate: str) -> Provide
     )
 
 
+def _feed_board(board: Board) -> ProviderReadiness:
+    open_question = board.commercial_use.startswith("Not confirmed")
+    return ProviderReadiness(
+        family=board.provider_family,
+        classification="Publisher must confirm" if open_question else "Terms permit use",
+        review_reference="docs/SOURCES.md, Boards read through one connector",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.UNKNOWN if open_question else Known.YES, f"{board.commercial_use}."
+        ),
+        employer_permission=Requirement(
+            Known.NOT_APPLICABLE, "The board publishes the jobs itself."
+        ),
+        attribution=Requirement(
+            Known.UNKNOWN if open_question else Known.YES,
+            "SCREED names the board and links to it.",
+        ),
+        application_link=Requirement(Known.YES, "Applicants go to the job page on the board."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography=f"{board.covers}.",
+        country_basis="The feed's own fields, or the one country the board covers",
+        rate_limits="Not published; the shared connector's own limits apply.",
+        evidence_required=("Written permission from the publisher to store and show the jobs",)
+        if open_question
+        else ("An operator enables it",),
+    )
+
+
 PROVIDERS: dict[str, ProviderReadiness] = {
+    **{board.provider_family: _feed_board(board) for board in BOARDS},
     "fixture": ProviderReadiness(
         family="fixture",
         classification="Synthetic fixture (development and CI only)",
@@ -259,7 +290,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Remote jobs, mostly for the United States.",
         country_basis="`location`, only when it names exactly one country",
         rate_limits="Not published; one request per run, at most every 2 h.",
-        evidence_required=("Owner acceptance of the API notice (followed link and mention)",),
+        evidence_required=("Written confirmation from Remote OK that covers this use",),
     ),
     "weworkremotely": ProviderReadiness(
         family="weworkremotely",
@@ -401,7 +432,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Remote jobs; SCREED keeps those that state no country or name an African one.",
         country_basis="Up to three country names for each job",
         rate_limits="Not published; every 6 hours.",
-        evidence_required=("Merge of the change that approves it",),
+        evidence_required=("An operator enables it",),
     ),
     "realworkfromanywhere": ProviderReadiness(
         family="realworkfromanywhere",
@@ -418,7 +449,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Remote jobs the board lists as open worldwide.",
         country_basis="None",
         rate_limits="Not published; one request every 6 hours.",
-        evidence_required=("Merge of the change that approves it",),
+        evidence_required=("An operator enables it",),
     ),
     "web3career": ProviderReadiness(
         family="web3career",
@@ -437,7 +468,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Web3 jobs worldwide.",
         country_basis="Last part of the free-text location, when it is a country",
         rate_limits="Limit not published; 2 requests every 3 hours.",
-        evidence_required=("Merge of the change that approves it",),
+        evidence_required=("An operator enables it",),
     ),
     "usajobs": ProviderReadiness(
         family="usajobs",
@@ -454,7 +485,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Remote United States federal jobs, mostly for US citizens.",
         country_basis="United States",
         rate_limits="At most 5 requests every 12 hours.",
-        evidence_required=("Merge of the change that approves it",),
+        evidence_required=("An operator enables it",),
     ),
     "myjobmag": ProviderReadiness(
         family="myjobmag",
@@ -520,6 +551,7 @@ RUN_BLOCKERS = {
     "fixture_not_allowed": "Synthetic fixtures are not allowed in this environment",
     "source_not_approved": "No owner approval in code (APPROVED_SOURCES)",
     "credentials_missing": "Required credentials are not configured",
+    "permission_open": "The publisher has not confirmed this use",
     "source_disabled": "Disabled by the operator kill switch",
 }
 
@@ -546,7 +578,11 @@ def readiness_state(
     if authorization == AuthorizationStatus.SUSPENDED.value:
         return ReadinessState.SUSPENDED
     if authorization != AuthorizationStatus.APPROVED.value:
-        return ReadinessState.AWAITING_APPROVAL
+        if descriptor.source_key not in OPEN_PERMISSIONS:
+            return ReadinessState.AWAITING_APPROVAL
+        if run_blocker is None:
+            return ReadinessState.ENABLED_PERMISSION_OPEN
+        return ReadinessState.PERMISSION_OPEN
     if run_blocker == "source_disabled" and not provider.activation_blockers:
         return ReadinessState.APPROVED_DISABLED
     if run_blocker is None and not provider.activation_blockers:
@@ -583,6 +619,9 @@ def source_readiness(
             {"code": "activation_requirement", "detail": text}
             for text in provider.activation_blockers
         )
+        question = OPEN_PERMISSIONS.get(source.source_key)
+        if question and authorization != AuthorizationStatus.APPROVED.value:
+            blockers.append({"code": "permission_open", "detail": question})
         if authorization != AuthorizationStatus.APPROVED.value:
             blockers.extend(
                 {"code": "evidence_required", "detail": text} for text in provider.evidence_required

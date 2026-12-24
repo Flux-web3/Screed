@@ -32,7 +32,7 @@ Steps 1–6 are recorded in `ingestion/source_catalogue.py`. Steps 7 and 8 are n
 - Guess. A missing salary, country, date or work mode stays empty. "Remote" alone never means "worldwide": eligibility is *unspecified* until the source names a place or says anywhere.
 - Change the application link the source requires, or drop its tracking parameters where the terms ask for them.
 - Follow links from a listing, or open the employer's site.
-- Keep contact persons' names, addresses or phone numbers from the feed's own contact fields, or an e-mail address or phone number written into the text. Use `advert_text` for the description; it removes them.
+- Keep contact persons' names, addresses or phone numbers from the feed's own contact fields. What someone wrote into the text is handled for you: the pipeline removes personal e-mail addresses and phone numbers before anything is stored (`ingestion/contacts.py`).
 - Treat a missing job as closed unless the source returns its whole list. Set `close_when_unseen=False` for a feed of the newest jobs or a search.
 
 ## Adding an employer

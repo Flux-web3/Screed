@@ -4451,7 +4451,7 @@ export interface components {
          * @description Where a source stands on the path to ingestion (see docs/SOURCE_COVERAGE.md).
          * @enum {string}
          */
-        ReadinessState: "synthetic_fixture" | "not_registered" | "rejected" | "suspended" | "awaiting_approval" | "approved_blocked" | "approved_disabled" | "enabled";
+        ReadinessState: "synthetic_fixture" | "not_registered" | "rejected" | "suspended" | "awaiting_approval" | "approved_blocked" | "approved_disabled" | "permission_open" | "enabled_permission_open" | "enabled";
         /** RecalculationOut */
         RecalculationOut: {
             /** Evaluated */
@@ -4961,6 +4961,11 @@ export interface components {
         };
         /** SourceStatusChange */
         SourceStatusChange: {
+            /**
+             * Acknowledge Open Permission
+             * @default false
+             */
+            acknowledge_open_permission: boolean;
             /** Enabled */
             enabled: boolean;
             /** Reason */

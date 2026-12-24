@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import SHIPPED_APPROVALS
+from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion import approvals, source_catalogue
@@ -14,10 +14,12 @@ from screed_api.ingestion.contracts import SourceKind
 from screed_api.ingestion.readiness import PROVIDERS
 from screed_api.ingestion.source_catalogue import (
     CATALOGUE,
+    Group,
     Permission,
     Stage,
     approved_in_code,
     current_stage,
+    group,
     markdown,
 )
 
@@ -29,6 +31,7 @@ FAMILIES = {entry.family: entry for entry in CATALOGUE if entry.family}
 def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> None:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
     monkeypatch.setattr(source_catalogue, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+    monkeypatch.setattr(source_catalogue, "OPEN_PERMISSIONS", SHIPPED_OPEN_PERMISSIONS)
 
 
 def test_every_source_is_listed_once_with_the_facts_the_owner_asked_for() -> None:
@@ -81,3 +84,13 @@ def test_the_inventory_document_matches_the_code(shipped: None) -> None:
     assert DOCUMENT.read_text(encoding="utf-8") == markdown(), (
         "run: python -m screed_api.ingestion.source_catalogue > ../../docs/SOURCE_INVENTORY.md"
     )
+
+
+def test_the_roadmap_never_calls_an_open_question_ready(shipped: None) -> None:
+    ready = {e.key for e in CATALOGUE if group(e) is Group.READY}
+    assert ready == {e.key for e in CATALOGUE if approved_in_code(e)}
+    for entry in CATALOGUE:
+        if entry.permission in (Permission.PAID, Permission.PROHIBITED):
+            assert group(entry) in (Group.PAID, Group.UNSUITABLE), entry.key
+    # No connector exists for a publisher that forbids the use.
+    assert not [e.key for e in CATALOGUE if e.permission is Permission.PROHIBITED and e.family]

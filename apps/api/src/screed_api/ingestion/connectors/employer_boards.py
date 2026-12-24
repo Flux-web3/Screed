@@ -23,10 +23,10 @@ from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
-    advert_text,
     amount,
     default_client_factory,
     employment_type,
+    html_to_text,
     parse_timestamp,
     provenance,
     raw_listings,
@@ -193,7 +193,7 @@ class AshbyConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(job.get("title")) or "",
             company_name=self.board.company,
-            description=advert_text(job.get("descriptionHtml")),
+            description=html_to_text(job.get("descriptionHtml")),
             location_text=single_line(job.get("location"), 500),
             country_code=country,
             city=single_line(address.get("addressLocality"), 160)
@@ -270,7 +270,16 @@ class RecruiteeConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(offer.get("title")) or "",
             company_name=self.board.company,
-            description=advert_text(offer.get("description"), offer.get("requirements")),
+            description="\n\n".join(
+                filter(
+                    None,
+                    [
+                        html_to_text(offer.get("description")),
+                        html_to_text(offer.get("requirements")),
+                    ],
+                )
+            )
+            or None,
             location_text=single_line(offer.get("location"), 500),
             country_code=code if isinstance(code, str) else None,
             city=single_line(offer.get("city"), 160) if mode is not WorkMode.REMOTE else None,

@@ -5,10 +5,9 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **`himalayas`, `remoteok`, `jobsly` and `platsbanken` are approved in code and off** (D-107). A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
-- **`remotefirstjobs`, `realworkfromanywhere`, `web3career` and `usajobs` are approved in code and off** (D-110). The last two also need a free key. `weworkremotely`, `myjobmag-*` and `hotnigerianjobs` are built and tested but wait for the publisher's permission. None has run in production.
+- **Ten more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `pythonorg`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Built and off, permission open:** 24 source keys (`remoteok`, `myjobmag-*`, `hotnigerianjobs` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
-- CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and all boards of single employers are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
+- CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and every employer board (Greenhouse, Lever, Ashby and the others) are `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
 
@@ -43,7 +42,7 @@ External ID, title, company name and website, description, location text, ISO co
 Authorization status is declared in connector code, so an approval is a reviewed change, and mirrored to `sources.authorization_status`. A source runs only if:
 
 1. **Live** sources: `authorization_status = approved`. Fixture sources: `fixture`, and fixtures are allowed in the environment (allowed by default except when `ENVIRONMENT=production`; override with `INGESTION_ALLOW_FIXTURE_SOURCES`).
-2. `sources.is_enabled` is true. This is the operator kill switch. Live sources are registered **disabled**, so approval alone never starts ingestion. Re-registration does not overwrite an operator's `is_enabled` or a tightened `rate_limit_per_minute`.
+2. `sources.is_enabled` is true. This is the operator kill switch. Live sources are registered **disabled**. Only an operator switches one on (D-107). Re-registration never overwrites an operator's or a restore's `is_enabled`, or a tightened `rate_limit_per_minute`.
 
 Statuses: `pending_review` (default), `approved`, `rejected`, `suspended`, `fixture`.
 
@@ -65,7 +64,7 @@ URL canonicalization lower-cases scheme/host, removes default ports, credentials
 
 
 ## Source assessments (retrieved 2026-12-19)
-Classification key: **Approved for implementation** (terms permit SCREED's use without further agreement), **Conditionally suitable** (owner approval, credentials, a licence or employer permission required), **Not suitable**, **Unclear** (terms silent or ambiguous on a material point). Implementation is never activation: every implemented connector stays disabled until the owner approves it.
+Classification key: **Approved for implementation** (terms permit SCREED's use without further agreement), **Conditionally suitable** (owner approval, credentials, a licence or employer permission required), **Not suitable**, **Unclear** (terms silent or ambiguous on a material point). Implementation is never activation: a connector runs only once its source is approved in code.
 
 ### Greenhouse Job Board API — Conditionally suitable (per-employer permission) · implemented, disabled
 | # | Item | Finding |
@@ -106,7 +105,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 |---|---|---|
 | 1 | Documentation | https://developer.adzuna.com/overview, https://developer.adzuna.com/docs/search, terms https://developer.adzuna.com/docs/terms_of_service. Endpoint: `GET https://api.adzuna.com/v1/api/jobs/{country}/search/{page}`. |
 | 2 | Auth and credential cost | `app_id` + `app_key` query parameters from a developer account; free evaluation keys. |
-| 3 | Commercial use | Commercial evaluation is limited (14 days); "for any use in a product or service that generates revenue or leads, a licence agreement is required". **Not authorized**: requires a licence the owner has not obtained. |
+| 3 | Commercial use | Terms re-read on 2026-12-23: showing listings on a public job site or app, with attribution and Adzuna's links and without charging users, needs no commercial licence. A licence **is** required to show listings behind a login, use full descriptions or publish figures such as vacancy counts. SCREED's matches, alerts and saved jobs are behind a login, so **it stays unauthorized** until those uses are excluded or licensed. |
 | 4 | Storage and normalization | Governed by the licence; on termination all Adzuna data must be removed. |
 | 5 | Redistribution and display | Only as permitted by the terms/licence. Descriptions are snippets (`description_truncated=true` in metadata). |
 | 6 | Attribution | Each displayed advert must carry an "Adzuna" label (minimum 116×23 px) hyperlinked to Adzuna. The job page shows "Adzuna" linked to https://www.adzuna.com; **search and match cards do not yet carry a per-advert label — an activation blocker**. |
@@ -146,13 +145,13 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. The allowance without a key is shared with every other caller, so a refusal (429) is possible; the run then stops and continues next time. |
 | Completeness | **Partial**: each run sees a part. A job stays open until its stated expiry, at most 35 days after it was last seen, and is never closed for being absent. |
 
-### Remote OK API — API notice permits use with credit; two points open · approved in code, off
+### Remote OK API — permission open · built, off
 | Item | Finding (notice inside the API response, read 2026-12-24) |
 |---|---|
 | Access | `GET https://remoteok.com/api`, the newest 100 or so jobs, no key. One request, at most every 2 hours. |
 | Conditions | "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source." The logo may not be used. `attribution_follow=True` makes the job page leave out `nofollow`. |
-| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). **Open question for the owner:** accept this notice as the permission, or ask Remote OK first. |
-| Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. So are e-mail addresses (in about 1 of 4 adverts). Salaries have no currency or period, so they are never shown as pay. |
+| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). A public API is not a permission, so the source is not approved in code (`OPEN_PERMISSIONS`). The request to Remote OK is [below](#permission-request-remote-ok). |
+| Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. About 1 in 4 adverts contain e-mail addresses; see "Contact details" below. Salaries have no currency or period, so they are never shown as pay. |
 | Completeness | **Partial**: the newest 100 only, and no closing dates. A job not seen for 72 hours leaves the search as possibly stale; it is not closed for being absent. |
 | Coverage | Mostly for the United States. |
 
@@ -170,7 +169,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 |---|---|
 | Access | `GET /search?remote=true`, Swedish public employment service, no key. About 8 requests, at most every 6 hours. |
 | Permission | Confirmed on 2026-12-24: the official API description (https://jobsearch.api.jobtechdev.se/swagger.json, field `license`) states "Ads are licensed under CC0" and links the CC0 1.0 deed. Credit is not required; SCREED gives it. |
-| Personal data | CC0 covers copyright, not data protection. The contact fields are never read. Employers also write contacts into the advert itself (e-mail in about 4 of 10 adverts, a phone number in about 1 of 4), so both are removed from the text before anything is stored; applicants find them on the original. Names an employer wrote into the text can remain. |
+| Personal data | CC0 covers copyright, not data protection. The contact fields are never read. Employers also write contacts into the advert itself (e-mail in about 4 of 10 adverts, a phone number in about 1 of 4), so personal ones are removed from the text before anything is stored; applicants find them on the original. Names an employer wrote into the text can remain. |
 | Coverage | Sweden, about 750 adverts, mostly in Swedish. The remote filter is the service's own phrase matching ("likely to allow remote work"), not the employer's statement, so these jobs are **not** marked remote. |
 | Completeness | **Partial**: an advert can leave the search while it still runs. It is closed only at its stated deadline. |
 
@@ -180,8 +179,6 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Access | `https://weworkremotely.com/remote-jobs.rss`, the newest 100 jobs. |
 | Permission | The feed page says anyone can use the feed if links are attributed to We Work Remotely. The page refuses automated requests, so this wording comes from search results, and other sites say job boards may not republish it. **Stays `pending_review`** until the owner reads https://weworkremotely.com/remote-job-rss-feed or We Work Remotely confirms. |
 | Data notes | A listed set of countries overrides "Anywhere in the World" when both are present. |
-
-For the boards below and all employer feeds, e-mail addresses and phone numbers are removed from the text before it is stored. The general boards return only their newest jobs or one search, so a job they stop returning leaves the search after 72 hours but is not declared closed (`close_when_unseen=False`). An employer's feed is its whole list, so a job that leaves it is closed after 21 days.
 
 ### Remote First Jobs
 | Item | Finding |
@@ -246,6 +243,34 @@ Each needs that employer's permission, like Greenhouse. No board is configured.
 
 Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
 
+### Boards read through one connector
+`connectors/feed_boards.py` holds one record for each of 21 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it, its key in `APPROVED_SOURCES`.
+
+Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). For the other 18 the publisher has not confirmed the use. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
+
+Rules they all share:
+
+- None is known to return its complete list, so a job is never closed for being absent.
+- A link must lead to the board's own page; any other link is refused. Tracking parameters are removed.
+- The name of the person who posted a job is never read.
+- Facts are kept only when stated plainly. A board that gives no employer (WordPress Jobs, Vacancy Mail) shows none; the DevITjobs feeds hold no job text; pay that is not a plain range is left out.
+- `mycareersfuture`: an employer or salary that the advert hides stays hidden.
+
+### Permission request: Remote OK
+For the owner to send; it has not been sent. An answer counts only if it covers every point in writing. No answer, a general "sure", or the fact that the API works is not permission.
+
+> Subject: Permission to show Remote OK jobs in SCREED
+>
+> Hello, SCREED (https://screed-flux-build.vercel.app) helps people find jobs, on a website and in a Telegram Mini App. We would like to include the jobs from https://remoteok.com/api. Please confirm that we may:
+> 1. use the API for a commercial service, including one that may charge its users later;
+> 2. store the job data and show the title, employer, description, location and tags on our website, in the Mini App and in job alerts;
+> 3. read the API at most once every two hours.
+>
+> Every job would name Remote OK as its source and link to its Remote OK page with a followed link, also for applying. We do not use your logo, and we do not pass the jobs on to other job boards. Is there anything you would like us to do differently, or any fee? Thank you.
+
+### Contact details in adverts (all sources)
+The import removes personal e-mail addresses and phone numbers from the title, text and location before anything is stored (`ingestion/contacts.py`), and points to the original posting instead. Shared mailboxes such as `accommodations@` or `careers@` stay: they name no person, and applicants need them. The application link is never changed. Anything not clearly shared counts as personal. A person's name in the text can remain, and so can a phone number without a country code or a leading 0.
+
 ### Assessed, not implemented
 See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
@@ -266,39 +291,26 @@ What the documentation supports:
 | Freshness | Full board each run | Full site each run | Incremental by days | 7-day window, 3 h delay |
 | Cost | Free | Free | Licence required (cost unknown) | Free |
 
-**Nigeria and other African markets:** none of the implemented sources is shown to cover Nigeria at useful volume. Greenhouse/Lever coverage depends entirely on which employers the owner selects (and obtains permission from); Jobicy covers remote roles whose region includes the candidate; Adzuna's African coverage could not be verified. African job boards reviewed (Jobberman, BrighterMonday, MyJobMag) offer no reviewed third-party API terms. Measuring real coverage requires an approved, enabled source and a supervised trial run.
+**Nigeria and other African markets:** none of the implemented sources is shown to cover Nigeria at useful volume. Greenhouse/Lever coverage depends entirely on which employers the owner selects (and obtains permission from); Jobicy covers remote roles whose region includes the candidate; Adzuna's African coverage could not be verified. Connectors for MyJobMag (four countries) and Hot Nigerian Jobs are ready and wait for the publishers' permission; they would be the first sources with useful volume in Africa. Jobberman and BrighterMonday forbid copying. Measuring real coverage requires an approved, enabled source and a supervised trial run.
 
 ## Activation procedure
-For any live source, in order — each step is the owner's or an operator's, not an automated one:
+For any live source, in order:
 
 1. **Owner decision** recorded in writing (issue or PR comment) with the evidence the assessment requires: for Greenhouse/Lever, each employer's permission; for Adzuna, an executed licence; for Jobicy, acceptance of its attribution and link terms.
-2. **Code review**: add the source key (e.g. `greenhouse-examplecorp`, `lever-acme`, `adzuna-za`, `jobicy-emea`) to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` and update this document's status. Merging this change is the approval.
+2. **Code review**: for an employer add an `EmployerAuthorization` (docs/SOURCE_PERMISSIONS.md; it also configures the board, so skip step 3). For any other source add its key (e.g. `adzuna-za`, `jobicy-emea`) to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` and update this document's status. Merging this change is the approval.
 3. **Configuration** (environment, never committed):
    - Greenhouse: `INGESTION_GREENHOUSE_BOARDS=[{"token":"<board_token>","company":"<Employer name>"}]`
    - Lever: `INGESTION_LEVER_SITES=[{"token":"<site>","company":"<Employer name>","region":"global"}]`
    - Adzuna: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (secret store only), `ADZUNA_COUNTRIES=["za"]`
+   - web3.career: `WEB3CAREER_API_TOKEN`; USAJOBS: `USAJOBS_API_KEY`, `USAJOBS_EMAIL` (secrets of the GitHub `production-worker` environment)
    - Jobicy: optional `JOBICY_GEO=["emea"]` (empty = all regions, source key `jobicy`)
 4. **Adzuna only**: add the per-advert "Adzuna" label to search and match cards before enabling.
-5. **Deploy**, confirm in `GET /v1/admin/sources/readiness` that the source is `approved_disabled` with no remaining `activation_requirement` or `credentials_missing` blockers, and in `GET /v1/admin/sources` that the source shows `authorization_status=approved`, `credentials_configured=true` and `not_runnable_reason=source_disabled`.
-6. **Enable** with `POST /v1/admin/sources/{source_key}/status {"enabled": true}`, watch the first run in `/v1/admin/runs` and its rejections, and disable with a reason if anything is wrong. After the first successful run, review `GET /v1/admin/coverage?source_key=<key>` as described in `docs/SOURCE_COVERAGE.md`.
+5. **Deploy, then switch it on.** Nothing starts by itself. Follow [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md), then enable the source with `POST /v1/admin/sources/{source_key}/status {"enabled": true}`.
+6. **Check** in `GET /v1/admin/sources/readiness` that no blocker remains, then watch the first run and its rejections in `/v1/admin/runs`, and disable with a reason if anything is wrong. After the first successful run, review `GET /v1/admin/coverage?source_key=<key>` as described in `docs/SOURCE_COVERAGE.md`.
 
 To withdraw a source: disable it with a reason (immediate), then remove it from `APPROVED_SOURCES`. Listings already ingested are kept with provenance; deleting them (e.g. Adzuna on licence termination) is a destructive database operation that needs owner approval.
 
 ## Source review register
-| Source | Classification | Implemented | Authorization in code | Enabled | Blocker |
-|---|---|---|---|---|---|
-| Greenhouse Job Board API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
-| Lever Postings API | Conditionally suitable / Unclear | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
-| Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
-| Jobicy API | Terms permit use | Yes | `approved` | **Yes, in production** | None |
-| Himalayas | Terms permit use | Yes (fixtures; real import into a test database) | `approved` | No | Release, then an operator enables it |
-| Remote OK | API notice permits use with credit; commercial use not stated | Same | `approved` | No | Same |
-| jobs.ly | Terms permit use | Same | `approved` | No | Same |
-| Platsbanken | Open data (CC0) | Same | `approved` | No | Same |
-| Remote First Jobs, Real Work From Anywhere | Terms permit use | Yes (fixtures only) | `approved` | No | Release, then an operator enables it |
-| web3.career, USAJOBS | Terms permit use | Yes (documented format only) | `approved` | No | Free key; then the same |
-| We Work Remotely, MyJobMag, Hot Nigerian Jobs | Publisher must confirm | Yes (fixtures only) | `pending_review` | No | Publisher's permission |
-| Ashby, Breezy, Personio, Pinpoint, Recruitee, SmartRecruiters, Teamtailor | Employer's permission per board | Yes (fixtures only) | `pending_review` | No | Employer permission |
-| All others | See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) | No | — | — | — |
+Moved to [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md), which is generated from the code so that the two cannot disagree.
 
 Source selection also depends on unresolved product decisions (launch countries and job categories — see `docs/DECISIONS.md`).

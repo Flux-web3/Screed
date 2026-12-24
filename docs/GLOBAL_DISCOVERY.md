@@ -9,7 +9,7 @@ How SCREED goes from one source to several. Terms, limits and data notes for eac
 |---|---|---|---|---|
 | Jobicy | Remote, mostly US | Released | **Live** since 23 December | Allowed; credit and link |
 | Himalayas | Remote, open worldwide or to Nigeria, Ghana, Kenya, South Africa | This release, off | Never run | Allowed; credit, their Apply link, no passing on |
-| Remote OK | Remote, mostly US | This release, off | Never run | API notice: followed link and mention. Commercial use is not stated: owner decides |
+| Remote OK | Remote, mostly US | This release, off | Never run | **Open.** The API notice asks for a followed link and a mention; it does not say whether a commercial service may store and show the jobs |
 | jobs.ly | Libya | This release, off | Never run | Allowed; credit and link |
 | Platsbanken | Sweden | This release, off | Never run | Open data (CC0), confirmed |
 
@@ -26,17 +26,20 @@ On 24 December the scheduled worker's own code imported all four from the real p
 - **Jobicy unchanged.** The identity, text, link, closing date and status of all Jobicy jobs gave the same fingerprint before the first import, after it, and after a second one (repeated with 1,520 jobs on the final code).
 - No job was left without a listing, no ID appeared twice, and no raw provider answer was kept.
 - Importing the same feeds again stored only jobs that were new: none for jobs.ly, Platsbanken and Remote OK.
-- No e-mail address or phone number was left in the text of the four sources.
+- No personal e-mail address or phone number was left in the text of the four sources.
 - **Found by people:** in a sample of 25 jobs per source, searches by title, employer, country, city, employment type, seniority and function returned the job, with its credit and the source's own link. The one miss was a title that contains "-Contract", which search reads as "without contract".
 - Few vacancies overlap: one pair was merged as certain.
 - Of the first 643 Himalayas jobs, 600 are open worldwide and 20 name Nigeria. The rest of the country lists follows over later runs.
+
+## A source that is off stays off
+One gate, `ensure_runnable`, stands before every import: the schedule, a retry, "run now", the command line. A test drives all of them, and the tasks that reprocess stored jobs, for every source and checks that no request is sent (`test_a_source_that_is_off_stays_off_on_every_path`). There is no backfill command.
 
 ## Switching the sources on
 Each step is a separate decision of the owner. The release itself starts nothing.
 
 1. **Release** API and website first. The worker runs `main`, and the website must be able to show each credit before the jobs arrive.
-2. **Check** `GET /v1/admin/sources/readiness`: the four are `approved_disabled` with no other blocker. They appear after the first worker run on the new code.
-3. **Enable one source**, starting with the clearest: `jobsly`, `himalayas`, `platsbanken`, and `remoteok` only once the owner has accepted its terms. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
+2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `permission_open`. They appear after the first worker run on the new code.
+3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. Then `remoteok`, if the owner decides to run it before Remote OK has answered: it needs `"acknowledge_open_permission": true` as well, and every operator view keeps showing the open question. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
 4. **Wait for the next scheduled run.** Do not start the worker by hand.
 5. **Check** before the next one:
    - `/v1/admin/runs`: the run succeeded; counts are close to the table above; look at every rejection reason.
@@ -58,21 +61,32 @@ WHERE s.source_key = 'jobicy' AND js.first_seen_at < '2026-12-24T00:00:00Z'; -- 
 
 **Undoing the release.** There is no migration. Switch the four sources off first, then return to the previous commit; the older code treats their stored jobs like any others.
 
+## Jobicy: addresses already stored
+Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
+
+| | Jobs | Different addresses |
+|---|---|---|
+| Any e-mail address in the text | 332 | 121 |
+| Shared mailboxes (accommodations, careers, recruiting, privacy, security ...): kept | 247 or more | 99 |
+| Others, treated as personal: removed | 85 | 22 |
+
+- About half of all addresses are how an applicant with a disability asks for help, and an eighth warn about fake recruiters. That is why shared mailboxes stay.
+- **No address is the only way to apply.** All 332 jobs link to their page on Jobicy.
+- They are in `jobs.description`, in the search index built from it (`jobs.search_vector`) and, for one job, in `jobs.required_qualifications`. No other table holds any. `field_provenance` contains `rules@taxonomy-...`, SCREED's own label, not an address.
+
+**New imports** are cleaned before anything is stored, for every source (`ingestion/contacts.py`).
+
+**Jobs already stored:**
+- **Most clean themselves.** Jobicy lists a job for seven days. At the first import after the release is merged, about 6 in 10 of the 85 are still listed, and their text is replaced by the cleaned one. This changes production records without any manual step: same job, same link, same credit. No alert is sent, because a change of wording alone never sends one.
+- **The rest stop being shown** when they close, at the latest on 23 January 2027.
+- **Optional clean-up of the rest, now:** [OPERATIONS.md](OPERATIONS.md#remove-personal-addresses-from-stored-jobs). It is reversible, touches only the text of Jobicy jobs, and has not been run. It needs the owner's approval.
+
 ## Known limits
 - None of these sources covers local jobs in Nigeria or elsewhere in sub-Saharan Africa. That needs permission from a publisher or employer.
 - Platsbanken adverts are mostly in Swedish and are not confirmed as remote.
-- About 1 in 6 **Jobicy** adverts contain an e-mail address (267 of 1,520). They are stored and shown as Jobicy publishes them; removing them would change the live source and is a separate decision.
+- **Contacts in adverts:** a person's name can remain in the text, and so can a phone number in the US style without a country code. Jobicy jobs stored before this release: see below.
 - An employer can withdraw a Himalayas job early. SCREED then shows it until its stated expiry, at most 35 days after the source last returned it.
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
 ## Next batch
-Built and tested, off, and not part of the first four's release (D-110):
-
-| Group | Sources | Before one can be switched on |
-|---|---|---|
-| Permitted | Remote First Jobs, Real Work From Anywhere | Nothing further |
-| Permitted with a free key | web3.career, USAJOBS | The owner requests the key and stores it as a secret of the `production-worker` environment. No real answer has been read yet, so watch the first run closely |
-| Publisher must agree | We Work Remotely, MyJobMag (four countries), Hot Nigerian Jobs | Written permission, then a reviewed change to `approvals.py` |
-| Employer must agree | Boards on Ashby, Breezy, Greenhouse, Lever, Personio, Pinpoint, Recruitee, SmartRecruiters, Teamtailor | The same, for each employer |
-
-Start with these only after the four above are verified in production. The steps and checks are the same. MyJobMag and Hot Nigerian Jobs matter most: they are the only ones here with local jobs in Nigeria, Ghana, Kenya and South Africa.
+Research and new connectors start only after the four above are verified in production, as a separate release. We Work Remotely, employer systems and African boards are among the candidates; draft pull requests #35, #47 and #48 hold earlier work on them.

@@ -3,6 +3,7 @@ sources, and the storage stop. No network."""
 
 from __future__ import annotations
 
+import json
 import random
 import re
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,7 @@ from uuid import UUID
 
 import httpx
 import pytest
-from conftest import SHIPPED_APPROVALS
+from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 from sqlalchemy import String, cast, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
@@ -28,7 +29,7 @@ from screed_api.applications.service import _job_facts
 from screed_api.catalogue import capacity
 from screed_api.catalogue.links import shown_listings
 from screed_api.config import Settings
-from screed_api.ingestion import approvals
+from screed_api.ingestion import approvals, cli
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.connectors.national_boards import national_board_connectors
 from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
@@ -38,7 +39,7 @@ from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry
 from screed_api.ingestion.resilience import Clock
 from screed_api.ingestion.runs import finish_run, start_run
-from screed_api.models import Job, JobSource, Source, SourceRun
+from screed_api.models import Job, JobSource, ScheduledTask, Source, SourceRun
 from screed_api.notifications.cards import load_cards
 from screed_api.worker.runner import Worker
 
@@ -54,6 +55,8 @@ def settings(**values: Any) -> Settings:
 @pytest.fixture
 def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> None:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+    for key, question in SHIPPED_OPEN_PERMISSIONS.items():
+        monkeypatch.setitem(approvals.OPEN_PERMISSIONS, key, question)
 
 
 def start_worker(factory: sessionmaker[Session], config: Settings) -> Worker:
@@ -72,6 +75,7 @@ def sources(factory: sessionmaker[Session]) -> dict[str, Source]:
 # --- switching sources on, and one source failing -----------------------------------------
 
 NEW_SOURCES = ("himalayas", "jobsly", "platsbanken", "remoteok")
+NEW = set(NEW_SOURCES)
 
 
 class Providers:
@@ -127,20 +131,23 @@ class Network:
         )
         self.worker.start()
 
-    def switch(self, key: str, enabled: bool) -> int:
+    def switch(self, key: str, enabled: bool, *, acknowledged: bool | None = None) -> int:
+        body: dict[str, Any] = {"enabled": enabled} | ({} if enabled else {"reason": "test"})
+        if acknowledged is None:
+            acknowledged = key in SHIPPED_OPEN_PERMISSIONS
+        if acknowledged:
+            body["acknowledge_open_permission"] = True
         return (
             make_client(self.factory)
-            .post(
-                f"/v1/admin/sources/{key}/status",
-                headers=HEADERS,
-                json={"enabled": enabled} | ({} if enabled else {"reason": "test"}),
-            )
+            .post(f"/v1/admin/sources/{key}/status", headers=HEADERS, json=body)
             .status_code
         )
 
     def run(self) -> dict[str, str]:
+        """Each source's status; one with an open permission is only scheduled while on."""
+        self.worker.start()  # as every scheduled run of the worker does
         ran = self.worker.run_due().ran
-        return {
+        return dict.fromkeys(SHIPPED_OPEN_PERMISSIONS.keys() & NEW, "skipped") | {
             r["task_key"].removeprefix("ingest:"): r["status"]
             for r in ran
             if r["task_key"].startswith("ingest:")
@@ -173,6 +180,84 @@ def test_a_release_starts_no_source_by_itself(network: Network) -> None:
     assert not any(s.is_enabled for s in sources(network.factory).values())
 
 
+def test_a_source_that_is_off_stays_off_on_every_path(
+    shipped: None,
+    pg_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Schedule, retry after a failure, "run now", the command line and the tasks that
+    reprocess stored jobs: none of them sends a request for a source that is off."""
+    sent: list[str] = []
+
+    def refuse(self: httpx.HTTPTransport, request: httpx.Request, **_: Any) -> httpx.Response:
+        sent.append(str(request.url))
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    config = Settings(
+        _env_file=None,
+        environment="production",
+        adzuna_countries=["za"],
+        adzuna_app_id="id",
+        adzuna_app_key="key",
+        web3career_api_token="token",
+        usajobs_api_key="key",
+        usajobs_email="ops@screed.example",
+        ingestion_greenhouse_boards=[{"token": "acme", "company": "Acme"}],
+    )
+    registry = build_default_registry(config)
+    live = [k for k in registry.keys() if registry.descriptor(k).kind.value == "live"]
+    now = [NOW]
+    worker = Worker(pg_session_factory, config, registry, now=lambda: now[0])
+    worker.start()
+
+    def ingests() -> dict[str, str]:
+        ran = worker.run_due().ran
+        return {r["task_key"]: r["status"] for r in ran if r["task_key"].startswith("ingest:")}
+
+    scheduled = ingests()
+    assert scheduled and set(scheduled.values()) == {"skipped"}
+
+    # A job the source brought earlier, and a task that failed before the switch went off.
+    with pg_session_factory() as session, session.begin():
+        jobicy = session.scalars(select(Source).where(Source.source_key == "jobicy")).one()
+        context = SourceContext(jobicy.id, urls_identify_jobs=True, store_raw_payload=False)
+        write(session, context, NOW - timedelta(days=9), original_url="https://jobicy.com/jobs/1")
+        session.execute(
+            update(ScheduledTask)
+            .where(ScheduledTask.task_type == "ingest")
+            .values(consecutive_failures=2, next_run_at=NOW)
+        )
+        session.execute(update(ScheduledTask).values(next_run_at=NOW))
+    assert ingests() == scheduled  # the retry, together with lifecycle and reclassify
+
+    client = make_client(pg_session_factory)
+    for key in live:
+        url = f"/v1/admin/tasks/ingest:{key}/run-now"
+        assert client.post(url, headers=HEADERS).status_code in (404, 409)
+    now[0] += timedelta(minutes=1)
+    assert ingests() == {}  # refused, so nothing was brought forward
+
+    monkeypatch.setattr(cli, "get_settings", lambda: config)
+    monkeypatch.setattr(cli, "require_safe_production", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda *a: None)
+    monkeypatch.setattr(cli, "build_default_registry", lambda: registry)
+    monkeypatch.setattr(cli, "get_session_factory", lambda: pg_session_factory)
+    for key in live:
+        assert cli.main(["run", key]) == 2
+        error = json.loads(capsys.readouterr().err.splitlines()[-1])["error"]
+        assert error in ("source_disabled", "source_not_approved")
+
+    assert sent == []
+    with pg_session_factory() as session:
+        assert not any(
+            session.scalars(select(Source.is_enabled).where(Source.source_kind == "live"))
+        )
+        runs = select(func.count()).select_from(SourceRun).where(SourceRun.trigger != "test")
+        assert session.scalar(runs) == 0
+
+
 def test_each_source_has_its_own_switch(network: Network) -> None:
     assert network.switch("jobsly", True) == 200
     assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped") | {"jobsly": "succeeded"}
@@ -181,6 +266,31 @@ def test_each_source_has_its_own_switch(network: Network) -> None:
     network.worker.start()
     network.now += timedelta(hours=7)
     assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped")
+
+
+def test_an_open_permission_is_run_only_by_a_stated_decision_and_stays_visible(
+    network: Network,
+) -> None:
+    """Remote OK is built and can run, but nothing calls it approved."""
+    assert network.switch("remoteok", True, acknowledged=False) == 409
+    assert not sources(network.factory)["remoteok"].is_enabled
+    client = make_client(network.factory)
+
+    def row() -> dict[str, Any]:
+        items = client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
+        return next(r for r in items if r["source_key"] == "remoteok")
+
+    assert row()["readiness_state"] == "permission_open"
+    assert network.switch("remoteok", True) == 200
+    assert network.run()["remoteok"] == "succeeded"
+    assert row()["readiness_state"] == "enabled_permission_open"
+    assert row()["authorization_status"] == "pending_review"
+    assert "permission_open" in {b["code"] for b in row()["blockers"]}
+    ingestion = client.get("/v1/admin/health", headers=HEADERS).json()["ingestion"]
+    assert ingestion["enabled_with_open_permission"] == ["remoteok"]
+    assert ingestion["enabled_without_approval"] == ingestion["unapproved_runs_24h"] == []
+    public = client.get("/v1/sources").json()
+    assert "Remote OK" in next(s for s in public if s["source_key"] == "remoteok")["attribution"]
 
 
 def test_one_source_failing_never_stops_the_others(network: Network) -> None:
@@ -238,7 +348,7 @@ def test_contact_details_reach_no_table_answer_or_log(
         for table in tables:
             # Includes derived columns, such as the search index.
             rows = session.scalars(text(f"SELECT t::text FROM {table} t")).all()
-            assert not [r for r in rows if re.search(r"zqleak|65.?43", r)], table
+            assert not [r for r in rows if re.search(r"zqleak|987\W?65\W?43", r)], table
         kept = select(func.count()).where(cast(JobSource.raw_payload, String) != "null")
         assert session.scalar(kept) == 0
     assert "zqleak" not in "".join(seen) + caplog.text
@@ -368,6 +478,6 @@ def test_imports_stop_before_the_storage_limit(
     worker = start_worker(pg_session_factory, settings())
     monkeypatch.setattr(httpx.Client, "send", lambda *a, **k: pytest.fail("a request was sent"))
     monkeypatch.setattr(capacity, "database_bytes", lambda session: 900 * capacity.MIB)
-    [run] = worker.run_due(only="ingest:remoteok").ran
+    [run] = worker.run_due(only="ingest:himalayas").ran
     assert run["status"] == "failed" and "storage_limit" in run["error"]
     assert "900 MB" in run["error"]

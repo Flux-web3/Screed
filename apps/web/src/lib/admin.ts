@@ -49,6 +49,8 @@ export const READINESS_STATES = [
   "awaiting_approval",
   "approved_blocked",
   "approved_disabled",
+  "permission_open",
+  "enabled_permission_open",
   "enabled",
 ] as const;
 export const PROVIDER_FAMILIES = [

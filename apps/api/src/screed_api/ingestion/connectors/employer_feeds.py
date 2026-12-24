@@ -30,10 +30,10 @@ from screed_api.ingestion.approvals import employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     Registration,
-    advert_text,
     amount,
     default_client_factory,
     employment_type,
+    html_to_text,
     own_page,
     parse_http_date,
     parse_timestamp,
@@ -152,6 +152,10 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _joined(*parts: Any) -> str | None:
+    return "\n\n".join(filter(None, (html_to_text(part) for part in parts))) or None
+
+
 def _place(*parts: Any) -> str | None:
     """ "Berlin, Germany" from parts that may be empty or repeat each other."""
     names: list[str] = []
@@ -203,7 +207,7 @@ class PinpointFeed(EmployerFeed):
             listing,
             mode=mode,
             title=single_line(job.get("title")) or "",
-            description=advert_text(
+            description=_joined(
                 job.get("description"),
                 job.get("key_responsibilities"),
                 job.get("skills_knowledge_expertise"),
@@ -313,7 +317,7 @@ class PersonioFeed(EmployerFeed):
             listing,
             mode=None,
             title=single_line(job.get("name")) or "",
-            description=advert_text(*job["sections"]),
+            description=_joined(*job["sections"]),
             location_text="; ".join(filter(None, [job.get("office"), *job["offices"]]))[:500]
             or None,
             employment_type=kind or employment_type(job.get("schedule")),
@@ -371,7 +375,7 @@ class TeamtailorFeed(EmployerFeed):
             listing,
             mode=self._MODES.get(str(job.get("remoteStatus") or "").strip()),
             title=single_line(job.get("title")) or "",
-            description=advert_text(job.get("description")),
+            description=html_to_text(job.get("description")),
             location_text="; ".join(filter(None, texts))[:500] or None,
             country_code=codes.pop() if len(codes) == 1 else None,
             city=single_line(places[0]["city"], 160) if len(places) == 1 else None,
@@ -469,7 +473,7 @@ class SmartRecruitersFeed(EmployerFeed):
             listing,
             mode=flags[0] if len(flags) == 1 else None,
             title=single_line(job.get("name")) or "",
-            description=advert_text(
+            description=_joined(
                 *(
                     _dict(sections.get(name)).get("text")
                     for name in (

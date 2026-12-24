@@ -22,9 +22,9 @@ from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     Registration,
-    advert_text,
     default_client_factory,
     employment_type,
+    html_to_text,
     own_page,
     parse_http_date,
     provenance,
@@ -78,6 +78,7 @@ def _myjobmag(country: str, host: str) -> ConnectorDescriptor:
             rate_limit_notes="No limit published; one request a run, at most every 3 hours",
             review_reference="docs/SOURCES.md#myjobmag",
             terms_reviewed_on="2026-12-24",
+            # Not a complete list, so absence never closes a job.
             close_when_unseen=False,
         ),
         base_url=f"https://{host}/aggregate_feed.xml",
@@ -128,7 +129,13 @@ class MyJobMagConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(item.get("position") or item.get("title")) or "",
             company_name=single_line(item.get("company"), 240),
-            description=advert_text(item.get("introduction"), item.get("description")),
+            description="\n\n".join(
+                filter(
+                    None,
+                    (html_to_text(item.get("introduction")), html_to_text(item.get("description"))),
+                )
+            )
+            or None,
             location_text=place,
             country_code=self._country,
             work_mode=mode,
@@ -189,6 +196,7 @@ HNJ = ConnectorDescriptor(
         rate_limit_notes="No limit published; one request a run, at most every 3 hours",
         review_reference="docs/SOURCES.md#hot-nigerian-jobs",
         terms_reviewed_on="2026-12-24",
+        # Not a complete list, so absence never closes a job.
         close_when_unseen=False,
     ),
     base_url=HNJ_URL,
@@ -226,7 +234,7 @@ class HotNigerianJobsConnector(SourceConnector):
             external_id=listing.external_id,
             title=title,
             company_name=company,
-            description=advert_text(item.get("description")),
+            description=html_to_text(item.get("description")),
             location_text="Nigeria",
             country_code="NG",
             published_at=parse_http_date(item.get("pubDate"), field_name="pubDate"),

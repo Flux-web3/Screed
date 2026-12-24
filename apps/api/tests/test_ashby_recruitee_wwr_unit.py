@@ -10,12 +10,12 @@ import httpx
 import pytest
 
 from screed_api.config import EmployerBoard, Settings
-from screed_api.ingestion.connectors.common import CONTACT_REMOVED
 from screed_api.ingestion.connectors.employer_boards import employer_board_connectors
 from screed_api.ingestion.connectors.weworkremotely import (
     weworkremotely_connectors,
     wwr_eligibility,
 )
+from screed_api.ingestion.contacts import CONTACT_REMOVED, protect_contacts
 from screed_api.ingestion.contracts import (
     ConnectorError,
     FetchContext,
@@ -192,6 +192,8 @@ def test_recruitee_maps_one_work_mode_and_utc_dates() -> None:
 def test_contact_details_in_the_text_are_removed() -> None:
     text = "<p>Write to jane.doe@example.com or ring +234 803 555 0199.</p>"
     kept = f"Write to {CONTACT_REMOVED} or ring {CONTACT_REMOVED}."
-    assert only(ashby({**ASHBY_JOB, "descriptionHtml": text})).description == kept
+    job = only(ashby({**ASHBY_JOB, "descriptionHtml": text}))
+    assert protect_contacts(job).description == kept
     feed = WWR_FEED.replace("Sell.", "Mail jane.doe@example.com")
-    assert only(connector("weworkremotely", feed)).description == f"Mail {CONTACT_REMOVED}"
+    job = only(connector("weworkremotely", feed))
+    assert protect_contacts(job).description == f"Mail {CONTACT_REMOVED}"
