@@ -195,7 +195,7 @@ Merging and deploying start no import. That is one step, and switching on each s
 | Deployed and used | **Fix forward.** Do not roll the API back and do not downgrade |
 
 Fixing forward:
-1. **Contain.** Roll back only the website if the fault is there; the new API serves the old website. For a fault in the worker, turn it off. For a fault that damages data, pause the API project in Vercel.
+1. **Contain.** Roll back only the website if the fault is there; the new API serves the old website, including its former contact fields, which become contacts. For a fault in the worker, turn it off. For a fault that damages data, pause the API project in Vercel.
 2. **Fix** on a branch from the released commit, with a test that shows the fault, and through the same five checks. Never edit a migration that has run; add the next one.
 3. **Deploy** with the normal workflow.
 4. **If only the old API will do**, the unsent applications must first be exported and converted, person by person. That changes users' records and needs the owner's decision. It has not been scripted, because no wrong conversion could be undone.

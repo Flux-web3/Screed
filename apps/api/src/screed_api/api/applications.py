@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
@@ -135,6 +136,27 @@ class ContactOut(BaseModel):
     updated_at: datetime
 
 
+def _former_contacts(data: Any, into: str) -> Any:
+    """Read the contact fields that the website before 0018 sends, as contacts.
+
+    A deploy serves the API first, and a page opened earlier keeps its old code, so
+    that website must still be able to save. It sends all four, empty ones as null.
+    """
+    names = ("contact_name", "contact_email", "contact_phone", "recruiter_name")
+    if not isinstance(data, dict) or not any(name in data for name in names):
+        return data
+    data = dict(data)
+    name, email, phone, recruiter = (data.pop(key, None) or None for key in names)
+    found: list[dict[str, Any]] = []
+    if name or email or phone:
+        found.append({"role": "other", "name": name, "email": email, "phone": phone})
+    if recruiter:
+        found.append({"role": "recruiter", "name": recruiter})
+    if found:
+        data[into] = [*(data.get(into) or []), *found]
+    return data
+
+
 class _Fields(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -172,6 +194,11 @@ class ApplicationCreate(_Fields):
         "attempt at this job that is closed or archived, or one with the same link.",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _old_website(cls, data: Any) -> Any:
+        return _former_contacts(data, "contacts")
+
 
 class ApplicationUpdate(_Fields):
     status: Status | None = None
@@ -194,7 +221,15 @@ class ApplicationUpdate(_Fields):
         "posting says. null: nothing was said.",
     )
 
+    #: Only from the website before 0018; not part of the contract.
+    former_contacts: SkipJsonSchema[list[ContactIn]] = Field(default_factory=list, max_length=2)
+
     _when = field_validator("occurred_at")(_aware)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_website(cls, data: Any) -> Any:
+        return _former_contacts(data, "former_contacts")
 
 
 class _InterviewFields(BaseModel):
@@ -1230,12 +1265,16 @@ def update_application(
 ) -> ApplicationDetail:
     app = _for_change(db, principal.user_id, application_id)
     values = _values(body)
+    values.pop("former_contacts", None)
     for required in ("company_name", "job_title", "status"):
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
     try:
         service.update_application(
             db, settings, app, values, now, actor=principal.user_id, via=principal.via
+        )
+        activity.add_missing_contacts(
+            db, app, [c.model_dump() for c in body.former_contacts], now, via=principal.via
         )
     except ValueError as error:
         db.rollback()

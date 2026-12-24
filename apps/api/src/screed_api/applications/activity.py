@@ -111,6 +111,19 @@ def add_contact(
     return contact
 
 
+def add_missing_contacts(
+    session: Session, app: Application, wanted: list[dict[str, Any]], now: datetime, *, via: str
+) -> None:
+    """Add the contacts the application does not have yet. The website before 0018 sends
+    its contact fields with every save, so most of the time there is nothing to add."""
+    if not wanted:
+        return
+    known = {(c.name, c.email, c.phone) for c in contacts(session, app.id)}
+    for values in wanted:
+        if (values["name"], values["email"], values["phone"]) not in known:
+            add_contact(session, app, values, now, via=via)
+
+
 def update_contact(
     session: Session,
     app: Application,

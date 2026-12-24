@@ -576,3 +576,41 @@ def test_history_ids_are_the_users_own(env: AppEnv) -> None:
     log(env, ada, app["id"], "call")
     for row in events(env, app["id"]):
         assert row.actor_user_id == row.user_id and row.application_id == UUID(app["id"])
+
+
+# --- the website before 0018 -------------------------------------------------------------------
+
+EMPTY = dict.fromkeys(("contact_name", "contact_email", "contact_phone", "recruiter_name"))
+
+
+def test_the_previous_website_can_still_add_an_application(env: AppEnv) -> None:
+    ada = env.user("ada@example.com")
+    app = env.manual(
+        ada, contact_name="Grace", contact_email="grace@acme.example", recruiter_name="Alan"
+    )
+    assert {(c["role"], c["name"], c["email"]) for c in app["contacts"]} == {
+        ("other", "Grace", "grace@acme.example"),
+        ("recruiter", "Alan", None),
+    }
+    assert env.manual(ada, company="Other", **EMPTY)["contacts"] == []
+    bad = env.create(ada, company_name="C", job_title="T", contact_email="not-an-address")
+    assert bad.status_code == 422
+
+
+def test_the_previous_website_can_still_save_details(env: AppEnv) -> None:
+    ada = env.user("ada@example.com")
+    app = env.manual(ada, contacts=[{"name": "Grace", "email": "grace@acme.example"}])
+    # Loaded after the deploy, its contact fields are empty: nothing is lost.
+    saved = env.patch(ada, app["id"], notes="Called", **EMPTY)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["notes"] == "Called"
+    assert [c["name"] for c in saved.json()["contacts"]] == ["Grace"]
+    # Loaded before it, they hold what is a contact by now: nothing is doubled.
+    old = EMPTY | {"contact_name": "Grace", "contact_email": "grace@acme.example"}
+    for _ in range(2):
+        again = env.patch(ada, app["id"], notes="Twice", **(old | {"recruiter_name": "Alan"}))
+        assert again.status_code == 200, again.text
+    kept = sorted((c["role"], c["name"]) for c in again.json()["contacts"])
+    assert kept == [("other", "Grace"), ("recruiter", "Alan")]
+    assert env.patch(ada, app["id"], contact_email="not-an-address").status_code == 422
+    assert env.patch(ada, app["id"], something_else="x").status_code == 422
