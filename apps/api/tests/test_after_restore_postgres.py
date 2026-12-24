@@ -25,6 +25,7 @@ from test_applications_postgres import AppEnv
 from test_search_api_postgres import ingest
 
 from screed_api import after_restore, recovery
+from screed_api.auth import service as auth
 from screed_api.ingestion.runs import answer_unknown
 from screed_api.models import (
     ApplicationReminder,
@@ -42,6 +43,7 @@ from screed_api.models import (
     UserIdentity,
     UserNotificationSettings,
 )
+from screed_api.notifications.service import wants_reminders
 
 pytestmark = pytest.mark.postgres
 
@@ -386,6 +388,59 @@ def test_what_was_waiting_to_be_sent_is_not_sent_again(production, back_up) -> N
     assert new.deliver().sent == 0
     states = select(ApplicationReminder.status).order_by(ApplicationReminder.remind_at)
     assert rows(new, states) == ["cancelled", "pending"]
+
+
+def test_a_reminder_that_was_due_is_not_put_back_after_the_restore(production, back_up) -> None:
+    """The worker puts back reminders that SCREED stopped itself. This one was probably
+    sent after the backup was made, so turning reminders on again must not repeat it."""
+    ada = production.linked_user(ADA)
+    due = production.clock() + timedelta(minutes=5)
+    app = production.manual(ada, next_follow_up_at=due.isoformat())
+    restore = back_up()
+    production.clock.advance(minutes=10)
+    assert production.deliver_reminders().sent == 1
+
+    new = restore()
+    assert new.report["due_reminders_cancelled"] == 1
+    after_restore.alerts(url_of(new), url_of(production), new.clock())
+    headers = {"Authorization": f"Bearer {new.login(ADA).json()['access_token']}"}
+    assert new.alerts(headers, reminders_enabled=True).status_code == 200
+    assert new.patch(headers, app["id"], notes="edited").status_code == 200
+    result = new.deliver_reminders()
+    assert (result.restored, result.sent) == (0, 0) and new.telegram.sent == []
+    # A new date is a new reminder.
+    later = (new.clock() + timedelta(minutes=5)).isoformat()
+    assert new.patch(headers, app["id"], next_follow_up_at=later).status_code == 200
+    new.clock.advance(minutes=6)
+    assert new.deliver_reminders().sent == 1
+
+
+def test_only_a_real_choice_of_reminders_survives_a_restore(production, back_up) -> None:
+    """Ada chose reminders after the backup; Linus never did, but older code had
+    switched them on for him."""
+    ada = production.linked_user(ADA, reminders=False)
+    production.subscriber(LINUS, 3003, min_score=55)
+    restore = back_up()
+    assert production.alerts(ada, reminders_enabled=True).status_code == 200
+    with production.factory() as session, session.begin():
+        session.execute(update(UserNotificationSettings).values(reminders_enabled=True))
+
+    new = restore()
+    with new.factory() as session:
+        assert wants_reminders(session, {new.user_id(ADA), new.user_id(LINUS)}) == set()
+    for again in (1, 0):  # the second time changes nothing
+        new.clock.advance(minutes=1)
+        done = after_restore.alerts(url_of(new), url_of(production), new.clock())
+        assert done["accounts_as_before"] == 2 * again
+    with new.factory() as session:
+        assert wants_reminders(session, {new.user_id(ADA), new.user_id(LINUS)}) == {
+            new.user_id(ADA)
+        }
+    assert settings_of(new, LINUS).enabled and not settings_of(new, LINUS).reminders_enabled
+    chosen = select(SecurityAuditEvent.user_id).where(
+        SecurityAuditEvent.event_type == auth.REMINDERS_CHOSEN
+    )
+    assert rows(new, chosen) == [new.user_id(ADA)]
 
 
 # -- sources -------------------------------------------------------------------------------------

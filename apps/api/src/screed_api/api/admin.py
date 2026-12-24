@@ -45,10 +45,10 @@ from screed_api.models import (
     User,
     WorkerHeartbeat,
 )
-from screed_api.notifications.maintenance import queue_health
+from screed_api.notifications.maintenance import queue_health, reminder_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
-from screed_api.telegram.client import CONFIGURATION, TelegramError
+from screed_api.telegram.client import CONFIGURATION, UNKNOWN_OUTCOME, TelegramError
 from screed_api.worker.liveness import SILENT_AFTER, worker_liveness
 
 logger = logging.getLogger("screed.admin")
@@ -763,6 +763,17 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         reasons.append("notification_leases_expired")
     if sum(queue["failed_last_24h_by_error"].values()):
         reasons.append("notifications_failed_24h")
+    reminders = reminder_health(db, now)
+    if settings.application_reminders_enabled:  # while switched off they simply wait
+        oldest = now - timedelta(seconds=reminders["due_backlog_oldest_seconds"])
+        if oldest < worker.notifications_due_by:
+            reasons.append("reminder_backlog")
+        if reminders["stale_leases"]:
+            reasons.append("reminder_leases_expired")
+    if sum(reminders["failed_last_24h_by_reason"].values()):
+        reasons.append("reminders_failed_24h")
+    if reminders["delivery_unknown_last_24h"]:
+        reasons.append("reminders_delivery_unknown_24h")
     email = delivery_mode(get_mailer(request))
     readiness = database_checks(request)
     if readiness["migrations"] != "ok":
@@ -812,6 +823,10 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
+            "reminders": {
+                "enabled": settings.application_reminders_enabled,
+                **reminders,
+            },
         },
         "email_delivery": email,
         "database": {**readiness, **revisions},
@@ -827,6 +842,10 @@ def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> 
         "telegram_configured": settings.telegram_enabled,
         "webhook_secret_configured": settings.telegram_webhook_secret is not None,
         **queue_health(db, now),
+        "reminders": {
+            "enabled": settings.application_reminders_enabled,
+            **reminder_health(db, now),
+        },
     }
 
 
@@ -904,6 +923,12 @@ def admin_retry_notification(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"Only failed notifications can be retried (status: {n.status})",
+        )
+    if n.status_reason == UNKNOWN_OUTCOME:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Telegram may already have delivered this alert, so it is not sent again. "
+            "The user still has it in their alert history.",
         )
     log_transitions(
         db,
