@@ -116,7 +116,7 @@ def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     flow = yaml.safe_load((ROOT / ".github/workflows/worker.yml").read_text())
     triggers = flow.get("on", flow.get(True))
     # GitHub's own schedule: every hour once, away from minute 00 (Jobicy), on lines
-    # that fire only twice a day, because GitHub keeps one late event per line (D-098).
+    # that fire only twice a day, because GitHub keeps one late event per line (D-102).
     starts = []
     for entry in triggers["schedule"]:
         minute, hours, *rest = entry["cron"].split()

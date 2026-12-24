@@ -10704,6 +10704,58 @@
         ]
       }
     },
+    "/v1/admin/telegram/webhook": {
+      "get": {
+        "description": "Asks Telegram (read-only ``getWebhookInfo``). The registered address holds no\nsecret: Telegram sends that in a header and never returns it.",
+        "operationId": "admin_telegram_webhook_v1_admin_telegram_webhook_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Telegram Webhook V1 Admin Telegram Webhook Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Webhook registration, as Telegram reports it",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/users/{user_id}/status": {
       "post": {
         "operationId": "admin_set_account_status_v1_admin_users__user_id__status_post",

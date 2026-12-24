@@ -141,6 +141,64 @@ Batch 6 live connectors: each `HttpJsonClient` is pinned to its provider host (`
 - Use TLS for external service connections.
 - Maintain backups and test restoration.
 
+### The backup role
+
+`screed_backup` reads the whole database, so its password is as sensitive as the data. It cannot change SCREED's data. It is **not strictly read-only**: PostgreSQL gives every login role a few rights that Neon does not let us remove.
+
+**What it cannot do.** Tested on PostgreSQL 16, both as the tool and as a thief of the password who first switches the read-only default off (`test_backup_role_postgres.py`, 54 kinds of change): change records, tables, schemas, sequences (including `nextval()` and `setval()`), ownership, role memberships, other roles, existing large objects or the database's settings.
+
+1. **Grants** (`python -m screed_api.db.roles backup-grants`): `SELECT` on tables and sequences, `USAGE` on the schema, `CONNECT`, at most 5 connections. Everything else is revoked first, including temporary tables in `screed`.
+2. **Read-only sessions.** `default_transaction_read_only` is on for the role. It protects against mistakes of the tool, not against a thief, who can switch it off.
+3. **A check before every backup.** The tool refuses a role with any privilege beyond these, one that owns anything in *any* database, or one that is not read-only by default. It also refuses a database with large objects or tables outside `public`, which the backup would not check.
+
+**Residual risks.** Somebody with the password can:
+
+| Action | Worst effect | Noticed by |
+|---|---|---|
+| Create large objects, in `screed`, `postgres` or `template1` | **Fills Neon's 1 GB. SCREED can then not save anything** until they are removed. Existing data is safe | Monitor (`large_objects_found`, `database_size_high`); the next backup refuses |
+| Change the role's own password | Backups stop | The next backup fails and the heartbeat alerts |
+| Change the role's own settings or default privileges | None on SCREED: it owns nothing others use | The next backup refuses |
+| Download the data again and again, or keep the database busy | A data breach. **5 GB of transfer or 100 compute hours suspend the database** until the next month | Neon's project page; then the monitor (`database_unavailable`) |
+| Hold locks, or write messages to PostgreSQL's log | Delays a migration or a backup; uses up history storage | A migration or backup that waits or refuses |
+
+The last two are open to anyone with any database password, also a strictly read-only one. None of this is prevented, only noticed, and a fast attacker can fill the storage before any alert. What limits the risk is that one secret, in one private repository with one user, holds the password.
+
+**What we checked to remove them** (23 December 2026):
+
+| Option | Result |
+|---|---|
+| Revoke the functions that create large objects | Impossible for us. They belong to Neon's `cloud_admin`; production's catalogue shows no right to revoke. Neon: "[Any role can create large objects, and you can't prevent it](https://neon.com/docs/manage/database-access)" |
+| Revoke access to `postgres` and `template1` | Impossible for the same reason (same page) |
+| Stop a role from changing its password or settings | PostgreSQL has no such right to take away ([ALTER ROLE](https://www.postgresql.org/docs/16/sql-alterrole.html)). Event triggers do not see roles ([definition](https://www.postgresql.org/docs/16/event-trigger-definition.html)) |
+| Neon's own read-only roles (`neon roles create --access read_only`) | The same ordinary role with fewer checks |
+| **Back up from a Neon read replica** | **Helps, free, optional.** A replica refuses all of the first three rows, whatever the role's settings. The password still works on the main address, which the secret would then not contain. Tested on a PostgreSQL 16 standby, not on Neon. Steps: `ops/backup-repository/README.md` |
+| Allow only known addresses (IP Allow) | Neon's Scale plan only, and GitHub's runners have no fixed address |
+| Copy to a second Neon project and back that up | The only full separation. Logical replication keeps the database awake, which passes the Free plan's compute hours, and cannot be switched off again |
+| A Neon API key instead of a password | Worse: a project key can change and delete everything in the project |
+
+**Rotation and recovery:** `RECOVERY.md`, section 7.
+
+## Workflows and their dependencies
+
+Which code runs beside production's secrets (D-100). Reviewed on 24 December 2026.
+
+| Workflow | Secrets | Token | What it runs |
+|---|---|---|---|
+| Worker, monitor, Telegram | Only in the steps that need them; environment limited to `main` | `contents: read` | Actions by commit, Python packages by hash, SCREED's own checkout |
+| Deploy, website deploy | The same, after the owner's approval | `contents: read`, `checks: read` | The same, and the Vercel CLI |
+| CI (every pull request) | **None** | `contents: read` | The pull request's code, so it must never get a secret |
+| Backup (private repository) | Database address, in one step | Its own repository only | A reviewed commit of the tool; hashes; PostgreSQL's image by digest |
+
+**Updating.** Actions: look up the commit of the new tag with `git ls-remote` and read what changed. Python: the command is at the top of `apps/api/requirements.workflow.lock`; CI fails if it and `requirements.lock` disagree.
+
+**What remains**
+- **The Vercel CLI** has a fixed version, but the packages it depends on do not. They run in the deploy job beside the Vercel token. The approval gate is the only guard.
+- **GitHub's runner image** and its tools, and Ubuntu's signed packages (`age`, PostgreSQL's client) in the backup job, are trusted as delivered.
+- **A pinned version can still have a fault.** `pip-audit` and `npm audit` in CI report known ones; nobody is told between CI runs.
+- **CI** installs development tools without hashes and PostgreSQL by tag. It has no secrets, and its result is what the merge relies on.
+- **Rolling back** to a release from before the hash file installs by version only, with a warning in the log.
+- **Whoever can push to `main`** can change any of this. That is one account; protect it with two-factor sign-in.
+
 ## Privacy review (Batch 7)
 Reviewed against the code. Items marked *owner/legal* need approval before launch.
 - **Collected:**

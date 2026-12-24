@@ -2,33 +2,27 @@
 
 Scheduled worker batches (restricted role, deadlines, signals, interruption,
 outages), admin-health detections for scheduled workers and ingestion
-freshness, and a real encrypted backup restored through the isolated drill.
-The Neon API is mocked; restores go into a scratch local database that stands
-in for the drill branch. Real Neon/GitHub runs remain owner-side verification.
+freshness, and the webhook report. Backups: ``test_backup_postgres.py``.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import threading
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, func, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from test_db_roles_postgres import app_engine  # noqa: F401 - fixture
 from test_lifecycle_worker_postgres import T0, MutableClock, make_worker, schedules
 from test_notifications_postgres import NotifyEnv
 from test_notifications_postgres import env as notify_env  # noqa: F401 - fixture
-from test_release_postgres import health
+from test_release_postgres import HEADERS, health, make_client
 
-from screed_api import backup_drill
 from screed_api.config import Settings
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
@@ -44,6 +38,7 @@ from screed_api.models import (
     WorkerHeartbeat,
 )
 from screed_api.preferences import fingerprint, load_criteria
+from screed_api.telegram.client import TelegramClient
 from screed_api.worker import batch, cli
 from screed_api.worker.runner import Worker
 from screed_api.worker.scheduler import is_outdated
@@ -422,34 +417,190 @@ def test_step_summary_holds_no_urls_or_secrets(tmp_path, pg_session_factory) -> 
 # -- admin health: scheduled worker mode and ingestion freshness -------------------------------
 
 
-def heartbeat(factory, seen: datetime, *, stopped: bool) -> None:  # noqa: ANN001
+def heartbeat(
+    factory,  # noqa: ANN001
+    ago: timedelta,
+    *,
+    finished: bool = True,
+    worker_id: str = "batch:runner:1:abc",
+    ran_for: timedelta = timedelta(minutes=1),
+) -> None:
+    """A worker that was last seen ``ago`` and started ``ran_for`` before that."""
+    seen = datetime.now(UTC) - ago
     with factory() as session, session.begin():
         session.add(
             WorkerHeartbeat(
-                worker_id="w-sched",
+                worker_id=worker_id,
                 hostname="runner",
-                started_at=seen,
+                started_at=seen - ran_for,
                 last_seen_at=seen,
-                stopped_at=seen if stopped else None,
+                stopped_at=seen if finished else None,
             )
         )
 
 
-def test_scheduled_mode_expects_recent_runs_not_a_live_process(pg_session_factory) -> None:
-    body = health(pg_session_factory, ops_worker_mode="scheduled")
-    assert "worker_runs_missing" in body["reasons"]
-    heartbeat(pg_session_factory, datetime.now(UTC) - timedelta(minutes=10), stopped=True)
-    body = health(pg_session_factory, ops_worker_mode="scheduled")
-    assert "worker_runs_missing" not in body["reasons"]
-    assert "worker_not_running" not in body["reasons"]
-    # The same cleanly stopped run is a failure for a continuous worker.
-    assert "worker_not_running" in health(pg_session_factory)["reasons"]
+def task_due(factory, ago: timedelta) -> None:  # noqa: ANN001
+    with factory() as session, session.begin():
+        session.add(
+            ScheduledTask(
+                task_key="ingest:test",
+                task_type="ingest",
+                enabled=True,
+                interval_seconds=7200,
+                next_run_at=datetime.now(UTC) - ago,
+            )
+        )
 
 
-def test_scheduled_runs_that_stop_arriving_are_reported(pg_session_factory) -> None:
-    heartbeat(pg_session_factory, datetime.now(UTC) - timedelta(hours=2), stopped=True)
-    body = health(pg_session_factory, ops_worker_mode="scheduled", ops_worker_max_gap_minutes=45)
-    assert body["status"] == "failing" and "worker_runs_missing" in body["reasons"]
+CONTINUOUS = "host:1:abc"
+H, M = timedelta(hours=1), timedelta(minutes=1)
+
+
+def worker_reasons(factory, **settings) -> set[str]:  # noqa: ANN001, ANN003
+    body = health(factory, **settings)
+    found = {r for r in body["reasons"] if r.startswith(("worker_", "tasks_", "notification_b"))}
+    assert not found or body["status"] != "ok"
+    return found
+
+
+def test_the_worker_mode_comes_from_the_worker_itself(pg_session_factory) -> None:
+    assert Settings(_env_file=None).ops_worker_mode == "auto"
+    body = health(pg_session_factory)
+    assert body["worker"]["mode"] == "unknown" and "worker_not_running" in body["reasons"]
+    heartbeat(pg_session_factory, 3 * H, worker_id=CONTINUOUS)
+    body = health(pg_session_factory)
+    assert body["worker"]["mode"] == "continuous" and "worker_not_running" in body["reasons"]
+    heartbeat(pg_session_factory, 2 * H)
+    body = health(pg_session_factory)
+    assert body["worker"]["mode"] == "scheduled"
+    assert body["worker"]["last_seen_seconds_ago"] == pytest.approx(7200, abs=60)
+    heartbeat(pg_session_factory, 1 * H, worker_id="gha-51370742228-1:host:abc")  # PR #37's id
+    body = health(pg_session_factory)
+    assert body["worker"]["mode"] == "scheduled"
+    assert body["worker"]["last_seen_seconds_ago"] == pytest.approx(3600, abs=60)
+
+
+def test_healthy_scheduled_worker_stays_healthy_until_the_next_run_is_late(
+    pg_session_factory,
+) -> None:
+    """The permanent false alarm: tasks that wait for the next run are not overdue."""
+    heartbeat(pg_session_factory, 8 * H)
+    task_due(pg_session_factory, 6 * H)  # came due two hours after that run
+    assert worker_reasons(pg_session_factory) == set()
+    assert worker_reasons(pg_session_factory, ops_worker_mode="scheduled") == set()
+    # The same silence from a long-running worker is a failure.
+    assert worker_reasons(pg_session_factory, ops_worker_mode="continuous") == {
+        "worker_not_running",
+        "tasks_overdue",
+    }
+
+
+def test_a_task_the_last_run_left_behind_is_overdue_at_once(pg_session_factory) -> None:
+    heartbeat(pg_session_factory, 5 * M)
+    task_due(pg_session_factory, 10 * M)  # due before the run started, still due after it
+    assert worker_reasons(pg_session_factory) == {"tasks_overdue"}
+
+
+def test_a_worker_that_stopped_arriving_is_failing(pg_session_factory) -> None:
+    heartbeat(pg_session_factory, 13 * H)
+    task_due(pg_session_factory, 12 * H + 30 * M)
+    body = health(pg_session_factory)
+    assert body["status"] == "failing"
+    assert worker_reasons(pg_session_factory) == {"worker_runs_missing", "tasks_overdue"}
+    assert worker_reasons(pg_session_factory, ops_worker_max_gap_minutes=15 * 60) == set()
+
+
+def test_runs_that_never_finish_do_not_count_as_a_working_worker(pg_session_factory) -> None:
+    heartbeat(pg_session_factory, 14 * H)
+    heartbeat(pg_session_factory, 1 * H, finished=False, worker_id="batch:runner:2:killed")
+    assert "worker_runs_missing" in worker_reasons(pg_session_factory)
+    heartbeat(pg_session_factory, 30 * M, worker_id="batch:runner:3:ok")
+    assert worker_reasons(pg_session_factory) == set()
+
+
+def test_continuous_worker_running_and_stopped(pg_session_factory) -> None:
+    heartbeat(pg_session_factory, 2 * M, finished=False, worker_id=CONTINUOUS, ran_for=30 * H)
+    assert worker_reasons(pg_session_factory) == set()
+    task_due(pg_session_factory, 20 * M)
+    assert worker_reasons(pg_session_factory) == {"tasks_overdue"}
+    with pg_session_factory() as session, session.begin():
+        session.execute(update(WorkerHeartbeat).values(stopped_at=func.now()))
+    assert "worker_not_running" in worker_reasons(pg_session_factory)
+
+
+def test_a_waiting_alert_is_a_backlog_only_if_a_run_missed_it(
+    pg_session_factory, monkeypatch
+) -> None:
+    from screed_api.api import admin
+
+    real = admin.queue_health
+    waiting = 0
+
+    def with_backlog(session, now):  # noqa: ANN001, ANN202
+        return {**real(session, now), "due_backlog_oldest_seconds": waiting}
+
+    monkeypatch.setattr(admin, "queue_health", with_backlog)
+    heartbeat(pg_session_factory, 5 * H)
+    waiting = 4 * 3600  # a retry that came due an hour after the run
+    assert worker_reasons(pg_session_factory) == set()
+    assert "notification_backlog" in worker_reasons(
+        pg_session_factory, ops_worker_mode="continuous"
+    )
+    waiting = 6 * 3600  # the run should have sent it
+    assert worker_reasons(pg_session_factory) == {"notification_backlog"}
+
+
+# -- webhook registration ------------------------------------------------------------------------
+
+
+def webhook_report(factory, telegram) -> dict:  # noqa: ANN001
+    client = make_client(factory)
+    client.app.state.telegram_client = telegram and TelegramClient(
+        "123:product-bot-token", transport=httpx.MockTransport(telegram)
+    )
+    assert client.get("/v1/admin/telegram/webhook").status_code == 401
+    response = client.get("/v1/admin/telegram/webhook", headers=HEADERS)
+    assert response.status_code == 200 and "product-bot-token" not in response.text
+    return response.json()
+
+
+def test_webhook_report_says_what_telegram_says(pg_session_factory) -> None:
+    calls: list[str] = []
+
+    def telegram(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path.rsplit("/", 1)[-1])
+        info = {
+            "url": "https://api.example/v1/telegram/webhook",
+            "pending_update_count": 3,
+            "last_error_date": int(datetime.now(UTC).timestamp()) - 120,
+            "last_error_message": "Wrong response from the webhook: 500",
+            "ip_address": "203.0.113.9",
+            "allowed_updates": ["message", "callback_query"],
+        }
+        return httpx.Response(200, json={"ok": True, "result": info})
+
+    body = webhook_report(pg_session_factory, telegram)
+    assert body.pop("last_error_seconds_ago") == pytest.approx(120, abs=10)
+    assert body == {
+        "state": "ok",
+        "url": "https://api.example/v1/telegram/webhook",
+        "pending_updates": 3,
+        "allowed_updates": ["message", "callback_query"],
+    }
+    assert set(calls) == {"getWebhookInfo"}  # read-only
+
+
+def test_webhook_report_when_telegram_cannot_answer(pg_session_factory) -> None:
+    def rejected(_request: httpx.Request) -> httpx.Response:
+        body = {"ok": False, "error_code": 401, "description": "Unauthorized"}
+        return httpx.Response(401, json=body)
+
+    def down(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("slow")
+
+    assert webhook_report(pg_session_factory, rejected) == {"state": "token_rejected"}
+    assert webhook_report(pg_session_factory, down) == {"state": "unreachable"}
+    assert webhook_report(pg_session_factory, None) == {"state": "not_configured"}
 
 
 def test_stale_ingestion_is_reported(pg_session_factory) -> None:
@@ -463,92 +614,6 @@ def test_stale_ingestion_is_reported(pg_session_factory) -> None:
     body = health(pg_session_factory, ops_ingestion_stale_hours=36)
     assert "ingestion_stale" in body["reasons"]
     assert body["ingestion"]["stale_enabled_sources"] == ["jobicy"]
-
-
-# -- encrypted backup and isolated restore drill ----------------------------------------------
-
-
-@pytest.fixture()
-def age_key(tmp_path: Path) -> tuple[Path, str]:
-    if shutil.which("age-keygen") is None:
-        pytest.skip("age is not installed")
-    key = tmp_path / "owner.key"
-    subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
-    public = next(
-        line.split(": ")[1] for line in key.read_text().splitlines() if "public key" in line
-    )
-    return key, public
-
-
-@contextmanager
-def drill_database(engine):  # noqa: ANN001, ANN201
-    """An empty local ``restore_check`` database reached by a different host name
-    than "production" (this local test uses one server; the guard compares hosts)."""
-    admin = create_engine(engine.url.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    with admin.connect() as connection:
-        connection.execute(text('DROP DATABASE IF EXISTS "restore_check" WITH (FORCE)'))
-        connection.execute(text('CREATE DATABASE "restore_check"'))
-    url = engine.url.set(database="restore_check", host="127.0.0.1")
-    try:
-        yield url.render_as_string(hide_password=False)
-    finally:
-        with admin.connect() as connection:
-            connection.execute(text('DROP DATABASE IF EXISTS "restore_check" WITH (FORCE)'))
-        admin.dispose()
-
-
-class FakeNeon(backup_drill.NeonClient):
-    """Mocked Neon API: the 'branch' database is a scratch local database."""
-
-    def __init__(self, target_url: str) -> None:
-        self.calls: list[str] = []
-        self.target = target_url
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            self.calls.append(f"{request.method} {request.url.path}")
-            if request.method == "POST" and request.url.path.endswith("/branches"):
-                name = json.loads(request.content)["branch"]["name"]
-                return httpx.Response(
-                    201,
-                    json={"branch": {"id": "br-drill", "name": name}, "roles": [{"name": "owner"}]},
-                )
-            if request.url.path.endswith("/connection_uri"):
-                return httpx.Response(200, json={"uri": self.target})
-            return httpx.Response(200, json={})
-
-        super().__init__("test-key", "proj-1", transport=httpx.MockTransport(handler))
-
-
-def test_backup_is_checked_drilled_in_isolation_and_encrypted(pg_engine, tmp_path, age_key):
-    from test_search_api_postgres import ingest
-
-    production = pg_engine.url.render_as_string(hide_password=False)
-    ingest(sessionmaker(bind=pg_engine), "fixture_board_a")
-    key, public = age_key
-    with drill_database(pg_engine) as target:
-        neon = FakeNeon(target)
-        result = backup_drill.make_backup(
-            production,
-            tmp_path / "out",
-            [public],
-            drill=lambda dump, manifest: backup_drill.run_drill(neon, dump, manifest, production),
-        )
-    assert result["drill"]["ok"] is True and result["drill"]["branch_deleted"] is True
-    assert result["drill"]["matches_backup"] is True
-    assert neon.calls[-1] == "DELETE /api/v2/projects/proj-1/branches/br-drill"
-    files = sorted(p.name for p in (tmp_path / "out").iterdir())
-    assert not any(name.endswith(".dump") for name in files), "plaintext must be deleted"
-    encrypted = tmp_path / "out" / result["encrypted"]
-    manifest = json.loads((tmp_path / "out" / result["manifest"]).read_text())
-    assert manifest["encrypted_sha256"] == backup_drill.sha256(encrypted)
-    assert manifest["drill"]["ok"] is True
-    # Only the owner's key decrypts it, and the plaintext matches the checked checksum.
-    plain = tmp_path / "decrypted.dump"
-    subprocess.run(
-        ["age", "--decrypt", "-i", str(key), "-o", str(plain), str(encrypted)], check=True
-    )
-    assert backup_drill.sha256(plain) == manifest["sha256"]
-    assert "jobs" in backup_drill.dump_tables(plain)
 
 
 def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
@@ -578,6 +643,9 @@ def test_batch_cli_as_the_workflow_runs_it(pg_engine, tmp_path) -> None:
     assert done.returncode == 0, done.stderr[-2000:]
     report = json.loads(done.stdout)
     assert report["outcome"] == "completed" and report["tasks"]
+    with pg_engine.connect() as connection:  # the id health recognises a batch by
+        ids = list(connection.scalars(text("SELECT worker_id FROM worker_heartbeats")))
+    assert report["worker_id"] in ids and report["worker_id"].startswith("batch:")
     assert "Worker batch: completed" in summary.read_text()
     # Production never accepts the owner-role override.
     prod = subprocess.run(

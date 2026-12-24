@@ -263,7 +263,14 @@ def test_website_deploy_is_gated_and_cannot_touch_the_api_or_the_database() -> N
 
 
 @pytest.mark.parametrize(
-    "name", ["deploy.yml", "deploy-website.yml", "monitor.yml", "worker.yml", "backup.yml"]
+    "name",
+    [
+        "deploy.yml",
+        "deploy-website.yml",
+        "monitor.yml",
+        "worker.yml",
+        "../../ops/backup-repository/.github/workflows/backup.yml",
+    ],
 )
 def test_workflow_inputs_and_secrets_never_reach_a_script_directly(name: str) -> None:
     # Inputs, variables and secrets go through env, so a crafted input cannot
@@ -297,10 +304,10 @@ def test_telegram_operator_workflow_is_gated_and_uses_the_existing_tool() -> Non
     job = flow["jobs"]["operate"]
     assert job["environment"] == "production"
     assert job["if"] == "github.ref == 'refs/heads/main'"
-    assert "screed-telegram" in text and "change production bot" in text
+    assert "python -m screed_api.telegram.cli" in text and "change production bot" in text
     # Secrets reach the tool only through the environment, never a command line.
     secret_lines = [line.strip() for line in text.splitlines() if "secrets." in line]
-    assert secret_lines == [
+    assert secret_lines == 2 * [  # the check of the settings, and the tool; not the installer
         "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}",
         "TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}",
     ]

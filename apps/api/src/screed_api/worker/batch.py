@@ -42,7 +42,7 @@ from screed_api.worker.scheduler import is_outdated
 
 #: Exit codes (documented in docs/OPERATIONS.md).
 OK, TASKS_FAILED, SCHEMA_NOT_READY, UNSAFE_ROLE, DATABASE_UNAVAILABLE = 0, 1, 3, 4, 5
-#: Runs are meant to start at most two hours apart (D-098). Beyond this one is late.
+#: Runs are meant to start at most two hours apart (D-102). Beyond this one is late.
 LATE_AFTER = timedelta(hours=3)
 
 #: Steps that use the output of others, in order. A step that ran before the
