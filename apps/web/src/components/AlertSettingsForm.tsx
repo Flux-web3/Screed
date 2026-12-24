@@ -105,13 +105,17 @@ export function AlertSettingsForm({
             <input
               type="checkbox"
               name="reminders_enabled"
-              defaultChecked={settings.reminders_enabled ?? true}
+              defaultChecked={settings.reminders_enabled ?? false}
+              aria-describedby="reminders-hint"
             />
             <span>
               Remind me on Telegram about application follow-ups and interviews (quiet hours and
               pause apply)
             </span>
           </label>
+          <span id="reminders-hint" className="hint">
+            Off until you turn them on. Job alerts and reminders are separate choices.
+          </span>
           <div className="grid-2">
             <div className="field">
               <label htmlFor="frequency">How often</label>

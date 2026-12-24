@@ -26,6 +26,7 @@ from screed_api.notifications.alert_health import (
     MISCONFIGURED,
     REJECTED,
     SWITCHED_OFF,
+    UNCONFIRMED,
     alert_health,
 )
 from screed_api.telegram.client import (
@@ -36,10 +37,17 @@ from screed_api.telegram.client import (
     INVALID_FORMAT,
     RATE_LIMITED,
     RETRYABLE,
+    UNKNOWN_OUTCOME,
 )
 from screed_api.worker import batch
 from screed_api.worker.cli import _annotate_missing_token
-from screed_api.worker.tasks import plan_schedules
+from screed_api.worker.tasks import (
+    TaskSkipped,
+    application_reminders_deliver,
+    notifications_deliver,
+    notifications_generate,
+    plan_schedules,
+)
 
 pytestmark = pytest.mark.postgres
 ALERT_TASKS = {GENERATE, DELIVER}
@@ -259,7 +267,7 @@ def test_attempts_that_run_out_are_lost_alerts_until_a_later_delivery(env: Notif
     headers = env.subscriber(min_score=85)
     env.settings.notify_max_attempts = 1
     env.generate()
-    env.telegram.failures = [tg_error(RETRYABLE, 0, "timeout (ReadTimeout)")]
+    env.telegram.failures = [tg_error(RETRYABLE, 502, "Bad Gateway")]
     env.deliver()
     run(env, ON)
     found = problem(env)
@@ -268,6 +276,48 @@ def test_attempts_that_run_out_are_lost_alerts_until_a_later_delivery(env: Notif
     env.clock.advance(hours=1)
     run(env, ON)
     assert env.telegram.sent and report(env)[1]["status"] == "ok"
+
+
+def test_an_unconfirmed_alert_is_reported_as_such_and_never_repeated(env: NotifyEnv) -> None:
+    headers = env.subscriber(min_score=85)
+    env.telegram.failures = [tg_error(UNKNOWN_OUTCOME, 0, "timeout (ReadTimeout)")]
+    assert run(env).exit_code == batch.OK
+    assert report(env)[0] == [UNCONFIRMED]
+    found = problem(env)
+    assert (found["category"], found["cause"]) == ("unknown", "delivery_unknown")
+    # It may have arrived: neither waiting for a retry nor lost.
+    assert (found["alerts_waiting"], found["alerts_lost"], found["alerts_unconfirmed"]) == (0, 0, 1)
+    assert "not sent again" in found["impact"] and "tries again" not in found["impact"]
+    (unconfirmed,) = env.notifications()
+    env.alerts(headers, min_score=50)
+    env.clock.advance(hours=1)
+    run(env)
+    assert len(env.telegram.sent) == 1 and report(env)[1]["status"] == "ok"
+    for _ in range(3):
+        env.clock.advance(hours=2)
+        run(env)
+    assert len(env.telegram.sent) == 1
+    (still,) = env.notifications(status="failed")
+    assert (still.id, still.attempt_count) == (unconfirmed.id, unconfirmed.attempt_count)
+
+
+def test_the_switch_holds_even_for_tasks_that_are_still_scheduled(env: NotifyEnv) -> None:
+    """Another worker's settings scheduled them, and this one has a token."""
+    env.subscriber()
+    env.generate()
+    run(env, NO_TOKEN)
+    env.clock.advance(hours=2)
+    worker = make_worker(
+        env.factory,
+        env.clock,
+        worker_schedule_fixture_sources=False,
+        **{**ON, "screed_alerts_enabled": False, "application_reminders_enabled": True},
+    )
+    worker.context.telegram_factory = lambda: env.telegram  # type: ignore[assignment,return-value]
+    for task in (notifications_generate, notifications_deliver, application_reminders_deliver):
+        with pytest.raises(TaskSkipped, match="alerts_off"):
+            task(worker.context, {})
+    assert env.telegram.sent == [] and set(env.statuses()) == {"pending"}
 
 
 @pytest.mark.parametrize("kind", [BLOCKED, INVALID_CHAT])

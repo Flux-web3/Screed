@@ -231,15 +231,23 @@ test("alert settings require Telegram, then save, pause, resume and show history
   await expect(page.getByText("There is no daily limit.")).toBeVisible();
   await expect(page.getByLabel("At most per 24 hours")).toHaveCount(0);
   await page.getByLabel("How often").selectOption("daily");
-  await expect(page.getByLabel(/Remind me on Telegram about application/)).toBeChecked();
-  await page.getByLabel(/Remind me on Telegram about application/).uncheck();
+  // Reminders are their own choice: off until chosen, whatever the alert switch says.
+  await expect(page.getByLabel(/Remind me on Telegram about application/)).not.toBeChecked();
   await page.getByLabel("Minimum match score").fill("70");
   await page.getByRole("button", { name: "Save alert settings" }).click();
   await expect(page.getByRole("status").first()).toContainText(/saved/i);
   await page.reload();
   await expect(page.getByLabel("Minimum match score")).toHaveValue("70");
   await expect(page.getByLabel("How often")).toHaveValue("daily");
+  await expect(page.getByLabel("Send me job alerts on Telegram")).toBeChecked();
   await expect(page.getByLabel(/Remind me on Telegram about application/)).not.toBeChecked();
+  await page.getByLabel(/Remind me on Telegram about application/).check();
+  await page.getByLabel("Send me job alerts on Telegram").uncheck();
+  await page.getByRole("button", { name: "Save alert settings" }).click();
+  await expect(page.getByRole("status").first()).toContainText(/saved/i);
+  await page.reload();
+  await expect(page.getByLabel(/Remind me on Telegram about application/)).toBeChecked();
+  await expect(page.getByLabel("Send me job alerts on Telegram")).not.toBeChecked();
 
   await page.getByRole("button", { name: "Pause for 1 week" }).click();
   await expect(page.getByText(/Alerts are paused until/)).toBeVisible();
@@ -248,6 +256,7 @@ test("alert settings require Telegram, then save, pause, resume and show history
 
   await expect(page.getByText("Updated job").first()).toBeVisible();
   await expect(page.getByText(/Changed: salary/i).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Not confirmed" })).toBeVisible();
   await expectAccessible(page);
 });
 

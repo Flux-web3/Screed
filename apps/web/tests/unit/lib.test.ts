@@ -16,7 +16,7 @@ import { errorFromBody } from "@/lib/api/errors";
 import { isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
 import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
 import { productionConfigProblems } from "@/lib/config";
-import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
+import { deliveryLabel, formatDate, freshness, locationText, salaryText } from "@/lib/format";
 import { safeNext } from "@/lib/navigation";
 import { formFromProfile, payloadFromForm, splitList } from "@/lib/preferences";
 import { hasFilters, jobQuery, pageHref, savedSearchQuery, searchHref } from "@/lib/search";
@@ -24,6 +24,13 @@ import { clearSession, sessionCookieOptions, sessionTokens, startSession } from 
 import { applyTheme, contrastRatio, routeForStartParam } from "@/lib/telegram";
 
 describe("format", () => {
+  it("never calls a message failed when it may have arrived", () => {
+    expect(deliveryLabel("failed", "delivery_unknown")).toBe("not confirmed");
+    expect(deliveryLabel("failed", "blocked")).toBe("failed");
+    expect(deliveryLabel("retrying", "delivery_unknown")).toBe("retrying");
+    expect(deliveryLabel("sent")).toBe("sent");
+  });
+
   it("shows salary only when currency and an amount are known", () => {
     const base = { annual_min: null, annual_max: null };
     expect(salaryText(null)).toBeNull();

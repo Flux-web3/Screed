@@ -67,7 +67,7 @@ from screed_api.models import (
     UserNotificationSettings,
 )
 from screed_api.models.notification import IN_FLIGHT_STATUSES
-from screed_api.notifications.service import log_transitions
+from screed_api.notifications.service import log_transitions, reminders_on, wants_reminders
 
 EVENT = "database_restored"
 SOURCE_REASON = "Database restored: confirm this source before switching it on (docs/RECOVERY.md)."
@@ -167,7 +167,7 @@ def _end_access(session: Session, now: datetime) -> int:
 def _silence(session: Session, now: datetime) -> dict[str, int]:
     """Everything off, for accounts without a settings row too. What people chose
     (times, scores, frequency) stays."""
-    # Reminders are on without a row, so everybody gets one.
+    # Everybody gets a row, so that 'alerts' can tell who changed something afterwards.
     settings = UserNotificationSettings
     session.execute(
         upsert(settings)
@@ -473,7 +473,12 @@ def alerts(url: str, previous_url: str, now: datetime | None = None) -> dict[str
             raise AfterRestoreError("run 'secure' first")
         with _previous(previous_url) as previous:
             chosen = previous.execute(
-                select(settings.user_id, settings.enabled, settings.reminders_enabled)
+                # Only reminders that the user really chose count (D-097).
+                select(
+                    settings.user_id,
+                    settings.enabled,
+                    reminders_on().label("reminders_enabled"),
+                )
             ).all()
         restored = 0
         for row in chosen:
@@ -487,12 +492,17 @@ def alerts(url: str, previous_url: str, now: datetime | None = None) -> dict[str
             }
             if row.enabled:
                 values["created_at"] = now
-            restored += session.execute(
+            changed = session.execute(
                 update(settings)
                 .where(settings.user_id == row.user_id, settings.updated_at == secured)
                 .where(settings.user_id.in_(select(User.id).where(User.status == "active")))
                 .values(values)
             ).rowcount
+            restored += changed
+            if (
+                changed and row.reminders_enabled and not wants_reminders(session, [row.user_id])
+            ):  # chosen after the backup, so the record of it is not in there
+                auth.audit(session, auth.REMINDERS_CHOSEN, row.user_id, now, restored=True)
     return {"ok": True, "accounts_as_before": restored}
 
 

@@ -7,7 +7,9 @@ Every problem has a category, because each needs somebody else to act:
 
 * ``configuration``: SCREED cannot use its bot. The owner has to act.
 * ``permanent``: Telegram refuses this chat or this message. A retry cannot help.
-* ``transient``: a timeout, a flood limit or an interrupted run. Retries go on.
+* ``transient``: a flood limit, an outage or an interrupted run. Retries go on.
+* ``unknown``: Telegram did not say whether it took the message. It may have arrived,
+  so it is never sent again (D-097).
 
 A problem ends when there is evidence about its own cause: a later delivery to the
 same user, a chat that works again, or a run that succeeded. A message Telegram
@@ -40,27 +42,31 @@ from screed_api.telegram.client import (
     INVALID_CHAT,
     INVALID_FORMAT,
     PERMANENT_KINDS,
+    UNKNOWN_OUTCOME,
 )
 
 GENERATE, DELIVER = "notifications:generate", "notifications:deliver"
 #: How the delivery task's error starts (``worker.tasks``).
 NOT_CONFIGURED = "telegram_not_configured"
+ALERTS_OFF = "alerts_off"
 TOKEN_REJECTED = "telegram rejected the bot token"
 #: A lost alert is reported for this long unless its problem ends earlier.
 WINDOW = timedelta(hours=24)
 
 #: Reason codes for admin health and the monitor.
-SWITCHED_OFF, MISCONFIGURED, REJECTED, DELAYED = (
+SWITCHED_OFF, MISCONFIGURED, REJECTED, DELAYED, UNCONFIRMED = (
     "alerts_switched_off",
     "alerts_misconfigured",
     "alerts_rejected",
     "alerts_delayed",
+    "alerts_unconfirmed",
 )
 IMPACT = {
     SWITCHED_OFF: "Alerts are switched off for everyone, also for users who turned them on.",
     MISCONFIGURED: "No alert can be sent. Queued alerts wait and expire if this lasts.",
     REJECTED: "Telegram refused these alerts for good. They are not sent again.",
     DELAYED: "Alerts are late. SCREED tries again until they expire or run out of attempts.",
+    UNCONFIRMED: "These alerts may have arrived. They are not sent again and stay in the app.",
 }
 QUEUED = ("pending", "retrying", "processing")
 LOST = ("failed", "expired")
@@ -69,12 +75,13 @@ LOST = ("failed", "expired")
 @dataclass(frozen=True)
 class Problem:
     reason: str
-    category: str  # "configuration" | "permanent" | "transient"
+    category: str  # "configuration" | "permanent" | "transient" | "unknown"
     cause: str
     task: str
     affected_users: int
     alerts_waiting: int = 0
     alerts_lost: int = 0
+    alerts_unconfirmed: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {**self.__dict__, "impact": IMPACT[self.reason]}
@@ -115,7 +122,8 @@ def _task_problems(session: Session, reachable: int) -> list[Problem]:
     problems = []
     for key in (GENERATE, DELIVER):
         task = tasks.get(key)
-        if task is None or not task.enabled:
+        off = task is not None and (task.last_error or "").startswith(ALERTS_OFF)
+        if task is None or not task.enabled or off:
             if reachable:
                 problems.append(
                     Problem(SWITCHED_OFF, "configuration", "task_disabled", key, reachable)
@@ -175,6 +183,11 @@ def _delivery_problems(session: Session, now: datetime) -> list[Problem]:
             reason, category, cause = MISCONFIGURED, "configuration", "telegram_token_rejected"
         elif cause in PERMANENT_KINDS:
             reason, category = REJECTED, "permanent"
+        elif cause == UNKNOWN_OUTCOME:
+            problems.append(
+                Problem(UNCONFIRMED, "unknown", cause, DELIVER, users, alerts_unconfirmed=lost)
+            )
+            continue
         else:
             reason, category = DELAYED, "transient"
         problems.append(Problem(reason, category, cause, DELIVER, users, waiting, lost))

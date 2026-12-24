@@ -157,7 +157,7 @@ jobs:
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py
           tests/test_deploy_config_unit.py
           tests/live_fixtures.py tests/test_live_connectors_unit.py tests/test_live_sources_postgres.py
-          tests/test_notifications_unit.py tests/test_notifications_postgres.py
+          tests/test_notifications_unit.py tests/test_notifications_postgres.py tests/test_delivery_safety_postgres.py tests/test_reminder_hardening_postgres.py
           tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py
           tests/conftest.py tests/support.py
           tests/test_matching_unit.py tests/test_accounts_postgres.py tests/test_matching_postgres.py

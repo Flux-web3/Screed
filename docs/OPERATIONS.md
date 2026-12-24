@@ -255,7 +255,7 @@ Nothing below has been run against a real bot: no token has been provided, no we
 
 Linking: `POST /v1/me/telegram/link` → `https://t.me/<bot>?start=<code>` (10 minutes, single use). Unlinking: `DELETE /v1/me/telegram` or `/unlink` in the bot.
 
-Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error or 6 attempts) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
+Alert lifecycle: `pending` (due) or `scheduled` (digest, quiet hours, pause) → `processing` (leased, 5 min) → `sent` | `retrying` (backoff 60 s ×2 up to 1 h, `retry_after` wins) | `failed` (permanent error, 6 attempts, or `delivery_unknown`) | `cancelled` (alerts off, unlinked, account disabled, job closed; for update alerts also `change_reverted` and `no_longer_matching`) | `expired` (not deliverable before `expires_at`). Every change is in `notification_transitions`.
 
 Defaults (owner-confirmed, D-029; users can change each): `NOTIFY_DEFAULT_FREQUENCY=immediate`, `NOTIFY_DEFAULT_MIN_SCORE=50`, `NOTIFY_DEFAULT_TIMEZONE=UTC`, `NOTIFY_DIGEST_LOCAL_TIME=09:00`, `NOTIFY_MAX_JOB_AGE_DAYS=7`, `NOTIFY_NEW_JOB_HOURS=24` (no backlog, D-089), `NOTIFY_EXPIRY_HOURS=72`. Update alerts (D-033): `NOTIFY_UPDATE_COOLDOWN_HOURS=24`, `NOTIFY_UPDATE_LOOKBACK_DAYS=30`, `NOTIFY_UPDATE_RESCORE_WAIT_MINUTES=15`. Rate limits: `TELEGRAM_GLOBAL_MESSAGES_PER_SECOND=20` per worker process, `TELEGRAM_PER_CHAT_INTERVAL_SECONDS=1`.
 
@@ -277,7 +277,7 @@ SELECT status, status_reason, count(*) FROM notification_channels GROUP BY 1, 2;
 SELECT outcome, count(*) FROM telegram_updates WHERE received_at > now() - interval '1 day' GROUP BY 1;
 ```
 
-Duplicate risk: delivery is at-least-once. If a worker dies between Telegram accepting a message and the outcome commit, the lease (`NOTIFY_LEASE_SECONDS`, 300) expires and the alert is sent again; such rows show `lease_expired` in their transitions.
+Lost answers (D-097): Telegram has no idempotency key, so exactly-once delivery is impossible. If the answer to a message is lost (timeout, disconnect, 5xx, or a worker that died while sending), the alert becomes `failed` with the reason `delivery_unknown` and is **not** sent again; the user still sees it in the app. The admin retry endpoint refuses such rows with 409. A row left as `processing` / `sending` is one whose worker stopped mid-send; it becomes unknown when its lease (`NOTIFY_LEASE_SECONDS`, 300) ends. A row that was only claimed is sent normally, with `lease_expired` in its transitions. The log line `telegram confirmed a message that could not be saved` names the rows and the Telegram message id: that message did arrive. Many `delivery_unknown` rows, or a run that stops with `telegram_unavailable`, mean Telegram or the network is failing.
 
 A token rejected by Telegram (401/404) fails `notifications:deliver` with "telegram rejected the bot token" and leaves alerts queued; fix the token and the next run continues.
 
@@ -307,7 +307,8 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - Poll it sparingly on Neon: every query resumes a suspended compute.
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
   - `worker_not_running` (continuous worker silent for 10 min); `worker_runs_missing` (no finished batch in 12 h); `tasks_overdue`; `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
-  - `sources_failing` (3+ in a row); `source_blocked`, `source_waiting`, `source_import_failed` (the first time, D-096); `no_live_source` (D-101); `notification_backlog`; `notification_leases_expired`; `alerts_switched_off`, `alerts_misconfigured`, `alerts_rejected`, `alerts_delayed` (D-106);
+  - `sources_failing` (3+ in a row); `source_blocked`, `source_waiting`, `source_import_failed` (the first time, D-096); `no_live_source` (D-101); `notification_backlog`; `notification_leases_expired`; `alerts_switched_off`, `alerts_misconfigured`, `alerts_rejected`, `alerts_delayed`, `alerts_unconfirmed` (D-106);
+  - `reminder_backlog` and `reminder_leases_expired` (only while `APPLICATION_REMINDERS_ENABLED` is on); `reminders_failed_24h`; `reminders_delivery_unknown_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -368,7 +369,10 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `alerts_switched_off` | degraded | Users have alerts on, but the worker's alert tasks are off: set `SCREED_ALERTS_ENABLED` to `true` for the worker, or accept it if that is intended. |
 | `alerts_rejected` | degraded | Telegram refused alerts for good; they are not sent again. `blocked` / `invalid_chat`: the user has to write to the bot again, nothing to repair. `invalid_format` / `bad_request`: a bug in the message. |
 | `alerts_delayed` | degraded | Timeouts, flood limits or an interrupted run. Retries go on; `alerts_lost` counts those that ran out of attempts or time. `task_failed`: see `/v1/admin/worker`. It clears once alerts arrive again. |
+| `alerts_unconfirmed` | degraded | Telegram did not say whether it took these alerts. They may have arrived, are never sent again (D-097) and stay in the app. Nothing to repair for one; several at once: check the network and Telegram's status. |
 | `notification_backlog` / `notification_leases_expired` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
+| `reminder_backlog` / `reminder_leases_expired` / `reminders_failed_24h`             | degraded | `RECOVERY.md` section 5; the reasons are in the `reminders` section of `/v1/admin/notifications/health`.                                                                                                                                                                                          |
+| `reminders_delivery_unknown_24h`                                                    | degraded | Telegram did not confirm a reminder. SCREED repeats it once by itself; do not send it by hand. Several at once: check the network and Telegram's status.                                                                                                                                          |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `large_objects_found` | degraded | Treat the backup password as stolen: `RECOVERY.md` section 7, "The backup password was changed or stolen". Its query names the owner; another role as owner means that role's password. |
 | `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
@@ -455,7 +459,7 @@ These are internal guardrails, not Neon limits or guarantees.
 ## Recovery
 
 - Source failures: exponential backoff, source disable switch and visible run status.
-- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications leased by a dead worker are retried after their lease (at-least-once; see Telegram bot and alerts).
+- Worker restart: tasks are idempotent; an interrupted task's lease expires and another worker (or the restarted one) re-runs it; its orphaned `task_runs` row is closed as failed. Notifications a dead worker had claimed but not started to send are retried after their lease; one it was sending has an unknown outcome (D-097; see Telegram bot and alerts).
 - Stuck task: inspect `scheduled_tasks.lease_owner/lease_expires_at`; it is reclaimed automatically after the lease. To pause a task, `UPDATE scheduled_tasks SET enabled = false WHERE task_key = '...'` (the next worker start re-enables tasks that are still planned — remove the source's approval or disable the source instead for a durable stop).
 - Telegram failure: transient errors and 429s retry with backoff; a blocked bot or missing chat marks the channel `blocked` and cancels its queued alerts until the user writes to the bot again; invalid formatting fails the notification permanently; a rejected token stops delivery runs. Failed alerts can be requeued through the admin API.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
@@ -474,13 +478,37 @@ alerts. There is no second scheduler.
 - Off by default: set `APPLICATION_REMINDERS_ENABLED=true` only after production
   Telegram delivery has been verified. Until then reminders are recorded but
   not sent, and the UI says so.
+  The scheduled worker (`worker.yml`) does not pass this setting on, so no
+  production run can send a reminder. Turning reminders on takes a reviewed
+  change to that file. `SCREED_ALERTS_ENABLED=false` stops reminders as well.
+- Off for each user too, until that user turns them on in alert settings
+  (`reminders_enabled`). No settings row means off, and job alerts do not turn
+  them on (D-097). A `true` written by older code does not count either: the
+  user's choice must be on record (audit event `application_reminders_chosen`).
+  Deploy the API before setting `APPLICATION_REMINDERS_ENABLED`; choices made
+  through the older API have to be made again.
 - Each reminder is claimed under a lease (`FOR UPDATE SKIP LOCKED`); a lease
-  left by a crashed worker is retried after `NOTIFY_LEASE_SECONDS`.
-- At claim time a reminder is cancelled, never sent, when the application was
-  deleted, rejected or withdrawn, the interview is no longer upcoming, the user
-  turned reminders off (`reminders_enabled` in alert settings), the account is
-  not active or no Telegram channel is active. Reminders more than 48 hours late
-  expire.
+  left by a worker that had not started sending is retried after
+  `NOTIFY_LEASE_SECONDS`.
+- If Telegram's answer is lost, the reminder is sent **once** more, with a line
+  saying that it may be a repeat. If that answer is lost too, it is `failed` with
+  the reason `delivery_unknown` and stays visible on the application.
+- A reminder is cancelled, never sent, when the application was deleted,
+  rejected or withdrawn, the follow-up or interview was moved or cleared, the
+  interview is no longer upcoming, the user has not turned reminders on, the
+  account is not active or no Telegram channel is active. All of this, and pause
+  and quiet hours, is checked when it is claimed and again just before sending.
+  Reminders more than 48 hours late expire; time spent in a pause does not count.
+- Each run first puts back reminders whose reason for stopping has passed, such as
+  a bot the user has unblocked, if they are at most 48 hours late (`restored` in
+  the task details).
+- After three unknown outcomes in a row the worker stops sending alerts and
+  reminders for `NOTIFY_RETRY_MAX_SECONDS` (`stopped: telegram_unavailable`).
+  The next scheduled run continues from the `breaker` entry in the task details.
+- `/v1/admin/notifications/health` and `/v1/admin/health` have a `reminders`
+  section: counts by status, the oldest one due, stale leases, possible repeats
+  waiting, and for the last 24 hours what was created, sent, retried, expired, not
+  confirmed, and failed or cancelled by reason. Counts and reason codes only.
 - Messages contain the job title, company, time and the user's short reminder
   note, never private application notes. Application notes are not shown in any
   admin view or log.

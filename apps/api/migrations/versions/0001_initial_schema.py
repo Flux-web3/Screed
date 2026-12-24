@@ -22,8 +22,18 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=240), nullable=False),
         sa.Column("normalized_name", sa.String(length=240), nullable=False),
         sa.Column("website_url", sa.String(length=2048), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_companies")),
         sa.UniqueConstraint("normalized_name", name=op.f("uq_companies_normalized_name")),
     )
@@ -35,10 +45,24 @@ def upgrade() -> None:
         sa.Column("display_name", sa.String(length=180), nullable=False),
         sa.Column("base_url", sa.String(length=2048), nullable=True),
         sa.Column("is_enabled", sa.Boolean(), server_default=sa.true(), nullable=False),
-        sa.Column("rate_limit_per_minute", sa.Integer(), server_default=sa.text("30"), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.CheckConstraint("rate_limit_per_minute > 0", name=op.f("ck_sources_positive_rate_limit")),
+        sa.Column(
+            "rate_limit_per_minute", sa.Integer(), server_default=sa.text("30"), nullable=False
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "rate_limit_per_minute > 0", name=op.f("ck_sources_positive_rate_limit")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_sources")),
         sa.UniqueConstraint("source_key", name=op.f("uq_sources_source_key")),
     )
@@ -60,42 +84,105 @@ def upgrade() -> None:
         sa.Column("salary_currency", sa.String(length=3), nullable=True),
         sa.Column("salary_period", sa.String(length=20), nullable=True),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("first_seen_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("last_seen_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "first_seen_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "last_seen_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.Column("last_verified_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("status", sa.String(length=24), server_default=sa.text("'unverified'"), nullable=False),
+        sa.Column(
+            "status", sa.String(length=24), server_default=sa.text("'unverified'"), nullable=False
+        ),
         sa.Column("canonical_url", sa.String(length=2048), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.CheckConstraint("status IN ('open', 'unverified', 'possibly_stale', 'closed')", name=op.f("ck_jobs_valid_status")),
-        sa.CheckConstraint("work_mode IS NULL OR work_mode IN ('remote', 'hybrid', 'on_site', 'unknown')", name=op.f("ck_jobs_valid_work_mode")),
-        sa.CheckConstraint("salary_min IS NULL OR salary_min >= 0", name=op.f("ck_jobs_nonnegative_salary_min")),
-        sa.CheckConstraint("salary_max IS NULL OR salary_max >= 0", name=op.f("ck_jobs_nonnegative_salary_max")),
-        sa.CheckConstraint("salary_min IS NULL OR salary_max IS NULL OR salary_max >= salary_min", name=op.f("ck_jobs_salary_range_ordered")),
-        sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="SET NULL", name=op.f("fk_jobs_company_id_companies")),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "status IN ('open', 'unverified', 'possibly_stale', 'closed')",
+            name=op.f("ck_jobs_valid_status"),
+        ),
+        sa.CheckConstraint(
+            "work_mode IS NULL OR work_mode IN ('remote', 'hybrid', 'on_site', 'unknown')",
+            name=op.f("ck_jobs_valid_work_mode"),
+        ),
+        sa.CheckConstraint(
+            "salary_min IS NULL OR salary_min >= 0", name=op.f("ck_jobs_nonnegative_salary_min")
+        ),
+        sa.CheckConstraint(
+            "salary_max IS NULL OR salary_max >= 0", name=op.f("ck_jobs_nonnegative_salary_max")
+        ),
+        sa.CheckConstraint(
+            "salary_min IS NULL OR salary_max IS NULL OR salary_max >= salary_min",
+            name=op.f("ck_jobs_salary_range_ordered"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["company_id"],
+            ["companies.id"],
+            ondelete="SET NULL",
+            name=op.f("fk_jobs_company_id_companies"),
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_jobs")),
     )
     op.create_index("ix_jobs_status_published_at", "jobs", ["status", "published_at"])
-    op.create_index("ix_jobs_country_work_mode_type", "jobs", ["country_code", "work_mode", "employment_type"])
+    op.create_index(
+        "ix_jobs_country_work_mode_type", "jobs", ["country_code", "work_mode", "employment_type"]
+    )
     op.create_index("ix_jobs_company_id", "jobs", ["company_id"])
 
     op.create_table(
         "source_runs",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("source_id", sa.Uuid(), nullable=False),
-        sa.Column("status", sa.String(length=20), server_default=sa.text("'running'"), nullable=False),
-        sa.Column("started_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "status", sa.String(length=20), server_default=sa.text("'running'"), nullable=False
+        ),
+        sa.Column(
+            "started_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("fetched_count", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("accepted_count", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("rejected_count", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("error_summary", sa.Text(), nullable=True),
-        sa.CheckConstraint("status IN ('running', 'succeeded', 'partial', 'failed')", name=op.f("ck_source_runs_valid_status")),
-        sa.CheckConstraint("fetched_count >= 0", name=op.f("ck_source_runs_nonnegative_fetched_count")),
-        sa.CheckConstraint("accepted_count >= 0", name=op.f("ck_source_runs_nonnegative_accepted_count")),
-        sa.CheckConstraint("rejected_count >= 0", name=op.f("ck_source_runs_nonnegative_rejected_count")),
-        sa.ForeignKeyConstraint(["source_id"], ["sources.id"], ondelete="RESTRICT", name=op.f("fk_source_runs_source_id_sources")),
+        sa.CheckConstraint(
+            "status IN ('running', 'succeeded', 'partial', 'failed')",
+            name=op.f("ck_source_runs_valid_status"),
+        ),
+        sa.CheckConstraint(
+            "fetched_count >= 0", name=op.f("ck_source_runs_nonnegative_fetched_count")
+        ),
+        sa.CheckConstraint(
+            "accepted_count >= 0", name=op.f("ck_source_runs_nonnegative_accepted_count")
+        ),
+        sa.CheckConstraint(
+            "rejected_count >= 0", name=op.f("ck_source_runs_nonnegative_rejected_count")
+        ),
+        sa.ForeignKeyConstraint(
+            ["source_id"],
+            ["sources.id"],
+            ondelete="RESTRICT",
+            name=op.f("fk_source_runs_source_id_sources"),
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_source_runs")),
     )
     op.create_index("ix_source_runs_source_started", "source_runs", ["source_id", "started_at"])
@@ -109,11 +196,28 @@ def upgrade() -> None:
         sa.Column("canonical_url", sa.String(length=2048), nullable=False),
         sa.Column("original_url", sa.String(length=2048), nullable=False),
         sa.Column("source_published_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("first_seen_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("last_seen_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "first_seen_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "last_seen_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.Column("source_fingerprint", sa.String(length=128), nullable=True),
-        sa.ForeignKeyConstraint(["job_id"], ["jobs.id"], ondelete="CASCADE", name=op.f("fk_job_sources_job_id_jobs")),
-        sa.ForeignKeyConstraint(["source_id"], ["sources.id"], ondelete="RESTRICT", name=op.f("fk_job_sources_source_id_sources")),
+        sa.ForeignKeyConstraint(
+            ["job_id"], ["jobs.id"], ondelete="CASCADE", name=op.f("fk_job_sources_job_id_jobs")
+        ),
+        sa.ForeignKeyConstraint(
+            ["source_id"],
+            ["sources.id"],
+            ondelete="RESTRICT",
+            name=op.f("fk_job_sources_source_id_sources"),
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_job_sources")),
         sa.UniqueConstraint("source_id", "canonical_url", name="uq_job_sources_source_canonical"),
     )

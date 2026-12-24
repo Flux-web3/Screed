@@ -32,6 +32,7 @@ from screed_api.models.application import (
     APPLICATION_STATUSES,
     INTERVIEW_KINDS,
 )
+from screed_api.notifications.service import wants_reminders
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
@@ -362,7 +363,9 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
             for e in events
         ],
         reminders=[ReminderOut.model_validate(r) for r in reminders],
-        reminders_active=settings.application_reminders_enabled and settings.telegram_enabled,
+        reminders_active=settings.application_reminders_enabled
+        and settings.telegram_enabled
+        and app.user_id in wants_reminders(db, [app.user_id]),
     )
 
 
