@@ -593,11 +593,23 @@ For credentials seen outside their store.
 
 **Decided by the owner on 24 December 2026.** The owner holds the list of what is replaced. The steps below cover the bot token, the password of `screed_app` and the four secrets of step 4, in one sitting, once the build is confirmed working and before the next release. The password of `screed_owner` stays, unless the owner adds it.
 
+**What cannot wait, and what can be coordinated**
+
+| Credential | What it opens | When |
+|---|---|---|
+| Password of `screed_app` | All user data, directly in the database | **First possible sitting** (step 8.4). Stops working the moment it is reset; the site is down until the next deployment |
+| `TELEGRAM_BOT_TOKEN` | Writing to users as the bot, taking over its messages | **First possible sitting** (step 8.2). Dead at once with `/revoke`; the bot and sign-in are down until the next deployment |
+| `ADMIN_API_TOKEN` | Operator actions through the API | First deployment of the same sitting (step 6). Works on old deployments until 8.4 |
+| `TELEGRAM_WEBHOOK_SECRET` | Pretending to be Telegram towards the API | Second deployment, together with the bot token |
+| `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` | No access; they weaken the request limits | First deployment |
+
+"First possible sitting" means as soon as Vercel accepts deployments, not when a release happens to be planned. **Do not wait for that** if there is any sign of misuse, or if somebody outside may have opened the place where the values were seen: then do step 8 now and accept that the site and the bot stay down until a deployment succeeds.
+
 Every step needs the owner. Plan 40 minutes. There are two deployments on purpose. The first proves that deploying works while nothing is down yet. The second takes the three changes that interrupt something: the bot stops for some minutes, then the site for about five. **Steps 8 to 10 belong together: do not start step 8 without time to finish.**
 
 1. **Contain it first.** The new values live only in a password manager, Vercel, GitHub and Neon, never in a document, a chat or the place where the old ones were seen. Make sure nobody else can open that place.
 2. Check that `SCREED_ALERTS_ENABLED` is `false`, as a repository variable and in `production-worker` if it exists there. **The worker stays on until step 8:** it only needs `RATE_LIMIT_HASH_SECRET` to be set, not to match the API's.
-3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Each of the two deployments here uses two, one for the API and one for the website; the release after it needs more. Start when at most 60 are listed for the last 24 hours. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 12 is done.
+3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Each of the two deployments here uses two, one for the API and one for the website; the release after it needs more. Start when at most 70 are listed for the last 24 hours: the list shows fewer than Vercel counts (85 were listed on 24 December when it refused). Stop all pushes in every project of the account until the second deployment is done. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 12 is done.
 4. Generate new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 48 letters and digits. Never type them into a chat, an issue or a command line.
 5. Store the first three. **Keep the webhook secret for step 8:** stored now, it would stop the bot twice. Nothing changes for visitors yet.
    - Vercel, Production only: all three in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
@@ -612,7 +624,7 @@ Every step needs the owner. Plan 40 minutes. There are two deployments on purpos
 
    Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too.
 9. **Second deployment,** the same way. **The outage of the site ends** when the API step is done, and signing in with Telegram works again.
-10. **End what is left of the old values.**
+10. **End what is left of the old values.** Do not skip the first part: a new password does not close connections that are already open.
     - In the SQL Editor as `screed_owner`, end the sessions opened with the old password. The API reconnects by itself:
       ```sql
       SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_app';
@@ -631,6 +643,8 @@ Every step needs the owner. Plan 40 minutes. There are two deployments on purpos
 13. **Look for misuse** between the first exposure and step 10: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
 
 If step 9 fails, the site stays down until the API has a working `DATABASE_URL`, and the bot until it has the new token: correct it and run the deployment again. Neither old value can be brought back. If only the bot fails after step 9, the site is up; compare the token and the webhook secret in Vercel and GitHub, deploy again if Vercel's was wrong, and repeat `set-webhook`.
+
+*Rehearsed on 24 December 2026* with made-up values on a local PostgreSQL 16 and the live commit `f23847e`. After the first deployment the old admin token got 401 and the new one 200. After the reset an old deployment still answered 200 until its sessions were ended, then 503. After the second deployment only the new admin token and webhook secret worked. Not covered: Neon's connection pooler, Vercel and BotFather.
 
 **Never go back to an old value.** Fix a rotation that went wrong with another new value. In Vercel, do not use *Instant Rollback* or *Promote* for a deployment from before the rotation: it keeps the variables it was built with, the old database password included.
 
