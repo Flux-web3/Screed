@@ -44,8 +44,10 @@ The only secret in the web app is the optional relay secret. The Telegram bot to
 ```bash
 cd apps/web
 npm ci
-SCREED_API_URL=http://localhost:8000 SCREED_COOKIE_SECURE=false npm run dev   # API from apps/api running on :8000
+SCREED_API_URL=http://localhost:8000 SCREED_COOKIE_SECURE=false npm run dev
 ```
+
+This expects the API from `apps/api` on port 8000.
 
 With a local API that allows fixture sources, every job is synthetic and labelled as such.
 
@@ -54,21 +56,24 @@ To use the app without an API, run the mock: `node tests/mock-api/server.mjs`, t
 ## Checks
 
 ```bash
-npm run lint          # ESLint (next/core-web-vitals + TypeScript)
-npm run format:check  # Prettier
-npm run typecheck     # tsc --noEmit
+npm run lint
+npm run format:check
+npm run typecheck
 npm run api:types:check
-npm test              # Vitest: unit + API contract tests
-npm run build         # production build
-npm run e2e           # Playwright, desktop + mobile, against the mock API (build first)
+npm test
+npm run build
+npm run e2e
 ```
+
+`npm test` runs the Vitest unit and API contract tests. `npm run e2e` runs Playwright, desktop and mobile, against the mock API; build first.
 
 The end-to-end tests start `tests/mock-api/server.mjs` and `next start`. Nothing contacts a real API, database or Telegram. Axe checks run WCAG 2.2 A/AA rules on every workspace page, in light and dark, at desktop width and at 320px.
 
 ### Real integration tests (Batch 7)
 
+This needs Python with `apps/api` installed (`pip install -e ../api`) and a disposable PostgreSQL database:
+
 ```bash
-# needs Python with apps/api installed (pip install -e ../api) and a disposable PostgreSQL database
 npm run build
 INTEGRATION_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/screed_integration \
   npm run test:integration

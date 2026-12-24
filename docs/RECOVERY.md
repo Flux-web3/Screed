@@ -10,8 +10,8 @@ How to recover SCREED from database loss, failed migrations, bad releases, worke
 
 Conventions:
 - `$API` is the API base URL.
-- `$ADMIN` is a header file holding `Authorization: Bearer <ADMIN_API_TOKEN>`. Use `curl -H @"$ADMIN"` so the token never appears in shell history or `ps`.
-- Database URLs are exported as environment variables (`DATABASE_URL` pooled, `DATABASE_DIRECT_URL` direct), never pasted into commands.
+- Secrets are entered as described in [Entering a secret in a shell](#entering-a-secret-in-a-shell). `DATABASE_URL` is the pooled URL, `DATABASE_DIRECT_URL` the direct one.
+- Commands that start with `python -m screed_api`, `alembic` or `screed-` run in `apps/api`, with its virtual environment active.
 - All times are UTC.
 
 ## Contents
@@ -28,19 +28,62 @@ Also in this document: [Destructive operations](#destructive-operations), [Reten
 
 ---
 
+## Entering a secret in a shell
+
+Every command in these documents that needs a token, a password or a database URL is a block in round brackets that asks for it. This holds for macOS (zsh, and its Bash 3.2), Linux Bash and zsh.
+
+- **Paste the whole block, from `(` to `)`, press Enter, then enter the value when it asks.** Nothing is shown while you paste it. Paste the next block only when this one has finished.
+- **No `(hidden)` prompt, no value.** If the block shows an error or a normal prompt instead of asking, enter nothing: the terminal would show it and keep it. Open a new terminal window and paste the block again.
+- The brackets matter. The shell reads the block to the end before it asks, so no line of it can be taken for the value. The value also disappears when the block ends. Never add a line after `)`.
+- Change the words in capitals first, such as `INCIDENT_ID`. Never write a value into the command: it would stay in the shell history. A space in front of a command does not reliably keep it out of the history; that depends on the shell's settings.
+- A value reaches the program through its environment or through a pipe, never as an argument, which every program on the computer can read. `python -m screed_api.recovery` has the options `--url` and `--target-url` for disposable test databases: do not use them with a real password.
+- There are no comments behind commands. zsh, the shell of macOS, does not ignore a `#` typed at the prompt: it hands the words after it to the command. `curl` then takes them for more addresses and sends the token there too, over plain HTTP. Whoever pasted the older "Safe diagnostics" commands into zsh must treat that admin token as exposed. Whether it left the computer depends on whether the network resolves names such as `revisions`, or uses an HTTP proxy.
+- Do not use `set -x`, `curl -v`, `--trace` or `-L`. `curl -q` ignores a personal `.curlrc`, which could switch on tracing.
+- Keep `sslmode=require&channel_binding=require` in every Neon URL. Never switch off certificate checks.
+- Use your own computer. Never use a shared or recorded terminal, a GitHub Actions log or an AI assistant's session. Afterwards clear the clipboard, and the clipboard history if there is one.
+
+*Tested on 24 December 2026* with made-up values, on Linux: every block was pasted into Bash 3.2.57 (the version macOS has), Bash 5.2 and zsh. No value reached the screen, the history or an argument. The database blocks ran against a local PostgreSQL 16 over TLS; a server that asked for the password in plain text was refused. Not tested on a real Mac or against Neon. `test_docs_commands_unit.py` keeps the unsafe forms out of these documents.
+
+**Making a new secret:** let the password manager generate it (48 letters and digits), so that it is never on the screen. Without that, this copies a new one to the clipboard on macOS; on Linux, use `xclip -selection clipboard` or `wl-copy` instead of `pbcopy`:
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48), end='')" | pbcopy
+```
+
+---
+
 ## Safe diagnostics (read-only, usable in every procedure)
 
+Without a secret: whether the process is up (never touches the database), then the state of the database, migrations and configuration:
 ```bash
-curl -fsS "$API/health/live"                         # process up; never touches the database
-curl -sS  "$API/health/ready"                        # database, migrations, configuration (states only)
-curl -sS -H @"$ADMIN" "$API/v1/admin/health"         # worker, leases, failures, backlog, sources, storage, revisions
-curl -sS -H @"$ADMIN" "$API/v1/admin/worker"         # schedules, recent task runs, heartbeats
-curl -sS -H @"$ADMIN" "$API/v1/admin/sources"        # authorization, enabled state, health per source
-curl -sS -H @"$ADMIN" "$API/v1/admin/notifications/health"
-cd apps/api
-screed-worker status                                 # schedules and heartbeats as JSON
-alembic current                                      # database revision (needs DATABASE_DIRECT_URL)
-python -m screed_api.recovery verify                 # integrity report (read-only; reads every row)
+curl -q -sS https://screed-api.vercel.app/health/live
+curl -q -sS https://screed-api.vercel.app/health/ready
+```
+With the admin token: `health` (worker, leases, failures, backlog, sources, storage, revisions), `worker` (schedules, recent runs, heartbeats), `sources` (authorization, enabled state, health) and `notifications/health`:
+```bash
+(
+  set +x
+  API=https://screed-api.vercel.app
+  printf 'Admin token (hidden): '; IFS= read -rs T; echo
+  if [ "${#T}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+  for P in health worker sources notifications/health; do
+    echo "== $P"
+    printf 'Authorization: Bearer %s\n' "$T" | curl -q -sS -H @- "$API/v1/admin/$P"
+    echo
+  done
+)
+```
+With the direct database URL: schedules and heartbeats, the database revision, and the integrity report. All of it only reads:
+```bash
+(
+  set +x
+  printf 'Direct URL (hidden): '; IFS= read -rs DATABASE_DIRECT_URL; echo
+  case "$DATABASE_DIRECT_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+  export DATABASE_DIRECT_URL
+  export DATABASE_URL="$DATABASE_DIRECT_URL"
+  screed-worker status
+  alembic current
+  python -m screed_api.recovery verify
+)
 ```
 
 `/v1/admin/health` reports the following (counts, ages, keys and sizes only; no personal data, tokens, URLs or error text):
@@ -90,7 +133,7 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 4. Restore by path A **or** path B.
 
    *Path A.*
-   1. **Check the number of branches first.** Neon keeps the state from before the restore as a new branch, `production_old_<time>`, and the Free plan allows 10 branches. On 23 December 2026 all 10 were in use, so Neon may refuse the restore. Deleting a restore point to make room needs the owner's approval ("Restore points and the branch limit" below). If the 6 hours are running out, that decision is urgent.
+   1. **Check the number of branches first.** Neon keeps the state from before the restore as a new branch, `production_old_<time>`, and the Free plan allows 10 branches. On 24 December 2026, 9 were in use. If all 10 are, Neon may refuse the restore. Deleting a restore point to make room needs the owner's approval ("Restore points and the branch limit" below). If the 6 hours are running out, that decision is urgent.
    2. Find the last good moment with Time Travel Assist and confirm that it is inside the history window.
    3. Console → `production` → *Backup & Restore* → *Restore from history*. The address stays the same, which is why step 2 comes first.
    4. The `_old_` branch has no compute. Add one (*Branches* → the branch → *Computes*), then copy its **direct** address: it is `SCREED_PREVIOUS_URL` in step 6.
@@ -108,27 +151,44 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
    3. Create an **empty** database in a new Neon project, so that the damaged one stays as it is. The tool refuses a database that already has tables. To rehearse, use PostgreSQL 16 on your own computer instead.
    4. Restore and compare every row with the backup:
       ```bash
-      cd apps/api
-      export SCREED_RESTORE_TARGET_URL='<direct URL of the EMPTY database>'   # as its owner
-      python -m screed_api.recovery restore /secure/screed.dump
-      python -m screed_api.recovery verify --url "$SCREED_RESTORE_TARGET_URL" \
-          --manifest /secure/screed.dump.manifest.json
+      (
+        set +x
+        printf 'Direct URL of the EMPTY database, as its owner (hidden): '; IFS= read -rs SCREED_RESTORE_TARGET_URL; echo
+        case "$SCREED_RESTORE_TARGET_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+        export SCREED_RESTORE_TARGET_URL
+        python -m screed_api.recovery restore /secure/screed.dump &&
+          DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" \
+          python -m screed_api.recovery verify --manifest /secure/screed.dump.manifest.json
+      )
       ```
       A damaged or incomplete file leaves the database empty, never half-loaded. After `restore` the database refuses every write until step 6, whoever connects.
-5. **Bring the schema up to date.** This does nothing if it already is:
+5. **Bring the schema up to date.** This does nothing if it already is. For path A the URL is production's:
    ```bash
-   export SCREED_RESTORE_TARGET_URL='<direct URL of the restored database>'   # path A: production's
-   DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" alembic upgrade head
+   (
+     set +x
+     printf 'Direct URL of the restored database (hidden): '; IFS= read -rs DATABASE_DIRECT_URL; echo
+     case "$DATABASE_DIRECT_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export DATABASE_DIRECT_URL
+     alembic upgrade head
+   )
    ```
 
 #### Make it safe
 
 6. **End all old access.** Give it the database from before the restore: path A, the `_old_` branch; path B, the damaged project. It is only read.
    ```bash
-   export SCREED_PREVIOUS_URL='<direct URL of the database before the restore>'
-   python -m screed_api.after_restore secure > after-restore.json
+   (
+     set +x
+     printf 'Direct URL of the restored database (hidden): '; IFS= read -rs SCREED_RESTORE_TARGET_URL; echo
+     case "$SCREED_RESTORE_TARGET_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export SCREED_RESTORE_TARGET_URL
+     printf 'Direct URL of the database before the restore (hidden): '; IFS= read -rs SCREED_PREVIOUS_URL; echo
+     case "$SCREED_PREVIOUS_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export SCREED_PREVIOUS_URL
+     python -m screed_api.after_restore secure > after-restore.json
+   )
    ```
-   If that database cannot be read, **or you do not trust it** (somebody changed accounts or passwords in it), leave `SCREED_PREVIOUS_URL` unset and run `secure --previous-lost`. That is safe but hard on users: see the table. A project that Neon suspended for its limits is not damaged; ask first whether waiting or a paid month is better than a restore.
+   If that database cannot be read, **or you do not trust it** (somebody changed accounts or passwords in it), leave out the three lines about `SCREED_PREVIOUS_URL` and run `secure --previous-lost`. That is safe but hard on users: see the table. A project that Neon suspended for its limits is not damaged; ask first whether waiting or a paid month is better than a restore.
 
    Everything happens in one transaction. If the command fails, nothing changed and the database stays closed. Keep the output: steps 7 and 10 need it. It has account ids, no addresses.
 
@@ -143,9 +203,17 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 
 7. **Decide about the accounts in `accounts_to_decide`.** They are disabled: nobody can sign in and nothing is sent. Do not open one because it is on the list. Wait until the person writes, find the account by its address, and send the link **only to the address the account is registered with**, never to another one, not even the one they write from.
    ```bash
-   APP_BASE_URL='https://<website>' python -m screed_api.after_restore account <id> --open    # wants to keep it
-   python -m screed_api.after_restore account <id> --erase                                    # had deleted it
+   (
+     set +x
+     printf 'Direct URL of the restored database (hidden): '; IFS= read -rs SCREED_RESTORE_TARGET_URL; echo
+     case "$SCREED_RESTORE_TARGET_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export SCREED_RESTORE_TARGET_URL
+     export APP_BASE_URL='https://WEBSITE'
+     python -m screed_api.after_restore account ACCOUNT_ID --open
+   )
    ```
+   `--open` is for a person who wants to keep the account. Use `--erase` instead for one who had deleted it.
+
    `--open` removes the old password and any Telegram link and prints a link, valid for 30 minutes, with which the person sets a new password. It works once the website is back (step 9). Accounts in `of_these_disabled_before_backup` had been disabled by an operator: find out why first. An account that nobody asks for stays disabled; when to erase it is the owner's decision.
 
 #### Connect
@@ -157,9 +225,16 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
     - it is still in `APPROVED_SOURCES`, and no incident or message from the provider since the backup says stop;
     - the owner agrees. For **Jobicy**: also finish "Jobicy after a restore" below first.
     ```bash
-    curl -X POST -H @"$ADMIN" -H 'Content-Type: application/json' \
-         -d '{"enabled": true, "reason": "confirmed after restore <incident id>"}' \
-         "$API/v1/admin/sources/<source_key>/status"
+    (
+      set +x
+      API=https://screed-api.vercel.app
+      SOURCE=source_key
+      BODY='{"enabled": true, "reason": "confirmed after restore INCIDENT_ID"}'
+      printf 'Admin token (hidden): '; IFS= read -rs T; echo
+      if [ "${#T}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+      printf 'Authorization: Bearer %s\n' "$T" |
+        curl -q -sS -H @- -H 'Content-Type: application/json' -d "$BODY" "$API/v1/admin/sources/$SOURCE/status"
+    )
     ```
 11. **Start the worker:** `SCREED_WORKER_ENABLED=true`. Wait for one run with a successful import. After path B the catalogue starts with the jobs people saved or applied to; Jobicy shows about seven days, so the rest fills up from there. Matches are calculated again.
 
@@ -167,7 +242,16 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 
 12. **Alerts, last.** Only after the first successful imports:
     ```bash
-    python -m screed_api.after_restore alerts     # needs both addresses of step 6
+    (
+      set +x
+      printf 'Direct URL of the restored database (hidden): '; IFS= read -rs SCREED_RESTORE_TARGET_URL; echo
+      case "$SCREED_RESTORE_TARGET_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+      export SCREED_RESTORE_TARGET_URL
+      printf 'Direct URL of the database before the restore (hidden): '; IFS= read -rs SCREED_PREVIOUS_URL; echo
+      case "$SCREED_PREVIOUS_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+      export SCREED_PREVIOUS_URL
+      python -m screed_api.after_restore alerts
+    )
     ```
     It turns alerts and reminders on again only for people who had them on just before the restore and have not changed the setting since. Alerts cover jobs found from now on, so nothing old is sent. Without the previous database there is no such list: everybody turns them on again in the settings. Never turn them on for all.
 13. **Tell the users** what was lost and that they must sign in again. Things they deleted one by one since the backup, such as a document or a saved search, are back: say so, and ask them to delete them again.
@@ -439,9 +523,16 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 **Recovery steps**
 1. Kill switch, immediate and durable:
    ```bash
-   curl -X POST -H @"$ADMIN" -H 'Content-Type: application/json' \
-        -d '{"enabled": false, "reason": "accidental activation <incident id>"}' \
-        "$API/v1/admin/sources/<source_key>/status"
+   (
+     set +x
+     API=https://screed-api.vercel.app
+     SOURCE=source_key
+     BODY='{"enabled": false, "reason": "accidental activation INCIDENT_ID"}'
+     printf 'Admin token (hidden): '; IFS= read -rs T; echo
+     if [ "${#T}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+     printf 'Authorization: Bearer %s\n' "$T" |
+       curl -q -sS -H @- -H 'Content-Type: application/json' -d "$BODY" "$API/v1/admin/sources/$SOURCE/status"
+   )
    ```
    The next ingest task for that source is skipped, not failed.
 2. If the source was approved in code by mistake, remove it from `APPROVED_SOURCES` through a reviewed commit and redeploy. The kill switch cannot enable an unapproved live source (409), so an unapproved source can only have been enabled by a direct database write; find out who made it.
@@ -472,27 +563,123 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - Neon shows unknown connections.
 
 **Safe diagnostic commands**
-- Render and Neon access logs.
+- Vercel runtime logs and Neon's activity log.
 - `security_audit_events` (sign-ins, password changes, lockouts; no secrets stored).
 - `git log -S '<fragment>'` to find a committed secret (never paste the full secret anywhere).
 
-**Recovery steps.** Rotate the exposed secret first, then investigate. All values live only in Render or Neon and the password manager.
+**Recovery steps.** Rotate the exposed secret first, then investigate. Values live only in Vercel, GitHub environments, Neon and the owner's password manager. Vercel applies a changed variable **only to a new deployment**: run *Deploy to production (manual)* again **for the commit that is live now**. The newest commit on `main` may hold code that was never released.
 
 | Secret | Rotate by | Side effects |
 |---|---|---|
-| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
+| Database role `screed_app` (`DATABASE_URL` in Vercel `screed-api`; `WORKER_DATABASE_URL` in GitHub `production-worker`) | Neon Console → *Roles* → *Reset password*. Put the new **pooled** URL in both places and redeploy the API. | The API cannot open new connections from the reset until the redeployment. Open sessions survive: end them (below). |
+| Database role `screed_owner` (`DATABASE_DIRECT_URL` in GitHub `production`) | Reset the password; put the new **direct** URL there. | None for visitors. Deployments fail until it is updated. |
+| `VERCEL_TOKEN` (GitHub `production`) | Vercel → *Account Settings → Tokens*: create, replace, delete the old one. | Deployments fail until it is updated. |
 | `BACKUP_DATABASE_URL` (role `screed_backup`) | Planned: "Changing the backup password" below. Suspicious: "The backup password was changed or stolen" below. | None for SCREED: only backups use it. |
 | The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
-| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
-| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
-| `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
-| `RATE_LIMIT_HASH_SECRET` | New value, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
+| `ADMIN_API_TOKEN` (Vercel `screed-api`), the same value as `SCREED_ADMIN_TOKEN` (GitHub `production-monitor`) | 32+ random characters in both places; redeploy the API. | The old token works until the redeployment. Operators sign in again. |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token in Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated. Queued messages wait and expire after 72 hours (`NOTIFY_EXPIRY_HOURS`). |
+| `TELEGRAM_WEBHOOK_SECRET` (Vercel `screed-api`, GitHub `production`) | New value in both, redeploy the API, then run *Telegram bot operator* → `set-webhook`. | Updates rejected until both sides match. Re-registering needs approval. |
+| `RATE_LIMIT_HASH_SECRET` (Vercel `screed-api`, GitHub `production-worker`) | The same new value in both, redeploy the API. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
 | `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
-| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Render. | Email delivery pauses. |
+| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Vercel `screed-api`. | Email delivery pauses. |
 | User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
 
 Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.
+
+### Rotating several at once
+
+For credentials seen outside their store.
+
+**Decided by the owner on 24 December 2026.** The owner holds the list of what is replaced. The steps below cover the bot token, the password of `screed_app` and the four secrets of step 4, in one sitting, once the build is confirmed working and before the next release. The password of `screed_owner` stays, unless the owner adds it.
+
+Every step needs the owner. Plan 40 minutes. There are two deployments on purpose. The first proves that deploying works while nothing is down yet. The second takes the three changes that interrupt something: the bot stops for some minutes, then the site for about five. **Steps 8 to 10 belong together: do not start step 8 without time to finish.**
+
+1. **Contain it first.** The new values live only in a password manager, Vercel, GitHub and Neon, never in a document, a chat or the place where the old ones were seen. Make sure nobody else can open that place.
+2. Check that `SCREED_ALERTS_ENABLED` is `false`, as a repository variable and in `production-worker` if it exists there. **The worker stays on until step 8:** it only needs `RATE_LIMIT_HASH_SECRET` to be set, not to match the API's.
+3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Each of the two deployments here uses two, one for the API and one for the website; the release after it needs more. Start when at most 60 are listed for the last 24 hours. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 12 is done.
+4. Generate new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 48 letters and digits. Never type them into a chat, an issue or a command line.
+5. Store the first three. **Keep the webhook secret for step 8:** stored now, it would stop the bot twice. Nothing changes for visitors yet.
+   - Vercel, Production only: all three in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
+   - GitHub: `RATE_LIMIT_HASH_SECRET` in `production-worker`, and the admin token as `SCREED_ADMIN_TOKEN` in `production-monitor` if that environment exists.
+6. **First deployment.** Run *Deploy to production (manual)* for the commit that is live now, and approve it. `restore_point` needs a name although nothing is migrated: give that of the newest snapshot or branch. If it fails, stop here: nothing is down, and the bot token and the database password still work.
+7. Check that the old admin token gets 401 and the new one 200, with the block below. This tests the main address only. **An old deployment keeps its old values** and stays reachable at its own address (`screed-…-flux-build.vercel.app`): the old admin token works there until step 8 takes away its database. *Standard Protection* for `screed-api` (Vercel → *Deployment Protection*, free) closes those addresses earlier; it is a separate decision of the owner.
+8. **Replace what interrupts, in this order.**
+   1. Pause the worker: set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch) and wait until no *Scheduled worker* run is queued or in progress.
+   2. BotFather → `/revoke` → the SCREED bot. The old token is dead at once. **From here the bot does not answer, and signing in with Telegram and opening the Mini App fail.** Whoever is signed in stays signed in. Do not create another bot: the bot, its name and its chats stay.
+   3. Put the new token in `TELEGRAM_BOT_TOKEN` and the new webhook secret in `TELEGRAM_WEBHOOK_SECRET`, both in Vercel `screed-api` (Production only) and in the GitHub environment `production`. The token also goes into `production-worker` if it is stored there.
+   4. Neon Console: reset the password of `screed_app` **on the branch `production`**. **The outage of the site starts here.** At once put the new **pooled** URL in `DATABASE_URL` of `screed-api`.
+
+   Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too.
+9. **Second deployment,** the same way. **The outage of the site ends** when the API step is done, and signing in with Telegram works again.
+10. **End what is left of the old values.**
+    - In the SQL Editor as `screed_owner`, end the sessions opened with the old password. The API reconnects by itself:
+      ```sql
+      SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_app';
+      ```
+    - Actions → *Telegram bot operator* → Run workflow: first action `me`, which must name the SCREED bot; then `set-webhook`. Each needs an approval, and `set-webhook` also the confirmation `change production bot`. **Now the bot answers again.** Telegram keeps messages sent meanwhile and delivers them.
+11. Put the same pooled URL in `WORKER_DATABASE_URL` in GitHub `production-worker`.
+12. **Check that the new values work and the old ones do not.**
+    - `/health/ready` is 200, signing in works on the website and in the Mini App, and `webhook-info` shows the right address and no recent error.
+    - Admin token: the old one gets 401, the new one 200.
+    - Old deployments: in Vercel, open **every** production deployment of `screed-api` made before step 9, each at its own address with `/health/ready`. Checking only the last one is not enough. All must say that the database is `unavailable`, answer 404, or ask for a Vercel login.
+    - Database: the `psql` command below ends with "password authentication failed" for the old password and prints `screed_app` for the new one.
+    - Bot token: BotFather refuses the old one from the moment of `/revoke`; `me` in step 10 shows that the new one works. The owner sends `/start` to the bot and gets an answer. No other test message is needed.
+    - `RATE_LIMIT_HASH_SECRET` and the visitor-address secret are not logins, so nothing can be tried with the old value. Check that both places were changed and both projects deployed after that.
+
+   Then set `SCREED_WORKER_ENABLED` to `true`, and check that the next run is green and imported jobs. `SCREED_ALERTS_ENABLED` stays `false`.
+13. **Look for misuse** between the first exposure and step 10: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
+
+If step 9 fails, the site stays down until the API has a working `DATABASE_URL`, and the bot until it has the new token: correct it and run the deployment again. Neither old value can be brought back. If only the bot fails after step 9, the site is up; compare the token and the webhook secret in Vercel and GitHub, deploy again if Vercel's was wrong, and repeat `set-webhook`.
+
+**Never go back to an old value.** Fix a rotation that went wrong with another new value. In Vercel, do not use *Instant Rollback* or *Promote* for a deployment from before the rotation: it keeps the variables it was built with, the old database password included.
+
+### Is an exposed value live?
+
+**Exposed and live are two different facts.** Exposed means that a value was seen outside its store. It stays exposed, whatever a test says. Live means that the running system accepts it now. A test only answers the second question.
+
+| Answer | What it proves | What it does not prove |
+|---|---|---|
+| Accepted | The value is live: replace it first | That nobody used it |
+| Refused | The running API or database does not accept exactly what was entered, now | That it was never exposed or never used, or that it is not in use elsewhere (staging, GitHub, an older database branch) |
+| Anything else: 404, 429, 5xx, `000`, a timeout | Nothing. Try again later | |
+
+Only the owner does this, on their own computer. Take the value from the password manager, not from the document.
+- Never run it in GitHub Actions, a shared or recorded terminal, or an AI assistant's session. Report only the name and the number, never the value.
+- Paste a **whole** block, press Enter, and enter the value only when it asks. The round brackets matter: without them a terminal can take the next line of the block for the value, and then show the real value and keep it in its history.
+- A value that was copied stays in the clipboard, and in a clipboard history if there is one. Clear both afterwards.
+
+The value then goes over HTTPS to SCREED's own API and nowhere else. It is not shown, not an argument that other programs can see, not in the shell history and not in a file. The API logs the path and the number, not the value. `curl -q` ignores a personal `.curlrc`, which could switch on tracing. Do not add `-v`, `--trace` or `-L`.
+
+**Admin token:** 200 is accepted, 401 is refused. It only reads the worker's status.
+```bash
+(
+  set +x
+  printf 'Admin token (hidden): '; read -rs V; echo
+  if [ "${#V}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit; fi
+  printf 'Authorization: Bearer %s\n' "$V" |
+    curl -q -s -o /dev/null -w 'admin token: %{http_code}\n' -H @- https://screed-api.vercel.app/v1/admin/worker
+)
+```
+**Webhook secret:** 400 is accepted (the secret is checked first, then the empty update is turned away before anything is stored), 401 is refused.
+```bash
+(
+  set +x
+  printf 'Webhook secret (hidden): '; read -rs V; echo
+  if [ "${#V}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit; fi
+  printf 'X-Telegram-Bot-Api-Secret-Token: %s\n' "$V" |
+    curl -q -s -o /dev/null -w 'webhook secret: %{http_code}\n' -H @- -d '{}' https://screed-api.vercel.app/v1/telegram/webhook
+)
+```
+**Password of `screed_app`:** `psql` asks for it without showing it. Neon Console → *Connect* → branch `production`, role `screed_app`: copy only the host name (the part between `@` and `/`), and leave the password hidden. Replace `HOST`:
+```bash
+psql -X -W -At -P pager=off -c 'SELECT current_user' "host=HOST dbname=screed user=screed_app sslmode=require channel_binding=require connect_timeout=15"
+```
+`screed_app` is accepted; `password authentication failed` is refused; anything else proves nothing. Never put the password or the whole connection string into the command. Without `psql`, do not compare it on the screen: treat it as live.
+
+**`RATE_LIMIT_HASH_SECRET` and the visitor-address secret:** cannot be tested, and Vercel does not show them again. Treat them as live.
+
+**What to do with the answer.** Every exposed value that is live, cannot be tested or gave no clear answer is replaced. A refused one is out of use only when the owner has also checked that no other place still has it; if in doubt, replace it. The search for misuse (step 13) is needed in every case.
 
 ### Changing the backup password
 
@@ -658,9 +845,11 @@ No retention period was changed in Batch 8, and no new deletion of user data was
 |---|---|---|
 | `backup FILE` | `pg_dump -Fc --no-owner --no-privileges --snapshot=…` of `DATABASE_DIRECT_URL` (falls back to `DATABASE_URL`), plus `FILE.manifest.json`. Refuses an existing file. | 0 ok, 2 refused or failed |
 | `backup FILE --user-data` | The daily job's form: user data and the jobs it refers to, plus `FILE.rows.gz`. | 0, 2 |
-| `restore FILE` | Either form. `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL` (or `--target-url`). Refuses a target that has tables. Leaves the database read-only until `after_restore secure`. | 0, 2 |
-| `verify [--url URL] [--manifest M]` | Migration state; every constraint validated; foreign-key orphans; primary-key and unique duplicates. With a manifest, also an exact comparison of schema, row counts and checksums. | 0 ok, 1 problems, 2 error |
-| `fingerprint [--url URL]` | Revision, per-table counts and md5 checksums, constraints, indexes (JSON). | 0, 2 |
+| `restore FILE` | Either form. `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL`. Refuses a target that has tables. Leaves the database read-only until `after_restore secure`. | 0, 2 |
+| `verify [--manifest M]` | Migration state; every constraint validated; foreign-key orphans; primary-key and unique duplicates. With a manifest, also an exact comparison of schema, row counts and checksums. | 0 ok, 1 problems, 2 error |
+| `fingerprint` | Revision, per-table counts and md5 checksums, constraints, indexes (JSON). | 0, 2 |
+
+`backup`, `verify` and `fingerprint` read `DATABASE_DIRECT_URL`. `--url` (and `--target-url` for `restore`) are only for disposable test databases, because other programs can read arguments.
 
 `python -m screed_api.after_restore` (section 1): `secure [--previous-lost]`, `account ID --open` or `--erase`, `alerts`. Exit codes: 0 done, 1 database error, 2 refused. Each command is one transaction.
 
@@ -708,19 +897,28 @@ Neon suggests 7 days for production.
 - On the Free plan, a mistake noticed more than 6 hours later can only be repaired from a `pg_dump` file or a manual snapshot.
 - The independent copy is the encrypted backup in a private repository (`ops/backup-repository/README.md`). It is off until the owner sets it up.
 
-**Restore points and the branch limit.** Neon Free allows 10 branches, and on 23 December 2026 all 10 were in use: `production` and nine `pre-deploy-*` / `pre-redeploy-*` branches.
+**Restore points and the branch limit.** Neon Free allows 10 branches. Since 24 December 2026, 9 are in use: `production` and eight `pre-deploy-*` / `pre-redeploy-*` branches. Keep one free. The Neon Console sets a new branch to delete itself **after one day**: for a recovery branch, switch *Auto-delete* off, and check afterwards that no expiry is shown.
 - Backups and their restore check no longer need a branch, so the limit does not affect them.
 - **An instant restore does need one:** Neon keeps the previous state [in a new branch](https://neon.com/docs/postgres/backup-restore/branch-restore#automatic-backups). With all 10 in use it may be refused. Until a branch is free or the independent backup runs, do not count on the 6-hour history.
 - A deployment does not need a new branch either. Its workflow asks for the *name* of a restore point. Before a deployment **without** a migration, the 6-hour history covers a mistake. Before one **with** a migration, run the backup by hand and wait for it to pass, or take the one manual snapshot Neon Free includes, and give that name.
 - So backups and deployments do not wait for a branch to be deleted; a quick recovery by path A may. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
-- The four oldest (`pre-deploy-a377f8f`, `pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
-- Keep all of them until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
+- The three oldest (`pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-cbca873` has no tables at all (schema comparison, 24 December 2026), so nothing can be recovered from it. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
+- `pre-deploy-a377f8f` was deleted on 24 December 2026 with the owner's approval, to make room for the restore test. It held the data of 22 December, 12:27:22 UTC (position 0/1B372F8), had never had a compute and had never been written to.
+- Keep the others until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
 
 ---
 
 ## Evidence
 
-All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts, and a fake Telegram API.
+**Production's own data, 24 December 2026.** The Neon snapshot `screed-production-20261224-main-163e54e-rev0016` (position 0/E5E4B58, 09:47:09 UTC, revision 0016, 57.9 MB) was restored to a separate branch, with production left alone.
+- The row counts and content checksums of all 55 tables were the same as production's at that position. So was one checksum over 1,368 schema objects: columns, constraints, indexes, functions, triggers, owners and permissions. The roles were there too.
+- All 93 foreign keys were validated and no index was invalid.
+- The application's own role could sign in, read and write there.
+- Production's checksums were the same before the snapshot, after it and after the test. The restored branch was then deleted.
+- From taking the snapshot to the last check took about a minute.
+- Not tried: running the application against the copy, or swapping it into production.
+
+The rest was done on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts, and a fake Telegram API.
 
 | Area | Test |
 |---|---|

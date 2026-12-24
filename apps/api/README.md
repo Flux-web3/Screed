@@ -13,7 +13,7 @@ Run from `apps/api`:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
 cp ../../.env.example .env
 uvicorn screed_api.main:app --reload --port 8000
@@ -117,10 +117,12 @@ See `docs/SOURCES.md` for the connector contract and authorization rules and `do
 ## Background worker
 
 ```bash
-screed-worker once     # run due tasks (ingestion, lifecycle, reclassify, recovery, prune, matching, notifications) and exit
-screed-worker run      # long-running worker; SIGTERM-safe
 screed-worker status
+screed-worker once
+screed-worker run
 ```
+
+`once` runs due tasks (ingestion, lifecycle, reclassify, recovery, prune, matching, notifications) and exits. `run` keeps running and stops cleanly on SIGTERM.
 
 Schedules, retry behaviour and Neon idle behaviour are described in `docs/OPERATIONS.md`.
 

@@ -67,12 +67,9 @@ Alerts are opt-in (D-089), and so, separately, are application reminders (D-097)
 
 ## Open product decisions
 - Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
-- Initial approved source list and rights. Batch 6 evidence (`docs/SOURCES.md`): no implemented source is shown to cover Nigeria at useful volume. Owner questions:
-  - Which employers (Greenhouse/Lever boards) should SCREED ask for permission, and in which markets?
-  - Approve Jobicy (remote roles, free, attribution + Jobicy apply links) as the first live source?
-  - Pursue an Adzuna licence (paid; country coverage for Africa unverified)?
-  - Contact Nigerian job boards (e.g. MyJobMag, Jobberman) for a partner feed?
-  - Is SCREED willing to launch remote-first while local Nigerian coverage depends on partnerships?
+- Job supply. Decided on 2026-12-24: free, permitted sources only, no paid feed. Remote jobs come from permitted boards; no permitted source with local Nigerian or other African vacancies at useful volume was found. Owner questions:
+  - May SCREED write to MyJobMag, Hot Nigerian Jobs and Jobberman to ask for permission or a partner feed?
+  - Which employers should be asked for permission to import their own career pages, and in which markets?
 - Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
 - Salary currencies and pay-period normalization.
 - Whether application tracking is part of the first public MVP.
@@ -82,4 +79,4 @@ Alerts are opt-in (D-089), and so, separately, are application reminders (D-097)
 - Worker hosting for launch: paid Render worker vs a free scheduled alternative (`docs/DEPLOYMENT.md`).
 
 ## Launch readiness
-See `docs/LAUNCH_READINESS.md`. Every launch item is classified as implemented and verified, prepared, awaiting an owner decision, or blocked externally. Nothing is deployed or production verified.
+See `docs/LAUNCH_READINESS.md`. Every launch item is classified as implemented and verified, prepared, awaiting an owner decision, or blocked externally. What runs in production is in `docs/ROADMAP.md`.
