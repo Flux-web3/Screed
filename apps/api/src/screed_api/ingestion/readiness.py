@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from screed_api.config import Settings
-from screed_api.ingestion.approvals import OPEN_PERMISSIONS
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS, WITHHELD_SOURCES
 from screed_api.ingestion.connectors.feed_boards import BOARDS, Board
 from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
 from screed_api.ingestion.registry import not_runnable_reason
@@ -280,7 +280,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
     ),
     "remoteok": ProviderReadiness(
         family="remoteok",
-        classification="Terms permit use",
+        classification="Publisher must confirm",
         review_reference="docs/SOURCES.md, Remote OK API",
         credential_settings=(),
         commercial_use=Requirement(
@@ -628,6 +628,9 @@ def source_readiness(
         question = OPEN_PERMISSIONS.get(source.source_key)
         if question and authorization != AuthorizationStatus.APPROVED.value:
             blockers.append({"code": "permission_open", "detail": question})
+        withheld = WITHHELD_SOURCES.get(source.source_key)
+        if withheld and authorization != AuthorizationStatus.APPROVED.value:
+            blockers.append({"code": "approval_withheld", "detail": withheld})
         if authorization != AuthorizationStatus.APPROVED.value:
             blockers.extend(
                 {"code": "evidence_required", "detail": text} for text in provider.evidence_required

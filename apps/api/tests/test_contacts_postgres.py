@@ -119,6 +119,29 @@ def test_an_american_number_is_removed_unless_it_is_a_service_line(number: str) 
         assert without_personal_contacts(f"{words} {number}.") == f"{words} {number}."
 
 
+@pytest.mark.parametrize(
+    "label",
+    ["Ref ", "Ref. ", "Ref: ", "Reference: ", "Reference no. ", "Job ID: ", "Job number ",
+     "Vacancy ref: ", "Requisition ", "Req #", "(ref: "],
+)  # fmt: skip
+@pytest.mark.parametrize("number", ["0123456789", "123-456-7890"])
+def test_a_number_right_after_a_reference_label_stays(label: str, number: str) -> None:
+    assert without_personal_contacts(f"Quote {label}{number} today") == (
+        f"Quote {label}{number} today"
+    )
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["Reference: call ", "Reference Jane ", "Mobile number: ", "Preference ", "Phone no. ",
+     "Job ID 12, tel ", "Questions about the job? ", "Position: call "],
+)  # fmt: skip
+def test_a_phone_number_near_such_a_word_is_still_removed(words: str) -> None:
+    for number in ("0123456789", "212-555-0101"):
+        assert without_personal_contacts(words + number) == words + CONTACT_REMOVED
+    assert without_personal_contacts("Ref +46701234567") == f"Ref {CONTACT_REMOVED}"
+
+
 def test_a_short_number_is_removed_only_next_to_a_contact_word() -> None:
     assert without_personal_contacts("Send a WhatsApp to 9123 4567 now") == (
         f"Send a WhatsApp to {CONTACT_REMOVED} now"

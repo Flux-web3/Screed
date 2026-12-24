@@ -9,7 +9,7 @@ How SCREED goes from one source to several. Terms, limits and data notes for eac
 |---|---|---|---|---|
 | Jobicy | Remote, mostly US | Released | **Live** since 23 December | Allowed; credit and link |
 | Himalayas | Remote, open worldwide or to Nigeria, Ghana, Kenya, South Africa | This release, off | Never run | Allowed; credit, their Apply link, no passing on |
-| Remote OK | Remote, mostly US | This release, off | Never run | **Open.** The API notice asks for a followed link and a mention; it does not say whether a commercial service may store and show the jobs |
+| Remote OK | Remote, mostly US | This release, off | Never run | **Withheld.** The API notice asks for a followed link and a mention; it does not say whether a commercial service may store and show the jobs |
 | jobs.ly | Libya | This release, off | Never run | Allowed; credit and link |
 | Platsbanken | Sweden | This release, off | Never run | Open data (CC0), confirmed |
 
@@ -38,8 +38,8 @@ One gate, `ensure_runnable`, stands before every import: the schedule, a retry, 
 Each step is a separate decision of the owner. The release itself starts nothing.
 
 1. **Release** API and website first. The worker runs `main`, and the website must be able to show each credit before the jobs arrive.
-2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `permission_open`. They appear after the first worker run on the new code.
-3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. Then `remoteok`, if the owner decides to run it before Remote OK has answered: it needs `"acknowledge_open_permission": true` as well, and every operator view keeps showing the open question. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
+2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `awaiting_approval`, with the reason `approval_withheld`. They appear after the first worker run on the new code.
+3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. `remoteok` cannot be enabled: the switch refuses it, whatever the request states, until Remote OK's written permission is on file and a reviewed change approves it. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
    The sources [below](#further-boards-built-off-tested-with-real-data) follow the same steps, one at a time.
 4. **Wait for the next scheduled run.** Do not start the worker by hand.
 5. **Check** before the next one:
@@ -80,7 +80,7 @@ Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
 **Jobs already stored:**
 - **Most clean themselves.** Jobicy lists a job for seven days. At the first import after the release is merged, about 6 in 10 of the 85 are still listed, and their text is replaced by the cleaned one. This changes production records without any manual step: same job, same link, same credit. No alert is sent, because a change of wording alone never sends one.
 - **The rest stop being shown** when they close, at the latest on 23 January 2027.
-- **Optional clean-up of the rest, now:** [OPERATIONS.md](OPERATIONS.md#remove-personal-addresses-from-stored-jobs). It is reversible, touches only the text of Jobicy jobs, and has not been run. It needs the owner's approval.
+- **Optional clean-up of the rest, now:** [OPERATIONS.md](OPERATIONS.md#remove-personal-addresses-from-stored-jobs). It is reversible, checks itself with checksums, touches only the text of Jobicy jobs, and has not been run. At 20:55 UTC on 24 December, 387 of 1,918 jobs were no longer in the feed; 3 of those hold an American phone number, which the clean-up removes too. It needs the owner's approval.
 
 ## Known limits
 - None of these sources covers local jobs in Nigeria or elsewhere in sub-Saharan Africa. That needs permission from a publisher or employer.
@@ -104,7 +104,7 @@ The database is kept, and the counts were read from it again. "Permission" is ab
 | `teachingvacancies` | 500 | 500 | Allowed |
 | `remotefirstjobs` | 400 | 329 | Allowed |
 | `realworkfromanywhere` | 140 | 140 | Allowed |
-| `remoteok` | 100 | 100 | Open |
+| `remoteok` | 100 | 100 | **Withheld** until Remote OK agrees in writing |
 | `jobsly` | 53 | 53 | Allowed |
 | `pythonorg` | 20 | 20 | Allowed, but **not approved**: see below |
 | `devitjobs-de`, `-us`, `-uk`, `-ch` | 2,084, 1,449, 1,139, 198 | all | Open |

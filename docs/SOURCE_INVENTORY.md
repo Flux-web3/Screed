@@ -50,7 +50,7 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **Golangprojects**`*` (Go jobs, many of them remote): Not confirmed: the terms do not mention the feed.
 - **Nature Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
 - **Python Job Board** (Python jobs worldwide; the newest 20): Posts are licensed to all users of the site to reproduce, distribute and display. Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates.
-- **Remote OK**`*` (Remote jobs, mostly United States): The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage.
+- **Remote OK** (Remote jobs, mostly United States): The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage.
 - **Science Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
 - **SwissDevJobs**`*` (Developer jobs in Switzerland): Not confirmed: the terms page has no text that can be read without its scripts.
 - **VueJobs**`*` (Developer jobs worldwide): Not confirmed: no terms about reusing the feed were found.

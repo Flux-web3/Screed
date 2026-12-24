@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion import approvals
+from screed_api.ingestion.approvals import authorization_for, may_run
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.connectors.jobicy import jobicy_connectors
 from screed_api.ingestion.contracts import AuthorizationStatus
@@ -63,7 +64,6 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "myjobmag-za",
         "naturecareers",
         "nhsjobs",
-        "remoteok",
         "sciencecareers",
         "ugandanjobline",
         "vacancymail",
@@ -71,6 +71,8 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "wordpressjobs",
         "workingnomads",
     }
+    assert set(approvals.WITHHELD_SOURCES) == {"remoteok"}  # built; nothing in writing
+    assert not may_run("remoteok", authorization_for("remoteok"))
     assert SHIPPED_APPROVALS == frozenset(reviewed)
     registry = build_default_registry(shipped)
     approved = [

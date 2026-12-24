@@ -12,7 +12,7 @@ import pytest
 from feed_board_answers import POSTER, answer, devit, rss, singapore
 
 from screed_api.config import Settings
-from screed_api.ingestion.approvals import OPEN_PERMISSIONS
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS, WITHHELD_SOURCES
 from screed_api.ingestion.connectors.common import html_to_text
 from screed_api.ingestion.connectors.feed_boards import BOARDS, feed_board_connectors
 from screed_api.ingestion.contracts import (
@@ -111,7 +111,9 @@ def test_only_boards_with_a_published_licence_are_approved(monkeypatch: pytest.M
 
     assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK
     assert {entry.key for entry in BOARDS if entry.held_back} == HELD_BACK
-    assert not HELD_BACK & SHIPPED_OPEN_PERMISSIONS.keys()  # no acknowledgement starts it
+    withheld = HELD_BACK | WITHHELD_SOURCES.keys()
+    assert not withheld & SHIPPED_OPEN_PERMISSIONS.keys()  # no acknowledgement starts it
+    assert not withheld & SHIPPED_APPROVALS
     assert set(KEYS) - PERMITTED <= SHIPPED_OPEN_PERMISSIONS.keys()
     for entry in BOARDS:
         asked = entry.commercial_use.startswith("Not confirmed")

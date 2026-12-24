@@ -9,15 +9,15 @@ Runs in the pipeline for **every** source, before a record is stored.
 * **Removed:** every other e-mail address (also "name at company dot com"),
   anything at a private mail provider, phone numbers written with a country code
   or a leading 0 or in the American way, and WhatsApp or Telegram contacts. A person may
-  stand behind them. The applicant finds them on the original posting, which
+  stand behind them. A number right after "Ref", "Job ID" and the like stays. The applicant finds them on the original posting, which
   every job links to.
 
 The links of a listing are never touched. Inside a link in the text, digits stay as they are:
 they are far more often the number of a job than of a person, and without them the link is
 broken. Chat links and personal e-mail addresses are removed there as well.
 
-``PERSONAL_EMAIL`` uses only syntax that PostgreSQL reads the same way: ``docs/OPERATIONS.md``
-applies it to stored jobs.
+``PERSONAL_EMAIL`` uses only syntax that PostgreSQL reads the same way, for looking at stored
+jobs. ``contact_cleanup.py`` applies these rules to them.
 """
 
 from __future__ import annotations
@@ -106,12 +106,24 @@ _NOT_A_PHONE = re.compile(
     r"\d\d[-/.]\d\d[-/.]\d{2,4}$|\d{4}\s?[-–]\s?\d{4}$|\+?\d{1,3}(?:[\s.]000)+$"
     r"|\+1[\s.(-]*8(?:00|33|44|55|66|77|88)|00?800"
 )
+#: "Ref 0123456789", "Job ID: 123-456-7890": the label right before a number says what it is.
+_REFERENCE = re.compile(
+    r"\b(?:ref(?:erence|nr)?|(?:job|vacancy|posting|position|requisition|req|application)"
+    r"[ -]?(?:ref(?:erence)?|id|no|nr|number|code)|requisition|req|referensnummer|diarienummer)"
+    r"(?:\.|\b)[ ]?(?:id|no|nr|number|code)?[.:#)]{0,2}[ ]?#?$",
+    re.IGNORECASE,
+)
+
+
+def _is_reference(match: re.Match[str]) -> bool:
+    before = match.string[max(0, match.start() - 40) : match.start()]
+    return match.group()[0] != "+" and _REFERENCE.search(before) is not None
 
 
 def _phone(match: re.Match[str]) -> str:
     text = match.group()
     digits = re.sub(r"\D", "", text)
-    if _NOT_A_PHONE.match(text):
+    if _NOT_A_PHONE.match(text) or _is_reference(match):
         return text
     # A bare run of digits is a phone number only at the usual lengths; others
     # are reference numbers.
@@ -140,7 +152,9 @@ def without_personal_contacts(text: str | None) -> str | None:
 
     def american(match: re.Match[str]) -> str:
         before = match.string[max(0, match.start() - 300) : match.start()]
-        keep = _TOLL_FREE.match(match.group()) or _SERVICE_LINE.search(before)
+        keep = (
+            _TOLL_FREE.match(match.group()) or _SERVICE_LINE.search(before) or _is_reference(match)
+        )
         return match.group() if keep else CONTACT_REMOVED
 
     text = _PHONE_US.sub(american, text)

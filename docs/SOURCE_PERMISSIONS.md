@@ -32,6 +32,9 @@ A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, b
 
 The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
 
+## Withheld until there is written permission
+A key in `WITHHELD_SOURCES` has a tested connector and never runs. That is `remoteok`, by the owner's decision of 24 December 2026. The switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either. To approve it, record Remote OK's written permission as described below. It has to cover commercial use, republication, attribution and application links. Then move the key to `APPROVED_SOURCES` in a reviewed change.
+
 ## Permitted, but held back
 Permission is necessary, not sufficient. `pythonorg` may be shown, but part of its links lead nowhere, so its key is not in `APPROVED_SOURCES`. The switch refuses it like any source without approval (409), also with `acknowledge_open_permission`: there is no open permission to acknowledge. To approve it, check that its links work, then add the key in a reviewed change and remove `held_back` from its record in `feed_boards.py`.
 

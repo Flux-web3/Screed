@@ -23,10 +23,15 @@ from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
-from screed_api.ingestion.approvals import OPEN_PERMISSIONS, authorization_for, may_run
+from screed_api.ingestion.approvals import (
+    OPEN_PERMISSIONS,
+    WITHHELD_SOURCES,
+    authorization_for,
+    may_run,
+)
 from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.contracts import AuthorizationStatus
+from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
@@ -440,17 +445,31 @@ def admin_set_source_status(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
     if body.enabled:
         current = authorization_for(source_key)
+
+        def refuse(code: str, detail: str) -> HTTPException:
+            logger.warning(
+                "source enable refused",
+                extra={
+                    "source_key": source_key,
+                    "reason": code,
+                    "acknowledged": body.acknowledge_open_permission,
+                },
+            )
+            return HTTPException(status.HTTP_409_CONFLICT, detail)
+
         if source.source_kind == "live" and not may_run(source_key, current):
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
+            withheld = WITHHELD_SOURCES.get(source_key)
+            raise refuse(
+                "source_not_approved",
                 "Only approved live sources can be enabled; approval is a reviewed code change "
-                "(docs/SOURCES.md)",
+                "(docs/SOURCES.md)"
+                + (f". Withheld: {withheld} No acknowledgement changes this." if withheld else ""),
             )
         question = OPEN_PERMISSIONS.get(source_key)
         if question and current is not AuthorizationStatus.APPROVED:
             if not body.acknowledge_open_permission:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
+                raise refuse(
+                    "permission_open",
                     f"The publisher has not confirmed this use: {question} To run it anyway, "
                     "the owner's decision must be stated with acknowledge_open_permission=true",
                 )
@@ -1225,6 +1244,10 @@ def admin_run_task_now(
         registry = build_default_registry(settings)
         if source.source_key in registry.keys():
             descriptor = registry.descriptor(source.source_key)
+            if descriptor.kind is SourceKind.LIVE and not may_run(
+                descriptor.source_key, descriptor.authorization_status
+            ):  # switched on in the data, e.g. by a restore: the worker would refuse it
+                raise HTTPException(status.HTTP_409_CONFLICT, "Source is not approved")
             earliest = earliest_start(source, descriptor.min_start_interval_seconds)
             if earliest is not None and earliest <= now:
                 earliest = None
