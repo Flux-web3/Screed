@@ -33,7 +33,17 @@ def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> Setti
 
 
 def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
-    reviewed = ["himalayas", "jobicy", "jobsly", "platsbanken", "remoteok"]
+    reviewed = [
+        "himalayas",
+        "jobicy",
+        "jobsly",
+        "platsbanken",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "usajobs",
+        "web3career",
+    ]
     assert SHIPPED_APPROVALS == frozenset(reviewed)
     registry = build_default_registry(shipped)
     approved = [

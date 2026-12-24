@@ -79,8 +79,12 @@ class Settings(BaseSettings):
     ingestion_ashby_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_recruitee_boards: list[EmployerBoard] = Field(default_factory=list)
     #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
-    #: SCREED reads worldwide jobs plus jobs open to these countries.
     himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])
+    #: Free keys. A source that needs one starts once it is set.
+    web3career_api_token: SecretStr | None = None
+    usajobs_api_key: SecretStr | None = None
+    #: The address the key was registered with; USAJOBS requires it with every request.
+    usajobs_email: SecretStr | None = None
     #: Adzuna requires a licence agreement for commercial use (docs/SOURCES.md).
     adzuna_app_id: SecretStr | None = None
     adzuna_app_key: SecretStr | None = None
@@ -256,6 +260,9 @@ class Settings(BaseSettings):
         "telegram_webhook_secret",
         "adzuna_app_id",
         "adzuna_app_key",
+        "web3career_api_token",
+        "usajobs_api_key",
+        "usajobs_email",
         "rate_limit_hash_secret",
         "api_client_ip_relay_secret",
         "email_smtp_password",

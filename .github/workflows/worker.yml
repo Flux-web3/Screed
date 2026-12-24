@@ -86,6 +86,10 @@ jobs:
           JOB_RETENTION_ENABLED: ${{ vars.SCREED_JOB_RETENTION_ENABLED == 'true' }}
           APP_BASE_URL: ${{ vars.SCREED_WEB_URL }}
           PUBLIC_WEB_URL: ${{ vars.SCREED_WEB_URL }}
+          # Free keys for job boards; a board without its key is skipped.
+          WEB3CAREER_API_TOKEN: ${{ secrets.WEB3CAREER_API_TOKEN }}
+          USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
+          USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
         run: |
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }

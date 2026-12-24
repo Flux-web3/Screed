@@ -14,15 +14,34 @@ Adding a vacancy by link, text, screenshot or file is built in draft pull reques
 | 1. Discovered | 7 |
 | 2. Researched | 24 |
 | 3. Public endpoint or feed verified | 7 |
-| 4. Access and permitted use assessed | 46 |
+| 4. Access and permitted use assessed | 40 |
 | 5. Implementation complete | 0 |
-| 6. Tests passed | 10 |
+| 6. Tests passed | 16 |
 | 7. Enabled for automated ingestion | 0 |
 | 8. Verified in production | 1 |
 
 Status 7 is set by a deployment, not by this document. A source marked **Approved** below is switched on by the first production worker run after its change is deployed.
 
 ## Web3, crypto and AI
+
+### [web3.career](https://web3.career)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; not yet in production |
+| Permission | Permitted; needs a free key |
+| Finding | The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed. |
+| Coverage | Web3 jobs worldwide |
+| Access | JSON API with a personal token |
+| Cost | Free |
+| Authentication | Free token from web3.career/web3-jobs-api |
+| Attribution | Followed link; never nofollow |
+| Application link | The API's apply_url, unmodified |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://docs.bondex.app/api-reference) |
 
 ### [Cryptocurrency Jobs](https://cryptocurrencyjobs.co)
 
@@ -99,25 +118,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.remote3.co/terms) |
-
-### [web3.career](https://web3.career)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Permitted; needs a free key |
-| Finding | The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed. |
-| Coverage | Web3 jobs worldwide |
-| Access | JSON API with a personal token |
-| Cost | Free |
-| Authentication | Free token from web3.career/web3-jobs-api |
-| Attribution | Followed link; never nofollow |
-| Application link | The API's apply_url, unmodified |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://docs.bondex.app/api-reference) |
 
 ### [LaborX](https://laborx.com)
 
@@ -215,6 +215,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | 2026-12-24 01:43 UTC |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://jobicy.com/jobs-rss-feed) |
+
+### [Real Work From Anywhere](https://www.realworkfromanywhere.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; not yet in production |
+| Permission | Permitted |
+| Finding | 'Can I show the jobs on my own site or app? Yes, you don't need to ask first.' |
+| Coverage | Jobs open to people anywhere in the world |
+| Access | RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Link each job to its page there; do not claim a partnership |
+| Application link | The feed's link, unchanged |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.realworkfromanywhere.com/rss-feeds) |
+
+### [Remote First Jobs](https://remotefirstjobs.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; not yet in production |
+| Permission | Permitted |
+| Finding | The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup. |
+| Coverage | Remote jobs worldwide, including African countries |
+| Access | JSON API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name Remote First Jobs as the source |
+| Application link | The job's page on Remote First Jobs |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://remotefirstjobs.com/jobs-api) |
 
 ### [Remote OK](https://remoteok.com)
 
@@ -482,25 +520,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.python.org/about/legal/) |
 
-### [Real Work From Anywhere](https://www.realworkfromanywhere.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Permitted |
-| Finding | 'Can I show the jobs on my own site or app? Yes, you don't need to ask first.' |
-| Coverage | Jobs open to people anywhere in the world |
-| Access | RSS |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Link each job to its page there; do not claim a partnership |
-| Application link | The feed's link, unchanged |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://www.realworkfromanywhere.com/rss-feeds) |
-
 ### [Reed](https://www.reed.co.uk)
 
 | | |
@@ -519,25 +538,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.reed.co.uk/policies) |
-
-### [Remote First Jobs](https://remotefirstjobs.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Permitted |
-| Finding | The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup. |
-| Coverage | Remote jobs worldwide, including African countries |
-| Access | JSON API |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Name Remote First Jobs as the source |
-| Application link | The job's page on Remote First Jobs |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://remotefirstjobs.com/jobs-api) |
 
 ### [Remotive](https://remotive.com)
 
@@ -826,6 +826,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 
 ## African boards
 
+### [Hot Nigerian Jobs](https://www.hotnigerianjobs.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | It publishes a feed of about 280 jobs, but no terms page. |
+| Coverage | Nigeria |
+| Access | RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.hotnigerianjobs.com/feed/rss.xml) |
+
+### [MyJobMag](https://www.myjobmag.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'. |
+| Coverage | Nigeria, Kenya, Ghana, South Africa |
+| Access | XML aggregate feeds and RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.myjobmag.com/feeds/) |
+
 ### [BrighterMonday](https://www.brightermonday.co.ke)
 
 | | |
@@ -845,25 +883,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | A written agreement; or candidates add the vacancy |
 | Reviewed | 2026-12-24, [source](https://www.brightermonday.co.ke/terms) |
 
-### [Hot Nigerian Jobs](https://www.hotnigerianjobs.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Publisher must confirm or agree |
-| Finding | It publishes a feed of about 280 jobs, but no terms page. |
-| Coverage | Nigeria |
-| Access | RSS |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://www.hotnigerianjobs.com/feed/rss.xml) |
-
 ### [Jobberman](https://www.jobberman.com)
 
 | | |
@@ -882,25 +901,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | A written agreement with Jobberman; or candidates add the vacancy |
 | Reviewed | 2026-12-24, [source](https://www.jobberman.com/terms) |
-
-### [MyJobMag](https://www.myjobmag.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Publisher must confirm or agree |
-| Finding | It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'. |
-| Coverage | Nigeria, Kenya, Ghana, South Africa |
-| Access | XML aggregate feeds and RSS |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://www.myjobmag.com/feeds/) |
 
 ### [NgCareers](https://ngcareers.com)
 
@@ -1208,6 +1208,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://jobsearch.api.jobtechdev.se) |
 
+### [USAJOBS](https://www.usajobs.gov)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; not yet in production |
+| Permission | Permitted; needs a free key |
+| Finding | Commercial redistribution is allowed without approval. No government seal and no implied affiliation. |
+| Coverage | United States federal jobs, mostly for US citizens |
+| Access | JSON API with a key |
+| Cost | Free |
+| Authentication | Free API key |
+| Attribution | Not stated |
+| Application link | The official announcement on USAJOBS |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://developer.usajobs.gov/guides/terms-of-service) |
+
 ### [Bundesagentur für Arbeit](https://www.arbeitsagentur.de/jobsuche/)
 
 | | |
@@ -1253,7 +1272,7 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Status | 4. Access and permitted use assessed |
 | Enabled | Not enabled |
 | Permission | Permitted; needs a free key |
-| Finding | Anyone may republish. Removed adverts must go at once, and contact persons are personal data. |
+| Finding | Anyone may republish, but an advert must be removed or changed at once when NAV does so, and SCREED would have to inform the contact persons named in it. Imports every few hours cannot meet that, so there is no connector. |
 | Coverage | Norway |
 | Access | JSON feed |
 | Cost | Free |
@@ -1302,25 +1321,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.unjobnet.org/terms) |
-
-### [USAJOBS](https://www.usajobs.gov)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Permitted; needs a free key |
-| Finding | Commercial redistribution is allowed without approval. No government seal and no implied affiliation. |
-| Coverage | United States federal jobs, mostly for US citizens |
-| Access | JSON API with a key |
-| Cost | Free |
-| Authentication | Free API key |
-| Attribution | Not stated |
-| Application link | The official announcement on USAJOBS |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://developer.usajobs.gov/guides/terms-of-service) |
 
 ### [MyCareersFuture](https://www.mycareersfuture.gov.sg)
 

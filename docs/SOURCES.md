@@ -135,7 +135,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 13 | Unresolved | Whether JobPosting structured data is acceptable; whether to enable retention of closed jobs (22.5 KB per job; at ~227 new jobs a day, Neon Free's 1 GB lasts about 200 days without it; D-070, D-072). |
 
 ## Global source expansion (assessed 2026-12-23)
-Each source below has a working connector tested with fixtures and replayed offline against a real response from the provider (We Work Remotely, Himalayas, Remote OK, jobs.ly, Platsbanken, Ashby and Recruitee: 512 records, none rejected). None has run in production. All cost nothing and need no key.
+Each source below has a working connector tested with fixtures and replayed offline against a real response from the provider (We Work Remotely, Himalayas, Remote OK, jobs.ly, Platsbanken, Ashby and Recruitee: 512 records, none rejected; the boards added on 2026-12-24: 1,033 records read, 37 rejected on purpose; web3.career and USAJOBS could not be replayed). None has run in production. All cost nothing. Only web3.career and USAJOBS need a key, which is free.
 
 ### Himalayas Remote Jobs API
 | Item | Finding |
@@ -177,6 +177,53 @@ Each source below has a working connector tested with fixtures and replayed offl
 | Coverage | Sweden: 45,540 adverts, of which SCREED reads the 712 matched by the service's remote filter. Mostly in Swedish. That filter is a search aid, not a statement by the employer, so these jobs are not marked remote. |
 | Data notes | Named contacts and e-mail addresses are never read or stored. |
 
+### Remote First Jobs
+| Item | Finding |
+|---|---|
+| Access | `GET https://remotefirstjobs.com/api/search-jobs`, no key, 100 jobs a page, five pages for each search, jobs appear 24 hours late. Rules: https://remotefirstjobs.com/jobs-api |
+| Permission | The API rules are written permission to show the jobs on a job board. |
+| Conditions | Name Remote First Jobs and link to its job page. No onward feeds, no Google Jobs markup (`structured_data_allowed=False`). |
+| Coverage | About 800 new jobs a day. A run reads the newest 500, then searches for each country in `HIMALAYAS_COUNTRIES`. Only jobs that state no country, or name an African or configured one, are kept; the rest are skipped to save storage and are not counted as rejected. Kept on 2026-12-24: 10 of the 100 newest, 69 of 81 for "nigeria", 63 of 68 for "kenya". |
+| Data notes | A job lists at most three countries. When three are listed there may be more, so eligibility is "not stated". Salaries have no currency and are kept as metadata only. |
+
+### Real Work From Anywhere
+| Item | Finding |
+|---|---|
+| Access | `https://www.realworkfromanywhere.com/rss.xml`: the last 30 days, 140 jobs and 1.2 MB on 2026-12-24. |
+| Permission | "Can I show the jobs on my own site or app? Yes, you don't need to ask first." (https://www.realworkfromanywhere.com/rss-feeds) |
+| Conditions | Use the link in the feed; do not claim a partnership. |
+| Data notes | The board says all its jobs are open worldwide. The text of 9 of the 140 names a place of residence or work permit, so those are shown as "not stated". The check looks for common wordings and can miss others. |
+
+### web3.career
+| Item | Finding |
+|---|---|
+| Access | `GET https://web3.career/api/v1`, free personal token (`WEB3CAREER_API_TOKEN`), up to 100 jobs for each search, no further pages. Docs: https://docs.bondex.app/api-reference/web3-career-jobs-api/api-overview |
+| Conditions | Link with `apply_url` unchanged and followed (no `nofollow`); keep the token private. |
+| Status | Written and tested against the documented format only. **No real response has been read**, because that needs the token. |
+| Data notes | "Remote" alone does not mean worldwide. Salary is free text and is kept as metadata. |
+
+### USAJOBS
+| Item | Finding |
+|---|---|
+| Access | `GET https://data.usajobs.gov/api/Search`, free key (`USAJOBS_API_KEY`) and the e-mail address it was registered with (`USAJOBS_EMAIL`, sent with each request because the API requires it). |
+| Permission | Public data under an open licence (https://developer.usajobs.gov/guides/terms-of-service). No government seal, no implied affiliation. |
+| Coverage | Remote federal jobs open to the public, at most 500. Mostly for US citizens, so every job is shown as open to the United States only. |
+| Status | Written and tested against the documented format only; no real response has been read. |
+
+### MyJobMag
+| Item | Finding |
+|---|---|
+| Access | `/aggregate_feed.xml` on the Nigerian, Kenyan, Ghanaian and South African sites, each its own source (`myjobmag-ng`, `-ke`, `-gh`, `-za`): the 100 newest jobs with full text. |
+| Permission | The feeds page offers the feed, but the terms only mention passing on job alerts. **Stays `pending_review`** until MyJobMag confirms. |
+| Data notes | Contact persons in the feed are removed before anything is stored. Times carry no zone; the site's other feed labels the same times GMT. "Remote" does not say from where. |
+
+### Hot Nigerian Jobs
+| Item | Finding |
+|---|---|
+| Access | `https://www.hotnigerianjobs.com/feed/rss.xml`: about 280 posts with a short summary each. |
+| Permission | No terms page was found. **Stays `pending_review`** until the publisher confirms. |
+| Data notes | Posts that announce several jobs, or name no employer, are rejected: 37 of 283 on 2026-12-24. |
+
 ### Ashby and Recruitee
 Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RECRUITEE_BOARDS`), the same position as Greenhouse and Lever: technically open, no licence for third parties stated. Each board stays `pending_review` until that employer gives permission. No board is configured.
 
@@ -200,7 +247,7 @@ What the documentation supports:
 | Freshness | Full board each run | Full site each run | Incremental by days | 7-day window, 3 h delay |
 | Cost | Free | Free | Licence required (cost unknown) | Free |
 
-**Nigeria and other African markets:** none of the implemented sources is shown to cover Nigeria at useful volume. Greenhouse/Lever coverage depends entirely on which employers the owner selects (and obtains permission from); Jobicy covers remote roles whose region includes the candidate; Adzuna's African coverage could not be verified. African job boards reviewed (Jobberman, BrighterMonday, MyJobMag) offer no reviewed third-party API terms. Measuring real coverage requires an approved, enabled source and a supervised trial run.
+**Nigeria and other African markets:** none of the implemented sources is shown to cover Nigeria at useful volume. Greenhouse/Lever coverage depends entirely on which employers the owner selects (and obtains permission from); Jobicy covers remote roles whose region includes the candidate; Adzuna's African coverage could not be verified. Connectors for MyJobMag (four countries) and Hot Nigerian Jobs are ready and wait for the publishers' permission; they would be the first sources with useful volume in Africa. Jobberman and BrighterMonday forbid copying. Measuring real coverage requires an approved, enabled source and a supervised trial run.
 
 ## Activation procedure
 For any live source, in order:
@@ -211,6 +258,7 @@ For any live source, in order:
    - Greenhouse: `INGESTION_GREENHOUSE_BOARDS=[{"token":"<board_token>","company":"<Employer name>"}]`
    - Lever: `INGESTION_LEVER_SITES=[{"token":"<site>","company":"<Employer name>","region":"global"}]`
    - Adzuna: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (secret store only), `ADZUNA_COUNTRIES=["za"]`
+   - web3.career: `WEB3CAREER_API_TOKEN`; USAJOBS: `USAJOBS_API_KEY`, `USAJOBS_EMAIL` (secrets of the GitHub `production-worker` environment)
    - Jobicy: optional `JOBICY_GEO=["emea"]` (empty = all regions, source key `jobicy`)
 4. **Adzuna only**: add the per-advert "Adzuna" label to search and match cards before enabling.
 5. **Deploy.** The next production worker run switches the source on (`INGESTION_AUTO_ENABLE_SOURCES`, on by default in production only). To hold it back, switch it off with a reason first, or set the variable to `false`; then enable it by hand with `POST /v1/admin/sources/{source_key}/status {"enabled": true}`.

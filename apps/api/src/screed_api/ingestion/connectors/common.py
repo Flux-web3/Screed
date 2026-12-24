@@ -19,12 +19,14 @@ from xml.etree import ElementTree
 
 import httpx
 
+from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.contracts import (
     CandidateRejected,
     ConnectorDescriptor,
     ConnectorError,
+    RawListing,
     RejectionReason,
     SourceConnector,
     WorkMode,
@@ -32,6 +34,7 @@ from screed_api.ingestion.contracts import (
 from screed_api.ingestion.http import HttpJsonClient
 
 ClientFactory = Callable[[], HttpJsonClient]
+Registration = tuple[ConnectorDescriptor, Callable[[], SourceConnector]]
 
 _BLOCK_TAGS = frozenset(
     {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
@@ -208,11 +211,17 @@ def default_client_factory(
 
 
 def register(
-    descriptor: ConnectorDescriptor, make: Callable[[ConnectorDescriptor], SourceConnector]
-) -> tuple[ConnectorDescriptor, Callable[[], SourceConnector]]:
-    """Registry entry with the source's current authorization."""
+    descriptor: ConnectorDescriptor,
+    make: Callable[[ConnectorDescriptor], SourceConnector],
+    *,
+    credentials: bool = True,
+) -> Registration:
+    """Registry entry with the source's current authorization and whether the
+    credentials it needs are configured."""
     current = dataclasses.replace(
-        descriptor, authorization_status=authorization_for(descriptor.source_key)
+        descriptor,
+        authorization_status=authorization_for(descriptor.source_key),
+        credentials_configured=credentials,
     )
     return current, lambda: make(current)
 
@@ -253,3 +262,33 @@ def xml_items(root: ElementTree.Element, tag: str) -> list[dict[str, str]]:
                 item[child.tag] = child.text
         items.append(item)
     return items
+
+
+def own_page(value: Any, host: str) -> str:
+    """The listing's page on the board itself; anything else is refused."""
+    url = value if isinstance(value, str) else ""
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        parsed = httpx.URL("")
+    if parsed.scheme != "https" or parsed.host.lower() != host:
+        raise CandidateRejected(RejectionReason.INVALID_URL, f"not a page on {host}")
+    return url
+
+
+def single_country(eligibility: geo.Eligibility) -> str | None:
+    """A single eligible country is also the job's country; lists are not."""
+    if eligibility.scope == geo.COUNTRIES and len(eligibility.countries) == 1:
+        return eligibility.countries[0]
+    return None
+
+
+def raw_listings(items: list[Any], id_field: str) -> list[RawListing]:
+    """Records with their own ID; anything that is not a record is kept for the
+    rejection log."""
+    return [
+        RawListing(payload=item, external_id=text_id(item.get(id_field)))
+        if isinstance(item, dict)
+        else RawListing(payload={"_invalid": repr(item)[:200]})
+        for item in items
+    ]

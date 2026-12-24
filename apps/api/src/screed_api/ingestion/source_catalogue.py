@@ -141,12 +141,13 @@ def _web3() -> Iterable[CatalogueEntry]:
         "Web3 jobs worldwide",
         "JSON API with a personal token",
         P.PERMITTED_WITH_KEY,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed.",
         authentication="Free token from web3.career/web3-jobs-api",
         attribution="Followed link; never nofollow",
         apply_link="The API's apply_url, unmodified",
         evidence="https://docs.bondex.app/api-reference",
+        family="web3career",
     )
     yield e(
         "cryptojobslist",
@@ -291,11 +292,12 @@ def _global() -> Iterable[CatalogueEntry]:
         "Remote jobs worldwide, including African countries",
         "JSON API",
         P.PERMITTED,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup.",
         attribution="Name Remote First Jobs as the source",
         apply_link="The job's page on Remote First Jobs",
         evidence="https://remotefirstjobs.com/jobs-api",
+        family="remotefirstjobs",
     )
     yield e(
         "realworkfromanywhere",
@@ -305,11 +307,12 @@ def _global() -> Iterable[CatalogueEntry]:
         "Jobs open to people anywhere in the world",
         "RSS",
         P.PERMITTED,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "'Can I show the jobs on my own site or app? Yes, you don't need to ask first.'",
         attribution="Link each job to its page there; do not claim a partnership",
         apply_link="The feed's link, unchanged",
         evidence="https://www.realworkfromanywhere.com/rss-feeds",
+        family="realworkfromanywhere",
     )
     yield e(
         "remotive",
@@ -545,9 +548,10 @@ def _africa() -> Iterable[CatalogueEntry]:
         "Nigeria, Kenya, Ghana, South Africa",
         "XML aggregate feeds and RSS",
         P.ASK,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'.",
         evidence="https://www.myjobmag.com/feeds/",
+        family="myjobmag",
     )
     yield e(
         "hotnigerianjobs",
@@ -557,9 +561,10 @@ def _africa() -> Iterable[CatalogueEntry]:
         "Nigeria",
         "RSS",
         P.ASK,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "It publishes a feed of about 280 jobs, but no terms page.",
         evidence="https://www.hotnigerianjobs.com/feed/rss.xml",
+        family="hotnigerianjobs",
     )
     yield e(
         "ngojobsinafrica",
@@ -692,7 +697,7 @@ def _country() -> Iterable[CatalogueEntry]:
         "JSON feed",
         P.PERMITTED_WITH_KEY,
         S.ACCESS_ASSESSED,
-        "Anyone may republish. Removed adverts must go at once, and contact persons are personal data.",
+        "Anyone may republish, but an advert must be removed or changed at once when NAV does so, and SCREED would have to inform the contact persons named in it. Imports every few hours cannot meet that, so there is no connector.",
         authentication="Free token, by email to NAV",
         apply_link="The advert's application link or source",
         retention="Remove as soon as the feed marks an advert inactive",
@@ -706,11 +711,12 @@ def _country() -> Iterable[CatalogueEntry]:
         "United States federal jobs, mostly for US citizens",
         "JSON API with a key",
         P.PERMITTED_WITH_KEY,
-        S.ACCESS_ASSESSED,
+        S.TESTED,
         "Commercial redistribution is allowed without approval. No government seal and no implied affiliation.",
         authentication="Free API key",
         apply_link="The official announcement on USAJOBS",
         evidence="https://developer.usajobs.gov/guides/terms-of-service",
+        family="usajobs",
     )
     yield e(
         "reliefweb",

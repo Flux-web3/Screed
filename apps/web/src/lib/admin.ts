@@ -57,12 +57,18 @@ export const PROVIDER_FAMILIES = [
   "fixture",
   "greenhouse",
   "himalayas",
+  "hotnigerianjobs",
   "jobicy",
   "jobsly",
   "lever",
+  "myjobmag",
   "platsbanken",
+  "realworkfromanywhere",
   "recruitee",
+  "remotefirstjobs",
   "remoteok",
+  "usajobs",
+  "web3career",
   "weworkremotely",
 ] as const;
 /** Filters of the source catalogue: API value → what the operator reads. */
