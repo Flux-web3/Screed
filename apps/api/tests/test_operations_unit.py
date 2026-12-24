@@ -581,23 +581,6 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
     assert seconds < job["timeout-minutes"] * 60
 
 
-@pytest.mark.parametrize("code", [0, 6])
-def test_the_worker_step_ends_as_the_batch_did(tmp_path: Path, code: int) -> None:
-    (job,) = workflow("worker.yml")["jobs"].values()
-    step = next(s for s in job["steps"] if s.get("name") == "Run due tasks (bounded)")
-    stub = tmp_path / "python"
-    stub.write_text(f"#!/bin/sh\nexit {code}\n")
-    stub.chmod(0o755)
-    env = {
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "DATABASE_URL": "postgresql://placeholder",
-        "SCREED_ALERTS_ENABLED": "true",
-        "TELEGRAM_BOT_TOKEN": "",
-    }
-    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, timeout=30)  # GitHub's shell
-    assert done.returncode == code
-
-
 TEMPLATE = ROOT / "ops" / "backup-repository" / ".github" / "workflows" / "backup.yml"
 
 

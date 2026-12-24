@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -140,39 +138,3 @@ def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     # The dispatch credential belongs to Vercel; the worker never sees it.
     assert "DISPATCH_TOKEN" not in (ROOT / ".github/workflows/worker.yml").read_text()
     assert "github.event_name == 'schedule'" in flow["run-name"]
-
-
-@pytest.mark.parametrize(
-    ("code", "ends_with", "says"),
-    [
-        (0, 0, ""),
-        (1, 1, "::error::one or more tasks failed"),
-        (3, 0, "::warning::database schema is behind"),
-        (4, 4, "::error::WORKER_DATABASE_URL has owner-level privileges"),
-        (5, 5, "::error::database unavailable"),
-        (6, 6, ""),  # the worker names this cause itself
-        (9, 9, ""),  # a code without its own message still fails the run
-    ],
-)
-def test_the_worker_step_reports_how_the_batch_ended(
-    tmp_path: Path, code: int, ends_with: int, says: str
-) -> None:
-    flow = yaml.safe_load((ROOT / ".github/workflows/worker.yml").read_text())
-    (job,) = flow["jobs"].values()
-    step = next(s for s in job["steps"] if "worker.cli batch" in s.get("run", ""))
-    fake = tmp_path / "python"
-    fake.write_text(f"#!/bin/sh\nexit {code}\n")
-    fake.chmod(0o755)
-    done = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],  # the options GitHub uses
-        env={
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "DATABASE_URL": "postgresql://placeholder",
-            "TELEGRAM_BOT_TOKEN": "",
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert done.returncode == ends_with
-    assert done.stdout.strip().startswith(says) and bool(done.stdout.strip()) == bool(says)

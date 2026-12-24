@@ -112,18 +112,34 @@ def _reachable_users(session: Session) -> int:
     )
 
 
-def _task_problems(session: Session, reachable: int) -> list[Problem]:
-    tasks = {
-        t.task_key: t
-        for t in session.scalars(
-            select(ScheduledTask).where(ScheduledTask.task_key.in_((GENERATE, DELIVER)))
-        )
-    }
+def _alert_tasks(session: Session) -> dict[str, ScheduledTask]:
+    rows = session.scalars(
+        select(ScheduledTask).where(ScheduledTask.task_key.in_((GENERATE, DELIVER)))
+    )
+    return {t.task_key: t for t in rows}
+
+
+def _is_off(task: ScheduledTask | None) -> bool:
+    return task is None or not task.enabled or (task.last_error or "").startswith(ALERTS_OFF)
+
+
+def _delivery_state(task: ScheduledTask | None) -> str:
+    """What the last worker run left behind, also while nobody has alerts on."""
+    if task is None or _is_off(task):
+        return "switched_off"
+    error = (task.last_error or "") if task.last_status in ("failed", "skipped") else ""
+    if error.startswith(NOT_CONFIGURED):
+        return "not_configured"
+    if error.startswith(TOKEN_REJECTED):
+        return "token_rejected"
+    return "failing" if task.last_status == "failed" else "on"
+
+
+def _task_problems(tasks: dict[str, ScheduledTask], reachable: int) -> list[Problem]:
     problems = []
     for key in (GENERATE, DELIVER):
         task = tasks.get(key)
-        off = task is not None and (task.last_error or "").startswith(ALERTS_OFF)
-        if task is None or not task.enabled or off:
+        if task is None or _is_off(task):
             if reachable:
                 problems.append(
                     Problem(SWITCHED_OFF, "configuration", "task_disabled", key, reachable)
@@ -197,9 +213,11 @@ def _delivery_problems(session: Session, now: datetime) -> list[Problem]:
 def alert_health(session: Session, now: datetime) -> tuple[list[str], dict[str, Any]]:
     """Reason codes (each once) and the report for the admin health response."""
     reachable = _reachable_users(session)
-    problems = _task_problems(session, reachable) + _delivery_problems(session, now)
+    tasks = _alert_tasks(session)
+    problems = _task_problems(tasks, reachable) + _delivery_problems(session, now)
     return list(dict.fromkeys(p.reason for p in problems)), {
         "status": "degraded" if problems else "ok",
+        "delivery": _delivery_state(tasks.get(DELIVER)),
         "users_with_alerts": reachable,
         "problems": [p.as_dict() for p in problems],
     }

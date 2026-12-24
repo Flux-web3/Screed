@@ -262,8 +262,8 @@ def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 def _stop_if_switched_off(ctx: TaskContext) -> None:
     """The owner's switch also holds for a task that another worker's settings left
     scheduled, and with a token present (D-106)."""
-    if ctx.settings.screed_alerts_enabled is False:
-        raise TaskSkipped("alerts_off: SCREED_ALERTS_ENABLED is false")
+    if ctx.settings.alerts_switched_off:
+        raise TaskSkipped("alerts_off: SCREED_ALERTS_ENABLED is not true")
 
 
 def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:

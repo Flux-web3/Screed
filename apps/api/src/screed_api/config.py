@@ -182,7 +182,7 @@ class Settings(BaseSettings):
     telegram_webhook_secret: SecretStr | None = None
     #: Worker only: whether the owner wants alerts sent. It says so apart from the
     #: token, so "switched off" and "the token is missing" can be told apart (D-106).
-    #: Unset, the token alone decides.
+    #: Unset means off in production; elsewhere the token alone decides.
     screed_alerts_enabled: bool | None = None
     #: Bot username without "@", used to build t.me deep links.
     telegram_bot_username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{5,32}$")
@@ -396,9 +396,17 @@ class Settings(BaseSettings):
     @property
     def alerts_scheduled(self) -> bool:
         """Whether the worker runs the alert tasks."""
+        return not self.alerts_switched_off and (
+            self.telegram_enabled or self.screed_alerts_enabled is True
+        )
+
+    @property
+    def alerts_switched_off(self) -> bool:
+        """Nothing may be sent, whatever is scheduled and whatever token is present.
+        In production only an explicit yes turns alerts on (D-106)."""
         if self.screed_alerts_enabled is None:
-            return self.telegram_enabled
-        return self.screed_alerts_enabled
+            return self.is_production
+        return not self.screed_alerts_enabled
 
     @property
     def alerts_token_missing(self) -> bool:

@@ -250,6 +250,15 @@ If any check fails, roll back (section 9).
 Nothing is rolled back automatically. The deploy workflow's summary states the
 next step on failure.
 
+**After a credential was rotated, roll back only with the deploy workflow.** A
+deployment keeps the environment variables it was built with, so *Instant
+Rollback* or *Promote* to an older one brings the old secrets back: the API would
+start with a database password that no longer works. The workflow builds the old
+commit with today's variables.
+
+**Keep alerts off on a release from before D-097.** Its worker puts an alert whose
+delivery Telegram never confirmed back in the queue, so it could arrive twice.
+
 ### Website-only release and rollback
 
 When the API and the schema are unchanged, run *Deploy website to production

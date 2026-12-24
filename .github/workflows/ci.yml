@@ -155,7 +155,7 @@ jobs:
           tests/test_registration_abuse_postgres.py tests/test_password_denylist_unit.py
           src/screed_api/ratelimit src/screed_api/observability.py src/screed_api/models/ratelimit.py
           tests/test_production_readiness_unit.py tests/test_shared_rate_limit_postgres.py
-          tests/test_deploy_config_unit.py
+          tests/test_deploy_config_unit.py tests/test_worker_workflow_postgres.py
           tests/live_fixtures.py tests/test_live_connectors_unit.py tests/test_live_sources_postgres.py
           tests/test_notifications_unit.py tests/test_notifications_postgres.py tests/test_delivery_safety_postgres.py tests/test_reminder_hardening_postgres.py
           tests/test_miniapp_auth_unit.py tests/test_miniapp_auth_postgres.py

@@ -153,14 +153,14 @@ def time_since_last_run(worker: Worker) -> timedelta | None:
 
 def run_batch(worker: Worker, **options: Any) -> BatchResult:
     """Run due tasks (``_run_due``), then report whether alerts could be sent at all.
-    The missing token outranks failed tasks, which the summary lists anyway, and a
-    schema that is behind, which the workflow treats as a warning."""
+    The missing token outranks failed tasks, which the summary lists anyway. A batch that
+    ran no task keeps its own code: that is the bigger problem (D-054)."""
     result = _run_due(worker, **options)
     settings = worker.settings
     result.alerts = "on" if settings.alerts_scheduled else "off"
     if settings.alerts_token_missing:
         result.alerts = "not_configured"
-        if result.exit_code in (OK, TASKS_FAILED, SCHEMA_NOT_READY):
+        if result.exit_code in (OK, TASKS_FAILED):
             result.exit_code = TELEGRAM_NOT_CONFIGURED
         if result.outcome in ("completed", "tasks_failed"):
             result.outcome = "telegram_not_configured"

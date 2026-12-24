@@ -216,6 +216,7 @@ Accepted in Batch 8. `migrations/env.py` takes `pg_advisory_xact_lock` inside th
 
 ### D-054 — The worker refuses a schema that is behind its code
 Accepted in Batch 8. `screed-worker run` and `once` check the migration state before doing anything and exit with code 3 (`schema_not_ready`) when the database is `pending` or `not_migrated`.
+- **The scheduled run fails too** (owner decision, 24 December): `batch` exits with 3 and the workflow keeps that code. A run that did no work is not a success. The worker never applies migrations; that stays a separate, approved step.
 - A database that is `ahead` (a rolled-back release) only logs a warning, because migrations are additive.
 - Readiness and the worker share `db/migration_state.py`. It also finds `migrations/` from the working directory, so a non-editable install (Render) no longer reports `unknown`.
 
@@ -484,6 +485,9 @@ On 24 December a run had alert delivery off and still ended as a success. The wo
 - **`degraded`, not `failing`:** the site and the matches still work.
 - **Only users who turned alerts on count.** A missing or rejected token is the exception: it is reported before anyone waits for an alert.
 - **It ends with evidence about the same cause.** A run with nothing to send does not prove that a rejected token works again; a delivery to that user does. A message refused for its content stays reported for 24 hours.
+- **In production only an explicit `true` turns alerts on.** Without the variable, a token alone used to be enough. `worker.yml` always passes the variable; a worker started any other way might not.
+- **`alerts.delivery` names the state** (`switched_off`, `not_configured`, `token_rejected`, `failing`, `on`) even while nobody has alerts on, so "off" and "unused" look different after a release.
+- **A run that started no task keeps its own exit code** (3, 4 or 5), even when the token is missing as well.
 - **The switch stops everything the worker sends,** reminders included: it withholds the token, unschedules the tasks, and a task that is still scheduled refuses to run. Users' own choices for alerts and for reminders stay independent of each other (D-097).
 - **`alerts_rejected`, `alerts_delayed` and `alerts_unconfirmed` replace `notifications_failed_24h`,** which stayed for 24 hours even after everything had recovered. The counts behind it are still in the response.
 - **While the switch is on, nothing is sent differently.** Retries, deduplication, limits, preferences and the schedule are unchanged. No migration.

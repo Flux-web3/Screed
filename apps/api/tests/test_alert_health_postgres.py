@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 from test_lifecycle_worker_postgres import make_worker, schedules
 from test_notifications_postgres import TELEGRAM, TOKEN, NotifyEnv, tg_error
 from test_notifications_postgres import env as env
+from test_notifications_unit import settings
 from test_release_postgres import HEADERS, health, make_client
 
 from screed_api.config import Settings
@@ -40,7 +41,6 @@ from screed_api.telegram.client import (
     UNKNOWN_OUTCOME,
 )
 from screed_api.worker import batch
-from screed_api.worker.cli import _annotate_missing_token
 from screed_api.worker.tasks import (
     TaskSkipped,
     application_reminders_deliver,
@@ -54,6 +54,7 @@ ALERT_TASKS = {GENERATE, DELIVER}
 ON: dict[str, Any] = {**TELEGRAM, "screed_alerts_enabled": True}
 NO_TOKEN = {**ON, "telegram_bot_token": None}
 OFF = {**TELEGRAM, "telegram_bot_token": None, "screed_alerts_enabled": False}
+HEALTHY = {"status": "ok", "delivery": "on", "users_with_alerts": 0, "problems": []}
 
 
 def ticking(env: NotifyEnv) -> datetime:
@@ -95,7 +96,7 @@ def test_alerts_switched_off_on_purpose_leave_the_run_as_it_was(env: NotifyEnv) 
     assert (result.exit_code, result.outcome, result.alerts) == (batch.OK, "completed", "off")
     assert not ALERT_TASKS & set(ran(result)) and set(ran(result).values()) == {"succeeded"}
     assert not ALERT_TASKS & set(schedules(env.factory))
-    assert report(env) == ([], {"status": "ok", "users_with_alerts": 0, "problems": []})
+    assert report(env) == ([], HEALTHY | {"delivery": "switched_off"})
 
 
 def test_switching_off_is_reported_once_a_user_waits_for_alerts(env: NotifyEnv) -> None:
@@ -156,6 +157,41 @@ def test_without_the_switch_the_token_alone_decides_as_before(env: NotifyEnv) ->
     assert result.exit_code == batch.OK and result.alerts == "off"
 
 
+def test_in_production_only_an_explicit_yes_turns_alerts_on() -> None:
+    def chosen(switch: object, **values: object) -> Settings:
+        return settings(**{**TELEGRAM, "screed_alerts_enabled": switch, **values})
+
+    for switch in (None, "", "  ", "false"):
+        off = chosen(switch, environment="production")
+        assert off.telegram_enabled and off.alerts_switched_off and not off.alerts_scheduled
+        assert not ALERT_TASKS & {
+            spec.task_key for spec in plan_schedules(build_default_registry(), off)
+        }
+    on = chosen("true", environment="production")
+    assert on.alerts_scheduled and not on.alerts_switched_off
+    assert chosen(None, environment="local").alerts_scheduled  # development, as before
+
+
+def test_health_says_what_delivery_can_do_before_anyone_turned_alerts_on(env: NotifyEnv) -> None:
+    """After a release there may be no user with alerts: "ok" alone would not show
+    whether the switch is off or simply unused."""
+
+    def state() -> tuple[str, str]:
+        found = report(env)[1]
+        assert found["users_with_alerts"] == 0
+        return found["delivery"], found["status"]
+
+    assert state() == ("switched_off", "ok")  # no worker has run yet
+    run(env, ON)
+    assert state() == ("on", "ok")
+    env.clock.advance(hours=1)
+    run(env, NO_TOKEN)
+    assert state() == ("not_configured", "degraded")
+    env.clock.advance(hours=1)
+    run(env, OFF)
+    assert state() == ("switched_off", "ok")
+
+
 def test_alerts_queued_without_a_token_arrive_once_after_the_correction(env: NotifyEnv) -> None:
     env.subscriber()
     run(env, NO_TOKEN)
@@ -167,10 +203,10 @@ def test_alerts_queued_without_a_token_arrive_once_after_the_correction(env: Not
     env.clock.advance(hours=6)
     run(env, ON)
     assert env.statuses() == {"sent": len(queued)} and len(env.telegram.sent) == 1
-    assert report(env) == ([], {"status": "ok", "users_with_alerts": 1, "problems": []})
+    assert report(env) == ([], HEALTHY | {"users_with_alerts": 1})
 
 
-def test_a_missing_token_outranks_a_schema_that_is_behind(
+def test_a_schema_that_is_behind_outranks_a_missing_token(
     env: NotifyEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def behind(*_: Any, **__: Any) -> batch.BatchResult:
@@ -178,8 +214,8 @@ def test_a_missing_token_outranks_a_schema_that_is_behind(
 
     monkeypatch.setattr(batch, "_run_due", behind)
     result = run(env, NO_TOKEN)
-    assert result.exit_code == batch.TELEGRAM_NOT_CONFIGURED
-    assert result.outcome == "schema_not_ready"
+    assert result.exit_code == batch.SCHEMA_NOT_READY  # no task ran at all (D-054)
+    assert (result.outcome, result.alerts) == ("schema_not_ready", "not_configured")
     assert run(env, ON).exit_code == batch.SCHEMA_NOT_READY
 
 
@@ -207,7 +243,6 @@ def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -
     failed = cli("batch", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN="")
     assert failed.returncode == 6, failed.stderr[-2000:]
     assert json.loads(failed.stdout)["alerts"] == "not_configured"
-    assert "::error title=Alerts cannot be sent::" in failed.stderr
     assert "TELEGRAM_BOT_TOKEN` is missing" in summary.read_text()
     assert url.split("@")[0] not in failed.stdout + failed.stderr + summary.read_text()
     assert cli("once", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN="").returncode == 6
@@ -217,12 +252,6 @@ def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -
     assert "Alerts: switched off" in summary.read_text()
     on = cli("batch", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN=TOKEN)
     assert on.returncode == 0 and TOKEN not in on.stdout + on.stderr + summary.read_text()
-
-
-def test_the_annotation_is_only_for_github(monkeypatch, capsys) -> None:  # noqa: ANN001
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    _annotate_missing_token()
-    assert capsys.readouterr().err == ""
 
 
 # --- delivery ----------------------------------------------------------------------------
@@ -314,9 +343,12 @@ def test_the_switch_holds_even_for_tasks_that_are_still_scheduled(env: NotifyEnv
         **{**ON, "screed_alerts_enabled": False, "application_reminders_enabled": True},
     )
     worker.context.telegram_factory = lambda: env.telegram  # type: ignore[assignment,return-value]
-    for task in (notifications_generate, notifications_deliver, application_reminders_deliver):
-        with pytest.raises(TaskSkipped, match="alerts_off"):
-            task(worker.context, {})
+    unset = {**ON, "screed_alerts_enabled": None, "environment": "production"}
+    for chosen in (worker.context.settings, settings(**unset)):
+        worker.context.settings = chosen
+        for task in (notifications_generate, notifications_deliver, application_reminders_deliver):
+            with pytest.raises(TaskSkipped, match="alerts_off"):
+                task(worker.context, {})
     assert env.telegram.sent == [] and set(env.statuses()) == {"pending"}
 
 
