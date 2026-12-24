@@ -88,5 +88,33 @@ Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
 - An employer can withdraw a Himalayas job early. SCREED then shows it until its stated expiry, at most 35 days after the source last returned it.
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
+## Further boards: built, off, tested with real data
+On 24 December 2026 the import code read these boards into a local test database. This is not production evidence. "Permission" is about the right to show the jobs, not about whether the feed works: see [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md).
+
+| Source | Fetched | Stored | Permission |
+|---|---|---|---|
+| `nycjobs` | 1,479 | 1,472 | Allowed |
+| `teachingvacancies` | 500 | 500 | Allowed |
+| `remotefirstjobs` | 400 | 329 | Allowed |
+| `realworkfromanywhere` | 140 | 140 | Allowed |
+| `pythonorg` | 20 | 20 | Allowed |
+| `devitjobs-de`, `-us`, `-uk`, `-ch` | 2,084, 1,449, 1,139, 198 | all | Open |
+| `vuejobs` | 891 | 891 | Open |
+| `getonboard` | 707 | 707 | Open |
+| `mycareersfuture` | 500 | 498 | Open |
+| `nhsjobs` | 300 | 299 | Open |
+| `hotnigerianjobs` | 283 | 246 (37 announcements refused) | Open |
+| `myjobmag-ng`, `-ke`, `-gh`, `-za` | 100 each | all | Open |
+| `workingnomads` | 37 | 37 | Open |
+| `jobweb-gh`, `jobweb-ke` | 30, 30 | 30, 27 | Open |
+| `ugandanjobline`, `vacancymail` | 30, 30 | 29, 30 | Open |
+| `euraxess`, `naturecareers`, `sciencecareers` | 20 each | all | Open |
+| `golangprojects`, `wordpressjobs` | 15, 8 | all | Open |
+
+- `web3career` and `usajobs` need a free key and have never been read for real.
+- With every source together the database held 13,685 jobs in 125 MB, one listing for each job. After a repeat import no earlier listing was lost, moved to another job or given another link.
+- For 198 jobs, up to six from each of 33 sources, the page showed the credit and the original link. A search by title, or title and employer, found all of them: 196 on the first 50 results, two with common titles on later pages.
+- Some feeds give no job text; SCREED then shows none and links to the original.
+
 ## Next batch
-Research and new connectors start only after the four above are verified in production, as a separate release. We Work Remotely, employer systems and African boards are among the candidates; draft pull requests #35, #47 and #48 hold earlier work on them.
+An owner's decision for each open permission, then one source at a time as above. The full list, with what each one waits for, is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
