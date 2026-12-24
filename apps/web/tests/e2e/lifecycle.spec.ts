@@ -28,7 +28,9 @@ test("a follow-up is suggested with its reason, planned, snoozed and dropped @mo
   await expect(suggested).toContainText("this is a recommendation");
   await expectAccessible(page);
 
-  await suggested.getByRole("button", { name: /^Remind me/ }).click();
+  // Reminders are off for this user, so the button promises a date and no message.
+  await expect(suggested.getByRole("button", { name: /^Remind me/ })).toHaveCount(0);
+  await suggested.getByRole("button", { name: /^Plan for/ }).click();
   await expect(suggested).toHaveCount(0);
   await expect(history).toContainText("Follow-up scheduled");
   const planned = await section.getByLabel("Next follow-up").inputValue();
