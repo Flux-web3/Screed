@@ -912,6 +912,26 @@ export function handleCaptures(u, method, path, body, headers, send, error) {
           status: a.status,
           archived_at: a.archived_at,
         })),
+      // The real rules are tested in the API; this is enough to show their answers.
+      origin: !c.source_url
+        ? null
+        : c.source_url.startsWith("https://t.me/")
+          ? {
+              kind: "community",
+              name: "Telegram",
+              note: "This is a post on Telegram, not the employer's own page.",
+            }
+          : { kind: "website", name: new URL(c.source_url).hostname, note: null },
+      warnings: /registration fee/i.test(c.description ?? "")
+        ? [
+            {
+              code: "asks_for_money",
+              level: "high",
+              message: "It seems to ask applicants for money.",
+              excerpt: c.description.split("\n").find((l) => /registration fee/i.test(l)),
+            },
+          ]
+        : [],
     };
   };
   const add = (method, url, text) => {

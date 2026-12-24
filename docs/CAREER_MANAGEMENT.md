@@ -179,6 +179,8 @@ flowchart LR
 ```
 
 - **Reading.** Title, company, location, work mode, pay, employment type, closing date, requirements, responsibilities, skills and link, each with a confidence and the words it came from. Unknown stays empty.
+- **Where a link leads.** A post in a community (Telegram, Reddit, X, Facebook, Instagram, Threads, WhatsApp, Discord, Nairaland, and LinkedIn outside its job pages) is labelled as a post, not a vacancy. If its text names the employer's own link, that becomes the place to apply, and the post is kept as where it was found. Shortened links and public forms are pointed out too.
+- **Warnings.** Wording that dishonest offers often use is quoted back before anything is saved: asking for money, for bank, card or sign-in details, or for passing on money or parcels; an address that borrows a known site's name; and, less serious, connecting a wallet, a program to download, no interview, a free email address, or contact only by private chat. A post by someone looking for work is recognised. The rules read English, open no link, block nothing and store nothing (D-105). No warning does not mean that a job is genuine, and the page says so.
 - **Review.** Changed values are saved as the user's own. Details the bot saved without showing them stay marked "not checked by you yet" until they are reviewed.
 - **Duplicates.** The same link, or the same company and title, is reported before saving. The user can still add it as a separate application.
 - **What happened.** Emails, messages, calls, meetings, assessments, offers and notes, on the day they happened, with a contact. An entry can move the application in the same step.

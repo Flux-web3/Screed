@@ -234,3 +234,22 @@ test("the calendar shows a month of dates in the reader's time zone @mobile", as
   await entries.getByRole("link", { name: /^Assessment: / }).click();
   await expect(page).toHaveURL(url);
 });
+
+test("a post that asks for money is shown with a warning, and is not blocked @mobile", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/applications/new");
+  await read(page, {
+    url: "https://t.me/jobs/7",
+    text: `${VACANCY}\nRegistration fee: 5000 before the interview.`,
+  });
+  const warning = page.getByRole("region", { name: "Before you trust this vacancy" });
+  await expect(warning).toContainText("It seems to ask applicants for money.");
+  await expect(warning).toContainText("Registration fee: 5000 before the interview.");
+  await expect(warning).toContainText("It cannot tell whether a job is real.");
+  await expect(page.getByText("not the employer's own page")).toBeVisible();
+  await expectAccessible(page);
+  expect(await cutOff(page)).toEqual([]);
+  await page.getByRole("button", { name: "Save to my applications" }).click();
+  await expect(page).toHaveURL(APPLICATION);
+});

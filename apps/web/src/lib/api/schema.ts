@@ -3350,12 +3350,15 @@ export interface components {
             matched_job: components["schemas"]["MatchedJob"] | null;
             /** Method */
             method: string;
+            origin: components["schemas"]["OriginOut"] | null;
             /** Proposals */
             proposals: {
                 [key: string]: components["schemas"]["ProposalOut"];
             };
             /** Source Url */
             source_url: string | null;
+            /** Warnings */
+            warnings: components["schemas"]["FindingOut"][];
         };
         /** CareerDocumentDetailOut */
         CareerDocumentDetailOut: {
@@ -4148,6 +4151,20 @@ export interface components {
             section: string;
             /** Source Excerpt */
             source_excerpt: string | null;
+        };
+        /** FindingOut */
+        FindingOut: {
+            /** Code */
+            code: string;
+            /** Excerpt */
+            excerpt: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "high" | "caution" | "info";
+            /** Message */
+            message: string;
         };
         /** FollowUpDone */
         FollowUpDone: {
@@ -5012,6 +5029,18 @@ export interface components {
             work_mode: string | null;
             /** Yearly */
             yearly?: string | null;
+        };
+        /** OriginOut */
+        OriginOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "employer_system" | "community" | "short_link" | "form" | "website";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
         };
         /** Overview */
         Overview: {

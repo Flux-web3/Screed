@@ -2685,6 +2685,16 @@
             "title": "Method",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proposals": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ProposalOut"
@@ -2702,6 +2712,13 @@
               }
             ],
             "title": "Source Url"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -2713,6 +2730,8 @@
           "application_id",
           "matched_job",
           "already_tracked",
+          "origin",
+          "warnings",
           "created_at"
         ],
         "title": "CaptureOut",
@@ -5014,6 +5033,39 @@
           "applied_record_id"
         ],
         "title": "ExtractionOut",
+        "type": "object"
+      },
+      "FindingOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "high",
+              "caution",
+              "info"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "level",
+          "message",
+          "excerpt"
+        ],
+        "title": "FindingOut",
         "type": "object"
       },
       "FollowUpDone": {
@@ -8082,6 +8134,43 @@
           "updated_at"
         ],
         "title": "OfferOut",
+        "type": "object"
+      },
+      "OriginOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "employer_system",
+              "community",
+              "short_link",
+              "form",
+              "website"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "note"
+        ],
+        "title": "OriginOut",
         "type": "object"
       },
       "Overview": {

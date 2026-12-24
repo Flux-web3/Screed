@@ -527,6 +527,12 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
 
+### D-105 — Posts from communities are leads, checked by fixed rules
+SCREED does not read Telegram, Reddit, X or LinkedIn itself: their terms or costs rule it out. A user brings the post, and SCREED says what kind of place it comes from and which of its words deserve care.
+- **Fixed rules, not a score.** Each warning quotes the words it is about, so the user can judge it. A score or a "verified" badge would promise something that nobody checked.
+- **Nothing is blocked.** Small employers do use free email addresses and WhatsApp, above all where career pages are rare.
+- **Nothing is stored or shared.** Warnings are worked out when a draft is shown, so better rules apply to old drafts at once. A user's post never becomes a public job. (2026-12-24)
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account
