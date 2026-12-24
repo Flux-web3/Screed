@@ -241,7 +241,7 @@ If any check fails, roll back (section 9).
 |---|---|
 | Deploy workflow failed **before** migration | No production change was made. Fix and rerun. |
 | Failed **during** migration | The transaction rolled back; the database is at the previous revision. The old release keeps running. See section 4. |
-| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or promote the previous deployment in Vercel: **website first, then API**. The workflow rolls the API back first, so for the few minutes before the website follows, account deletion is refused with an error (nothing is deleted; D-084). Additive migrations keep the old code working. |
+| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or promote the previous deployment in Vercel: **website first, then API**. The workflow rolls the API back first, so for the few minutes before the website follows, account deletion is refused with an error (nothing is deleted; D-084). Additive migrations keep the old code working, **except for the career release (0017 to 0019) once people use it**: then fix forward ([RELEASE_PLAN.md](RELEASE_PLAN.md)). |
 | Data damaged | Restore from the restore point (🔒, destructive). `RECOVERY.md` section 1. |
 | Bad environment variable | Revert it in the Vercel project, redeploy that service, `release verify`. |
 | A source misbehaves | Kill switch: `POST /v1/admin/sources/{key}/status`. `RECOVERY.md` section 6. |

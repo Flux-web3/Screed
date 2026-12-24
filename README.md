@@ -41,6 +41,7 @@ The production database plan must be selected from measured workload, capacity a
 - [Source integration policy](docs/SOURCES.md), [inventory](docs/SOURCE_INVENTORY.md), [permissions](docs/SOURCE_PERMISSIONS.md) and [adding a source](docs/SOURCE_INTEGRATION.md)
 - [Security requirements](docs/SECURITY.md)
 - [Operations and observability](docs/OPERATIONS.md)
+- [Release plan for the open pull requests](docs/RELEASE_PLAN.md)
 - [Deployment (historical Render notes; current steps in PRODUCTION_LAUNCH.md)](docs/DEPLOYMENT.md)
 - [Production launch procedure](docs/PRODUCTION_LAUNCH.md)
 - [Recovery](docs/RECOVERY.md)
