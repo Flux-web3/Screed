@@ -288,7 +288,7 @@ class AlertSettingsUpdate(BaseModel):
     quiet_hours_start: str | None = None
     quiet_hours_end: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
-    #: Telegram reminders for application follow-ups and interviews (null = on).
+    #: Telegram reminders for application follow-ups and interviews (null = off).
     reminders_enabled: bool | None = None
 
     @model_validator(mode="before")

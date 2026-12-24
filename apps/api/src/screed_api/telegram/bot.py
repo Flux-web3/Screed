@@ -61,6 +61,7 @@ from screed_api.notifications.render import (
 )
 from screed_api.preferences import AlertSettingsUpdate, load_criteria
 from screed_api.telegram import identity
+from screed_api.telegram.client import UNKNOWN_OUTCOME
 
 LIST_LIMIT = 5
 HIGH_MATCH_SCORE = 80
@@ -1042,7 +1043,7 @@ def _say_application(ctx: _Ctx, app: Application, heading: str | None = None) ->
     rows: list[list[dict[str, Any]]] = []
     if not over and app.next_follow_up_at is not None:
         overdue = " ⚠️ overdue" if app.next_follow_up_at < ctx.now else ""
-        label = "Reminder" if unsent else "Follow-up"
+        label = "Planned for" if unsent else "Follow-up"
         lines.append(f"{label}: {esc(_when(app.next_follow_up_at, eff))}{overdue}")
         rows.append(due_buttons(app.id, unsent=unsent))
     elif not over and unsent:
@@ -1260,11 +1261,22 @@ def _on_application(ctx: _Ctx, action: str, value: str) -> tuple[str | None, str
         actor=ctx.user.id,
         via="telegram",
     )
-    reminded = ctx.settings.application_reminders_enabled
-    _say_application(
-        ctx, app, None if reminded else "Follow-up date set. It is listed under /followups."
-    )
+    _say_application(ctx, app, _unreminded(ctx))
     return "Follow-up date set", "follow_up_set"
+
+
+def _unreminded(ctx: _Ctx) -> str | None:
+    """What to say about a new follow-up date when no reminder will come for it.
+    Reminders are the user's own choice, apart from job alerts (D-097)."""
+    assert ctx.user is not None
+    if not ctx.settings.application_reminders_enabled:
+        return "Follow-up date set. It is listed under /followups."
+    if ctx.user.id not in service.wants_reminders(ctx.session, [ctx.user.id]):
+        return (
+            "Follow-up date set. It is listed under /followups. You get no reminder, "
+            "because reminders are off in your alert settings in SCREED."
+        )
+    return None
 
 
 APPLICATION_ACTIONS = (
@@ -1300,6 +1312,12 @@ STATUS_LABELS = {
 }
 
 
+def _delivery_label(status: str, reason: str | None) -> str:
+    if status == "failed" and reason == UNKNOWN_OUTCOME:
+        return "not confirmed"
+    return STATUS_LABELS[status]
+
+
 def _cmd_history(ctx: _Ctx, _: str) -> None:
     assert ctx.user is not None
     rows = ctx.session.execute(
@@ -1309,6 +1327,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
             Notification.score,
             Notification.created_at,
             Notification.kind,
+            Notification.status_reason,
         )
         .where(Notification.user_id == ctx.user.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
@@ -1325,7 +1344,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
         lines.append(
             f"• {row.created_at.strftime('%d %b')} · {title}"
             + ("" if row.kind == "saved_search" else f" · {row.score}/100")
-            + f" · {STATUS_LABELS[row.status]}"
+            + f" · {_delivery_label(row.status, row.status_reason)}"
             + (f" · {credit}" if card and (credit := credit_html(card)) else "")
         )
     ctx.say("\n".join(lines))

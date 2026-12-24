@@ -19,7 +19,7 @@ import {
   statusLabel,
 } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
-import { formatDate, humanize } from "@/lib/format";
+import { deliveryLabel, formatDate, humanize } from "@/lib/format";
 
 import { ApplicationContacts } from "./ApplicationContacts";
 import { SubmissionFields } from "./ApplicationForm";
@@ -647,7 +647,7 @@ export function ApplicationDetailView({
                   ? `This application is ${archived ? "archived" : "closed"}, so no reminders are sent.`
                   : app.reminders_active
                     ? "You get a Telegram reminder at the follow-up time (respecting your quiet hours and pause)."
-                    : "Telegram reminders are not switched on for SCREED yet; follow-ups still show here and in /followups."}
+                    : "No Telegram reminder is sent: reminders are off in your alert settings, or not yet available in SCREED. Follow-ups still show here and in /followups."}
               </p>
             </Section>
 
@@ -659,7 +659,9 @@ export function ApplicationDetailView({
                     <span className="item__main">
                       <When iso={r.remind_at} />
                       <span className="muted">
-                        {[humanize(r.kind), r.status, r.note].filter(Boolean).join(", ")}
+                        {[humanize(r.kind), deliveryLabel(r.status, r.status_reason), r.note]
+                          .filter(Boolean)
+                          .join(", ")}
                       </span>
                     </span>
                     {r.status === "pending" || r.status === "retrying" ? (

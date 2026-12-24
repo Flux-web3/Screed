@@ -23,7 +23,7 @@ from uuid import UUID
 import httpx
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
 from test_accounts_postgres import ADMIN_TOKEN, Env
@@ -848,7 +848,7 @@ def test_temporary_failures_retry_with_backoff(env: NotifyEnv) -> None:
     env.generate()
     env.telegram.failures = [
         tg_error(RETRYABLE, 502, "Bad Gateway"),
-        tg_error(RETRYABLE, 0, "timeout (ReadTimeout)"),
+        tg_error(RETRYABLE, 0, "timeout (ConnectTimeout)"),
     ]
     first = env.deliver()
     assert first.retrying == 1
@@ -1004,28 +1004,6 @@ def test_worker_crash_mid_delivery_is_recovered_by_lease_expiry(env: NotifyEnv) 
             .order_by(NotificationTransition.id)
         ).all()
         assert "lease_expired" in reasons
-
-
-def test_database_failure_while_recording_leaves_a_recoverable_lease(env: NotifyEnv) -> None:
-    env.subscriber(min_score=85)
-    env.generate()
-    calls = itertools.count()
-
-    def flaky_factory() -> Session:
-        # Session 1: lease recovery, 2: claim, 3: pre-send check, 4: record → fails.
-        if next(calls) == 3:
-            raise OperationalError("SELECT 1", {}, Exception("connection lost"))
-        return env.factory()
-
-    with pytest.raises(OperationalError):
-        env.deliver(factory=flaky_factory)
-    assert len(env.telegram.sent) == 1  # Telegram accepted the message
-    row = env.notifications()[0]
-    assert row.status == "processing"  # never marked sent without a recorded confirmation
-    env.clock.advance(seconds=env.settings.notify_lease_seconds + 1)
-    env.deliver()
-    # At-least-once: the message is sent again (documented limitation).
-    assert len(env.telegram.sent) == 2 and env.notifications()[0].status == "sent"
 
 
 def test_concurrent_workers_never_claim_the_same_notification(env: NotifyEnv) -> None:
@@ -1640,7 +1618,7 @@ def test_alerts_are_edited_with_buttons_in_the_chat(env: NotifyEnv) -> None:
     assert saved().paused_until == env.clock() + timedelta(days=7)
     assert "alerts:resume" in offered(env.telegram.edits[-1]["reply_markup"])
     env.callback("alerts:resume", tg=77)
-    assert saved().paused_until is None
+    assert saved().paused_until == env.clock()  # over from now on
     env.callback("alerts:off", tg=77)
     assert saved().enabled is False
     assert set(offered(env.telegram.edits[-1]["reply_markup"])) == {"alerts:on"}

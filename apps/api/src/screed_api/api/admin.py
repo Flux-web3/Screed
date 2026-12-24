@@ -26,6 +26,7 @@ from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
+from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
 from screed_api.models import (
     Company,
     Job,
@@ -42,9 +43,10 @@ from screed_api.models import (
     User,
     WorkerHeartbeat,
 )
-from screed_api.notifications.maintenance import queue_health
+from screed_api.notifications.maintenance import queue_health, reminder_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
+from screed_api.telegram.client import UNKNOWN_OUTCOME
 
 logger = logging.getLogger("screed.admin")
 
@@ -753,6 +755,16 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         reasons.append("notification_leases_expired")
     if sum(queue["failed_last_24h_by_error"].values()):
         reasons.append("notifications_failed_24h")
+    reminders = reminder_health(db, now)
+    if settings.application_reminders_enabled:  # while switched off they simply wait
+        if reminders["due_backlog_oldest_seconds"] > DELIVERY_BACKLOG_AFTER.total_seconds():
+            reasons.append("reminder_backlog")
+        if reminders["stale_leases"]:
+            reasons.append("reminder_leases_expired")
+    if sum(reminders["failed_last_24h_by_reason"].values()):
+        reasons.append("reminders_failed_24h")
+    if reminders["delivery_unknown_last_24h"]:
+        reasons.append("reminders_delivery_unknown_24h")
     email = delivery_mode(get_mailer(request))
     readiness = database_checks(request)
     if readiness["migrations"] != "ok":
@@ -794,6 +806,10 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
+            "reminders": {
+                "enabled": settings.application_reminders_enabled,
+                **reminders,
+            },
         },
         "email_delivery": email,
         "database": {**readiness, **revisions},
@@ -809,6 +825,10 @@ def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> 
         "telegram_configured": settings.telegram_enabled,
         "webhook_secret_configured": settings.telegram_webhook_secret is not None,
         **queue_health(db, now),
+        "reminders": {
+            "enabled": settings.application_reminders_enabled,
+            **reminder_health(db, now),
+        },
     }
 
 
@@ -855,6 +875,12 @@ def admin_retry_notification(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"Only failed notifications can be retried (status: {n.status})",
+        )
+    if n.status_reason == UNKNOWN_OUTCOME:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Telegram may already have delivered this alert, so it is not sent again. "
+            "The user still has it in their alert history.",
         )
     log_transitions(
         db,
@@ -1046,11 +1072,27 @@ def admin_run_task_now(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not scheduled")
     if not task.enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, "Task is disabled")
+    earliest: datetime | None = None
     if task.task_key.startswith("ingest:"):
         source = db.scalar(select(Source).where(Source.source_key == task.task_key[7:]))
         if source is None or not source.is_enabled:
             raise HTTPException(status.HTTP_409_CONFLICT, "Source is not enabled")
-    task.next_run_at = min(task.next_run_at, now)
+        if answer_unknown(db, source):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, str(SourceAnswerUnknown(source.source_key))
+            )
+        registry = build_default_registry(settings)
+        if source.source_key in registry.keys():
+            descriptor = registry.descriptor(source.source_key)
+            earliest = earliest_start(source, descriptor.min_start_interval_seconds)
+            if earliest is not None and earliest <= now:
+                earliest = None
+    # Never promise a start the provider's minimum interval would refuse.
+    task.next_run_at = earliest or min(task.next_run_at, now)
     task.updated_at = now
     commit(db, settings)
-    return {"task_key": task.task_key, "next_run_at": task.next_run_at}
+    return {
+        "task_key": task.task_key,
+        "next_run_at": task.next_run_at,
+        "earliest_start_at": earliest,  # null when it may start now
+    }

@@ -96,9 +96,11 @@ class UserNotificationSettings(Base):
     quiet_hours_start: Mapped[str | None] = mapped_column(String(5))
     quiet_hours_end: Mapped[str | None] = mapped_column(String(5))
     timezone: Mapped[str | None] = mapped_column(String(64))
-    #: Application follow-up and interview reminders (independent of job alerts).
+    #: Application follow-up and interview reminders: opt-in, independent of job
+    #: alerts (D-097). The column's own default is still true (migration 0011);
+    #: every row is written through this model, so it never applies.
     reminders_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default=text("true")
+        Boolean, nullable=False, default=False, server_default=text("true")
     )
     #: Generation watermark: matches computed after this are considered next.
     #: Reset to NULL whenever settings change.

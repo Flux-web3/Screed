@@ -6,7 +6,7 @@ import { SourceCredit } from "@/components/SourceCredit";
 import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { When } from "@/components/When";
-import { humanize } from "@/lib/format";
+import { deliveryLabel, humanize } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
@@ -83,7 +83,7 @@ export default async function NotificationsPage({
                       <td className="num" data-label="Score">
                         {item.score}
                       </td>
-                      <td>{humanize(item.status)}</td>
+                      <td>{humanize(deliveryLabel(item.status, item.status_reason))}</td>
                       <td>
                         <When iso={item.sent_at ?? item.scheduled_at} />
                       </td>
