@@ -197,6 +197,85 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         ),
         evidence_required=("Owner acceptance of Jobicy's attribution and apply-link terms",),
     ),
+    "himalayas": ProviderReadiness(
+        family="himalayas",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, Himalayas Remote Jobs API",
+        credential_settings=(),
+        commercial_use=Requirement(Known.NO, "API terms: 'You do not need to ask us first.'"),
+        employer_permission=Requirement(
+            Known.NO, "API terms cover showing the jobs on own sites and apps."
+        ),
+        attribution=Requirement(Known.YES, "Name Himalayas as the source with a visible link."),
+        application_link=Requirement(
+            Known.YES, "Every Apply action must use the API applicationLink."
+        ),
+        structured_data_allowed=Known.NO,
+        geography="Remote jobs worldwide; SCREED reads worldwide jobs and the configured countries.",
+        country_basis="`locationRestrictions`, only when it names exactly one country",
+        rate_limits="Shared allowance without a key (429 honoured); SCREED: about 35 requests every 4 h.",
+        evidence_required=(
+            "Owner acceptance of the API terms (credit, applicationLink, no redistribution)",
+        ),
+    ),
+    "remoteok": ProviderReadiness(
+        family="remoteok",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, Remote OK API",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.UNKNOWN,
+            "The API notice sets conditions (link, mention) and does not restrict commercial use.",
+        ),
+        employer_permission=Requirement(Known.NO, "Aggregated feed; no per-employer permission."),
+        attribution=Requirement(
+            Known.YES, "Followed link to the job on Remote OK and mention of Remote OK; no logo."
+        ),
+        application_link=Requirement(Known.YES, "Links must go to the job URL on Remote OK."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Remote jobs, mostly for the United States.",
+        country_basis="`location`, only when it names exactly one country",
+        rate_limits="Not published; one request per run, at most every 2 h.",
+        evidence_required=("Owner acceptance of the API notice (followed link and mention)",),
+    ),
+    "jobsly": ProviderReadiness(
+        family="jobsly",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, jobs.ly feeds",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.NO, "The XML feed is published for job-board aggregators."
+        ),
+        employer_permission=Requirement(
+            Known.NO, "Employers can opt out; the feed already leaves those jobs out."
+        ),
+        attribution=Requirement(Known.YES, "Show where the jobs come from ('Jobs from jobs.ly')."),
+        application_link=Requirement(Known.YES, "Every job must link to its page on jobs.ly."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Libya.",
+        country_basis="`country`",
+        rate_limits="120 requests/minute, cached 15 minutes; one request per run, at most every 2 h.",
+        evidence_required=("Owner acceptance of the fair-use rules",),
+    ),
+    "platsbanken": ProviderReadiness(
+        family="platsbanken",
+        classification="Open data (CC0)",
+        review_reference="docs/SOURCES.md, Platsbanken JobSearch API",
+        credential_settings=(),
+        commercial_use=Requirement(Known.NO, "'Ads are licensed under CC0.'"),
+        employer_permission=Requirement(
+            Known.NO, "Published by the Swedish public employment service."
+        ),
+        attribution=Requirement(
+            Known.NO, "Not required by CC0; SCREED credits Platsbanken anyway."
+        ),
+        application_link=Requirement(Known.YES, "Applicants go to the advert on Platsbanken."),
+        structured_data_allowed=Known.YES,
+        geography="Sweden; adverts are mostly in Swedish.",
+        country_basis="`workplace_address.country`",
+        rate_limits="Not published; at most 21 requests every 6 h.",
+        evidence_required=("None beyond owner approval (CC0)",),
+    ),
 }
 
 UNKNOWN_PROVIDER = ProviderReadiness(

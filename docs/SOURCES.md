@@ -3,9 +3,10 @@
 ## Strategy
 Use modular connectors. Each connector owns retrieval from one source and maps the result into SCREED's canonical job format. Everything else — rate limiting, retries, run lifecycle, company resolution, deduplication and persistence — is shared pipeline code in `apps/api/src/screed_api/ingestion/`.
 
-## Current status (Build 2, 2026-12-22)
-- **`jobicy` is the only approved live source** (`APPROVED_SOURCES` in `ingestion/approvals.py`; merging that change is the owner's approval, D-068). It stays disabled until an operator enables it.
-- Four live connectors are **implemented and tested against recorded, sanitized fixtures only** (never against the live APIs in CI): Greenhouse Job Board API, Lever Postings API, Adzuna API, Jobicy Remote Jobs API. Jobicy was also replayed offline from one real pass (1,590 jobs: 0 rejected, 0 duplicates on a second run). The other three are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
+## Current status (2026-12-24)
+- **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
+- **`himalayas`, `remoteok`, `jobsly` and `platsbanken` are approved in code and off** (D-107). A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- CI never calls a provider: connectors are tested against sanitized fixtures. Greenhouse, Lever and Adzuna are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
 
@@ -52,7 +53,8 @@ Operators can switch a source off (and back on) with `POST /v1/admin/sources/{so
 1. **Within a source**: stable external ID; canonical URL when the source supplies no ID. A listing first seen without an ID adopts the ID when the source starts supplying it. Two different IDs sharing one canonical URL in the same source are rejected (`canonical_url_conflict`), never merged.
 2. **Across sources**: a new listing joins an existing job only when both listings come from sources declaring `urls_identify_jobs=True`, their canonical URLs are equal, and both resolve to the same company. Title similarity is never used.
 3. Every listing is kept in `job_sources`; one canonical job can have many listings.
-4. The source that created a job (`jobs.primary_source_id`) owns its content fields. Other sources update only their own listing rows.
+4. One source owns a job's content fields (`jobs.primary_source_id`): the one that created it, until it stops listing the job while another source still does; that one then takes over. The text, credit and Apply link shown always come from the same source (`catalogue/links.py`). Other sources update only their own listing rows and stay listed on the job page with their own credit and link.
+5. **Near-certain copies** are merged by the worker before alerts are generated; less certain ones wait for an operator (`catalogue/duplicates.py`, D-107).
 
 URL canonicalization lower-cases scheme/host, removes default ports, credentials, fragments and tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `dclid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi`, `yclid`), sorts remaining parameters and strips non-root trailing slashes. Company identity normalizes case, Unicode form, punctuation and whitespace but keeps legal suffixes (`Acme Ltd` ≠ `Acme Inc`).
 
@@ -131,10 +133,44 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | 12 | Caching, indexing, derived data, alerts | Storage and processing permitted with credit. Structured-data submission to search engines is not explicitly addressed, so `structured_data_allowed=False` (conservative). |
 | 13 | Unresolved | Whether JobPosting structured data is acceptable; whether to enable retention of closed jobs (22.5 KB per job; at ~227 new jobs a day, Neon Free's 1 GB lasts about 200 days without it; D-070, D-072). |
 
+### Himalayas Remote Jobs API — Terms permit use · approved in code, off
+| Item | Finding (terms read 2026-12-24, https://himalayas.app/terms, clause 113) |
+|---|---|
+| Access | `GET https://himalayas.app/jobs/api/search`, 20 jobs a page, no key. Documentation: https://himalayas.app/docs/remote-jobs-api |
+| Permission | "You may use the API in personal and commercial integrations, including showing Himalayas jobs on your own job board, website or app. You do not need to ask us first." |
+| Conditions | Every Apply action uses the API's `applicationLink`; a visible link credits Himalayas; jobs are removed once they expire; request limits are respected. |
+| Must not | Pass jobs on to other boards, aggregators, Google Jobs or LinkedIn Jobs, including through feeds or JobPosting data (`structured_data_allowed=False`). |
+| Coverage | SCREED reads jobs open worldwide and those naming the countries in `HIMALAYAS_COUNTRIES` (default Nigeria, Ghana, Kenya, South Africa), not the whole feed of over 100,000. |
+| How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. |
+
+### Remote OK API — Terms permit use · approved in code, off
+| Item | Finding (notice inside the API response, read 2026-12-24) |
+|---|---|
+| Access | `GET https://remoteok.com/api`, the newest 100 or so jobs, no key. One request, at most every 2 hours. |
+| Conditions | "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source." The logo may not be used. `attribution_follow=True` makes the job page leave out `nofollow`. |
+| Not stated | Commercial use, storage. Nothing in the notice restricts them. |
+| Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. Salaries have no currency or period, so they are never shown as pay. No closing date: a job not seen for 72 hours is shown as possibly stale and closed after 21 days. |
+| Coverage | Mostly for the United States. |
+
+### jobs.ly feeds — Terms permit use · approved in code, off
+| Item | Finding (terms read 2026-12-24, https://jobs.ly/en/developers/terms) |
+|---|---|
+| Access | `GET https://jobs.ly/feeds/aggregators.xml?lang=en`, published for job aggregators; the complete list each time. One request, at most every 2 hours (limit: 120 a minute). |
+| Conditions | Link every job to its jobs.ly page, say where the jobs come from, never present them as one's own, never ask job seekers for money. |
+| Data notes | The salary has no period, so none is claimed. At 5,000 jobs the feed is cut off, and the run then fails instead of closing jobs. |
+| Coverage | Libya; about 50 jobs. |
+
+### Platsbanken JobSearch API — Open data · approved in code, off
+| Item | Finding (https://jobsearch.api.jobtechdev.se/) |
+|---|---|
+| Access | `GET /search?remote=true`, Swedish public employment service, no key. About 8 requests, at most every 6 hours. |
+| Permission | "Ads are licensed under CC0" (recorded 2026-12-23; the page is built by a script and was not re-read as text on the 24th). Credit is not required; SCREED gives it. |
+| Personal data | The contact fields are never read. Employers also write addresses into the advert itself (about 4 in 10 adverts), so e-mail addresses are removed from the text; applicants find them on the original. Names and phone numbers an employer wrote into the text can remain. |
+| Coverage | Sweden, about 750 adverts, mostly in Swedish. The remote filter is the service's own text search, not the employer's statement, so these jobs are **not** marked remote. |
+
 ### Assessed, not implemented
 | Source | Docs reviewed | Classification | Reason |
 |---|---|---|---|
-| Himalayas | https://himalayas.app/api, https://himalayas.app/terms | Conditionally suitable — candidate for later | Commercial use allowed with a visible credit link; must apply via `applicationLink`; terms forbid passing listings "to … Google Jobs or LinkedIn Jobs, including through feeds or JobPosting structured data". Remote-only; overlaps Jobicy. |
 | Remotive | https://github.com/remotive-com/remote-jobs-api | Not suitable | At most 4 calls/day, 24 h delay, must not submit jobs to third-party sites including Google Jobs; link-back required. |
 | Arbeitnow | https://www.arbeitnow.com/api | Unclear | Commercial use requires a paid arrangement. |
 | RemoteOK | https://remoteok.com/api | Unclear | Requires link-back with follow links; logo trademark restrictions; terms for redistribution unclear. |
@@ -144,7 +180,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | MyJobMag | RSS/XML feeds | Unclear | Feeds exist; third-party read terms not reviewed. Needs owner contact. |
 
 ## Coverage assessment
-**No coverage is claimed.** No live source has run, so there are no measured volumes, overlap, freshness, salary or employment-type rates.
+**No coverage is claimed for a source that has not run in production.** Only Jobicy has; its jobs are for remote work and none names Nigeria. What one test import of the other four contained is in [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 
 Since Batch 9, measured coverage and per-source readiness are reported by `GET /v1/admin/coverage`, `/v1/admin/coverage/quality` and `/v1/admin/sources/readiness`, and shown in the operator console. The counting rules, readiness states and how to read them are in `docs/SOURCE_COVERAGE.md`. With only fixture data stored, the report says "not yet measurable".
 
@@ -184,8 +220,11 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Greenhouse Job Board API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Lever Postings API | Conditionally suitable / Unclear | Yes (fixtures only) | `pending_review` | No | Employer permission; owner approval |
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
-| Jobicy API | Terms permit use | Yes (fixtures; real pass replayed offline) | `approved` | No | Operator enables it after deploy |
-| Himalayas | Conditionally suitable | No | — | — | Owner priority decision |
+| Jobicy API | Terms permit use | Yes | `approved` | **Yes, in production** | None |
+| Himalayas | Terms permit use | Yes (fixtures; real import into a test database) | `approved` | No | Release, then an operator enables it |
+| Remote OK | Terms permit use | Same | `approved` | No | Same |
+| jobs.ly | Terms permit use | Same | `approved` | No | Same |
+| Platsbanken | Open data (CC0) | Same | `approved` | No | Same |
 | Others above | Not suitable / Unclear | No | — | — | See table |
 
 Source selection also depends on unresolved product decisions (launch countries and job categories — see `docs/DECISIONS.md`).

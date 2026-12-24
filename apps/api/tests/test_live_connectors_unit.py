@@ -142,7 +142,13 @@ def test_live_sources_default_to_pending_review_and_unscheduled() -> None:
         )
     )
     live = [k for k in registry.keys() if registry.descriptor(k).kind is SourceKind.LIVE]
-    assert sorted(live) == ["adzuna-za", "greenhouse-examplecorp", "jobicy-emea", "lever-acme"]
+    boards = {"himalayas", "jobsly", "platsbanken", "remoteok"}
+    assert set(live) == boards | {
+        "adzuna-za",
+        "greenhouse-examplecorp",
+        "jobicy-emea",
+        "lever-acme",
+    }
     for key in live:
         assert registry.descriptor(key).authorization_status is AuthorizationStatus.PENDING_REVIEW
     scheduled = {spec.params.get("source_key") for spec in plan_schedules(registry, settings())}

@@ -611,7 +611,7 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
     docs/RECOVERY.md, retention), so its exact count is reported separately.
     """
     return {
-        "database_bytes": db.scalar(text(f"SELECT {capacity.TOTAL_BYTES}")),
+        "database_bytes": capacity.database_bytes(db),
         "large_objects": db.scalar(LARGE_OBJECTS),
         "largest_tables": [
             {"table": name, "bytes": size, "rows_estimate": rows}

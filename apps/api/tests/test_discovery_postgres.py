@@ -80,6 +80,61 @@ def test_detection_queues_the_fuzzy_duplicate_and_nothing_distinct(catalogue) ->
     assert detect(catalogue).candidates_recorded == 0
 
 
+def make_identical(factory: sessionmaker[Session]) -> tuple[Any, Any]:
+    """Give the fixture pair the same full text and date, as real copies have."""
+    text = " ".join(f"word{i}" for i in range(80))
+    with factory() as session, session.begin():
+        pair = _job_id(session, "A-1002"), _job_id(session, "B-80")
+        session.execute(
+            update(Job).where(Job.id.in_(pair)).values(description=text, published_at=NOW)
+        )
+    return pair
+
+
+def test_a_near_certain_copy_is_merged_without_an_operator(catalogue) -> None:  # noqa: ANN001
+    pair = make_identical(catalogue)
+    assert dup.sweep(catalogue, now=NOW, changed_since=None)["merged"] == 1
+    with catalogue() as session:
+        (candidate,) = session.scalars(select(JobDuplicateCandidate)).all()
+        assert (candidate.status, candidate.decided_by) == ("merged", dup.AUTO_ACTOR)
+        jobs = {session.get(Job, i).status for i in pair}
+        assert jobs == {"open", "closed"}
+        sources = session.scalars(
+            select(JobSource.source_id).where(JobSource.job_id == candidate.canonical_job_id)
+        ).all()
+        assert len(set(sources)) == 2  # both providers stay credited
+    # Ingesting the copy again finds the merged job instead of creating another.
+    before = _count(catalogue, Job)
+    ingest(catalogue, "fixture_board_b")
+    assert _count(catalogue, Job) == before
+    assert dup.sweep(catalogue, now=NOW, changed_since=None)["merged"] == 0
+
+
+def test_a_source_with_two_such_postings_is_left_to_an_operator(catalogue) -> None:  # noqa: ANN001
+    first, _ = make_identical(catalogue)
+    with catalogue() as session, session.begin():
+        original = session.get(Job, first)
+        other = session.scalar(
+            select(Job)
+            .join(JobSource, JobSource.job_id == Job.id)
+            .where(JobSource.source_id == original.primary_source_id, Job.id != first)
+            .order_by(Job.id)
+            .limit(1)
+        )
+        for field in ("company_id", "title", "country_code", "city", "work_mode"):
+            setattr(other, field, getattr(original, field))
+    result = dup.sweep(catalogue, now=NOW, changed_since=None)
+    assert result["merged"] == 0 and result["candidates_recorded"] >= 1
+
+
+def test_sweep_reaches_every_company(catalogue, monkeypatch) -> None:  # noqa: ANN001
+    everyone = detect(catalogue).companies
+    assert everyone > 1
+    whole = dup.detect
+    monkeypatch.setattr(dup, "detect", lambda *a, **k: whole(*a, **k, company_limit=1))
+    assert dup.sweep(catalogue, now=NOW, changed_since=None)["companies"] == everyone
+
+
 def test_admin_merge_moves_listings_and_is_idempotent_on_reingest(catalogue) -> None:  # noqa: ANN001
     detect(catalogue)
     client = make_client(catalogue)

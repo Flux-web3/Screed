@@ -1,0 +1,333 @@
+"""Several sources at once: switching them on and off, one failing, one job from two
+sources, and the storage stop. No network."""
+
+from __future__ import annotations
+
+import random
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+from conftest import SHIPPED_APPROVALS
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, sessionmaker
+from support import FakeClock
+from test_search_api_postgres import ADMIN_TOKEN, make_client
+from test_source_expansion_unit import (
+    PLATSBANKEN_AD,
+    REMOTEOK_JOB,
+    himalayas_page,
+    jobsly_job,
+)
+
+from screed_api.applications.service import _job_facts
+from screed_api.catalogue import capacity
+from screed_api.catalogue.links import shown_listings
+from screed_api.config import Settings
+from screed_api.ingestion import approvals
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors.national_boards import national_board_connectors
+from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
+from screed_api.ingestion.contracts import JobCandidate
+from screed_api.ingestion.persistence import PreparedCandidate, SourceContext, write_batch
+from screed_api.ingestion.pipeline import IngestionPipeline
+from screed_api.ingestion.registry import ConnectorRegistry
+from screed_api.ingestion.resilience import Clock
+from screed_api.ingestion.runs import finish_run, start_run
+from screed_api.models import Job, JobSource, Source, SourceRun
+from screed_api.notifications.cards import load_cards
+from screed_api.worker.runner import Worker
+
+pytestmark = pytest.mark.postgres
+NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
+HEADERS = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+
+
+def settings(**values: Any) -> Settings:
+    return Settings(_env_file=None, **{"environment": "production", **values})
+
+
+@pytest.fixture
+def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> None:
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+
+
+def start_worker(factory: sessionmaker[Session], config: Settings) -> Worker:
+    worker = Worker(factory, config, build_default_registry(config), now=lambda: NOW)
+    worker.start()
+    return worker
+
+
+def sources(factory: sessionmaker[Session]) -> dict[str, Source]:
+    """Live sources; the synthetic ones are always registered switched on."""
+    with factory() as session:
+        live = select(Source).where(Source.source_kind == "live")
+        return {s.source_key: s for s in session.scalars(live)}
+
+
+# --- switching sources on, and one source failing -----------------------------------------
+
+NEW_SOURCES = ("himalayas", "jobsly", "platsbanken", "remoteok")
+
+
+class Providers:
+    """All four providers behind one fake network; ``broken`` hosts answer 500."""
+
+    def __init__(self) -> None:
+        self.broken: set[str] = set()
+        self.asked: set[str] = set()
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        self.asked.add(host)
+        if host in self.broken:
+            return httpx.Response(500)
+        if host == "jobs.ly":
+            return httpx.Response(200, text=f"<jobs>{jobsly_job(1)}{jobsly_job(2)}</jobs>")
+        if host == "himalayas.app":
+            return httpx.Response(200, json=himalayas_page())
+        if host == "remoteok.com":
+            # The notice, a good job, and records no parser should trip over.
+            broken = {**REMOTEOK_JOB, "id": "2", "url": "https://evil.example/2"}
+            return httpx.Response(
+                200, json=[{"legal": "terms"}, REMOTEOK_JOB, broken, "text", {"id": 3}]
+            )
+        return httpx.Response(200, json={"hits": [PLATSBANKEN_AD]})
+
+
+class Network:
+    def __init__(self, factory: sessionmaker[Session]) -> None:
+        self.factory = factory
+        self.providers = Providers()
+        self.now = NOW
+        config = settings()
+        transport = httpx.MockTransport(self.providers)
+        registry = ConnectorRegistry()
+        for descriptor, make in remote_board_connectors(
+            config, transport=transport
+        ) + national_board_connectors(config, transport=transport):
+            registry.register(descriptor, make)
+        clock = FakeClock()
+        self.worker = Worker(
+            factory,
+            config,
+            registry,
+            now=lambda: self.now,
+            pipeline_factory=lambda: IngestionPipeline(
+                factory,
+                config,
+                clock=Clock(clock.monotonic, clock.sleep),
+                rng=random.Random(1),
+                now=lambda: self.now,
+            ),
+        )
+        self.worker.start()
+
+    def switch(self, key: str, enabled: bool) -> int:
+        return (
+            make_client(self.factory)
+            .post(
+                f"/v1/admin/sources/{key}/status",
+                headers=HEADERS,
+                json={"enabled": enabled} | ({} if enabled else {"reason": "test"}),
+            )
+            .status_code
+        )
+
+    def run(self) -> dict[str, str]:
+        ran = self.worker.run_due().ran
+        return {
+            r["task_key"].removeprefix("ingest:"): r["status"]
+            for r in ran
+            if r["task_key"].startswith("ingest:")
+        }
+
+    def runs(self) -> dict[str, tuple[int, int, int, int]]:
+        """Fetched, inserted, unchanged and rejected of each source's latest run."""
+        with self.factory() as session:
+            rows = session.execute(
+                select(Source.source_key, SourceRun)
+                .join(SourceRun, SourceRun.source_id == Source.id)
+                .order_by(SourceRun.started_at)
+            )
+            return {
+                key: (r.fetched_count, r.inserted_count, r.unchanged_count, r.rejected_count)
+                for key, r in rows
+            }
+
+
+@pytest.fixture
+def network(shipped: None, pg_session_factory: sessionmaker[Session]) -> Network:
+    return Network(pg_session_factory)
+
+
+def test_a_release_starts_no_source_by_itself(network: Network) -> None:
+    """Approved in code and in production, yet nothing runs until an operator says so."""
+    assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped")
+    network.worker.start()  # nor does a later start change that
+    assert network.providers.asked == set()
+    assert not any(s.is_enabled for s in sources(network.factory).values())
+
+
+def test_each_source_has_its_own_switch(network: Network) -> None:
+    assert network.switch("jobsly", True) == 200
+    assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped") | {"jobsly": "succeeded"}
+    assert network.providers.asked == {"jobs.ly"}
+    assert network.switch("jobsly", False) == 200
+    network.worker.start()
+    network.now += timedelta(hours=7)
+    assert network.run() == dict.fromkeys(NEW_SOURCES, "skipped")
+
+
+def test_one_source_failing_never_stops_the_others(network: Network) -> None:
+    for key in NEW_SOURCES:
+        assert network.switch(key, True) == 200
+    network.providers.broken = {"himalayas.app"}
+    assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded") | {"himalayas": "failed"}
+    with network.factory() as session:
+        assert session.scalar(select(func.count()).select_from(Job)) == 4
+    # It recovers by itself at its next run, and nothing is imported twice.
+    network.providers.broken = set()
+    network.now += timedelta(hours=7)
+    assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded")
+    with network.factory() as session:
+        assert session.scalar(select(func.count()).select_from(Job)) == 5
+        assert session.scalar(select(func.count()).select_from(JobSource)) == 5
+
+
+def test_a_second_import_changes_nothing_and_bad_records_are_refused(network: Network) -> None:
+    for key in ("jobsly", "platsbanken", "remoteok"):
+        network.switch(key, True)
+    network.run()
+    assert network.runs() == {
+        "jobsly": (2, 2, 0, 0), "platsbanken": (1, 1, 0, 0), "remoteok": (4, 1, 0, 3),
+    }  # fmt: skip
+    network.now += timedelta(hours=7)
+    network.run()
+    assert network.runs() == {
+        "jobsly": (2, 0, 2, 0), "platsbanken": (1, 0, 1, 0), "remoteok": (4, 0, 1, 3),
+    }  # fmt: skip
+
+
+# --- one job, several sources --------------------------------------------------------------
+
+
+def add_source(session: Session, key: str, **policy: Any) -> SourceContext:
+    source = Source(source_key=key, display_name=key.title(), source_kind="live", policy=policy)
+    session.add(source)
+    session.flush()
+    return SourceContext(source.id, urls_identify_jobs=True, store_raw_payload=False)
+
+
+def write(session: Session, source: SourceContext, at: datetime, **values: Any) -> None:
+    run = start_run(
+        session, session.get(Source, source.source_id), at, "test", min_start_interval_seconds=0
+    )
+    candidate = JobCandidate(
+        **{"external_id": "1", "title": "Data Engineer", "company_name": "Example Corp", **values}
+    )
+    write_batch(
+        session,
+        source=source,
+        run_id=run,
+        observed_at=at,
+        prepared=[PreparedCandidate(candidate, None)],
+    )
+    finish_run(session, source_id=source.source_id, run_id=run, status="succeeded", now=at)
+
+
+def two_boards(session: Session) -> tuple[SourceContext, SourceContext, UUID]:
+    """One job listed by two boards that each demand their own link and credit."""
+    first = add_source(
+        session, "first", attribution_required=True, attribution_text="First board",
+        attribution_url="https://first.example",
+    )  # fmt: skip
+    second = add_source(
+        session, "second", attribution_required=True, attribution_text="Second board",
+        attribution_url="https://second.example",
+    )  # fmt: skip
+    write(session, first, NOW, original_url="https://first.example/1", description="First text")
+    write(session, second, NOW, original_url="https://second.example/1", description="Second text")
+    job_id = session.scalar(select(JobSource.job_id).where(JobSource.source_id == first.source_id))
+    other = session.scalar(select(JobSource.job_id).where(JobSource.source_id == second.source_id))
+    session.execute(update(JobSource).where(JobSource.job_id == other).values(job_id=job_id))
+    session.execute(update(Job).where(Job.id == other).values(duplicate_of_job_id=job_id))
+    return first, second, job_id
+
+
+def shown(session: Session, job_id: UUID) -> tuple[str | None, str | None, str]:
+    session.expire_all()
+    listing = shown_listings(session, [job_id])[job_id]
+    card = load_cards(session, [job_id])[job_id]
+    assert (card.apply_url, card.source_credit) == (listing.apply_url, listing.credit)
+    job = session.get(Job, job_id)
+    if listing.apply_url:  # an application records the link the candidate was shown
+        assert _job_facts(session, job)["application_url"] == listing.apply_url
+    return listing.apply_url, listing.credit, job.description
+
+
+def test_text_credit_and_apply_link_always_come_from_one_source(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    client = make_client(pg_session_factory)
+    with pg_session_factory() as session, session.begin():
+        _, second, job_id = two_boards(session)
+        # The second board's own page is seen first, but the job shows the first board's text.
+        session.execute(
+            update(JobSource)
+            .where(JobSource.source_id == second.source_id)
+            .values(first_seen_at=NOW - timedelta(days=1))
+        )
+        assert shown(session, job_id) == ("https://first.example/1", "First board", "First text")
+
+    body = client.get(f"/v1/jobs/{job_id}").json()
+    assert body["apply_url"] == "https://first.example/1"
+    assert body["source_credit"]["name"] == "First board"
+    # Both boards stay on the page, each with its own untouched link and credit.
+    assert {(x["original_url"], x["attribution"]) for x in body["listings"]} == {
+        ("https://first.example/1", "First board"),
+        ("https://second.example/1", "Second board"),
+    }
+
+
+def test_the_remaining_source_takes_over_when_the_first_drops_the_job(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    with pg_session_factory() as session, session.begin():
+        first, second, job_id = two_boards(session)
+        session.execute(
+            update(JobSource)
+            .where(JobSource.source_id == first.source_id)
+            .values(missing_since=NOW)
+        )
+        # At once: never the second board's link under the first board's credit.
+        assert shown(session, job_id)[:2] == ("https://second.example/1", "Second board")
+
+        # At its next import, unchanged, the second board's text replaces the first's.
+        later = NOW + timedelta(hours=1)
+        write(
+            session, second, later,
+            original_url="https://second.example/1", description="Second text",
+        )  # fmt: skip
+        assert shown(session, job_id) == ("https://second.example/1", "Second board", "Second text")
+        assert session.get(Job, job_id).primary_source_id == second.source_id
+
+        # The first board listing it again does not take it back and forth.
+        write(session, first, later, original_url="https://first.example/1", description="Changed")
+        assert shown(session, job_id)[1:] == ("Second board", "Second text")
+
+
+# --- storage -------------------------------------------------------------------------------
+
+
+def test_imports_stop_before_the_storage_limit(
+    shipped: None, pg_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = start_worker(pg_session_factory, settings())
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **k: pytest.fail("a request was sent"))
+    monkeypatch.setattr(capacity, "database_bytes", lambda session: 900 * capacity.MIB)
+    [run] = worker.run_due(only="ingest:remoteok").ran
+    assert run["status"] == "failed" and "storage_limit" in run["error"]
+    assert "900 MB" in run["error"]

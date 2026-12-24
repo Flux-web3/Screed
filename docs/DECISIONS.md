@@ -432,6 +432,13 @@ A backup brings back revoked sessions, old passwords, alerts, sources and delete
 - **Pull requests get no secrets**; the five required checks need none.
 - What remains is listed in `SECURITY.md`, "Workflows and their dependencies".
 
+### D-107 — Four more sources, each switched on by a person
+Himalayas, Remote OK, jobs.ly and Platsbanken allow SCREED's use, so they are approved in code. (D-102 to D-106 are used by open pull requests.)
+- **Merging or deploying starts nothing.** The worker runs `main` on a schedule, so a source that enabled itself would import minutes after a merge, before the website that shows its credit is deployed. An operator enables each source, one at a time. PR #35 proposes the opposite (D-103 there); this replaces it for these four.
+- **One source per job on screen.** Several publishers require their own link and credit with their text. Text, credit and Apply link always come from one source and move together.
+- **Near-certain copies merge without an operator** (extends D-009): different sources, same company and title, no conflicting fact, at least 90% of the words in common, published within 14 days, the same or no statement about who may apply, and only one such posting per source. Anything else waits for an operator. Trade-off: a wrong merge would hide a vacancy, so most copies are left for review.
+- **Imports stop at 900 MB.** A failed import is better than a database that refuses every write.
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.

@@ -38,7 +38,7 @@ The production database plan must be selected from measured workload, capacity a
 - [Product requirements](docs/PRODUCT.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Database and Neon operating model](docs/DATABASE.md)
-- [Source integration policy](docs/SOURCES.md)
+- [Source integration policy](docs/SOURCES.md) and [rollout of further sources](docs/GLOBAL_DISCOVERY.md)
 - [Security requirements](docs/SECURITY.md)
 - [Operations and observability](docs/OPERATIONS.md)
 - [Deployment (historical Render notes; current steps in PRODUCTION_LAUNCH.md)](docs/DEPLOYMENT.md)

@@ -210,7 +210,8 @@ def test_job_with_another_active_listing_stays_open(pg_session_factory) -> None:
     run_board(pg_session_factory, key="fixture_board_b", at=t1)
     lifecycle(pg_session_factory, t1 + timedelta(minutes=1))
     with pg_session_factory() as session:
-        assert job_by_title(session, "Senior Backend Engineer").status == "open"
+        # Board B still lists it, so the job stays open and now shows B's text.
+        assert job_by_title(session, "Senior Backend Engineer (Remote)").status == "open"
 
 
 def test_unverified_jobs_go_stale_then_close(pg_session_factory) -> None:
@@ -342,7 +343,7 @@ def schedules(factory) -> dict[str, ScheduledTask]:  # noqa: ANN001
 def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None:
     clock = MutableClock(T0)
     worker = make_worker(pg_session_factory, clock)
-    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 3}
+    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 7}
     tick = worker.run_due()
     assert sorted(r["task_key"] for r in tick.ran) == [
         "ingest:fixture_board_a",

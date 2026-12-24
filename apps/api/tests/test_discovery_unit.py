@@ -10,6 +10,7 @@ from uuid import uuid4
 from screed_api.catalogue.duplicates import (
     MIN_CONFIDENCE,
     JobFacts,
+    is_certain,
     score_pair,
     suggested_canonical,
     title_key,
@@ -98,6 +99,36 @@ def test_missing_fields_are_not_evidence_either_way() -> None:
     confidence, evidence = score_pair(sparse, job())
     assert "description_similarity" not in evidence
     assert confidence < 90
+
+
+def certain(a: JobFacts, b: JobFacts) -> bool:
+    scored = score_pair(a, b)
+    return scored is not None and is_certain(a, b, scored[1])
+
+
+def test_only_near_identical_recent_postings_are_certain() -> None:
+    assert certain(job(), job())
+    assert certain(job(), job(published_at=T0 + timedelta(days=14)))
+    assert not certain(job(), job(published_at=T0 + timedelta(days=15)))
+    assert not certain(job(), job(published_at=None))
+    assert not certain(job(), job(description=None))
+    assert not certain(job(), job(description=TEXT + " " + " ".join(f"x{i}" for i in range(10))))
+
+
+def test_who_may_apply_decides_whether_a_remote_job_is_the_same() -> None:
+    def open_to(scope: str | None, *countries: str) -> JobFacts:
+        return job(remote_scope=scope, eligible_countries=countries)
+
+    assert score_pair(open_to("countries", "US"), open_to("countries", "DE")) is None
+    assert certain(open_to("countries", "US"), open_to("countries", "US"))
+    # Plausible, but the statements differ: an operator decides.
+    assert score_pair(open_to("countries", "US"), open_to("worldwide")) is not None
+    assert not certain(open_to("countries", "US"), open_to("worldwide"))
+    assert not certain(open_to("countries", "US"), open_to("countries", "US", "CA"))
+    # A source that says nothing does not contradict; the one that says so leads.
+    vague, stated = open_to("unspecified"), open_to("countries", "US")
+    vague = replace(vague, quality_score=99)
+    assert certain(vague, stated) and suggested_canonical(vague, stated) == stated.id
 
 
 def test_suggested_canonical_prefers_quality_then_earliest() -> None:

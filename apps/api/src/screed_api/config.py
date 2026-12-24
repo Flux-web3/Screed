@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     ingestion_retry_max_attempts: int = 4
     ingestion_retry_base_delay_seconds: float = 1.0
     ingestion_retry_max_delay_seconds: float = 30.0
+    #: No import starts while the databases hold this much. It leaves room under the
+    #: plan's limit (``ops_database_limit_mb``) for users' own records.
+    ingestion_storage_stop_mb: int = Field(default=900, ge=1)
 
     # Live sources (Batch 6). Every live source is registered pending review
     # and disabled; see docs/SOURCES.md for each source's activation procedure.
@@ -68,6 +71,9 @@ class Settings(BaseSettings):
     ingestion_greenhouse_boards: list[EmployerBoard] = Field(default_factory=list)
     #: JSON list, e.g. [{"token": "examplecorp", "company": "Example Corp", "region": "eu"}].
     ingestion_lever_sites: list[EmployerBoard] = Field(default_factory=list)
+    #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
+    #: SCREED reads worldwide jobs plus jobs open to these countries.
+    himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])
     #: Adzuna requires a licence agreement for commercial use (docs/SOURCES.md).
     adzuna_app_id: SecretStr | None = None
     adzuna_app_key: SecretStr | None = None
@@ -254,7 +260,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("adzuna_countries", "jobicy_geo")
+    @field_validator("adzuna_countries", "jobicy_geo", "himalayas_countries")
     @classmethod
     def _lowercase_codes(cls, value: list[str]) -> list[str]:
         cleaned = []

@@ -134,9 +134,12 @@ SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DE
 
 Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
 
+### An import failed with `storage_limit`
+No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more: Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. `GET /v1/admin/health` shows the size under `storage`. Room comes from job retention (`SCREED_JOB_RETENTION_ENABLED`, off), which is the owner's decision. Do not raise the limit on the Free plan.
+
 ### Live sources (Batch 6)
 
-Only `jobicy` is approved (D-068), and it stays disabled until an operator enables it. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+`jobicy` (in production) and `himalayas`, `remoteok`, `jobsly` and `platsbanken` (off) are approved in code. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks for the four: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
@@ -207,7 +210,9 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 - Exact matches (the same job-specific URL from two providers for one company)
   merge automatically at ingestion.
-- Everything else is evidence only. The `maintenance:duplicates` task queues pairs
+- The `maintenance:duplicates` task, which also runs before every alert generation,
+  merges near-certain copies itself (`decided_by` = `system:dup-v2`; the rule is D-107).
+- Everything else is evidence only. The task queues pairs
   of open jobs that meet all of these conditions:
   - they come from different sources at the same company;
   - they have the same normalized title;

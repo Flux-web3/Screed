@@ -55,6 +55,18 @@ test("work arrangement filter is sent to the API", async ({ page }) => {
   await expect(cards.first()).toContainText("Remote");
 });
 
+test("links are followed only for a provider that requires it", async ({ page }) => {
+  for (const [title, followed] of [
+    ["DevOps Engineer", true],
+    ["Senior Backend Engineer", false],
+  ] as const) {
+    await page.goto(`/jobs?q=${encodeURIComponent(title)}`);
+    await page.locator("article h3").getByRole("link", { name: title }).first().click();
+    const rel = await page.locator("#job-apply").getAttribute("rel");
+    expect(rel?.includes("nofollow")).toBe(!followed);
+  }
+});
+
 test("no matching jobs shows an empty state with a way out", async ({ page }) => {
   await page.goto("/jobs?q=no-such-role-anywhere");
   await expect(page.getByRole("heading", { name: "No jobs match these filters" })).toBeVisible();
