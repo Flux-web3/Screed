@@ -471,27 +471,51 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - Neon shows unknown connections.
 
 **Safe diagnostic commands**
-- Render and Neon access logs.
+- Vercel runtime logs and Neon's activity log.
 - `security_audit_events` (sign-ins, password changes, lockouts; no secrets stored).
 - `git log -S '<fragment>'` to find a committed secret (never paste the full secret anywhere).
 
-**Recovery steps.** Rotate the exposed secret first, then investigate. All values live only in Render or Neon and the password manager.
+**Recovery steps.** Rotate the exposed secret first, then investigate. Values live only in Vercel, GitHub environments, Neon and the owner's password manager. Vercel applies a changed variable **only to a new deployment**: run *Deploy to production (manual)* again for the current commit.
 
 | Secret | Rotate by | Side effects |
 |---|---|---|
-| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
+| Database role `screed_app` (`DATABASE_URL` in Vercel `screed-api`; `WORKER_DATABASE_URL` in GitHub `production-worker`) | Neon Console → *Roles* → *Reset password*. Put the new **pooled** URL in both places and redeploy the API. | The API cannot open new connections from the reset until the redeployment. Open sessions survive: end them (below). |
+| Database role `screed_owner` (`DATABASE_DIRECT_URL` in GitHub `production`) | Reset the password; put the new **direct** URL there. | None for visitors. Deployments fail until it is updated. |
+| `VERCEL_TOKEN` (GitHub `production`) | Vercel → *Account Settings → Tokens*: create, replace, delete the old one. | Deployments fail until it is updated. |
 | `BACKUP_DATABASE_URL` (role `screed_backup`) | Planned: "Changing the backup password" below. Suspicious: "The backup password was changed or stolen" below. | None for SCREED: only backups use it. |
 | The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
-| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
-| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
-| `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
-| `RATE_LIMIT_HASH_SECRET` | New value, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
+| `ADMIN_API_TOKEN` (Vercel `screed-api`), the same value as `SCREED_ADMIN_TOKEN` (GitHub `production-monitor`) | 32+ random characters in both places; redeploy the API. | The old token works until the redeployment. Operators sign in again. |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token in Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
+| `TELEGRAM_WEBHOOK_SECRET` (Vercel `screed-api`, GitHub `production`) | New value in both, redeploy the API, then run *Telegram operator* → `set-webhook`. | Updates rejected until both sides match. Re-registering needs approval. |
+| `RATE_LIMIT_HASH_SECRET` (Vercel `screed-api`, GitHub `production-worker`) | The same new value in both, redeploy the API. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
 | `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
-| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Render. | Email delivery pauses. |
+| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Vercel `screed-api`. | Email delivery pauses. |
 | User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
 
 Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.
+
+### Rotating several at once
+
+For credentials seen outside their store. Every step needs the owner. Plan 20 minutes; sign-in and saved data are unavailable for a few of them.
+
+1. **Remove the exposure first:** take the values out of the place where they were seen, including its version history, and stop sharing it. Rotation is still needed, because copies cannot be ruled out.
+2. Set `SCREED_WORKER_ENABLED` to `false` and wait until no worker run is active.
+3. Generate the new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 32 or more letters and digits. Never type them into a chat, an issue or a command line.
+4. Put them in Vercel (Production only): project `screed-api`, and `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`. Nothing changes for visitors yet.
+5. Reset the password of `screed_app` in the Neon Console, and at once put the new pooled URL in `DATABASE_URL` of `screed-api`. **The outage starts here.**
+6. Run *Deploy to production (manual)* for the commit that is live now, and approve it. **The outage ends** when the API step is done.
+7. End the sessions opened with the old password, in the SQL Editor as `screed_owner`. The API reconnects by itself:
+   ```sql
+   SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_app';
+   ```
+8. GitHub: `WORKER_DATABASE_URL` and `RATE_LIMIT_HASH_SECRET` in `production-worker`, `SCREED_ADMIN_TOKEN` in `production-monitor`, `TELEGRAM_WEBHOOK_SECRET` in `production`.
+9. Run *Telegram operator* → `set-webhook`. From step 6 until here the bot's messages are refused; Telegram sends them again.
+10. Set `SCREED_WORKER_ENABLED` to `true`.
+11. Check: the old admin token gets 401; `/health/ready` is 200; signing in works; `webhook-info` shows no recent error; the next worker run is green.
+12. **Look for misuse** between the first exposure and step 7: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
+
+If step 6 fails, the site stays down until the API has a working `DATABASE_URL`: correct it and run the deployment again. The old password cannot be brought back.
 
 ### Changing the backup password
 
