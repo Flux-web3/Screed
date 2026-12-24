@@ -123,6 +123,8 @@ export function detail(summary) {
     last_verified_at: NOW,
     closed_at: summary.status === "closed" ? "2026-12-15T00:00:00Z" : null,
     closed_reason: summary.status === "closed" ? "delisted" : null,
+    reopened_at: null,
+    earlier_posting_closed_at: summary.title === "DevOps Engineer" ? "2026-11-03T00:00:00Z" : null,
   };
 }
 

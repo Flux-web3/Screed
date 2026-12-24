@@ -3397,6 +3397,8 @@ export interface components {
             country_code: string | null;
             /** Description */
             description: string | null;
+            /** Earlier Posting Closed At */
+            earlier_posting_closed_at: string | null;
             /** Employment Type */
             employment_type: string | null;
             /** Field Provenance */
@@ -3440,6 +3442,8 @@ export interface components {
             /** Quality Score */
             quality_score: number | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
+            /** Reopened At */
+            reopened_at: string | null;
             /** Required Qualifications */
             required_qualifications: string[];
             /** Responsibilities */
