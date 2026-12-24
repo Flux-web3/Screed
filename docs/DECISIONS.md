@@ -376,6 +376,18 @@ Due tasks run most overdue first. After hours without a run everything is overdu
 - **A profile is due for matching when a job changed after it was last matched**, not only after `MATCH_REFRESH_INTERVAL_MINUTES`.
 - This does not make GitHub start runs on time. That is #37.
 
+### D-093 — Jobicy imports start at least 61 minutes apart, whatever starts them
+Owner decision. Jobicy's terms allow one automated pass an hour. Only the two-hour schedule kept to that: a failed import was retried after about a minute, `screed-ingest run` and the operator's "run now" ignored the last import, and a crashed run could be replaced after 31 minutes. Production never broke the limit; its imports have all succeeded.
+- **One check, where every import starts.** `start_run` compares the time with `sources.last_run_started_at` while holding the source's row lock, so simultaneous starts let one through. The start is saved before the first request, so failed and crashed imports count. No migration.
+- **61 minutes, not 60.** The start is recorded just before the first request; the extra minute keeps the requests themselves an hour apart.
+- **Failed imports** are retried no sooner than 61 minutes after they end. A due import that is refused runs at the first permitted time and keeps its failure streak. The two-hour schedule is unchanged.
+- **"Run now"** queues the import for the first permitted time and returns it as `earliest_start_at`.
+- **Waits Jobicy asks for are kept in full** (owner decision, same day). The shared retry policy cut `Retry-After` to 30 seconds and forgot it when the import ended. For Jobicy, a wait of up to 30 seconds is now slept in full before the next try; a longer one ends the import. Either is saved first, in `sources.sync_state` (`not_before`), and `start_run` refuses any start before it. The later of this and the 61 minutes applies.
+- **A 429 without a readable `Retry-After`** is given 61 minutes. Jobicy says only "wait before retrying"; its one stated unit is a pass an hour. Server errors without a `Retry-After` are retried as before.
+- **No lost waits: fail closed** (owner decision, same day). If the database was down when a wait had to be saved, only the 61 minutes were left. Now every Jobicy request is marked in the database before it is sent, and the mark goes in the transaction that records the answer. A mark left behind refuses every start until an operator settles it (OPERATIONS.md). An outage shorter than about five minutes is waited out. The price: a process killed while a request is under way blocks Jobicy too, because SCREED cannot tell that from a lost wait. Between requests it does not.
+- **`sync_state`, not a new column.** The scheduled worker runs `main` as soon as a change is merged, before a deployment migrates the database, so a new column would have stopped imports in between.
+- **Only Jobicy** sets `min_start_interval_seconds` and `unspecified_wait_seconds`; every other source keeps the shared retry policy. The limit is per source: approving a regional Jobicy feed would need one shared by all of them. It is also per database, so a second environment importing from Jobicy would keep its own count.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account
