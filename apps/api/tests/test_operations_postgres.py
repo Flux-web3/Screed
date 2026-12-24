@@ -11,6 +11,7 @@ import json
 import subprocess
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -261,7 +262,11 @@ def late_batch(factory, *, hours: int = 7, alerts: bool = True, **kwargs):  # no
             return self.value
 
     clock = Ticking(T0)
-    overrides = {"telegram_bot_token": "1:test", "telegram_webhook_secret": "s" * 32}
+    overrides: dict[str, Any] = {
+        "screed_alerts_enabled": True,
+        "telegram_bot_token": "1:test",
+        "telegram_webhook_secret": "s" * 32,
+    }
     worker = make_worker(factory, clock, "w-late", **(overrides if alerts else {}))
     worker.context.telegram_factory = NoTelegram
     worker.start()
