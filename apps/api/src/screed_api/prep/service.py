@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.applications import service as applications
 from screed_api.candidate import insights, records
+from screed_api.captures import service as captures
 from screed_api.models import (
     Application,
     ApplicationInterview,
@@ -20,16 +21,18 @@ from screed_api.models import (
     PracticeResponse,
     PracticeSession,
     PrepEvent,
+    PrepNote,
     PrepPlan,
     PrepQuestion,
     PrepTask,
     ResumeDocument,
     StarAnswer,
 )
-from screed_api.prep import coach, questions
+from screed_api.prep import coach, fit, questions
 
 MAX_PLANS = 50
 MAX_TASKS = 40
+MAX_NOTES = 100
 MAX_USER_QUESTIONS = 40
 MAX_ANSWERS = 200
 MAX_SESSION_QUESTIONS = 10
@@ -178,7 +181,7 @@ def create_plan(
         title=(title or f"{job_title}" + (f" · {company}" if company else ""))[:200],
         job_title=job_title[:300],
         company_name=company,
-        requirements=_requirements(job, now),
+        requirements=captures.requirements(db, app, now) or _requirements(job, now),
         profile_version=profile.version,
         resume_document_id=(app.resume_document_id if app else None) or _latest_resume(db, user_id),
         status="active",
@@ -189,7 +192,8 @@ def create_plan(
     db.flush()
     ctx = context(db, user_id, plan, now)
     _store_questions(db, plan, ctx, now)
-    for position, label in enumerate(questions.suggested_tasks(ctx, interview is not None)):
+    suggested = questions.suggested_tasks(ctx, interview is not None)
+    for position, (label, priority) in enumerate(suggested):
         db.add(
             PrepTask(
                 plan_id=plan.id,
@@ -197,6 +201,7 @@ def create_plan(
                 label=label,
                 position=position,
                 source="suggested",
+                priority=priority,
                 created_at=now,
                 updated_at=now,
             )
@@ -260,8 +265,12 @@ def _store_questions(db: Session, plan: PrepPlan, ctx: questions.PrepContext, no
 
 
 def refresh_questions(db: Session, plan: PrepPlan, now: datetime, via: str = "web") -> int:
-    """Rebuild rule questions from the current profile (e.g. after adding
-    experience). Questions the user wrote, or linked to an answer, are kept."""
+    """Rebuild rule questions from the listing as it is now and the current profile.
+    Questions the user wrote, or linked to an answer, are kept. A listing that has lost
+    its requirements does not take them out of the plan."""
+    found, _ = fit.current_requirements(db, plan, now)
+    if found is not None:
+        plan.requirements = found
     db.execute(
         delete(PrepQuestion).where(
             PrepQuestion.plan_id == plan.id,
@@ -381,6 +390,7 @@ def upcoming(db: Session, user_id: UUID, now: datetime) -> list[dict[str, Any]]:
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at > now,
             ApplicationInterview.scheduled_at <= now + timedelta(days=UPCOMING_DAYS),
+            Application.archived_at.is_(None),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(20)
@@ -439,7 +449,9 @@ def get_task(db: Session, user_id: UUID, plan_id: UUID, task_id: UUID) -> PrepTa
     )
 
 
-def add_task(db: Session, plan: PrepPlan, label: str, now: datetime) -> PrepTask:
+def add_task(
+    db: Session, plan: PrepPlan, label: str, now: datetime, priority: str = "normal"
+) -> PrepTask:
     count = db.scalar(select(func.count()).where(PrepTask.plan_id == plan.id)) or 0
     if count >= MAX_TASKS:
         raise PrepError(f"A plan can have up to {MAX_TASKS} tasks.", "task_limit")
@@ -449,6 +461,7 @@ def add_task(db: Session, plan: PrepPlan, label: str, now: datetime) -> PrepTask
         label=label,
         position=count,
         source="user",
+        priority=priority,
         created_at=now,
         updated_at=now,
     )
@@ -457,6 +470,101 @@ def add_task(db: Session, plan: PrepPlan, label: str, now: datetime) -> PrepTask
     db.flush()
     audit(db, plan.user_id, "create", "task", task.id, [], now)
     return task
+
+
+# --- research, talking points and questions to ask -------------------------------------
+
+
+def notes(db: Session, plan_id: UUID) -> list[PrepNote]:
+    return list(
+        db.scalars(
+            select(PrepNote)
+            .where(PrepNote.plan_id == plan_id)
+            .order_by(PrepNote.created_at, PrepNote.id)
+        )
+    )
+
+
+def suggestions(db: Session, plan: PrepPlan, ctx: questions.PrepContext) -> list[dict[str, Any]]:
+    """Points and questions the rules offer and the user has not kept."""
+    kept = {(n.kind, n.text.casefold()) for n in notes(db, plan.id)}
+    offered = [{"kind": "talking_point", **p} for p in questions.talking_points(ctx)]
+    offered += [{"kind": "ask", **q} for q in questions.employer_questions(ctx)]
+    return [s for s in offered if (s["kind"], s["text"].casefold()) not in kept]
+
+
+def _check_note(note: PrepNote, now: datetime) -> None:
+    if note.kind != "research":
+        return
+    if not (note.source_url or note.source_name):
+        raise PrepError("Say where you found it: a link or a name.", "source_required")
+    if note.found_on is None:
+        raise PrepError("Say when you found it.", "date_required")
+    if note.found_on > (now + timedelta(days=1)).date():
+        raise PrepError("The date cannot be in the future.", "date_in_future")
+
+
+def add_note(db: Session, plan: PrepPlan, values: dict[str, Any], now: datetime) -> PrepNote:
+    if (db.scalar(select(func.count()).where(PrepNote.plan_id == plan.id)) or 0) >= MAX_NOTES:
+        raise PrepError(f"A plan can have up to {MAX_NOTES} notes.", "note_limit")
+    same = db.scalar(
+        select(PrepNote).where(
+            PrepNote.plan_id == plan.id,
+            PrepNote.kind == values["kind"],
+            PrepNote.text == values["text"],
+        )
+    )
+    if same is not None:
+        return same  # tapped twice
+    ctx = context(db, plan.user_id, plan, now)
+    offered = next(
+        (
+            s
+            for s in suggestions(db, plan, ctx)
+            if (s["kind"], s["text"]) == (values["kind"], values["text"])
+        ),
+        None,
+    )
+    if values["kind"] == "research":
+        values = {"found_on": now.date()} | {k: v for k, v in values.items() if v is not None}
+    note = PrepNote(
+        plan_id=plan.id,
+        user_id=plan.user_id,
+        source="rules" if offered else "user",
+        evidence=offered["evidence"] if offered else [],
+        created_at=now,
+        updated_at=now,
+        **values,
+    )
+    _check_note(note, now)
+    db.add(note)
+    plan.updated_at = now
+    db.flush()
+    audit(db, plan.user_id, "create", "note", note.id, [], now)
+    return note
+
+
+def get_note(db: Session, user_id: UUID, plan_id: UUID, note_id: UUID) -> PrepNote | None:
+    return db.scalar(
+        select(PrepNote).where(
+            PrepNote.id == note_id, PrepNote.plan_id == plan_id, PrepNote.user_id == user_id
+        )
+    )
+
+
+def update_note(
+    db: Session, plan: PrepPlan, note: PrepNote, changes: dict[str, Any], now: datetime
+) -> None:
+    changed = [k for k, v in changes.items() if getattr(note, k) != v]
+    if not changed:
+        return
+    for name in changed:
+        setattr(note, name, changes[name])
+    if "text" in changed:  # the user's words now, not what the rules offered
+        note.source, note.evidence = "user", []
+    _check_note(note, now)
+    note.updated_at = plan.updated_at = now
+    audit(db, plan.user_id, "update", "note", note.id, changed, now)
 
 
 # --- questions -----------------------------------------------------------------------

@@ -10,13 +10,14 @@ or written by the user (``source = 'user'``); nothing here is AI-generated.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -37,6 +38,9 @@ PLAN_STATUSES = ("active", "archived")
 QUESTION_CATEGORIES = ("behavioural", "technical", "situational", "collaboration", "experience")
 QUESTION_SOURCES = ("rules", "user")
 TASK_SOURCES = ("suggested", "user")
+TASK_PRIORITIES = ("high", "normal", "low")
+#: What the user found out, a point to make, and a question to ask the employer.
+NOTE_KINDS = ("research", "talking_point", "ask")
 SESSION_STATUSES = ("in_progress", "completed")
 SESSION_CATEGORIES = ("mixed", *QUESTION_CATEGORIES)
 
@@ -84,6 +88,7 @@ class PrepTask(Base):
     __tablename__ = "prep_tasks"
     __table_args__ = (
         CheckConstraint(_in("source", TASK_SOURCES), name="valid_source"),
+        CheckConstraint(_in("priority", TASK_PRIORITIES), name="valid_priority"),
         Index("ix_prep_tasks_plan", "plan_id", "position"),
     )
 
@@ -98,6 +103,43 @@ class PrepTask(Base):
     )
     position: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     source: Mapped[str] = mapped_column(String(12), nullable=False, default="user")
+    priority: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="normal", server_default=text("'normal'")
+    )
+    created_at: Mapped[datetime] = _stamp()
+    updated_at: Mapped[datetime] = _stamp()
+
+
+class PrepNote(Base):
+    """Research, a talking point or a question for the employer. Research always says
+    where it was found and when: SCREED does not look anything up or vouch for it."""
+
+    __tablename__ = "prep_notes"
+    __table_args__ = (
+        CheckConstraint(_in("kind", NOTE_KINDS), name="valid_kind"),
+        CheckConstraint(_in("source", QUESTION_SOURCES), name="valid_source"),
+        CheckConstraint(
+            "kind <> 'research' OR (found_on IS NOT NULL AND "
+            "(source_url IS NOT NULL OR source_name IS NOT NULL))",
+            name="research_has_source",
+        ),
+        Index("ix_prep_notes_plan", "plan_id", "kind", "created_at"),
+        Index("ix_prep_notes_user", "user_id"),
+    )
+
+    id: Mapped[UUID] = _pk()
+    plan_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("prep_plans.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = _user()
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    text: Mapped[str] = mapped_column(String(2000), nullable=False)
+    source_name: Mapped[str | None] = mapped_column(String(200))
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+    found_on: Mapped[date | None] = mapped_column(Date)
+    #: "rules" when the user kept a suggestion, with what it was built from.
+    source: Mapped[str] = mapped_column(String(8), nullable=False, default="user")
+    evidence: Mapped[list[Any]] = _json_list()
     created_at: Mapped[datetime] = _stamp()
     updated_at: Mapped[datetime] = _stamp()
 

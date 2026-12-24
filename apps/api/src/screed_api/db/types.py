@@ -8,3 +8,5 @@ from sqlalchemy import JSON
 from sqlalchemy.dialects.postgresql import JSONB
 
 JSONDocument = JSON().with_variant(JSONB(), "postgresql")
+#: The same for an optional document: ``None`` is stored as NULL, not as JSON ``null``.
+OptionalJSONDocument = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")

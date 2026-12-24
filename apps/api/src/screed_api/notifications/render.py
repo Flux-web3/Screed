@@ -174,7 +174,40 @@ def _title(job: JobCard) -> str:
     return esc(job.title)
 
 
-def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> dict[str, Any]:
+def miniapp_button(web_url: str | None, start: str, label: str) -> dict[str, Any] | None:
+    """Opens the Mini App, signed in, on a page chosen by ``start`` (an
+    allow-listed page name on the web side; it grants nothing)."""
+    if not web_url:
+        return None
+    return {
+        "text": label[:60],
+        "web_app": {"url": f"{web_url.rstrip('/')}/miniapp?start={start}"},
+    }
+
+
+def due_buttons(application_id: UUID, *, unsent: bool = False) -> list[dict[str, Any]]:
+    """What can be done about an application that is due (handled by the bot): a
+    follow-up, or applying at all when it is not sent yet."""
+    done = (
+        {"text": "I applied", "callback_data": f"appset:{application_id}:applied"}
+        if unsent
+        else {"text": "Follow-up sent", "callback_data": f"fusent:{application_id}"}
+    )
+    return [
+        done,
+        {"text": "In 3 days", "callback_data": f"fuin3:{application_id}"},
+    ]
+
+
+def job_keyboard(
+    job: JobCard,
+    *,
+    web_url: str | None,
+    saved: bool = False,
+    application: tuple[UUID, str] | None = None,
+) -> dict[str, Any]:
+    """``application`` is the user's own application for this job, if they
+    track one: its id and status."""
     rows: list[list[dict[str, str]]] = []
     first: list[dict[str, str]] = []
     apply = safe_url(job.apply_url)
@@ -186,6 +219,16 @@ def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> d
     if web_url:
         second.append({"text": "View on SCREED", "url": f"{web_url.rstrip('/')}/jobs/{job.id}"})
     rows.append(second)
+    if application:
+        label = f"Application: {application[1].capitalize()}"
+        rows.append([{"text": label, "callback_data": f"app:{application[0]}"}])
+    else:
+        rows.append(
+            [
+                {"text": "I applied", "callback_data": f"track:{job.id}"},
+                {"text": "Preparing to apply", "callback_data": f"plan:{job.id}"},
+            ]
+        )
     return {"inline_keyboard": rows}
 
 
@@ -305,7 +348,12 @@ def render_digest(
 
 
 def job_detail(
-    job: JobCard, *, score: int | None = None, web_url: str | None = None, saved: bool = False
+    job: JobCard,
+    *,
+    score: int | None = None,
+    web_url: str | None = None,
+    saved: bool = False,
+    application: tuple[UUID, str] | None = None,
 ) -> OutboundMessage:
     lines = [f"<b>{_title(job)}</b>"] + _facts(job)
     if job.status != "open":
@@ -314,7 +362,7 @@ def job_detail(
         lines.append(f"🎯 Match {score}/100")
     return OutboundMessage(
         text=_truncate("\n".join(lines)),
-        reply_markup=job_keyboard(job, web_url=web_url, saved=saved),
+        reply_markup=job_keyboard(job, web_url=web_url, saved=saved, application=application),
     )
 
 

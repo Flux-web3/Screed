@@ -90,7 +90,8 @@ export default async function AnalyticsPage({
           <section className="panel" aria-label="Totals">
             <h2>Applications</h2>
             <p className="figure">{data.total}</p>
-            <StageStrip byStatus={data.by_status} />
+            <StageStrip byStatus={data.by_status} sentOnly />
+            <p className="small muted">{data.definitions.applications}</p>
           </section>
           <div className="grid-2">
             <section className="panel" aria-label="Now">

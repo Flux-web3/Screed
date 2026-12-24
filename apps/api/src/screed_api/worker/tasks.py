@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
+from screed_api.captures.service import prune_drafts
 from screed_api.catalogue import duplicates, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
@@ -195,12 +196,14 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         )
     with ctx.session_factory() as session, session.begin():
         counters = prune_rate_limits(session, now=now)
+        drafts = prune_drafts(session, now=now)
     return {
         "job_retention": _retain_jobs(ctx, now),
         "task_runs_deleted": task_runs,
         "worker_heartbeats_deleted": heartbeats,
         "rejections_deleted": rejections,
         "rate_limit_counters_deleted": counters,
+        "capture_drafts_deleted": drafts,
         **auth,
     }
 

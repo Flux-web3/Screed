@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ApplicationOverview, CareerDocument, PrepOverview } from "@/lib/api/types";
+import { isoToZonedInput, money, zonedInputToIso } from "@/lib/applications";
 import { careerMap } from "@/lib/career-map";
 import { daysSince, relativeDateTime } from "@/lib/format";
 import { agenda } from "@/lib/next-actions";
@@ -43,7 +44,7 @@ describe("career map", () => {
     const areas = careerMap({
       ...none,
       documents: [{ status: "archived" }] as unknown as CareerDocument[],
-      applications: { total: 2 } as unknown as ApplicationOverview,
+      applications: { total: 1, archived: 1 } as unknown as ApplicationOverview,
       prep: {
         answers: 0,
         plans: [{ id: "p", progress: { tasks_done: 0, tasks_total: 5 } }],
@@ -75,15 +76,64 @@ describe("dates", () => {
         ],
         overdue_follow_ups: [app("late", "2026-12-20T09:00:00Z")],
         follow_ups_due_soon: [app("soon", "2026-12-26T09:00:00Z")],
+        deadlines: [{ id: "closing", deadline_on: "2026-12-25", company_name: "c" }],
+        suggested_follow_ups: [{ application_id: "quiet", on: "2026-12-27", company_name: "q" }],
+        offers_to_answer: [
+          { application_id: "won", respond_by: "2026-12-22", company_name: "w" },
+          { application_id: "undated", respond_by: null, company_name: "u" },
+        ],
       } as unknown as ApplicationOverview,
       now,
     );
     expect(items.map((i) => [i.applicationId, i.overdue])).toEqual([
       ["late", true],
+      ["won", true],
       ["a", false],
+      ["closing", false],
       ["soon", false],
+      ["quiet", false],
     ]);
+    expect(items[3]).toMatchObject({ kind: "deadline", on: "2026-12-25" });
   });
+});
+
+describe("an interview in another time zone", () => {
+  it("reads the invitation's time in its own zone, summer and winter", () => {
+    expect(zonedInputToIso("2026-07-01T10:00", "Europe/London")).toBe("2026-07-01T09:00:00.000Z");
+    expect(zonedInputToIso("2026-12-01T10:00", "Europe/London")).toBe("2026-12-01T10:00:00.000Z");
+    expect(zonedInputToIso("2026-12-01T10:00", "Asia/Kolkata")).toBe("2026-12-01T04:30:00.000Z");
+    expect(zonedInputToIso("2027-01-01T01:00", "Pacific/Auckland")).toBe(
+      "2026-12-31T12:00:00.000Z",
+    );
+  });
+
+  it("stays right around a clock change", () => {
+    // New York moves from UTC-5 to UTC-4 at 07:00 UTC on 8 March 2026.
+    expect(zonedInputToIso("2026-03-08T01:30", "America/New_York")).toBe(
+      "2026-03-08T06:30:00.000Z",
+    );
+    expect(zonedInputToIso("2026-03-08T03:30", "America/New_York")).toBe(
+      "2026-03-08T07:30:00.000Z",
+    );
+  });
+
+  it("shows the saved moment as it was typed, and refuses a zone that does not exist", () => {
+    for (const zone of ["America/New_York", "Asia/Kolkata", "Africa/Lagos"])
+      expect(isoToZonedInput(zonedInputToIso("2026-05-06T07:08", zone), zone)).toBe(
+        "2026-05-06T07:08",
+      );
+    expect(zonedInputToIso("2026-05-06T07:08", "Mars/Base")).toBeNull();
+    expect(zonedInputToIso("", "Europe/London")).toBeNull();
+    // No zone means the reader's own.
+    const own = zonedInputToIso("2026-05-06T07:08", null);
+    expect(own).toBe(new Date("2026-05-06T07:08").toISOString());
+  });
+});
+
+it("writes offered pay as it was entered, without converting it", () => {
+  expect(money("850000", "NGN")).toBe("NGN 850,000");
+  expect(money("62000.50", "USD")).toBe("USD 62,000.50");
+  expect(money(0, null)).toBe("0");
 });
 
 it("uses Telegram's section colours as surfaces and checks text on both", () => {

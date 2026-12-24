@@ -78,3 +78,60 @@ test("another user's plan is not found", async ({ page }) => {
   const response = await page.goto("/prep/00000000-0000-4000-9a00-000000000999");
   expect(response?.status()).toBe(404);
 });
+
+test("strengths and gaps, points, questions for them and sourced research @mobile", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  await page.getByRole("button", { name: "Track application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: /Prepare|preparation plan/i }).click();
+  await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
+  const fit = page.getByRole("group", { name: "Your fit for this role" });
+  // Nothing is in the profile yet, so nothing may be called a strength.
+  await expect(fit).toContainText("0 you can show");
+  await expect(fit).toContainText("Not in your profile");
+  await expect(page.getByText("Do first", { exact: true }).first()).toBeVisible();
+
+  const bring = page.getByRole("region", { name: "What to say and ask" });
+  await bring.getByText(/^Suggestions/).click();
+  const offered = bring.getByRole("list", { name: "Suggestions: Questions to ask them" });
+  await offered.getByRole("button", { name: /^Keep/ }).click();
+  await expect(
+    bring.getByRole("list", { name: "Questions to ask them", exact: true }),
+  ).toContainText("first three months");
+
+  // Research without a source is refused, and what was typed stays.
+  await bring.getByText("Add something you found").click();
+  const add = bring.getByRole("form", { name: "Add something you found" });
+  await add.getByLabel("What you found").fill("They opened an office in Abuja");
+  await add.getByRole("button", { name: "Save" }).click();
+  await expect(alert(page)).toContainText("Say where you found it");
+  await expect(add.getByLabel("What you found")).toHaveValue("They opened an office in Abuja");
+  await add.getByLabel("Where you found it").fill("Company blog");
+  await expectAccessible(page);
+  await add.getByRole("button", { name: "Save" }).click();
+  const research = bring.getByRole("list", { name: "Research", exact: true });
+  await expect(research).toContainText("Company blog");
+  await research.getByText("Edit").click();
+  await research.getByRole("button", { name: "Delete" }).click();
+  await expect(research).toHaveCount(0);
+});
+
+test("without a job description the user is asked for one, not given requirements", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/applications/new");
+  await page.getByLabel("Company *").fill("Initech");
+  await page.getByLabel("Job title *").fill("Analyst");
+  await page.getByRole("button", { name: "Add application" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: /Prepare|preparation plan/i }).click();
+  await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
+  const listing = page.getByRole("group", { name: "The job description" });
+  await expect(listing).toContainText("no job description");
+  await expect(page.getByRole("group", { name: "Your fit for this role" })).toHaveCount(0);
+  await expectAccessible(page);
+  await listing.getByRole("link", { name: "Add the job description" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}#vacancy$/);
+});

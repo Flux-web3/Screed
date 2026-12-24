@@ -122,7 +122,12 @@ def test_linked_application_is_unique_per_user_and_job(env: AppEnv) -> None:
     assert env.create(bob, job_id=str(job_id)).status_code == 201  # per user
     status = env.client.get(f"{APPS}/by-job", headers=ada, params={"job_id": [str(job_id)]})
     assert status.json() == [
-        {"job_id": str(job_id), "application_id": body["id"], "status": "applied"}
+        {
+            "job_id": str(job_id),
+            "application_id": body["id"],
+            "status": "applied",
+            "archived": False,
+        }
     ]
     assert env.create(ada, job_id="00000000-0000-0000-0000-000000000000").status_code == 404
 
@@ -187,9 +192,9 @@ def test_changes_are_recorded_without_private_text(env: AppEnv) -> None:
     env.clock.advance(hours=1)
     env.patch(ada, app["id"], status="assessment", notes="secret salary 90k")
     env.clock.advance(hours=1)
-    detail = env.patch(ada, app["id"], location="Remote", recruiter_name="Grace").json()
+    detail = env.patch(ada, app["id"], location="Remote", source="Referral").json()
     kinds = [e["kind"] for e in reversed(detail["events"])]
-    assert kinds == ["created", "note_updated", "status_changed", "details_updated"]
+    assert kinds == ["created", "status_changed", "note_updated", "details_updated"]
     change = next(e for e in detail["events"] if e["kind"] == "status_changed")
     assert (change["from_status"], change["to_status"], change["actor"]) == (
         "applied",
@@ -197,7 +202,7 @@ def test_changes_are_recorded_without_private_text(env: AppEnv) -> None:
         "you",
     )
     assert next(e for e in detail["events"] if e["kind"] == "details_updated")["details"] == {
-        "fields": ["location", "recruiter_name"]
+        "fields": ["location", "source"]
     }
     assert detail["first_response_at"] is not None
     with env.factory() as session:
@@ -375,7 +380,7 @@ def test_reminders_are_delivered_once_through_telegram(env: AppEnv) -> None:
     assert message["chat_id"] == 1001
     assert "Follow-up due" in message["text"] and "Email Grace" in message["text"]
     assert "Acme &lt;b&gt;" in message["text"] and "private note" not in message["text"]
-    assert f"https://screed.example/applications/{app['id']}" in message["text"]
+    assert f"/miniapp?start=app_{app['id']}" in str(message["reply_markup"])
     [row] = env.reminder_rows()
     assert (row.status, row.sent_at, row.attempt_count, row.lease_owner) == (
         "sent",
@@ -588,7 +593,7 @@ def test_merged_duplicate_jobs_keep_applications_linked(env: AppEnv) -> None:
 def test_bot_commands_use_the_linked_account(env: AppEnv) -> None:
     ada = env.linked_user()
     env.message("/applications")
-    assert "not tracking any applications" in env.telegram.texts(1001)[-1]
+    assert "no applications in progress" in env.telegram.texts(1001)[-1]
     app = env.manual(
         ada, "Acme", "Engineer", next_follow_up_at=iso(env.clock() - timedelta(hours=1))
     )
@@ -600,7 +605,7 @@ def test_bot_commands_use_the_linked_account(env: AppEnv) -> None:
     env.message("/applications")
     text = env.telegram.texts(1001)[-1]
     assert "Applications</b> (1)" in text and "Interview: 1" in text
-    assert "https://screed.example/applications" in str(env.telegram.sent[-1]["reply_markup"])
+    assert "/miniapp?start=applications" in str(env.telegram.sent[-1]["reply_markup"])
     env.message("/interviews")
     assert "onsite" in env.telegram.texts(1001)[-1]
     env.message("/followups")

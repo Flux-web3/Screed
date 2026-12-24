@@ -9,17 +9,17 @@ Audit events record field names only, never answer text.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.models import PrepPlan, PrepQuestion, StarAnswer
-from screed_api.prep import coach, questions, service
+from screed_api.prep import coach, fit, questions, service
 
 router = APIRouter(prefix="/v1/me/prep", tags=["interview preparation"])
 
@@ -27,6 +27,8 @@ Category = Literal["behavioural", "technical", "situational", "collaboration", "
 SessionCategory = Literal[
     "mixed", "behavioural", "technical", "situational", "collaboration", "experience"
 ]
+Priority = Literal["high", "normal", "low"]
+NoteKind = Literal["research", "talking_point", "ask"]
 Text = Annotated[str, Field(max_length=5000)]
 
 
@@ -77,9 +79,12 @@ class PrepPlanOut(BaseModel):
 
 
 class PrepTaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     label: str
     done: bool
+    priority: Priority
     source: Literal["suggested", "user"]
 
 
@@ -101,6 +106,61 @@ class PrepQuestionOut(BaseModel):
     answer_id: UUID | None
 
 
+class PrepNoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    kind: NoteKind
+    text: str
+    #: For research: where it was found, and when. SCREED did not check it.
+    source_name: str | None
+    source_url: str | None
+    found_on: date | None
+    source: Literal["rules", "user"]
+    evidence: list[PrepEvidenceOut]
+    created_at: datetime
+    updated_at: datetime
+
+
+class PrepSuggestionOut(BaseModel):
+    kind: NoteKind
+    text: str
+    #: What it was built from. Empty: general advice.
+    evidence: list[PrepEvidenceOut]
+
+
+class PrepListingOut(BaseModel):
+    """Whether the job description behind the plan can still be relied on."""
+
+    state: Literal["current", "missing", "changed", "closed", "old"]
+    message: str
+    checked_at: datetime
+
+
+class PrepFitItem(BaseModel):
+    text: str
+    importance: Literal["listed", "required", "preferred"]
+    group: Literal["skills", "experience", "qualifications", "other"]
+    category: Literal["supported", "not_shown", "partial", "not_found", "undetermined"]
+    detail: str | None
+    evidence: list[dict[str, Any]]
+
+
+class PrepFitDocument(BaseModel):
+    id: UUID
+    title: str
+    version: int
+
+
+class PrepFitOut(BaseModel):
+    #: The resume version chosen for the application, if any.
+    document: PrepFitDocument | None
+    items: list[PrepFitItem]
+    strengths: int
+    gaps: int
+    note: str
+
+
 class PrepSkillLine(BaseModel):
     skill: str
     status: Literal["confirmed", "unconfirmed", "missing"]
@@ -114,6 +174,10 @@ class PrepPlanDetailOut(PrepPlanOut):
     related_experience: list[dict[str, Any]]
     tasks: list[PrepTaskOut]
     questions: list[PrepQuestionOut]
+    listing: PrepListingOut
+    fit: PrepFitOut
+    entries: list[PrepNoteOut]
+    suggestions: list[PrepSuggestionOut]
     generator: str
     generator_note: str
 
@@ -212,11 +276,28 @@ class PrepPlanUpdate(_Strict):
 
 class PrepTaskIn(_Strict):
     label: str = Field(min_length=1, max_length=300)
+    priority: Priority = "normal"
 
 
 class PrepTaskUpdate(_Strict):
     label: str | None = Field(default=None, min_length=1, max_length=300)
     done: bool | None = None
+    priority: Priority | None = None
+
+
+class PrepNoteIn(_Strict):
+    kind: NoteKind
+    text: str = Field(min_length=1, max_length=2000)
+    source_name: str | None = Field(default=None, max_length=200)
+    source_url: HttpUrl | None = None
+    found_on: date | None = Field(default=None, description="Today, if you leave it out.")
+
+
+class PrepNoteUpdate(_Strict):
+    text: str | None = Field(default=None, min_length=1, max_length=2000)
+    source_name: str | None = Field(default=None, max_length=200)
+    source_url: HttpUrl | None = None
+    found_on: date | None = None
 
 
 class PrepQuestionIn(_Strict):
@@ -341,10 +422,11 @@ def _detail(db: Any, user_id: UUID, plan: PrepPlan, now: datetime) -> PrepPlanDe
         related_experience=[
             {"id": e["id"], "title": e["title"], "company": e["company"]} for e in related
         ],
-        tasks=[
-            PrepTaskOut(id=t.id, label=t.label, done=t.done, source=t.source)  # type: ignore[arg-type]
-            for t in service.tasks(db, plan.id)
-        ],
+        tasks=[PrepTaskOut.model_validate(t) for t in service.tasks(db, plan.id)],
+        listing=PrepListingOut(**fit.listing_state(db, plan, now)),
+        fit=PrepFitOut(**fit.compare(db, user_id, plan, now)),
+        entries=[PrepNoteOut.model_validate(n) for n in service.notes(db, plan.id)],
+        suggestions=[PrepSuggestionOut(**s) for s in service.suggestions(db, plan, ctx)],
         questions=[_question_out(q) for q in service.plan_questions(db, plan.id)],
         generator=questions.RULES_VERSION,
         generator_note=(
@@ -511,13 +593,28 @@ def update_plan(
 @router.post(
     "/plans/{plan_id}/refresh",
     response_model=PrepPlanDetailOut,
-    summary="Rebuild suggested questions from your current profile",
+    summary="Rebuild suggested questions from the listing and your profile as they are now",
 )
 def refresh_plan(
     plan_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> PrepPlanDetailOut:
     plan = _plan_or_404(db, principal.user_id, plan_id)
     service.refresh_questions(db, plan, now)
+    commit(db, settings)
+    return _detail(db, principal.user_id, plan, now)
+
+
+@router.post(
+    "/plans/{plan_id}/confirm-listing",
+    response_model=PrepPlanDetailOut,
+    summary="Say that the saved job description is still right",
+)
+def confirm_listing(
+    plan_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> PrepPlanDetailOut:
+    plan = _plan_or_404(db, principal.user_id, plan_id)
+    fit.confirm_listing(db, plan, now)
+    service.audit(db, principal.user_id, "update", "plan", plan.id, ["requirements"], now)
     commit(db, settings)
     return _detail(db, principal.user_id, plan, now)
 
@@ -550,11 +647,11 @@ def add_task(
 ) -> Any:
     plan = _plan_or_404(db, principal.user_id, plan_id)
     try:
-        task = service.add_task(db, plan, body.label, now)
+        task = service.add_task(db, plan, body.label, now, body.priority)
     except service.PrepError as exc:
         return _error(exc)
     commit(db, settings)
-    return PrepTaskOut(id=task.id, label=task.label, done=task.done, source="user")
+    return PrepTaskOut.model_validate(task)
 
 
 @router.patch(
@@ -581,7 +678,7 @@ def update_task(
     task.updated_at = plan.updated_at = now
     service.audit(db, principal.user_id, "update", "task", task.id, list(changes), now)
     commit(db, settings)
-    return PrepTaskOut(id=task.id, label=task.label, done=task.done, source=task.source)  # type: ignore[arg-type]
+    return PrepTaskOut.model_validate(task)
 
 
 @router.delete("/plans/{plan_id}/tasks/{task_id}", status_code=204, summary="Remove a task")
@@ -599,6 +696,86 @@ def delete_task(
         raise _not_found("Task not found")
     service.audit(db, principal.user_id, "delete", "task", task.id, [], now)
     db.delete(task)
+    commit(db, settings)
+    return Response(status_code=204)
+
+
+# --- research, talking points and questions to ask -------------------------------------
+
+
+def _note_values(body: BaseModel) -> dict[str, Any]:
+    values = body.model_dump(exclude_unset=True)
+    if values.get("source_url") is not None:
+        values["source_url"] = str(values["source_url"])[:2048]
+    return values
+
+
+@router.post(
+    "/plans/{plan_id}/notes",
+    response_model=PrepNoteOut,
+    status_code=201,
+    summary="Keep research (with its source), a talking point or a question to ask",
+)
+def add_note(
+    plan_id: UUID,
+    body: PrepNoteIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> Any:
+    plan = _plan_or_404(db, principal.user_id, plan_id)
+    try:
+        note = service.add_note(db, plan, _note_values(body), now)
+    except service.PrepError as exc:
+        db.rollback()
+        return _error(exc)
+    commit(db, settings)
+    return PrepNoteOut.model_validate(note)
+
+
+@router.patch(
+    "/plans/{plan_id}/notes/{note_id}", response_model=PrepNoteOut, summary="Change a note"
+)
+def update_note(
+    plan_id: UUID,
+    note_id: UUID,
+    body: PrepNoteUpdate,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> Any:
+    plan = _plan_or_404(db, principal.user_id, plan_id)
+    note = service.get_note(db, principal.user_id, plan_id, note_id)
+    if note is None:
+        raise _not_found("Note not found")
+    values = _note_values(body)
+    if values.get("text", "") is None:
+        raise HTTPException(422, "text cannot be empty")
+    try:
+        service.update_note(db, plan, note, values, now)
+    except service.PrepError as exc:
+        db.rollback()
+        return _error(exc)
+    commit(db, settings)
+    return PrepNoteOut.model_validate(note)
+
+
+@router.delete("/plans/{plan_id}/notes/{note_id}", status_code=204, summary="Remove a note")
+def delete_note(
+    plan_id: UUID,
+    note_id: UUID,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> Response:
+    note = service.get_note(db, principal.user_id, plan_id, note_id)
+    if note is None:
+        raise _not_found("Note not found")
+    service.audit(db, principal.user_id, "delete", "note", note.id, [], now)
+    db.delete(note)
     commit(db, settings)
     return Response(status_code=204)
 

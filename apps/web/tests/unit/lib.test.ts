@@ -13,7 +13,7 @@ import {
   runsQuery,
 } from "@/lib/admin";
 import { errorFromBody } from "@/lib/api/errors";
-import { isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
+import { dayToIso, isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
 import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
 import { productionConfigProblems } from "@/lib/config";
 import { deliveryLabel, formatDate, freshness, locationText, salaryText } from "@/lib/format";
@@ -329,6 +329,17 @@ describe("telegram", () => {
       "/jobs/00000000-0000-4000-8000-000000000001",
     );
     expect(routeForStartParam("job_../../admin")).toBe("/dashboard");
+    expect(routeForStartParam("app_00000000-0000-4000-8000-00000000000A")).toBe(
+      "/applications/00000000-0000-4000-8000-00000000000a",
+    );
+    expect(routeForStartParam("app_../../admin")).toBe("/applications");
+    expect(routeForStartParam("new_application")).toBe("/applications/new");
+    expect(routeForStartParam("calendar")).toBe("/applications/calendar");
+    expect(routeForStartParam("capture")).toBe("/applications/new");
+    expect(routeForStartParam("capture_00000000-0000-4000-8000-00000000000A")).toBe(
+      "/applications/capture/00000000-0000-4000-8000-00000000000a",
+    );
+    expect(routeForStartParam("capture_../../admin")).toBe("/applications/new");
     expect(routeForStartParam("https://evil.example")).toBe("/dashboard");
   });
 
@@ -510,6 +521,14 @@ describe("operator console", () => {
 });
 
 describe("applications", () => {
+  it("turns a chosen day into a moment on that day, and leaves today to the API", () => {
+    const now = new Date(2026, 11, 23, 9, 30);
+    expect(isoToLocalInput(dayToIso("2026-12-10", now))).toBe("2026-12-10T12:00");
+    expect(dayToIso("2026-12-23", now)).toBeUndefined();
+    expect(dayToIso("", now)).toBeUndefined();
+    expect(dayToIso(null, now)).toBeUndefined();
+  });
+
   it("never shows a percentage the API withheld", () => {
     expect(rateText({ value: null, reason: "needs at least 5 applications" })).toBe(
       "Not enough data (needs at least 5 applications)",

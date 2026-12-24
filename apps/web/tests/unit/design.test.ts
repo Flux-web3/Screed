@@ -49,7 +49,15 @@ describe.each([
   });
 
   it("control borders, focus rings and stage colours stand out (3:1)", () => {
-    const stages = ["applied", "assessment", "interview", "offer", "closed"];
+    const stages = [
+      "interested",
+      "preparing",
+      "applied",
+      "assessment",
+      "interview",
+      "offer",
+      "closed",
+    ];
     for (const fg of ["line-strong", "signal", ...stages.map((s) => `stage-${s}`)])
       expect(ratio(fg, "surface"), fg).toBeGreaterThanOrEqual(3);
   });
@@ -99,6 +107,7 @@ describe("workspace map", () => {
   it("finds the most specific section for nested pages", () => {
     const at = (path: string) => sectionFor(areaFor(path)!, path)?.href;
     expect(at("/applications/analytics")).toBe("/applications/analytics");
+    expect(at("/applications/calendar")).toBe("/applications/calendar");
     expect(at("/applications/123")).toBe("/applications");
     expect(at("/companies/1")).toBe("/jobs");
     expect(at("/preferences")).toBe("/profile/preferences");
@@ -186,6 +195,59 @@ describe("next actions", () => {
       ["2026-12-03T10:00:00Z", 4],
     ] as const)
       expect(nextActions({ ...base, applications: interview(when), prep: plan(done) })).toEqual([]);
+  });
+
+  it("names a closing date within three days, and drafts that wait for a review", () => {
+    const deadlines = (...days: string[]) =>
+      ({
+        upcoming_interviews: [],
+        overdue_follow_ups: [],
+        deadlines: days.map((d) => ({
+          id: d,
+          deadline_on: d,
+          company_name: "Acme",
+          job_title: "x",
+        })),
+      }) as unknown as ApplicationOverview;
+    const applications = deadlines("2026-11-30", "2026-12-03", "2026-12-09");
+    const actions = nextActions({ ...base, applications, captures: 2 });
+    expect(actions.map((a) => a.key)).toEqual(["deadline-2026-12-03", "captures"]);
+    expect(actions[0]?.title).toBe("Apply to Acme by 3 Dec 2026");
+    expect(actions[1]?.title).toBe("Check 2 vacancies you added");
+  });
+
+  it("brings up offers, due suggestions, reviews and lost reminders, and nothing early", () => {
+    const at = (application_id: string, more: object) => ({
+      application_id,
+      company_name: "Acme",
+      job_title: "Engineer",
+      ...more,
+    });
+    const applications = {
+      upcoming_interviews: [],
+      overdue_follow_ups: [],
+      deadlines: [],
+      offers_to_answer: [at("o", { respond_by: "2026-12-09" })],
+      suggested_follow_ups: [
+        at("now", { due: true, reason: "You applied on 2 Nov 2026." }),
+        at("later", { due: false, reason: "Too early." }),
+      ],
+      interviews_to_review: [at("r", { id: "i9" })],
+      undelivered_reminders: [at("u", {}), at("u2", {})],
+    } as unknown as ApplicationOverview;
+    const actions = nextActions({ ...base, applications });
+    expect(actions.map((a) => a.key)).toEqual([
+      "offer-o",
+      "undelivered",
+      "suggested-now",
+      "review-i9",
+    ]);
+    expect(actions[0]?.detail).toContain("by 9 Dec 2026");
+    expect(actions[2]).toMatchObject({
+      detail: "You applied on 2 Nov 2026.",
+      href: "/applications/now#follow-up",
+    });
+    expect(actions[1]?.title).toBe("2 reminders may not have reached you");
   });
 
   it("quotes the stored score of the top match", () => {

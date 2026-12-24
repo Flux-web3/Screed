@@ -544,6 +544,8 @@ def test_bot_profile_command_shares_completeness_only(
     text = env.telegram.texts(1001)[-1]
     assert "Profile completeness</b>: " in text and "not suitability" in text
     assert "Secret Headline Text" not in text
-    assert "https://screed.example/profile" in str(env.telegram.sent[-1]["reply_markup"])
+    assert "https://screed.example/miniapp?start=profile" in str(
+        env.telegram.sent[-1]["reply_markup"]
+    )
     env.message("/profile", tg=2002)  # another Telegram user: their own empty account
     assert "Secret Headline Text" not in env.telegram.texts(2002)[-1]

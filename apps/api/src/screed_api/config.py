@@ -228,10 +228,18 @@ class Settings(BaseSettings):
     # Application reminders are delivered only when this is on AND Telegram is
     # configured. Keep off until production delivery is verified.
     application_reminders_enabled: bool = False
+    # Suggested follow-ups when the employer gave no answer time: days after applying, days
+    # after an interview, assessment or message, and unanswered follow-ups before SCREED
+    # stops suggesting more.
+    follow_up_after_application_days: int = Field(default=10, ge=1, le=90)
+    follow_up_after_contact_days: int = Field(default=7, ge=1, le=90)
+    follow_up_max_unanswered: int = Field(default=2, ge=1, le=10)
     #: Resume import: largest accepted upload, and uploads per user per hour.
     #: Files are parsed in-process and discarded; nothing is sent elsewhere.
     resume_max_bytes: int = Field(default=2 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
     resume_uploads_per_hour: int = Field(default=20, ge=0)
+    #: Vacancies a user may have read from a link, text or file per hour.
+    captures_per_hour: int = Field(default=60, ge=0)
     notify_generate_interval_minutes: int = Field(default=15, ge=1)
     #: Update alerts (D-033): at most one per user and job per cooldown; only
     #: for jobs alerted within the lookback window.

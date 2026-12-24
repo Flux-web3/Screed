@@ -27,6 +27,7 @@ from recovery_support import (
     session_factory,
 )
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from screed_api import recovery
 from screed_api.config import Settings
@@ -54,6 +55,9 @@ REVISIONS = (
     "0014_career_documents",
     "0015_telegram_login",
     "0016_remote_eligibility",
+    "0017_application_stages",
+    "0018_capture_and_activity",
+    "0019_career_lifecycle",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -182,6 +186,189 @@ def test_downgrade_and_reupgrade_of_additive_migrations(head_schema: dict[str, A
         assert seeded_rows(url) == before
         # The downgrade dropped 0007's column, so its values are gone (documented).
         assert scalar(url, "SELECT disabled_reason FROM sources") is None
+
+
+def test_application_stages_migrate_and_never_lose_a_users_history() -> None:
+    """0017 accepts every older application as it is, enforces its own rules, and
+    refuses to go back while it holds something 0016 has no place for."""
+    app = (
+        "INSERT INTO applications (user_id, job_id, company_name, job_title, applied_on, status, "
+        "status_changed_at, created_at, updated_at, dedupe_key) VALUES ('00000000-0000-4000-8000-000000000004', "
+        "'00000000-0000-4000-8000-000000000003', 'Probe Co', 'Engineer', {day}, '{status}', "
+        "now(), now(), now(), 'probe co|engineer')"
+    )
+    with scratch_database("screed_stages") as url:
+        alembic(url, "upgrade", "0016_remote_eligibility")
+        seed_at(url, "0016_remote_eligibility")
+        execute(url, app.format(day="'2026-01-05'", status="rejected"))
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT status || applied_on FROM applications") == "rejected2026-01-05"
+        # What the previous release writes is still valid, so it can keep running.
+        execute(url, app.format(day="'2026-02-01'", status="applied"))
+        for day, status in (("'2026-02-02'", "interview"), ("NULL", "preparing")):
+            with pytest.raises(IntegrityError):  # a second open attempt at the same job
+                execute(url, app.format(day=day, status=status))
+        execute(url, "UPDATE applications SET archived_at = now() WHERE status = 'applied'")
+        with pytest.raises(IntegrityError):  # sent, but no date
+            execute(url, app.format(day="NULL", status="applied"))
+        execute(url, app.format(day="NULL", status="preparing"))
+        refused = alembic(url, "downgrade", "0016_remote_eligibility", check=False)
+        assert refused.returncode != 0 and "cannot hold" in refused.stderr
+        assert revision(url) == HEAD
+        assert scalar(url, "SELECT count(*) FROM applications") == 3
+        execute(url, "DELETE FROM applications WHERE archived_at IS NOT NULL OR applied_on IS NULL")
+        alembic(url, "downgrade", "0016_remote_eligibility")
+        assert scalar(url, "SELECT status || applied_on FROM applications") == "rejected2026-01-05"
+        alembic(url, "upgrade", "head")
+
+
+def test_contacts_move_and_activity_is_never_lost() -> None:
+    """0018 gives an application's contact and recruiter their own rows, leaves the old
+    columns for the release before it, and goes back only while nothing would be lost."""
+    user, app = "'00000000-0000-4000-8000-000000000004'", "'00000000-0000-4000-8000-000000000005'"
+    with scratch_database("screed_activity") as url:
+        alembic(url, "upgrade", "0017_application_stages")
+        seed_at(url, "0017_application_stages")
+        execute(
+            url,
+            "INSERT INTO applications (id, user_id, company_name, job_title, applied_on, status, "
+            "status_changed_at, created_at, updated_at, dedupe_key, contact_name, contact_email, "
+            f"recruiter_name) VALUES ({app}, {user}, 'Probe Co', 'Engineer', '2026-01-05', "
+            "'applied', now(), now(), now(), 'probe co|engineer', 'Grace (synthetic)', "
+            "'grace@example.invalid', 'Alan (synthetic)')",
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            f"VALUES ({app}, {user}, 'created', '{{}}', now())",
+        )
+        alembic(url, "upgrade", "head")
+        moved = (
+            "SELECT string_agg(role || ':' || name || ':' || coalesce(email, '-'), ' ' "
+            "ORDER BY role) FROM application_contacts"
+        )
+        assert scalar(url, moved) == (
+            "other:Grace (synthetic):grace@example.invalid recruiter:Alan (synthetic):-"
+        )
+        assert scalar(url, "SELECT contact_name FROM applications") == "Grace (synthetic)"
+        # What the previous release writes is still accepted.
+        log = (
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            f"VALUES ({app}, {user}, '{{kind}}', '{{{{}}}}', now())"
+        )
+        execute(url, log.format(kind="archived"))
+        with pytest.raises(IntegrityError):  # a correction names what it corrects
+            execute(url, log.format(kind="correction"))
+        # Moved rows alone do not stop a rollback; anything the user added since does.
+        alembic(url, "downgrade", "0017_application_stages")
+        assert scalar(url, "SELECT recruiter_name FROM applications") == "Alan (synthetic)"
+        alembic(url, "upgrade", "head")
+        draft = (
+            "INSERT INTO captured_vacancies (user_id, method, responsibilities, requirements, "
+            "preferred, skills, proposals, provenance, created_at, updated_at{column}) VALUES "
+            f"({user}, 'text', '[]', '[]', '[]', '[]', '{{{{}}}}', '{{{{}}}}', now(), now(){{value}})"
+        )
+        kept = (
+            (log.format(kind="call"), "DELETE FROM application_events WHERE kind = 'call'"),
+            (
+                "UPDATE applications SET deadline_on = '2027-01-01'",
+                "UPDATE applications SET deadline_on = NULL",
+            ),
+            (
+                "INSERT INTO application_contacts (application_id, user_id, role, name, "
+                f"created_at, updated_at) VALUES ({app}, {user}, 'other', 'New', now(), now())",
+                "DELETE FROM application_contacts WHERE name = 'New'",
+            ),
+            (
+                draft.format(column=", application_id", value=f", {app}"),
+                "DELETE FROM captured_vacancies",
+            ),
+        )
+        for added, removed in kept:
+            execute(url, added)
+            refused = alembic(url, "downgrade", "0017_application_stages", check=False)
+            assert refused.returncode != 0 and "cannot hold" in refused.stderr, added
+            assert revision(url) == HEAD
+            execute(url, removed)
+        execute(url, draft.format(column="", value=""))  # an unconfirmed draft expires anyway
+        alembic(url, "downgrade", "0017_application_stages")
+        assert scalar(url, "SELECT count(*) FROM applications") == 1
+
+
+def test_follow_up_interview_and_offer_details_are_never_lost() -> None:
+    """0019 only adds. It goes back while nothing would be lost, and refuses otherwise."""
+    user, app = "'00000000-0000-4000-8000-000000000004'", "'00000000-0000-4000-8000-000000000005'"
+    before = "0018_capture_and_activity"
+    with scratch_database("screed_lifecycle") as url:
+        alembic(url, "upgrade", before)
+        seed_at(url, before)
+        meeting = "'00000000-0000-4000-8000-000000000006'"
+        plan = "'00000000-0000-4000-8000-000000000007'"
+        reminder = (
+            "INSERT INTO application_reminders (application_id, user_id, interview_id, kind, "
+            "remind_at, deliver_at, status, created_at, updated_at) VALUES "
+            f"({app}, {user}, {{interview}}, '{{kind}}', now(), now(), 'pending', now(), now())"
+        )
+        execute(
+            url,
+            "INSERT INTO applications (id, user_id, company_name, job_title, applied_on, status, "
+            f"status_changed_at, created_at, updated_at, dedupe_key) VALUES ({app}, {user}, "
+            "'Probe Co', 'Engineer', '2026-01-05', 'interview', now(), now(), now(), 'probe|e')",
+            "INSERT INTO application_interviews (id, application_id, user_id, scheduled_at, kind, "
+            f"status, created_at, updated_at) VALUES ({meeting}, {app}, {user}, now(), 'video', "
+            "'scheduled', now(), now())",
+            reminder.format(interview=meeting, kind="interview"),
+            "INSERT INTO prep_plans (id, user_id, application_id, title, job_title, requirements, "
+            f"profile_version, status, created_at, updated_at) VALUES ({plan}, {user}, {app}, "
+            "'Plan', 'Engineer', '{}', 1, 'active', now(), now())",
+            f"INSERT INTO prep_tasks (plan_id, user_id, position, label, source, created_at, "
+            f"updated_at) VALUES ({plan}, {user}, 1, 'Read', 'user', now(), now())",
+        )
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT priority FROM prep_tasks") == "normal"
+        assert scalar(url, "SELECT no_follow_up IS NULL FROM applications") is True
+        # What the previous release writes is still accepted.
+        execute(url, reminder.format(interview="NULL", kind="follow_up"))
+        with pytest.raises(IntegrityError):  # one preparation reminder waits per interview
+            for _ in range(2):
+                execute(url, reminder.format(interview=meeting, kind="preparation"))
+        with pytest.raises(IntegrityError):  # and it always names the interview
+            execute(url, reminder.format(interview="NULL", kind="preparation"))
+        note = (
+            "INSERT INTO prep_notes (plan_id, user_id, kind, text, source, source_name, found_on, "
+            f"evidence, created_at, updated_at) VALUES ({plan}, {user}, 'research', 'Fact', "
+            "'user', {name}, '2026-01-06', '[]', now(), now())"
+        )
+        with pytest.raises(IntegrityError):  # research without a source
+            execute(url, note.format(name="NULL"))
+        kept = (
+            (
+                "UPDATE applications SET employer_reply_by = '2026-02-01'",
+                "UPDATE applications SET employer_reply_by = NULL",
+            ),
+            (
+                "UPDATE application_interviews SET round = 2",
+                "UPDATE application_interviews SET round = NULL",
+            ),
+            (
+                "INSERT INTO application_offers (application_id, user_id, status, created_at, "
+                f"updated_at) VALUES ({app}, {user}, 'open', now(), now())",
+                "DELETE FROM application_offers",
+            ),
+            (note.format(name="'Their site'"), "DELETE FROM prep_notes"),
+            (
+                "INSERT INTO application_events (application_id, user_id, kind, details, "
+                f"created_at) VALUES ({app}, {user}, 'follow_up_dismissed', '{{}}', now())",
+                "DELETE FROM application_events",
+            ),
+        )
+        for added, removed in kept:
+            execute(url, added)
+            refused = alembic(url, "downgrade", before, check=False)
+            assert refused.returncode != 0 and "cannot hold" in refused.stderr, added
+            assert revision(url) == HEAD
+            execute(url, removed)
+        # Reminders SCREED made itself do not stop it; the older kinds stay.
+        alembic(url, "downgrade", before)
+        kinds = "SELECT string_agg(kind, ' ' ORDER BY kind) FROM application_reminders"
+        assert scalar(url, kinds) == "follow_up interview"
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(
