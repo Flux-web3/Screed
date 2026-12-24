@@ -47,7 +47,7 @@ What it does not cover:
 - **It lives in the same Neon account.** The encrypted backup in a private repository (`ops/backup-repository/README.md`) is the independent route. It is built and tested, and not switched on.
 - **Swapping a restored copy into production has not been tried.** Only the restore to a separate branch has.
 
-**For Release A, use the free branch place.** 🔒 Just before the merge, with alerts off and no worker run active, create a branch of `production` from its current data, for example `pre-release-a-1a8c247`. It holds every account of that moment, needs no deletion and keeps the snapshot. Check it with `fingerprint` and `verify` as below. All 10 branches are then in use, so an instant restore may be refused until one is deleted (RECOVERY.md, "Restore points and the branch limit").
+**For Release A, use the free branch place.** 🔒 Just before the merge (after step B), with alerts off and no worker run active, create a branch of `production` from its current data, for example `pre-release-a-1a8c247`. It holds every account of that moment, needs no deletion and keeps the snapshot. Check it with `fingerprint` and `verify` as below. All 10 branches are then in use, so an instant restore may be refused until one is deleted (RECOVERY.md, "Restore points and the branch limit").
 
 To repeat the snapshot test: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
@@ -62,30 +62,31 @@ The two commits after `e0ed9f6` close two gaps in the alert switch. Before, a mi
 
 **The release is not authorized yet.** The steps below prepare it; they are not permission to start.
 
+**The owner's sequence, 24 December 2026:** first the credentials (step A), then the release (steps B to H). These are two operations with separate approvals, and so is each action inside them. Job imports go on throughout, except while the database password changes. Alerts, reminders and operator notifications stay off. #52 stays frozen until the owner lifts the freeze.
+
 **Vercel's limit.** The free plan allows 100 deployments in 24 hours for the whole account, previews of every project included. On 24 December it refused some between 09:57 and 10:46 UTC and accepted previews again at 11:37 and 11:48. Its messages said "24 hours" and that was not when it recovered, so **do not rely on a reset time**. Vercel's own list cannot show the room either: it held 83 deployments of the last 24 hours when Vercel was refusing them, and 83 again at 12:55. One accepted preview does not prove room for the four or more deployments this needs either. The first deployment of step A is the real test, and it is safe to fail there. Push nothing from then until step E is done: every push uses up a deployment.
 
 Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
 
 ### A. Rotate exposed credentials
-RECOVERY.md section 7, "Rotating several at once". Leave the worker off at the end and go on with step B.
+RECOVERY.md section 7, "Rotating several at once". It ends with the worker on again and an import that worked. Only then does the release begin.
 **Stop if** its first deployment fails: nothing has been lost at that point.
 
-### B. Worker and alerts off
+### B. Alerts off, imports on
 | Setting | Where | Must be |
 |---|---|---|
-| `SCREED_WORKER_ENABLED` | **Repository** variable. GitHub decides whether to start the job before it reads the environment, so one in `production-worker` does nothing | `false` |
+| `SCREED_WORKER_ENABLED` | **Repository** variable. GitHub decides whether to start the job before it reads the environment, so one in `production-worker` does nothing | `true`: imports go on. #52 has no migration, so its worker and the old API can share the database until step D. `false` is the emergency stop |
 | `SCREED_ALERTS_ENABLED` | Repository variable, **and** in `production-worker` if it exists there, because that one wins | `false` |
 | `TELEGRAM_BOT_TOKEN` | Secret in `production-worker`. The workflow hands it over only while alerts are on. Deleting it there is an extra lock; the API has its own copy in Vercel | absent, or kept unused. A token alone sends nothing |
 | `APPLICATION_REMINDERS_ENABLED` | Vercel `screed-api`; not passed by `worker.yml` | absent |
 
 GitHub → Settings → Secrets and variables → Actions → *Variables*, and Settings → Environments → `production-worker`. Or:
 ```bash
-gh variable set SCREED_WORKER_ENABLED -R $R --body false
 gh variable set SCREED_ALERTS_ENABLED -R $R --body false
 gh variable list -R $R; gh variable list -R $R --env production-worker; gh secret list -R $R --env production-worker
 gh run list -R $R --workflow worker.yml --limit 5
 ```
-**Go on when** no run is `queued`, `waiting` or `in_progress`. A run that already started keeps the settings it started with. While the worker is off, GitHub shows its runs as *skipped*.
+**Go on when** alerts are `false` in every place and no run is `queued`, `waiting` or `in_progress`; a run that already started keeps the settings it started with. Then make the restore point ("A restore point that works") and merge.
 
 ### C. Review and merge
 1. The owner has authorized the release. #52 is still at `1a8c247…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
@@ -121,14 +122,10 @@ curl -s -H "Authorization: Bearer $T" https://screed-api.vercel.app/v1/admin/hea
 | `reminders` | `enabled: false`; nothing due, sent or being sent |
 | Neon SQL Editor: `SELECT (SELECT count(*) FROM notifications), (SELECT count(*) FROM application_reminders)` | `0, 0`, as before the release, unless users created reminders since |
 
-`worker_runs_missing` is expected once the worker has been off for more than 12 hours.
 **Go back if** `/health/ready` is not 200 for ten minutes, sign-in fails, or any message was sent.
 
-### F. Worker on, alerts still off
-```bash
-gh variable set SCREED_WORKER_ENABLED -R $R --body true
-```
-Leave `SCREED_ALERTS_ENABLED` at `false`. Do not start a run by hand; the next one starts by itself within hours.
+### F. Imports go on, alerts still off
+The worker was never stopped, and it follows `main`: a run between the merge and the deployment already uses the new code. Leave `SCREED_ALERTS_ENABLED` at `false`. Do not start a run by hand; the next one starts by itself within hours.
 
 ### G. The next run
 Actions → *Scheduled worker* → the newest run that is not skipped.

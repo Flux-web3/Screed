@@ -499,8 +499,8 @@ Password hashes are Argon2. Session and one-time tokens are stored as digests on
 
 For credentials seen outside their store. **Known on 24 December 2026:** SCREED values were kept in plain text in a document outside the password manager. That is confirmed. Whether they are the live ones was not tested, and there is no evidence that anyone misused them. The logs that can be read were checked on 24 December and show nothing unusual, but they cannot rule it out: Vercel keeps one hour of requests, Neon's log shows errors and not successful connections, and the document's own access history was not available. Rotate them anyway: a copy cannot be ruled out. Other projects' credentials found in the same place are rotated separately, in their own systems. Every step needs the owner. Plan 40 minutes; sign-in and saved data are unavailable for a few of them. There are two deployments on purpose: the first proves that deploying works before the database password is changed.
 
-1. **Remove the exposure first:** take the values out of the place where they were seen, including its version history and copies, and stop sharing it. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out.
-2. Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch). Wait until no *Scheduled worker* run is queued or in progress.
+1. **Contain it first.** Save the values that are still needed in a password manager. Find out which ones are live ("Is an exposed value live?" below). Then take them out of the place where they were seen, including its version history and copies, and stop sharing it. In Google Docs an edit leaves the old text in the version history: only deleting the document for good removes that. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out.
+2. Check that `SCREED_ALERTS_ENABLED` is `false`. **The worker stays on until step 8:** it only needs `RATE_LIMIT_HASH_SECRET` to be set, not to match the API's, and it uses none of the other three.
 3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked: on 24 December previews were accepted again within an hour of a refusal that said 24 hours. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 9 is done.
 4. Generate the new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 32 or more letters and digits. Never type them into a chat, an issue or a command line.
 5. Store them. Nothing changes for visitors yet.
@@ -508,7 +508,7 @@ For credentials seen outside their store. **Known on 24 December 2026:** SCREED 
    - GitHub: `TELEGRAM_WEBHOOK_SECRET` in `production`, `RATE_LIMIT_HASH_SECRET` in `production-worker`, and the admin token as `SCREED_ADMIN_TOKEN` in `production-monitor` if that environment exists.
 6. **First deployment.** Run *Deploy to production (manual)* for the commit that is live now, and approve it. If it fails, stop here: the database password is still the old one and the site is up.
 7. Actions → *Telegram bot operator* → Run workflow: action `set-webhook`, confirmation `change production bot`; then approve it. From step 6 until here the bot's messages are refused; Telegram sends them again. Then check that the old admin token gets 401 and the new one 200.
-8. Reset the password of `screed_app` **on the branch `production`** in the Neon Console. Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too. Then at once put the new **pooled** URL in `DATABASE_URL` of `screed-api`. **The outage starts here.**
+8. **Pause the worker:** set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch) and wait until no *Scheduled worker* run is queued or in progress. Then reset the password of `screed_app` **on the branch `production`** in the Neon Console. Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too. At once put the new **pooled** URL in `DATABASE_URL` of `screed-api`. **The outage starts here.**
 9. **Second deployment,** the same way. **The outage ends** when the API step is done.
 10. End the sessions opened with the old password, in the SQL Editor as `screed_owner`. The API reconnects by itself:
     ```sql
@@ -522,12 +522,26 @@ For credentials seen outside their store. **Known on 24 December 2026:** SCREED 
     - Webhook secret: a message to the bot gets an answer. If the bot token was revoked in BotFather, Telegram refuses the old one from that moment; the operator's `me` shows that the new one works.
     - `RATE_LIMIT_HASH_SECRET` and the visitor-address secret are not logins, so nothing can be tried with the old value. Check that both places were changed and both projects deployed after that.
 
-   Then set `SCREED_WORKER_ENABLED` to `true`, unless a release follows at once, and check that the next run is green.
+   Then set `SCREED_WORKER_ENABLED` to `true`, and check that the next run is green and imported jobs.
 13. **Look for misuse** between the first exposure and step 10: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
 
 If step 9 fails, the site stays down until the API has a working `DATABASE_URL`: correct it and run the deployment again. The old password cannot be brought back.
 
 **Never go back to an old value.** Fix a rotation that went wrong with another new value. In Vercel, do not use *Instant Rollback* or *Promote* for a deployment from before the rotation: it keeps the variables it was built with, the old database password included.
+
+### Is an exposed value live?
+
+Only the owner does this, on their own computer. `read -rs` asks for the value without showing it, so it does not end up in the shell history. Nothing is changed or sent.
+
+```bash
+read -rs T   # admin token: 200 means live, 401 means it is not
+curl -s -o /dev/null -w '%{http_code}\n' -H @- https://screed-api.vercel.app/v1/admin/worker <<< "Authorization: Bearer $T"; unset T
+read -rs W   # webhook secret: 400 means live (the empty update is refused), 401 means it is not
+curl -s -o /dev/null -w '%{http_code}\n' -H @- -d '{}' https://screed-api.vercel.app/v1/telegram/webhook <<< "X-Telegram-Bot-Api-Secret-Token: $W"; unset W
+```
+- **Password of `screed_app`:** Neon Console → *Connect*, role `screed_app`, show the password and compare it by eye.
+- **`RATE_LIMIT_HASH_SECRET` and the visitor-address secret:** cannot be tested, and Vercel does not show them again. Treat them as live.
+- A value that is not live needs no rotation. If there is any doubt, rotate it.
 
 ### Changing the backup password
 
