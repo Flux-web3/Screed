@@ -47,9 +47,11 @@ from screed_api.worker.tasks import HANDLERS, plan_schedules
 
 pytestmark = pytest.mark.postgres
 ALERT_TASKS = {GENERATE, DELIVER}
-ON: dict[str, Any] = {**TELEGRAM, "screed_alerts_enabled": True}
+ON: dict[str, Any] = {**TELEGRAM}
 NO_TOKEN = {**ON, "telegram_bot_token": None}
 OFF = {**TELEGRAM, "telegram_bot_token": None, "screed_alerts_enabled": False}
+
+HEALTHY = {"status": "ok", "delivery": "on", "users_with_alerts": 0, "problems": []}
 
 
 def ticking(env: NotifyEnv) -> datetime:
@@ -93,7 +95,7 @@ def test_alerts_switched_off_on_purpose_leave_the_run_as_it_was(env: NotifyEnv) 
     assert (result.exit_code, result.outcome, result.alerts) == (batch.OK, "completed", "off")
     assert not ALERT_TASKS & set(ran(result)) and set(ran(result).values()) == {"succeeded"}
     assert not ALERT_TASKS & set(schedules(env.factory))
-    assert report(env) == ([], {"status": "ok", "users_with_alerts": 0, "problems": []})
+    assert report(env) == ([], {**HEALTHY, "delivery": "switched_off"})
 
 
 def test_switching_off_is_reported_once_a_user_waits_for_alerts(env: NotifyEnv) -> None:
@@ -148,10 +150,11 @@ def test_an_empty_token_counts_as_missing(env: NotifyEnv, token: str) -> None:
     assert run(env, {**ON, "telegram_bot_token": token}).exit_code == batch.TELEGRAM_NOT_CONFIGURED
 
 
-def test_without_the_switch_the_token_alone_decides_as_before(env: NotifyEnv) -> None:
-    assert ALERT_TASKS <= set(ran(run(env, TELEGRAM)))
-    result = run(env, {**TELEGRAM, "telegram_bot_token": None, "screed_alerts_enabled": ""})
+@pytest.mark.parametrize("token", [TOKEN, None])
+def test_without_the_switch_nothing_is_scheduled(env: NotifyEnv, token: str | None) -> None:
+    result = run(env, {**ON, "telegram_bot_token": token, "screed_alerts_enabled": ""})
     assert result.exit_code == batch.OK and result.alerts == "off"
+    assert not ALERT_TASKS & set(ran(result))
 
 
 def test_alerts_queued_without_a_token_arrive_once_after_the_correction(env: NotifyEnv) -> None:
@@ -165,7 +168,7 @@ def test_alerts_queued_without_a_token_arrive_once_after_the_correction(env: Not
     env.clock.advance(hours=6)
     run(env, ON)
     assert env.statuses() == {"sent": len(queued)} and len(env.telegram.sent) == 1
-    assert report(env) == ([], {"status": "ok", "users_with_alerts": 1, "problems": []})
+    assert report(env) == ([], {**HEALTHY, "users_with_alerts": 1})
 
 
 @pytest.mark.parametrize(
@@ -252,6 +255,11 @@ def test_the_command_names_the_setting_and_never_a_secret(pg_engine, tmp_path) -
     off = cli("batch", SCREED_ALERTS_ENABLED="false", TELEGRAM_BOT_TOKEN="")
     assert off.returncode == 0 and "::error" not in off.stderr
     assert "Alerts: switched off" in summary.read_text()
+    # A token is no permission: without an explicit yes it changes nothing.
+    for switch in ({}, {"SCREED_ALERTS_ENABLED": ""}, {"SCREED_ALERTS_ENABLED": "false"}):
+        with_token = cli("batch", TELEGRAM_BOT_TOKEN=TOKEN, **switch)
+        assert with_token.returncode == 0, with_token.stderr[-2000:]
+        assert json.loads(with_token.stdout.split("::warning")[0])["alerts"] == "off"
     on = cli("batch", SCREED_ALERTS_ENABLED="true", TELEGRAM_BOT_TOKEN=TOKEN)
     assert on.returncode == 0 and TOKEN not in on.stdout + on.stderr + summary.read_text()
 

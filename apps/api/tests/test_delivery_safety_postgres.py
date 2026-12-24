@@ -52,7 +52,13 @@ from screed_api.telegram.client import (
     SentMessage,
     TelegramClient,
 )
-from screed_api.worker.tasks import HANDLERS, TaskContext, TaskFailed, TaskSkipped, plan_schedules
+from screed_api.worker.tasks import (
+    HANDLERS,
+    TaskContext,
+    TaskFailed,
+    TaskSkipped,
+    plan_schedules,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -663,8 +669,10 @@ def test_delivery_is_off_unless_configured(env: SafetyEnv) -> None:
     alerts = {"notifications:generate", "notifications:deliver"}
     assert Settings(_env_file=None, environment="test").application_reminders_enabled is False
     assert keys() == set()
-    assert keys(application_reminders_enabled=True) == set()  # no token, no messages
-    assert keys(**TELEGRAM) == alerts  # the token alone does not turn reminders on
+    assert keys(application_reminders_enabled=True) == set()  # not switched on
+    token_only = {**TELEGRAM, "screed_alerts_enabled": None}
+    assert keys(application_reminders_enabled=True, **token_only) == set()
+    assert keys(**TELEGRAM) == alerts  # alerts do not turn reminders on
     assert keys(application_reminders_enabled=True, **TELEGRAM) == alerts | {
         "applications:reminders"
     }
@@ -675,7 +683,7 @@ def test_delivery_is_off_unless_configured(env: SafetyEnv) -> None:
         HANDLERS["application_reminders"](context(env), {})
     unconfigured = context(env)
     unconfigured.telegram_factory = lambda: None
-    with pytest.raises(TaskSkipped):
+    with pytest.raises(TaskFailed, match="telegram_not_configured"):
         HANDLERS["notifications_deliver"](unconfigured, {})
     assert env.telegram.sent == []
 

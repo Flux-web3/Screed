@@ -256,7 +256,7 @@ screed-telegram configure-menu --web-app-url https://<web-host>/miniapp
 
 **13.7 Verify real notification delivery.**
 
-- Alerts need the worker running (`screed-worker run`, or `screed-worker once` from the operator shell) and **non-synthetic** jobs. With no approved sources the catalogue is empty and **no alert can be produced**; this check therefore waits for source activation (a separate owner decision, `docs/SOURCES.md`).
+- Alerts need `SCREED_ALERTS_ENABLED=true` on the worker (empty means off, D-106), the worker running (`screed-worker run`, or `screed-worker once` from the operator shell) and **non-synthetic** jobs. With no approved sources the catalogue is empty and **no alert can be produced**; this check therefore waits for source activation (a separate owner decision, `docs/SOURCES.md`).
 - Once a source is live:
   1. Turn alerts on under Notifications, and create a saved search that matches live jobs.
   2. Run `screed-worker once`.
@@ -267,7 +267,7 @@ screed-telegram configure-menu --web-app-url https://<web-host>/miniapp
 **13.8 Roll back safely.**
 
 1. `screed-telegram delete-webhook` stops inbound updates immediately. `webhook-info` should then show an empty `url`.
-2. Stop the worker (or leave it, since no messages are sent without an active channel and eligible jobs). To stop all outbound alerts while keeping linking, stop the worker.
+2. Stop the worker (or leave it, since no messages are sent without an active channel and eligible jobs). To stop all outbound alerts while keeping linking, remove `SCREED_ALERTS_ENABLED` from the worker and restart it, or stop the worker.
 3. Full disable: remove `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_BOT_USERNAME` from Render and redeploy. Linked users keep access. Unlinked users see the explained "temporarily unavailable" gate and can still export or delete their account. No data is deleted.
 4. Token leaked: @BotFather `/revoke`, set the new token (13.2), then repeat 13.4.
 5. Record what was done and when in the soft-launch report.

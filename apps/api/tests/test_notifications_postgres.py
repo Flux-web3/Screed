@@ -66,6 +66,7 @@ TOKEN = "123456:TEST-token-not-real"
 SECRET = "test-webhook-secret_123"
 BROAD = {"job_functions": ["engineering"], "titles": ["Engineer"]}
 TELEGRAM = {
+    "screed_alerts_enabled": True,
     "telegram_bot_token": TOKEN,
     "telegram_webhook_secret": SECRET,
     "telegram_bot_username": "screed_test_bot",

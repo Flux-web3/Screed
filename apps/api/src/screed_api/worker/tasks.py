@@ -259,8 +259,16 @@ def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     return details
 
 
+def _stop_if_switched_off(ctx: TaskContext) -> None:
+    """The switch also holds for a task that is still scheduled, for example by a worker
+    with older settings, and with a token present (D-106)."""
+    if not ctx.settings.alerts_scheduled:
+        raise TaskSkipped("alerts_off: SCREED_ALERTS_ENABLED is not true")
+
+
 def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Queue notifications for new eligible matches (database only)."""
+    _stop_if_switched_off(ctx)
     started = ctx.monotonic()
     budget = float(
         params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
@@ -296,21 +304,21 @@ def delivery_breaker(ctx: TaskContext) -> Breaker:
     return ctx.breaker
 
 
-def _no_token(ctx: TaskContext) -> Exception:
-    """Skipped where nobody asked for alerts, failed where they are switched on."""
-    outcome = TaskFailed if ctx.settings.alerts_token_missing else TaskSkipped
-    return outcome("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+def _no_token() -> TaskFailed:
+    """A failure: these tasks get this far only where sending is switched on."""
+    return TaskFailed("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
 
 
 def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due notifications through Telegram (rate limited, time bounded)."""
+    _stop_if_switched_off(ctx)
     client = (
         ctx.telegram_factory()
         if ctx.telegram_factory
         else TelegramClient.from_settings(ctx.settings)
     )
     if client is None:
-        raise _no_token(ctx)
+        raise _no_token()
     throttle = SendThrottle(
         ctx.settings.telegram_global_messages_per_second,
         ctx.settings.telegram_per_chat_interval_seconds,
@@ -349,6 +357,7 @@ def notifications_maintenance(ctx: TaskContext, params: dict[str, Any]) -> dict[
 
 def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due application reminders (follow-ups, interviews) through Telegram."""
+    _stop_if_switched_off(ctx)
     if not ctx.settings.application_reminders_enabled:
         raise TaskSkipped("reminders_off: APPLICATION_REMINDERS_ENABLED is not set")
     client = (
@@ -357,7 +366,7 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
         else TelegramClient.from_settings(ctx.settings)
     )
     if client is None:
-        raise _no_token(ctx)
+        raise _no_token()
     throttle = SendThrottle(
         ctx.settings.telegram_global_messages_per_second,
         ctx.settings.telegram_per_chat_interval_seconds,
