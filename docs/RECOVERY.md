@@ -571,7 +571,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 
 | Secret | Rotate by | Side effects |
 |---|---|---|
-| Database role `screed_app` (`DATABASE_URL` in Vercel `screed-api`; `WORKER_DATABASE_URL` in GitHub `production-worker`) | Neon Console → *Roles* → *Reset password*. Put the new **pooled** URL in both places and redeploy the API. | The API cannot open new connections from the reset until the redeployment. Open sessions survive: end them (below). |
+| Database role `screed_app` (`DATABASE_URL` in Vercel `screed-api`; `WORKER_DATABASE_URL` in GitHub `production-worker`) | Neon Console → *Roles* → *Reset password*. Put the new **pooled** URL in both places and redeploy the API. | The API cannot open new connections from the reset until the redeployment. Open sessions survive: restart the compute to close them (below). |
 | Database role `screed_owner` (`DATABASE_DIRECT_URL` in GitHub `production`) | Reset the password; put the new **direct** URL there. | None for visitors. Deployments fail until it is updated. |
 | `VERCEL_TOKEN` (GitHub `production`) | Vercel → *Account Settings → Tokens*: create, replace, delete the old one. | Deployments fail until it is updated. |
 | `BACKUP_DATABASE_URL` (role `screed_backup`) | Planned: "Changing the backup password" below. Suspicious: "The backup password was changed or stolen" below. | None for SCREED: only backups use it. |
@@ -620,15 +620,12 @@ Every step needs the owner. Plan 40 minutes. There are two deployments on purpos
    1. Pause the worker: set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch) and wait until no *Scheduled worker* run is queued or in progress.
    2. BotFather → `/revoke` → the SCREED bot. The old token is dead at once. **From here the bot does not answer, and signing in with Telegram and opening the Mini App fail.** Whoever is signed in stays signed in. Do not create another bot: the bot, its name and its chats stay.
    3. Put the new token in `TELEGRAM_BOT_TOKEN` and the new webhook secret in `TELEGRAM_WEBHOOK_SECRET`, both in Vercel `screed-api` (Production only) and in the GitHub environment `production`. The token also goes into `production-worker` if it is stored there.
-   4. Neon Console: reset the password of `screed_app` **on the branch `production`**. **The outage of the site starts here.** At once put the new **pooled** URL in `DATABASE_URL` of `screed-api`.
+   4. Neon Console: reset the password of `screed_app` **on the branch `production`**. Wait until *Apply config* has finished under *Monitoring → System operations*. **The outage of the site starts here.** At once put the new **pooled** URL in `DATABASE_URL` of `screed-api`.
 
    Older branches and the snapshot keep the password they were made with. None of the older branches has a compute, so nobody can connect to them now; before giving one a compute, or restoring from one, reset the password there too.
-9. **Second deployment,** the same way. **The outage of the site ends** when the API step is done, and signing in with Telegram works again.
-10. **End what is left of the old values.** Do not skip the first part: a new password does not close connections that are already open.
-    - In the SQL Editor as `screed_owner`, end the sessions opened with the old password. The API reconnects by itself:
-      ```sql
-      SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_app';
-      ```
+9. **Second deployment,** the same way. The commit is the one that was live before, so "API serves …" in the log proves nothing: check in Vercel that the *Current* deployment of `screed-api` was created just now. **The outage of the site ends** when the API step is done, and signing in with Telegram works again.
+10. **End what is left of the old values.** Do not skip the first part: a new password does not close connections that are already open, and connections through Neon's pooler outlive even `pg_terminate_backend`.
+    - Neon Console → branch `production` → *Postgres database → Computes* → the compute's menu → ***Restart compute***. This closes every connection, pooled ones included ([Neon: rotate credentials](https://neon.com/docs/security/security-overview#rotate-credentials)). The site may show errors for some seconds and reconnects by itself.
     - Actions → *Telegram bot operator* → Run workflow: first action `me`, which must name the SCREED bot; then `set-webhook`. Each needs an approval, and `set-webhook` also the confirmation `change production bot`. **Now the bot answers again.** Telegram keeps messages sent meanwhile and delivers them.
 11. Put the same pooled URL in `WORKER_DATABASE_URL` in GitHub `production-worker`.
 12. **Check that the new values work and the old ones do not.**
@@ -642,9 +639,9 @@ Every step needs the owner. Plan 40 minutes. There are two deployments on purpos
    Then set `SCREED_WORKER_ENABLED` to `true`, and check that the next run is green and imported jobs. `SCREED_ALERTS_ENABLED` stays `false`.
 13. **Look for misuse** between the first exposure and step 10: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
 
-If step 9 fails, the site stays down until the API has a working `DATABASE_URL`, and the bot until it has the new token: correct it and run the deployment again. Neither old value can be brought back. If only the bot fails after step 9, the site is up; compare the token and the webhook secret in Vercel and GitHub, deploy again if Vercel's was wrong, and repeat `set-webhook`.
+If step 9 fails, do the compute restart of step 10 anyway, so that nobody keeps an old connection. The site stays down until the API has a working `DATABASE_URL`, and the bot until it has the new token: correct it and run the deployment again. Neither old value can be brought back. If only the bot fails after step 9, the site is up; compare the token and the webhook secret in Vercel and GitHub, deploy again if Vercel's was wrong, and repeat `set-webhook`.
 
-*Rehearsed on 24 December 2026* with made-up values on a local PostgreSQL 16 and the live commit `f23847e`. After the first deployment the old admin token got 401 and the new one 200. After the reset an old deployment still answered 200 until its sessions were ended, then 503. After the second deployment only the new admin token and webhook secret worked. Not covered: Neon's connection pooler, Vercel and BotFather.
+*Rehearsed on 24 December 2026* with made-up values on a local PostgreSQL 16 and the live commit `f23847e`. After the first deployment the old admin token got 401 and the new one 200. After the reset an old deployment still answered 200 until its sessions were ended, then 503. The rehearsal had no connection pooler, which is why step 10 follows Neon's documentation instead and restarts the compute. After the second deployment only the new admin token and webhook secret worked. Not covered: Neon, Vercel and BotFather.
 
 **Never go back to an old value.** Fix a rotation that went wrong with another new value. In Vercel, do not use *Instant Rollback* or *Promote* for a deployment from before the rotation: it keeps the variables it was built with, the old database password included.
 
@@ -701,7 +698,7 @@ Every three months, together with the restore rehearsal, and whenever somebody l
 
 1. Neon Console → *Roles* → `screed_backup` → *Reset password*. (A password typed into the SQL Editor stays in its history.)
 2. Put the new direct URL into the secret `BACKUP_DATABASE_URL` of the private repository.
-3. Open sessions survive a new password. End them, in the SQL Editor as `screed_owner`: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_backup'`.
+3. Open sessions survive a new password, and connections through Neon's pooler survive `pg_terminate_backend` too. Close them all: Neon Console → *Postgres database → Computes* → *Restart compute*. The site may show errors for some seconds.
 4. Run the backup workflow by hand and wait for all three jobs.
 
 ### The backup password was changed or stolen
@@ -716,6 +713,7 @@ The thief could read everything: **treat it as a data breach**. Records cannot h
    GRANT screed_backup TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
    SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_backup';
    ```
+   Then restart the compute (Neon Console → *Postgres database → Computes* → *Restart compute*): a connection through Neon's pooler survives the last line.
 2. **Look, then remove.** The first query says how many things it owns in which database; note the answer. `DROP OWNED` deletes only what the role itself owns, which should be nothing, and its grants:
    ```sql
    SELECT coalesce(d.datname, 'shared') AS database, s.classid::regclass AS kind, count(*)
