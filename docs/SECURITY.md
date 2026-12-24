@@ -204,6 +204,7 @@ Reviewed against the code. Items marked *owner/legal* need approval before launc
 - **Collected:**
   - email, password hash, sessions (`client_label` only: **no IP addresses are stored** for sessions or rate limits);
   - preference profiles, saved jobs, matches;
+  - application links opened in the last 72 hours (job and time);
   - Telegram user id and chat id once linked;
   - alert settings and history;
   - a security audit trail (ids and reason codes).

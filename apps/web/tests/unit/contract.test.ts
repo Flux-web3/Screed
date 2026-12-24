@@ -63,6 +63,7 @@ describe("frontend constants match the API contract", () => {
       ["/v1/me/saved-jobs", "get"],
       ["/v1/me/saved-jobs/{job_id}", "put"],
       ["/v1/me/saved-jobs/{job_id}", "delete"],
+      ["/v1/me/application-links/{job_id}", "put"],
       ["/v1/me/notifications", "get"],
       ["/v1/me/notifications/settings", "patch"],
       ["/v1/me/notifications/pause", "post"],
@@ -104,6 +105,7 @@ describe("mock API fixtures conform to the OpenAPI schemas", () => {
   it.each([
     ["JobSummary", F.JOBS],
     ["JobDetail", F.JOBS.slice(0, 4).map(F.detail)],
+    ["ApplicationLinkOut", F.JOBS.map(F.applicationLink)],
     ["CompanySummary", F.COMPANIES],
     ["AccountOut", [F.account("ada@example.com")]],
     ["ProfileOut", [F.profile()]],

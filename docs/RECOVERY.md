@@ -624,6 +624,7 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | `worker_heartbeats` of stopped or silent workers | `prune` task, same setting (**added in Batch 8**: each worker start added a row, and the table grew with every deploy and `once` run) | 30 days after last seen | Safe default |
 | `source_run_rejections` of old runs | `prune` task, same setting | 30 days | Safe default (rejected source records, which may include employer contact text: owner may want shorter) |
 | `rate_limit_counters` | `prune` task, when expired | About 2 windows | Safe default (HMAC keys only) |
+| `application_link_visits` | `prune` task, when expired (`APPLICATION_LINK_RETENTION_HOURS`) | 72 hours after the last opening, then until the next daily prune | Owner decision (D-103) |
 | `telegram_updates` (processed IDs) | `notifications:maintenance` | 7 days | Safe default (duplicate-delivery window) |
 | `telegram_link_challenges` | `notifications:maintenance` | 30 days after expiry | Safe default (digests only) |
 | `notification_transitions` | `notifications:maintenance` | 90 days | Owner/legal (per-user delivery history) |

@@ -3,13 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { ApplyLink } from "@/components/ApplyLink";
 import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
 import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
-import { NativeAction } from "@/components/NativeAction";
 import { Pop } from "@/components/Pop";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
@@ -119,21 +119,7 @@ export default async function JobPage({ params }: Props) {
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
         {job.apply_url && job.status !== "closed" ? (
-          <a
-            id="job-apply"
-            className="button"
-            href={job.apply_url}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-          >
-            <span>
-              Apply<span className="job-bar__long"> on the original posting</span>
-              <span className="visually-hidden"> (opens in a new tab)</span>
-            </span>
-          </a>
-        ) : null}
-        {job.apply_url && job.status !== "closed" ? (
-          <NativeAction target="job-apply" text="Apply on the original posting" />
+          <ApplyLink jobId={job.id} url={job.apply_url} signedIn={signedIn} />
         ) : null}
         {signedIn ? (
           <>

@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     job_retention_enabled: bool = False
     job_retention_days: int = Field(default=30, ge=7)
 
+    #: How long an opened application link stays in the user's list (D-103).
+    application_link_retention_hours: int = Field(default=72, ge=1, le=720)
+
     # Background worker (Batch 2).
     worker_ingestion_interval_minutes: int = Field(default=60, ge=1)
     worker_lifecycle_interval_minutes: int = Field(default=60, ge=1)

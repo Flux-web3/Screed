@@ -210,11 +210,17 @@ def search_jobs(
     )
 
 
-@router.get("/{job_id}", response_model=JobDetail, summary="Job details with source listings")
-def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
+def visible_job(db: DbDep, job_id: UUID, settings: SettingsDep) -> Job:
+    """The job, or 404 when it does not exist or is a fixture where those are hidden."""
     job = db.get(Job, job_id)
     if job is None or (job.is_synthetic and not settings.fixture_sources_allowed):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return job
+
+
+@router.get("/{job_id}", response_model=JobDetail, summary="Job details with source listings")
+def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
+    job = visible_job(db, job_id, settings)
     company_name = db.scalar(select(Company.name).where(Company.id == job.company_id))
     listing_rows = db.execute(
         select(JobSource, Source.source_key, Source.display_name, Source.policy)

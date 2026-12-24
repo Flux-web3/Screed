@@ -7,6 +7,7 @@ export const COMPANIES: any[];
 export function jobId(n: number): string;
 export function companyId(n: number): string;
 export function detail(summary: any): any;
+export function applicationLink(summary: any): any;
 export function account(email: string): any;
 export function profile(): any;
 export function matching(status?: string): any;

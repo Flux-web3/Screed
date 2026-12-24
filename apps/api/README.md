@@ -45,6 +45,7 @@ Authenticated routes take `Authorization: Bearer <access_token>`; none accepts a
 - `GET /v1/me/recommendations?preference_id=&sort=score|recent&category=&min_score=&limit=&cursor=` — current stored matches only, with `matching.status` (`current`, `stale`, `never_calculated`, `inactive`).
 - `GET /v1/me/matches/{job_id}?preference_id=` — live evaluation with the full explanation, plus the stored record and whether it is current.
 - `GET /v1/me/saved-jobs`, `GET|PUT|DELETE /v1/me/saved-jobs/{job_id}` (save and unsave are idempotent).
+- `GET /v1/me/application-links`, `PUT /v1/me/application-links/{job_id}`: application links the user opened in the last 72 hours (`docs/APPLICATION_LINKS.md`).
 - `POST /v1/admin/users/{id}/status` — operator disable/enable (admin token).
 
 Example with the synthetic fixture catalogue (`screed-ingest run fixture_board_a`); the email domain is a reserved example domain:
