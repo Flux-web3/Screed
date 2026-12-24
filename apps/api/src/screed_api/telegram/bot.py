@@ -29,6 +29,7 @@ from screed_api.applications import activity, calendar, follow_up, offers
 from screed_api.applications import service as applications
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.auth.service import has_password
+from screed_api.captures import checks
 from screed_api.captures import service as captures
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -918,6 +919,8 @@ def _say_capture(ctx: _Ctx, capture: CapturedVacancy) -> None:
         if value:
             unsure = capture.proposals[name]["confidence"] < UNSURE_BELOW
             lines.append(f"{labels[name]}: {esc(value[:200])}{' (not sure)' if unsure else ''}")
+    if (apply_at := read("application_url")) and apply_at != capture.source_url:
+        lines.append(f"Apply at: {esc(apply_at[:300])}")
     missing = [labels[n].lower() for n in ("job_title", "company_name") if not read(n)]
     if missing:
         lines.append(f"I could not read the {' or the '.join(missing)}. Add it in the form.")
@@ -932,6 +935,14 @@ def _say_capture(ctx: _Ctx, capture: CapturedVacancy) -> None:
         rows.append([{"text": "Open the job", "callback_data": f"job:{job.id}"}])
     elif title and company:
         rows.append([{"text": "Save these details", "callback_data": f"capsave:{capture.id}"}])
+    # The bot's messages are short: the most serious points here, all of them in the form.
+    found = checks.findings(capture.source_url, capture.description)
+    for finding in found[:3]:
+        mark = "🛑" if finding.level == checks.HIGH else "⚠️" if finding.level == "caution" else "ℹ️"
+        lines.append(f"\n{mark} {esc(finding.message)}")
+    origin = checks.origin(capture.source_url)
+    if origin is not None and origin.note:
+        lines.append(f"\nℹ️ {esc(origin.note)}")
     lines.append("\nNothing is saved as an application yet. I did not open the link.")
     ctx.say(
         "\n".join(lines),
@@ -968,7 +979,8 @@ def _save_capture(ctx: _Ctx, raw: str) -> tuple[str, str]:
             capture.id,
             {
                 **shown,
-                "application_url": capture.source_url,
+                "application_url": (capture.proposals.get("application_url") or {}).get("value")
+                or capture.source_url,
                 "description": capture.description,
             },
             NewApplication(status="preparing"),

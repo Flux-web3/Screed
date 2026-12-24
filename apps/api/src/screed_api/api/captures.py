@@ -27,7 +27,7 @@ from screed_api.api.applications import (
 )
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
 from screed_api.applications.service import ApplicationError, NewApplication
-from screed_api.captures import service
+from screed_api.captures import checks, service
 from screed_api.captures.extract import MAX_TEXT_CHARS, LinkError
 from screed_api.config import Settings
 from screed_api.models import CapturedVacancy, Company
@@ -75,6 +75,25 @@ class TrackedApplication(BaseModel):
     archived_at: datetime | None
 
 
+class OriginOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    #: What kind of place the link leads to, told from its address alone.
+    kind: Literal["employer_system", "community", "short_link", "form", "website"]
+    name: str
+    note: str | None
+
+
+class FindingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    level: Literal["high", "caution", "info"]
+    message: str
+    #: The posting's own words, or the address.
+    excerpt: str
+
+
 class CaptureOut(BaseModel):
     id: UUID
     method: str
@@ -87,6 +106,11 @@ class CaptureOut(BaseModel):
     matched_job: MatchedJob | None
     #: The user's own applications that look like the same vacancy.
     already_tracked: list[TrackedApplication]
+    #: Where the link leads. None if no link was given.
+    origin: OriginOut | None
+    #: Wording to be careful about, the most serious first. An empty list does not mean
+    #: that the vacancy is genuine.
+    warnings: list[FindingOut]
     created_at: datetime
 
 
@@ -119,6 +143,7 @@ def _out(db: DbDep, settings: Settings, capture: CapturedVacancy) -> CaptureOut:
     open_ = capture.application_id is None
     job = service.matching_job(db, settings, capture) if open_ else None
     company = db.get(Company, job.company_id) if job and job.company_id else None
+    origin = checks.origin(capture.source_url)
     return CaptureOut(
         id=capture.id,
         method=capture.method,
@@ -137,6 +162,11 @@ def _out(db: DbDep, settings: Settings, capture: CapturedVacancy) -> CaptureOut:
         already_tracked=[TrackedApplication.model_validate(a) for a in service.tracked(db, capture)]
         if open_
         else [],
+        origin=OriginOut.model_validate(origin) if origin else None,
+        warnings=[
+            FindingOut.model_validate(f)
+            for f in checks.findings(capture.source_url, capture.description)
+        ],
         created_at=capture.created_at,
     )
 

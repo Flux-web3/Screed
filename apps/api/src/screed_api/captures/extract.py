@@ -18,11 +18,12 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from screed_api.captures import checks
 from screed_api.ingestion.normalization import canonicalize_url
 from screed_api.intelligence import taxonomy
 from screed_api.intelligence.enrichment import EnrichmentInput, description_to_text, enrich
 
-VERSION = "capture-1"
+VERSION = "capture-2"
 MAX_TEXT_CHARS = 60_000
 MAX_ITEMS = 20
 MAX_SKILLS = 30
@@ -33,6 +34,7 @@ NEXT_LINE = 0.75
 IN_SENTENCE = 0.7
 PATTERN = 0.6
 GUESS = 0.4
+POST_LINK = 0.3
 
 
 @dataclass
@@ -143,10 +145,12 @@ def read_link(link: str, into: Reading) -> None:
     parts = urlsplit(link)
     host = (parts.hostname or "").lower()
     site = _site(host)
-    into.add("application_url", link, 1.0, "link_given")
-    into.add(
-        "source", SITES[site] if site else host.removeprefix("www."), LABELLED, "link_host", host
-    )
+    post = checks.community(link)
+    # A post says where to apply; it is rarely the place to apply. A link to an employer
+    # or a job board in its text is preferred.
+    into.add("application_url", link, POST_LINK if post else 1.0, "link_given")
+    name = post or (SITES[site] if site else host.removeprefix("www."))
+    into.add("source", name, LABELLED, "link_host", host)
     segments = [s for s in parts.path.split("/") if s]
     if site in _EMPLOYER_IN_PATH and len(segments) >= 2 and not segments[0].isdigit():
         into.add("company_name", _words(segments[0]), GUESS, "link_path", segments[0])
@@ -442,9 +446,13 @@ def read_text(text: str, into: Reading) -> None:
             into.add("deadline_on", found.isoformat(), IN_SENTENCE, "deadline_in_text", m[0])
             break
     links = [(line, m[0].rstrip(".,;")) for line in lines for m in _URL.finditer(line)]
-    links.sort(key=lambda item: "apply" not in item[0].lower())
+    links.sort(
+        key=lambda item: (checks.community(item[1]) is not None, "apply" not in item[0].lower())
+    )
     for line, link in links[:5]:
         try:
+            if checks.community(link) and into.value("application_url"):
+                break
             apply_here = "apply" in line.lower()
             into.add(
                 "application_url",

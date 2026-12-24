@@ -103,6 +103,33 @@ export function CaptureReview({ capture }: { capture: CaptureOut }) {
         {READ_FROM[capture.method]} Correct what is wrong. What is empty was not found: leave it
         empty if you do not know it.
       </p>
+      {capture.warnings.length ? (
+        <section
+          className={`notice notice--${capture.warnings[0]!.level === "high" ? "error" : "warning"}`}
+          aria-label="Before you trust this vacancy"
+        >
+          <p>
+            <strong>Before you trust this vacancy</strong>
+          </p>
+          <ul>
+            {capture.warnings.map((warning) => (
+              <li key={warning.code}>
+                {warning.message}
+                {warning.excerpt ? (
+                  <>
+                    {" "}
+                    <q>{warning.excerpt}</q>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p>
+            SCREED looks only at the wording and the address. It cannot tell whether a job is real.
+          </p>
+        </section>
+      ) : null}
+      {capture.origin?.note ? <p className="notice">{capture.origin.note}</p> : null}
       {capture.already_tracked.length ? (
         <div className="notice notice--warning">
           <p>You already track what looks like the same vacancy:</p>

@@ -511,3 +511,40 @@ def test_an_old_draft_is_not_saved_from_the_bot(env: AppEnv) -> None:
         service.prune_drafts(session, now=env.clock())
     env.callback(save)
     assert "gone" in env.telegram.answers[-1][1]
+
+
+POST = (
+    "Job title: Community Manager\nCompany: Acme Labs\n"
+    "Registration fee: $20, paid before the interview.\n"
+    "Apply: https://careers.acme.example/jobs/77"
+)
+
+
+def test_a_community_post_is_labelled_and_the_employers_link_is_kept(env: AppEnv) -> None:
+    ada = env.user("ada@example.com")
+    draft = capture(env, ada, url="https://t.me/web3jobs/9", text=POST)
+    assert draft["origin"]["kind"] == "community" and draft["origin"]["name"] == "Telegram"
+    assert [(w["code"], w["level"]) for w in draft["warnings"]] == [("asks_for_money", "high")]
+    assert draft["warnings"][0]["excerpt"] == "Registration fee: $20, paid before the interview."
+    saved = confirm(env, ada, draft).json()
+    assert saved["application_url"] == "https://careers.acme.example/jobs/77"
+    assert saved["source"] == "Telegram"
+    with env.factory() as session:  # where it was found is kept as well
+        kept = session.scalar(select(CapturedVacancy))
+        assert kept.source_url == "https://t.me/web3jobs/9"
+    # An ordinary posting on the employer's site has nothing to say.
+    plain = capture(env, ada, url=LINK, text=POSTING)
+    assert plain["warnings"] == [] and plain["origin"]["note"] is None
+    assert capture(env, ada, text=POSTING)["origin"] is None
+
+
+def test_the_bot_warns_and_saves_the_employers_link(env: AppEnv) -> None:
+    ada = env.linked_user()
+    env.message(f"https://t.me/web3jobs/9\n{POST}")
+    shown = env.telegram.texts(1001)[-1]
+    assert "seems to ask applicants for money" in shown and "post on Telegram" in shown
+    assert "Apply at: https://careers.acme.example/jobs/77" in shown
+    env.callback(buttons(env)["Save these details"])  # a warning does not stop anyone
+    [row] = env.client.get(APPS, headers=ada).json()["items"]
+    saved = env.client.get(f"{APPS}/{row['id']}", headers=ada).json()
+    assert saved["application_url"] == "https://careers.acme.example/jobs/77"
