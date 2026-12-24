@@ -448,6 +448,7 @@ The source checks looked only at sources that are switched on. With none on, all
 The owner asked for broad coverage rather than a catalogue of disabled sources. A source whose terms allow SCREED's use is approved in code, and the production worker enables it the first time it sees it, provided its credentials exist and nothing is left to build (`readiness.may_enable`). It happens once: an operator's switch and a database restore are final until an operator changes them. Replaces the "registered off" part of D-075. Trade-off: merging an approval now starts imports, so the approval change is the point to review.
 - **One source per job on screen.** Several publishers require that their own link and credit be used with their text. A job's text, credit and Apply link therefore always come from one source, and move together to the next one if the first stops listing the job. This settles the open question about overlapping boards.
 - **Imports stop at 900 MB.** The database is free up to 1 GB. A failed import is better than a database that refuses every write.
+- **A vacancy posted again is mentioned, not merged.** If the same company closed a job with the same title and place in the last 180 days, the job page says when. It may be another opening, so nothing is joined. Worked out when the page is read; nothing is stored.
 - **The source list is code.** `source_catalogue.py` records what was found about each source; the document and the operator page are produced from it.
 
 ## Proposed, not yet accepted
