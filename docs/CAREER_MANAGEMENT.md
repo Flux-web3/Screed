@@ -193,15 +193,15 @@ Not started. Nothing here may run without the owner's approval.
 
 ### Order of the open pull requests
 
-Merge the source expansion (#35) and the scheduler (#37) first, in either order, each behind its own gate. Merge this one (#38) last: it holds the only migrations and changes the job-merging code that #35 also touches. After each merge, update this branch from `main`, resolve `ci.yml`, `catalogue/duplicates.py` and `docs/DECISIONS.md` by keeping both sides, and let the five checks run again on the new commit.
+Merge the notification safety rules (#45) first: this work already contains them. The scheduler (#37) comes next; it conflicts only in `docs/DECISIONS.md` (keep both). Then iteration 2 (#38, migrations 0017 and 0018), and Batch 4 (#40, migration 0019) with its base changed to `main`. The last two can share one deployment. The scheduled worker runs the code on `main` and does no work while the database is behind it, although its GitHub run shows green, so deploy straight after merging. The source expansion (#35) is independent, keeps its own gates and is best merged last: it conflicts with this work in `ci.yml` and `catalogue/duplicates.py`, where both sides are kept.
 
 ### Before the release
 
 1. The release gates of the open pull requests that go first are closed, and this branch is updated on top of them.
 2. All five required checks pass on the exact commit on `main`.
 3. `release preflight` reads `0016_remote_eligibility` and no other pending migrations than 0017 and 0018 (and any from the releases before it).
-4. A Neon restore point named after the commit exists. The free plan keeps six hours of history.
-5. `SCREED_ALERTS_ENABLED` and `APPLICATION_REMINDERS_ENABLED` are still off.
+4. A restore point exists: a manual Neon snapshot (one is free) or a verified backup. All 10 free branches are in use (`RECOVERY.md`). The free plan keeps six hours of history.
+5. The owner has confirmed the values of `SCREED_ALERTS_ENABLED`, as a repository variable and in the `production-worker` environment. `APPLICATION_REMINDERS_ENABLED` is off; the worker workflow does not set it.
 6. The owner starts and approves *Deploy to production (manual)*.
 
 ### Rolling back
