@@ -385,6 +385,59 @@ Owner decision. Jobicy's terms allow one automated pass an hour. Only the two-ho
 - **`sync_state`, not a new column.** The scheduled worker runs `main` as soon as a change is merged, before a deployment migrates the database, so a new column would have stopped imports in between.
 - **Only Jobicy** sets `min_start_interval_seconds` and `unspecified_wait_seconds`; every other source keeps the shared retry policy. The limit is per source: approving a regional Jobicy feed would need one shared by all of them. It is also per database, so a second environment importing from Jobicy would keep its own count.
 
+### D-094 — The worker says how it runs; a check that could not be made is a problem
+Health assumed a long-running worker unless told otherwise, so a healthy scheduled worker always read as down. With the setting corrected, its waiting tasks still read as overdue.
+- **The mode comes from the worker's heartbeat** (`OPS_WORKER_MODE=auto`). A batch marks its worker id; no migration.
+- **Scheduled work is late only if a run missed it**: due before the last finished batch started and still due, or waiting longer than the allowed gap. A batch that was killed does not count as a run, which is stricter than before.
+- **The monitor checks the Telegram webhook** through the API, so the product token stays in one place. If that or any other check cannot be made, it reports that instead of passing.
+- **A heartbeat service watches the monitor and the backup.** It is required, not optional: without it nobody would learn that a schedule had stopped.
+
+### D-095 — Backups live in a private repository and are proven on the runner
+The old workflow would have kept nothing: its restore test needed a Neon branch, the project had used all 10, and it encrypted only after that test. It would also have published encrypted personal data and table counts as artifacts of a public repository.
+- **A separate private repository** holds the workflow, its secrets and the files. The public one holds the tool and a template. The tool asks GitHub and refuses to run anywhere that is not private.
+- **Store first, test second, delete last.** A failed test never costs the backup, and the job that tests cannot delete. Only a verified backup takes one of the 14 places, so failures never push out one that works.
+- **The stored file is what gets tested.** Each run adds a key of its own, reopens the downloaded file with it, restores into PostgreSQL on the runner and compares every row. The owner's private key never leaves the owner. No Neon branch or API key.
+- **One snapshot** for dump and checksums. Checksums use byte order, UTC and fixed formats: Neon sorts by `C.UTF-8` and the runner by `en_US`, so the old ones would have called a perfect restore damaged.
+- **Limits are checked before the dump**, against an upper bound: 100 MB a backup, 2.5 GB in any 31 days. Neon Free suspends the database beyond 5 GB. The first version added up the text of the rows and was up to 46% too low. An attempt without a record counts as the largest allowed.
+- **The backup role cannot change SCREED's data**, and the tool refuses one that could. It is not strictly read-only: no Neon customer can stop a role from creating large objects or changing its own password. The leftovers, the options we checked and the clean-up are in `SECURITY.md` and `RECOVERY.md` section 7; admin health now watches every database and reports large objects. The manifest is encrypted too, and logs carry no counts, rows or hosts.
+- **The tool is pinned** to a full commit id that the owner reviewed. There is no default: following `main` would let any merge run code beside the database's address.
+
+### D-096 — A failure that will not end by itself is reported the first time
+Health reported a failing import after three in a row. For Jobicy that could take most of a day, and after a long requested wait it never happened: refused imports are not failures, so the count stayed at one.
+- **What the problem needs decides, not the count.** A lost answer, a wait of more than two hours and an error that will not end by itself are reported at once. Timeouts, server errors and short waits still need three in a row; the import has already retried them.
+- **Unknown error codes are reported at once.** Only a listed code may wait for a streak.
+- **`degraded`, not `failing`:** the service works; the catalogue ages.
+- **A restore puts Jobicy on hold.** A backup brings back old limits, and SCREED cannot tell that it was restored. The runbook therefore sets D-093's own mark, which every start already respects, and 61 minutes. The spacing code is unchanged.
+
+### D-098 — The daily backup holds user data, not the job catalogue
+A daily copy of the whole database would have passed its own limit of 2.5 GB in 31 days within a month: the catalogue grows by about 5 MB a day (D-072).
+- **What users entered is copied whole; the catalogue is not.** Jobs come back with the next imports. The few that user data refers to are kept, found through the database's foreign keys. Matches are calculated again. The history of sent alerts is dropped because it points at almost every job.
+- **Copied unless named.** Only seven tables are partial. A new table is included by default, and a new reference that would break the copy stops it with an error.
+- **The size now follows the users.** Today 7% of Neon's 5 GB, about 25% with 50 very active users after a year.
+- **Refusal cannot be silent.** A warning at half the limit, a failed heartbeat on refusal, the age of the newest verified backup in the message, and files kept for 90 days while backups fail.
+- **Rejected:** weekly full backups (up to a week of user data lost), changes only (a restore would need an unbroken chain), a paid plan.
+- **Cost:** after a restore from a file the catalogue starts nearly empty, and closed jobs nobody saved are gone. Neon's own restore brings everything back, for 6 hours.
+
+### D-099 — A restored database is unsafe until its past has been undone
+A backup brings back revoked sessions, old passwords, alerts, sources and deleted accounts.
+- **One command, one transaction** (`after_restore secure`). Until it has run, a database restored from a file refuses every write.
+- **The database from before the restore is the truth** about access: accounts, passwords, sign-in methods and alert choices follow it. It is only read.
+- **When in doubt, closed.** Accounts it does not explain are disabled, not deleted and not opened. Without it, every account is disabled and every password removed; each person gets a new link at the registered address.
+- **Alerts and sources stay off** until a person confirms them. Alerts return only for those who had them, for jobs found from then on.
+- **Limit:** single items users deleted since the backup come back. Recording every deletion elsewhere would keep the very data people asked to delete.
+
+### D-100 — Workflows that see production secrets run only code we named
+- **Actions are pinned to commits, Python packages to file hashes** (`requirements.workflow.lock`), in every workflow with a secret. The project itself is run from the checkout, so nothing is built or resolved.
+- **A secret is given to the step that uses it**, never to the job, so installers and Actions do not see it. Checkouts do not keep GitHub's token.
+- **Pull requests get no secrets**; the five required checks need none.
+- What remains is listed in `SECURITY.md`, "Workflows and their dependencies".
+
+### D-101 — Health is never "ok" while no source can bring jobs
+The source checks looked only at sources that are switched on. With none on, all of them passed.
+- **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
+- **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
+- **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

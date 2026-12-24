@@ -170,11 +170,16 @@ def test_fixture_runs_are_a_violation_only_in_production(pg_session_factory) -> 
 
 
 def test_database_growth_and_api_errors_degrade_health(pg_session_factory) -> None:
-    body = health(pg_session_factory)
+    # The size covers every database of the server, here also those of other tests.
+    body = health(pg_session_factory, ops_database_size_warn_mb=1_000_000)
     assert "database_size_high" not in body["reasons"]
     body = health(pg_session_factory, ops_database_size_warn_mb=1)
     assert "database_size_high" in body["reasons"]
     assert body["storage"]["database_bytes"] > body["storage_warn_bytes"]
+    with pg_session_factory() as session:
+        own = session.scalar(text("SELECT pg_database_size(current_database())"))
+        other = session.scalar(text("SELECT pg_database_size('postgres')"))
+    assert body["storage"]["database_bytes"] >= own + other - 1024**2
 
     for _ in range(3):
         response_stats.record(500)

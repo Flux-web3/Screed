@@ -24,6 +24,7 @@ from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
 from screed_api.worker.batch import UNSAFE_ROLE, run_batch, write_step_summary
+from screed_api.worker.liveness import BATCH_PREFIX, SCHEDULED_PREFIXES
 from screed_api.worker.runner import SchemaNotReady, Worker
 
 
@@ -65,6 +66,8 @@ def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: objec
     if not restricted and getattr(settings, "is_production", False):
         print(json.dumps({"error": "owner_role_refused_in_production"}), file=sys.stderr)
         return UNSAFE_ROLE
+    if not worker.worker_id.startswith(SCHEDULED_PREFIXES):  # health reads the mode from it
+        worker.worker_id = BATCH_PREFIX + worker.worker_id
 
     def handle_signal(signum: int, _frame: object) -> None:
         worker.stop()

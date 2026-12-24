@@ -64,6 +64,9 @@ def run_migrations_online() -> None:
                 include_object=include_object,
             )
             with context.begin_transaction():
+                # A restored database is read-only by default until it has been
+                # reconciled (docs/RECOVERY.md); migrating it is part of that.
+                connection.execute(text("SET TRANSACTION READ WRITE"))
                 connection.execute(
                     text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
                 )
