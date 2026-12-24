@@ -15,6 +15,7 @@ from screed_api import geo
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion import approvals
 from screed_api.ingestion.approvals import EmployerAuthorization, authorization_for
+from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.connectors.employer_feeds import FEEDS, employer_feed_connectors
 from screed_api.ingestion.contracts import (
     AuthorizationStatus,
@@ -349,28 +350,34 @@ def test_links_must_stay_on_the_employers_page(family: str, reply: Any) -> None:
         only(feed(family, reply)[0])
 
 
-@pytest.mark.parametrize("family", FAMILIES)
-def test_a_board_waits_for_the_employers_agreement(
+EVERY_FAMILY = sorted([*FAMILIES, "ashby", "greenhouse", "lever", "recruitee"])
+
+
+@pytest.mark.parametrize("family", EVERY_FAMILY)
+def test_one_agreement_configures_and_approves_a_board(
     family: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def status() -> AuthorizationStatus:
-        return feed(family, {})[0].descriptor.authorization_status
+    key = f"{family}-examplecorp"
+    board = EmployerBoard(token="examplecorp", company="Example Corp")
+    name = f"ingestion_{family}_{'sites' if family == 'lever' else 'boards'}"
+    configured = Settings(_env_file=None, environment="test", **{name: [board]})
 
-    assert status() is AuthorizationStatus.PENDING_REVIEW
+    def status(settings: Settings) -> AuthorizationStatus:
+        return build_default_registry(settings).descriptor(key).authorization_status
+
+    assert status(configured) is AuthorizationStatus.PENDING_REVIEW  # settings approve nothing
     agreement = EmployerAuthorization(
-        source_key=f"{family}-examplecorp",
-        employer="Example Corp",
-        given_on=date(2026, 1, 1),
-        evidence="Owner's mailbox",
+        family=family, board=board, given_on=date(2026, 1, 1), evidence="Owner's mailbox"
     )
     monkeypatch.setattr(approvals, "EMPLOYER_AUTHORIZATIONS", (agreement,))
-    assert status() is AuthorizationStatus.APPROVED
+    assert status(configured) is AuthorizationStatus.APPROVED
+    assert status(Settings(_env_file=None, environment="test")) is AuthorizationStatus.APPROVED
 
 
 def test_an_agreement_holds_for_its_board_and_its_dates(monkeypatch: pytest.MonkeyPatch) -> None:
     agreement = EmployerAuthorization(
-        source_key="pinpoint-a",
-        employer="A",
+        family="pinpoint",
+        board=EmployerBoard(token="a", company="A"),
         given_on=date(2027, 1, 5),
         evidence="Owner's mailbox",
         expires_on=date(2027, 6, 30),

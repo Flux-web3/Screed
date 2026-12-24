@@ -31,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
+from screed_api.config import EmployerBoard
 from screed_api.ingestion.contracts import AuthorizationStatus
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
@@ -57,19 +58,32 @@ class EmployerAuthorization:
     this repository is public.
     """
 
-    #: ``<family>-<token>``, e.g. ``"pinpoint-examplecorp"``.
-    source_key: str
-    employer: str
+    #: Recruiting system: a provider family such as ``"pinpoint"`` or ``"greenhouse"``.
+    family: str
+    board: EmployerBoard
     given_on: date
     #: Where the owner keeps the message, e.g. "Owner's mailbox, 2027-01-05".
     evidence: str
     #: The last day the agreement holds; ``None``: until the employer withdraws it.
     expires_on: date | None = None
 
+    @property
+    def source_key(self) -> str:
+        return f"{self.family}-{self.board.token}"
 
-#: Employers that agreed. Like a key in ``APPROVED_SOURCES``, merging an entry starts
-#: the import of that board once it is configured. After ``expires_on`` it no longer runs.
+
+#: Employers that agreed. An entry both configures the board and approves it, so
+#: merging one starts its import. After ``expires_on`` the board no longer runs.
 EMPLOYER_AUTHORIZATIONS: tuple[EmployerAuthorization, ...] = ()
+
+
+def employer_boards(family: str, configured: list[EmployerBoard]) -> list[EmployerBoard]:
+    """The family's boards: those with an agreement, then others from the settings."""
+    boards = {a.board.token: a.board for a in EMPLOYER_AUTHORIZATIONS if a.family == family}
+    for board in configured:
+        boards.setdefault(board.token, board)
+    return list(boards.values())
+
 
 #: Source keys the owner has decided must not be ingested.
 REJECTED_SOURCES: frozenset[str] = frozenset()

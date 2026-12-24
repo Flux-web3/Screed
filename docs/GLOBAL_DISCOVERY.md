@@ -83,7 +83,7 @@ Buying the same records does not give SCREED the original site's permission. Bef
 | jobs.ly | Libya | Feed | Free | Allowed; credit and link | Built, off (PR #35) | 58 jobs |
 | Platsbanken | Sweden | Public API | Free | CC0 | Built, off (PR #35) | Mostly Swedish |
 | We Work Remotely | Remote | RSS | Free | Not confirmed for job boards | Built, pending | Confirm terms |
-| Greenhouse, Lever, Ashby, Recruitee | Chosen employers | Public board endpoints | Free | Not verified; each employer's permission | Built, pending | Owner picks employers |
+| Greenhouse, Lever, Ashby, Recruitee, Breezy, Personio, Pinpoint, SmartRecruiters, Teamtailor | Chosen employers | Public board endpoints | Free | Not verified; each employer's permission | Built, pending | Owner picks employers |
 | Adzuna | Several countries | API with key | Free tier; paid plans shown after sign-up | Public pages with credit need no licence; **pages behind a login do** | Built, pending | Matches, alerts and vacancy counts need a licence |
 | Workable, SmartRecruiters, Teamtailor, Personio, Pinpoint, BambooHR | Chosen employers | Differs by system | Not confirmed | Employer permission expected | Not built | One generic employer-feed design |
 | Workday, iCIMS, SuccessFactors, Oracle Recruiting | Large employers | No general public feed confirmed | Not confirmed | Employer permission expected | Not built | Licensed feed is more practical |

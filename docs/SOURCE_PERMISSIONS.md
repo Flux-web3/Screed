@@ -30,7 +30,21 @@ For every class below "permitted", candidates can still add a vacancy themselves
 - what it covers: storage, public display, alerts, structured data;
 - any conditions: credit text, link rules, refresh limits, removal on request, an end date.
 
-Then add the source key to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py`. Merging that change is the owner's approval. There is no way to approve a source from the console or the database.
+- **A job board's publisher:** add the source key to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py`.
+- **An employer:** add an `EmployerAuthorization` to `EMPLOYER_AUTHORIZATIONS` in the same file. It names the recruiting system and the board, so no other setting is needed. After `expires_on` the board no longer runs, and the operator health check reports an enabled source without approval until someone switches it off.
+
+```python
+EMPLOYER_AUTHORIZATIONS = (
+    EmployerAuthorization(
+        family="pinpoint",
+        board=EmployerBoard(token="examplecorp", company="Example Corp"),
+        given_on=date(2027, 1, 5),
+        evidence="Owner's mailbox, 2027-01-05",
+    ),
+)
+```
+
+Merging that change is the owner's approval. There is no way to approve a source from the console or the database.
 
 **A publisher withdraws it.** Switch the source off at once (`POST /v1/admin/sources/{source_key}/status`, with the reason), then remove the key from `APPROVED_SOURCES`. Stored jobs stay until the owner decides whether to delete them. Saved jobs and applications are never deleted with a source.
 

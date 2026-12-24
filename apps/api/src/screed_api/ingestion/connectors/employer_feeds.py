@@ -26,6 +26,7 @@ import httpx
 
 from screed_api import geo
 from screed_api.config import EmployerBoard, Settings
+from screed_api.ingestion.approvals import employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     Registration,
@@ -521,8 +522,8 @@ def employer_feed_connectors(
 ) -> list[Registration]:
     result: list[Registration] = []
     for feed in FEEDS:
-        boards: list[EmployerBoard] = getattr(settings, f"ingestion_{feed.family}_boards")
-        for board in boards:
+        configured: list[EmployerBoard] = getattr(settings, f"ingestion_{feed.family}_boards")
+        for board in employer_boards(feed.family, configured):
             client = default_client_factory(
                 settings, frozenset({feed.host_for(board)}), transport=transport
             )

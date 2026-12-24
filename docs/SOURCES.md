@@ -227,6 +227,19 @@ Each source below has a working connector tested with fixtures and replayed offl
 ### Ashby and Recruitee
 Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RECRUITEE_BOARDS`), the same position as Greenhouse and Lever: technically open, no licence for third parties stated. Each board stays `pending_review` until that employer gives permission. No board is configured.
 
+### More employer feeds
+Each needs that employer's permission, like Greenhouse. No board is configured.
+
+| System | Endpoint | Gives | Does not give |
+|---|---|---|---|
+| Pinpoint | `https://{company}.pinpointhq.com/postings.json` | Full text, work mode, pay when the employer shows it | Country, publication date |
+| Personio | `https://{company}.jobs.personio.de/xml` | Full text, offices, seniority | Country, work mode, publication date (only the date the position was created) |
+| Teamtailor | `https://{company}.teamtailor.com/jobs.rss`, 100 jobs a page | Full text, city and country, work mode | Employment type, pay |
+| Breezy HR | `https://{company}.breezy.hr/json` | Country, employment type, pay as text | Job description |
+| SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/{company}/postings`, then one request for each posting | Full text, country, employment type | Pay. Employers with more than 500 postings are refused |
+
+Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
+
 ### Assessed, not implemented
 See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
@@ -253,7 +266,7 @@ What the documentation supports:
 For any live source, in order:
 
 1. **Owner decision** recorded in writing (issue or PR comment) with the evidence the assessment requires: for Greenhouse/Lever, each employer's permission; for Adzuna, an executed licence; for Jobicy, acceptance of its attribution and link terms.
-2. **Code review**: add the source key (e.g. `greenhouse-examplecorp`, `lever-acme`, `adzuna-za`, `jobicy-emea`) to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` and update this document's status. Merging this change is the approval.
+2. **Code review**: for an employer add an `EmployerAuthorization` (docs/SOURCE_PERMISSIONS.md; it also configures the board, so skip step 3). For any other source add its key (e.g. `adzuna-za`, `jobicy-emea`) to `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` and update this document's status. Merging this change is the approval.
 3. **Configuration** (environment, never committed):
    - Greenhouse: `INGESTION_GREENHOUSE_BOARDS=[{"token":"<board_token>","company":"<Employer name>"}]`
    - Lever: `INGESTION_LEVER_SITES=[{"token":"<site>","company":"<Employer name>","region":"global"}]`
