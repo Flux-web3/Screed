@@ -229,6 +229,7 @@ def remove(factory: Any, at: datetime) -> int:
 def test_every_reference_to_a_job_is_classified() -> None:
     names = {f"{c.table.name}.{c.name}" for c in retention.protecting_columns()}
     assert names == {
+        "application_link_visits.job_id",
         "applications.job_id",
         "career_documents.job_id",
         "job_reports.job_id",

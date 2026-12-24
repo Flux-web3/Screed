@@ -251,3 +251,35 @@ test("another user's application is not found", async ({ page }) => {
   const response = await page.goto("/applications/00000000-0000-4000-a000-000000000999");
   expect(response?.status()).toBe(404);
 });
+
+test("SCREED remembers an opened application link, and only that", async ({ page, context }) => {
+  await context.route("https://jobs.example.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Employer</title>" }),
+  );
+  const opened = () => mock("opened-links", { email: "ada@example.com" });
+  await page.goto(`/jobs/${jobId(1)}`);
+  const apply = page.getByRole("link", { name: /Apply on the original posting/ });
+  const follow = async (button: "left" | "middle") => {
+    const employer = context.waitForEvent("page");
+    await apply.click({ button });
+    await (await employer).close();
+  };
+
+  // Signed out: the link works and nothing is stored.
+  await follow("left");
+  expect(await opened()).toEqual([]);
+
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  await page.waitForLoadState("networkidle");
+  await follow("left");
+  await expect.poll(opened).toEqual([jobId(1)]);
+  await follow("middle");
+  await expect.poll(opened).toEqual([jobId(1), jobId(1)]);
+  await page.goto("/applications");
+  await expect(page.getByRole("heading", { name: "Track your first application" })).toBeVisible();
+
+  // The way out never depends on SCREED being able to remember it.
+  await page.goto(`/jobs/${jobId(1)}`);
+  await page.route("**/api/proxy/me/application-links/**", (route) => route.abort());
+  await follow("left");
+});

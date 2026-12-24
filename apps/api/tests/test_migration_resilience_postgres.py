@@ -58,6 +58,7 @@ REVISIONS = (
     "0017_application_stages",
     "0018_capture_and_activity",
     "0019_career_lifecycle",
+    "0020_application_link_visits",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

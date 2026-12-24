@@ -563,6 +563,16 @@ CM-08 of `docs/CAREER_MANAGEMENT.md`. No migration and nothing stored.
 - **Medians for time in a stage,** because one forgotten application would pull a mean up. Unfinished stays are shown apart, as the longest wait now.
 - **Groups are compared, not explained.** Each source or channel shows its counts, and a percentage only from 5 applications. The page says that a higher rate is a hint, and that an answer after a follow-up is not proof that it helped. (2026-12-24)
 
+### D-109 — An opened application link is remembered for 72 hours, and is not an application
+People who followed "Apply" had no way back to the job unless they had saved it.
+- **Opening is not applying.** SCREED cannot see what happens on another site, so a click never creates or changes an application.
+- **One row per user and job,** renewed by a later click. It points at the job and copies nothing. Signed-out visitors leave no record.
+- **Hidden on time, deleted daily.** The list leaves out what has expired; the existing prune task deletes it. No new task or service.
+- **The link never waits.** Recording runs beside it, and its failure is not shown.
+- **Not covered:** links in Telegram chat messages open without SCREED knowing.
+
+Behaviour, API and what the design must settle: `docs/APPLICATION_LINKS.md`.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

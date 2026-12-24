@@ -12,6 +12,7 @@ from starlette.responses import Response
 
 from screed_api import __version__
 from screed_api.api.admin import router as admin_router
+from screed_api.api.application_links import router as application_links_router
 from screed_api.api.applications import conflict as application_conflict
 from screed_api.api.applications import router as applications_router
 from screed_api.api.auth import router as auth_router
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(preferences_router)
     application.include_router(matches_router)
     application.include_router(saved_jobs_router)
+    application.include_router(application_links_router)
     application.include_router(saved_searches_router)
     application.include_router(applications_router)
     application.include_router(captures_router)

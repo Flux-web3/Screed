@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session, aliased
 
 from screed_api.models import (
     Application,
+    ApplicationLinkVisit,
     CareerDocument,
     Job,
     JobDuplicateCandidate,
@@ -383,6 +384,17 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
     session.execute(
         update(SavedJob)
         .where(SavedJob.job_id == duplicate_id, SavedJob.user_id.not_in(already_saved))
+        .values(job_id=canonical_id)
+    )
+    already_opened = select(ApplicationLinkVisit.user_id).where(
+        ApplicationLinkVisit.job_id == canonical_id
+    )
+    session.execute(
+        update(ApplicationLinkVisit)
+        .where(
+            ApplicationLinkVisit.job_id == duplicate_id,
+            ApplicationLinkVisit.user_id.not_in(already_opened),
+        )
         .values(job_id=canonical_id)
     )
     # Someone who once unsaved the canonical job but still saves this one keeps the save.

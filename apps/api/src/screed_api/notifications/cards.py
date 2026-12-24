@@ -9,14 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from screed_api import geo
-from screed_api.models import Company, Job, JobSource, Source
+from screed_api.catalogue.links import apply_links
+from screed_api.models import Company, Job, Source
 from screed_api.notifications.render import JobCard
 
 
 def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]:
-    """Job cards keyed by id. The apply link is the primary listing's original
-    URL when that listing is still present, else the earliest present listing
-    (the same rule as ``GET /v1/jobs/{id}``); none when every listing is gone."""
+    """Job cards keyed by id, with the same apply link as ``GET /v1/jobs/{id}``."""
     ids = list(dict.fromkeys(job_ids))
     if not ids:
         return {}
@@ -24,11 +23,6 @@ def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]
         select(Job, Company.name)
         .outerjoin(Company, Company.id == Job.company_id)
         .where(Job.id.in_(ids))
-    ).all()
-    listings = session.execute(
-        select(JobSource.job_id, JobSource.source_id, JobSource.original_url)
-        .where(JobSource.job_id.in_(ids), JobSource.missing_since.is_(None))
-        .order_by(JobSource.job_id, JobSource.first_seen_at, JobSource.id)
     ).all()
     primary = {job.id: job.primary_source_id for job, _ in rows}
     source_ids = {sid for sid in primary.values() if sid is not None}
@@ -43,10 +37,7 @@ def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]
                     policy.get("attribution_text") or name,
                     policy.get("attribution_url"),
                 )
-    apply: dict[UUID, str] = {}
-    for job_id, source_id, url in listings:
-        if job_id not in apply or source_id == primary.get(job_id):
-            apply[job_id] = url
+    apply = apply_links(session, ids)
     return {
         job.id: JobCard(
             id=job.id,
