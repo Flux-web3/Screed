@@ -343,7 +343,7 @@ def schedules(factory) -> dict[str, ScheduledTask]:  # noqa: ANN001
 def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None:
     clock = MutableClock(T0)
     worker = make_worker(pg_session_factory, clock)
-    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 8}
+    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 17}
     tick = worker.run_due()
     assert sorted(r["task_key"] for r in tick.ran) == [
         "ingest:fixture_board_a",
