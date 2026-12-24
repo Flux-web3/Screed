@@ -9,6 +9,7 @@ column is in neither place, so an export cannot silently fall behind.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -48,8 +49,11 @@ SECTIONS: dict[str, str] = {
     "notification_transitions": "notifications[].history",
     "applications": "applications",
     "application_events": "applications[].events",
+    "application_contacts": "applications[].contacts",
     "application_interviews": "applications[].interviews",
     "application_reminders": "applications[].reminders",
+    # Without an ``application_id`` it is a draft that waits for the user's review.
+    "captured_vacancies": "captured_vacancies",
     "profile_experiences": "candidate_profile.experience",
     "profile_education": "candidate_profile.education",
     "profile_certifications": "candidate_profile.certifications",
@@ -130,7 +134,7 @@ def record(row: Any) -> dict[str, Any]:
 
 
 def _plain(value: Any) -> Any:
-    if isinstance(value, UUID):
+    if isinstance(value, (UUID, Decimal)):
         return str(value)
     return value.isoformat() if hasattr(value, "isoformat") else value
 
@@ -165,6 +169,12 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
     applications = rows(m.Application, m.Application.created_at)
     nested(
         applications, "events", rows(m.ApplicationEvent, m.ApplicationEvent.seq), "application_id"
+    )
+    nested(
+        applications,
+        "contacts",
+        rows(m.ApplicationContact, m.ApplicationContact.created_at),
+        "application_id",
     )
     nested(
         applications,
@@ -235,6 +245,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "notification_channels": rows(m.NotificationChannel, m.NotificationChannel.created_at),
         "notifications": notifications,
         "applications": applications,
+        "captured_vacancies": rows(m.CapturedVacancy, m.CapturedVacancy.created_at),
         "candidate_profile": {
             "experience": rows(m.ProfileExperience, m.ProfileExperience.created_at),
             "education": rows(m.ProfileEducation, m.ProfileEducation.created_at),

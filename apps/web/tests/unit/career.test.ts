@@ -43,7 +43,7 @@ describe("career map", () => {
     const areas = careerMap({
       ...none,
       documents: [{ status: "archived" }] as unknown as CareerDocument[],
-      applications: { total: 2 } as unknown as ApplicationOverview,
+      applications: { total: 1, archived: 1 } as unknown as ApplicationOverview,
       prep: {
         answers: 0,
         plans: [{ id: "p", progress: { tasks_done: 0, tasks_total: 5 } }],
@@ -75,14 +75,17 @@ describe("dates", () => {
         ],
         overdue_follow_ups: [app("late", "2026-12-20T09:00:00Z")],
         follow_ups_due_soon: [app("soon", "2026-12-26T09:00:00Z")],
+        deadlines: [{ id: "closing", deadline_on: "2026-12-25", company_name: "c" }],
       } as unknown as ApplicationOverview,
       now,
     );
     expect(items.map((i) => [i.applicationId, i.overdue])).toEqual([
       ["late", true],
       ["a", false],
+      ["closing", false],
       ["soon", false],
     ]);
+    expect(items[2]).toMatchObject({ kind: "deadline", on: "2026-12-25" });
   });
 });
 

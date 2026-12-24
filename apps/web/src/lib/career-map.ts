@@ -48,7 +48,7 @@ export function careerMap({
     };
   };
   const docs = documents?.filter((d) => d.status !== "archived").length ?? 0;
-  const tracked = applications?.total ?? 0;
+  const tracked = applications ? applications.total + applications.archived : 0;
   const plan = prep?.plans.find((p) => p.progress.tasks_done > 0);
   const answers = prep?.answers ?? 0;
   return [

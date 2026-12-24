@@ -12,9 +12,11 @@ from starlette.responses import Response
 
 from screed_api import __version__
 from screed_api.api.admin import router as admin_router
+from screed_api.api.applications import conflict as application_conflict
 from screed_api.api.applications import router as applications_router
 from screed_api.api.auth import router as auth_router
 from screed_api.api.candidate import router as candidate_router
+from screed_api.api.captures import router as captures_router
 from screed_api.api.catalogue import router as catalogue_router
 from screed_api.api.documents import router as documents_router
 from screed_api.api.health import router as health_router
@@ -28,6 +30,7 @@ from screed_api.api.ratelimit import RateLimitMiddleware
 from screed_api.api.saved_jobs import router as saved_jobs_router
 from screed_api.api.saved_searches import router as saved_searches_router
 from screed_api.api.telegram_webhook import router as telegram_webhook_router
+from screed_api.applications.service import ApplicationError
 from screed_api.auth.errors import AuthError
 from screed_api.auth.mailer import build_mailer
 from screed_api.auth.passwords import PasswordPolicyError
@@ -101,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(saved_jobs_router)
     application.include_router(saved_searches_router)
     application.include_router(applications_router)
+    application.include_router(captures_router)
     application.include_router(notifications_router)
     application.include_router(telegram_webhook_router)
 
@@ -112,6 +116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=error.status_code,
             headers=headers,
         )
+
+    @application.exception_handler(ApplicationError)
+    async def application_error(_: Request, error: ApplicationError) -> JSONResponse:
+        return application_conflict(error)
 
     @application.exception_handler(PasswordPolicyError)
     @application.exception_handler(InvalidEmail)

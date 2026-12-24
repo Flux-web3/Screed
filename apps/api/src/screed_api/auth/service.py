@@ -53,6 +53,8 @@ EMAIL_PATTERN = re.compile(
 )
 MAX_EMAIL_LENGTH = 254
 SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
+#: Client label of sessions opened by the Mini App.
+MINIAPP_CLIENT = "telegram-miniapp"
 #: What someone without a password types to delete their account, and how
 #: recently they must have signed in.
 DELETION_CONFIRMATION = "DELETE"
@@ -81,6 +83,12 @@ def normalize_email(value: str) -> str:
     if len(email) > MAX_EMAIL_LENGTH or not EMAIL_PATTERN.fullmatch(email):
         raise InvalidEmail("invalid email address")
     return email
+
+
+#: The user turned application reminders on. The settings column alone does not show
+#: it: older code wrote ``true`` for users who never chose (D-097). Kept for as long
+#: as the account exists.
+REMINDERS_CHOSEN = "application_reminders_chosen"
 
 
 def audit(
@@ -352,7 +360,7 @@ def miniapp_login(
         audit(session, "miniapp_login_blocked", user.id, now, reason="disabled")
         raise AccountDisabled()
     user.last_login_at = now
-    issued = _create_session(session, settings, user.id, now, "telegram-miniapp")
+    issued = _create_session(session, settings, user.id, now, MINIAPP_CLIENT)
     audit(
         session,
         "miniapp_login_succeeded",
@@ -389,6 +397,8 @@ class Principal:
     session_id: UUID
     #: True when ``last_used_at`` was updated; the caller must commit.
     touched: bool = False
+    #: Where this session was opened, for the user's own history: "web" or "miniapp".
+    via: str = "web"
 
 
 def resolve_session(
@@ -413,13 +423,14 @@ def resolve_session(
         or user_status != "active"
     ):
         return None
+    via = "miniapp" if record.client_label == MINIAPP_CLIENT else "web"
     if now - record.last_used_at >= SESSION_TOUCH_INTERVAL:
         # Throttled so authenticated reads do not write on every request.
         session.execute(
             update(AuthSession).where(AuthSession.id == record.id).values(last_used_at=now)
         )
-        return Principal(record.user_id, record.id, touched=True)
-    return Principal(record.user_id, record.id)
+        return Principal(record.user_id, record.id, touched=True, via=via)
+    return Principal(record.user_id, record.id, via=via)
 
 
 def revoke_session(
@@ -772,7 +783,11 @@ def prune_auth_records(
     )
     events = (
         session.execute(
-            delete(SecurityAuditEvent).where(SecurityAuditEvent.created_at < now - audit_retention)
+            delete(SecurityAuditEvent).where(
+                SecurityAuditEvent.created_at < now - audit_retention,
+                (SecurityAuditEvent.event_type != REMINDERS_CHOSEN)
+                | SecurityAuditEvent.user_id.is_(None),
+            )
         ).rowcount
         or 0
     )

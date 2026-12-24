@@ -388,7 +388,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 ## 5. Notification backlog
 
 **Symptoms**
-- `/v1/admin/health` shows `notification_backlog`, `notification_leases_expired` or `notifications_failed_24h`.
+- `/v1/admin/health` shows `notification_backlog`, `notification_leases_expired` or `notifications_failed_24h`, or the same for reminders: `reminder_backlog`, `reminder_leases_expired`, `reminders_failed_24h`, `reminders_delivery_unknown_24h`.
 - Users report missing alerts.
 
 **Safe diagnostic commands**
@@ -398,13 +398,14 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 
 **Recovery steps**
 1. Restore the worker first; most backlogs are a stopped worker.
-2. Delivery leases expire after `NOTIFY_LEASE_SECONDS` and are retried automatically.
+2. Delivery leases expire after `NOTIFY_LEASE_SECONDS`. What had not been sent is retried automatically.
    - A notification becomes `sent` **only after Telegram confirms delivery**.
    - A restart after an interrupted batch sends each alert exactly once when Telegram had not confirmed it (CI-tested).
-   - A crash between Telegram's confirmation and recording it can send that one message twice (at-least-once, documented in Batch 4).
+   - A crash while a message is being sent leaves its outcome unknown (D-097): an alert is not sent again and stays in the app; an application reminder is repeated once, marked as a possible repeat.
+   - Reminders missed while Telegram was blocked come back by themselves once the user unblocks the bot, if they are at most 48 hours late.
 3. Transient Telegram errors and 429s retry with backoff. A rejected bot token stops delivery runs: rotate it (section 7).
 4. Alerts past `NOTIFY_EXPIRY_HOURS` expire instead of being delivered late. This is intended; do not requeue them in bulk.
-5. Requeue individual permanently failed notifications with `POST /v1/admin/notifications/{id}/retry` once the cause is fixed.
+5. Requeue individual permanently failed notifications with `POST /v1/admin/notifications/{id}/retry` once the cause is fixed. It refuses `delivery_unknown`: the user may already have the message.
 
 **Data-loss risks**
 - Expired alerts are not delivered; this is by design.
@@ -471,24 +472,24 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - Neon shows unknown connections.
 
 **Safe diagnostic commands**
-- Render and Neon access logs.
+- Vercel and Neon access logs, and the GitHub Actions run history.
 - `security_audit_events` (sign-ins, password changes, lockouts; no secrets stored).
 - `git log -S '<fragment>'` to find a committed secret (never paste the full secret anywhere).
 
-**Recovery steps.** Rotate the exposed secret first, then investigate. All values live only in Render or Neon and the password manager.
+**Recovery steps.** Rotate the exposed secret first, then investigate. Values belong only in Vercel, Neon, GitHub environment secrets and a password manager; never in a shared document, issue or chat. Vercel applies a changed variable only to a new deployment: run the deploy workflow again after changing one. GitHub secrets apply from the next run.
 
 | Secret | Rotate by | Side effects |
 |---|---|---|
-| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password; update both URLs on Render; redeploy the API, website and worker. | Brief connection errors. The worker waits out the outage (section 4). |
+| Neon role password (`DATABASE_URL`, `DATABASE_DIRECT_URL`) | Neon: reset the role password. `screed_app`: update `DATABASE_URL` on Vercel `screed-api` and `WORKER_DATABASE_URL` in GitHub `production-worker`. `screed_owner`: update `DATABASE_DIRECT_URL` in GitHub `production`. Redeploy the API. | The API cannot reach the database until it is redeployed. The worker waits out the outage (section 4). |
 | `BACKUP_DATABASE_URL` (role `screed_backup`) | Planned: "Changing the backup password" below. Suspicious: "The backup password was changed or stolen" below. | None for SCREED: only backups use it. |
 | The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
-| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Render, redeploy. | Old token rejected immediately. |
-| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`, set the new token, redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
-| `TELEGRAM_WEBHOOK_SECRET` | New value, then re-register the webhook with it. | Updates rejected until both sides match. Re-registering needs approval. |
-| `RATE_LIMIT_HASH_SECRET` | New value, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
-| `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
-| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Render. | Email delivery pauses. |
+| `ADMIN_API_TOKEN` | Generate 32+ random bytes, set it on Vercel `screed-api`, redeploy; set the same value as `SCREED_ADMIN_TOKEN` in GitHub `production-monitor`. | The old token works until the redeploy. The monitor fails until both match. |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token on Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
+| `TELEGRAM_WEBHOOK_SECRET` | New value on Vercel `screed-api` and GitHub `production`, redeploy, then re-register the webhook with the Telegram workflow. | Updates rejected until both sides match. Re-registering needs approval. |
+| `RATE_LIMIT_HASH_SECRET` | New value on Vercel `screed-api` and GitHub `production-worker`, redeploy. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
+| `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value on Vercel (`screed-api` and `screed`), redeploy both. | Until both match, every visitor shares one rate-limit budget. |
+| `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Vercel. | Email delivery pauses. |
 | User sessions | Sign everyone out: `UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL`. Users can sign out individual sessions themselves. | Every user must sign in again. |
 
 Password hashes are Argon2. Session and one-time tokens are stored as digests only, so a database leak does not reveal usable tokens. It does reveal personal data, so treat it as a data breach.

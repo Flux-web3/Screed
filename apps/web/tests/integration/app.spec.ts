@@ -567,10 +567,14 @@ test("application workspace against the real API: track, history, ownership", as
   await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
   const appUrl = page.url();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+  await expect(page.locator(".job-hero")).toContainText("Not sent");
+  await page.getByLabel("How you applied").first().selectOption("company_site");
+  await page.getByRole("button", { name: "I applied" }).click();
+  await expect(page.locator(".job-hero")).toContainText("company website");
   await page.getByLabel("Current status").selectOption("interview");
-  await expect(page.getByRole("list", { name: "Application history" })).toContainText(
-    "Applied → Interview",
-  );
+  const history = page.getByRole("list", { name: "Application history" });
+  await expect(history).toContainText("Preparing → Applied");
+  await expect(history).toContainText("Applied → Interview");
   const id = appUrl.split("/").pop() as string;
   const again = await proxy(page, "me/applications", {
     method: "POST",
@@ -581,12 +585,135 @@ test("application workspace against the real API: track, history, ownership", as
   const exported = await proxy(page, "me/export");
   expect(exported.body.applications).toHaveLength(1);
 
+  // Closed, set aside, and tried again: both attempts are kept.
+  await page.getByLabel("Current status").selectOption("rejected");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "This application is archived" })).toBeVisible();
+  await page.getByRole("button", { name: "Apply again" }).click();
+  await expect(page).not.toHaveURL(appUrl);
+  await expect(page.getByRole("region", { name: "Other attempts at this job" })).toContainText(
+    "Rejected (archived)",
+  );
+  expect((await proxy(page, "me/applications?archived=true")).body.total).toBe(1);
+  expect((await proxy(page, "me/applications/analytics")).body.total).toBe(1);
+
   // Another user cannot open it.
   const other = await browser.newPage();
   await newAccount(other, "apps-other", "/applications");
   expect((await proxy(other, `me/applications/${id}`)).status).toBe(404);
   const response = await other.goto(appUrl);
   expect(response?.status()).toBe(404);
+  await other.close();
+});
+
+test("capture against the real API: text and file, review, activity, calendar, ownership", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "capture", "/applications/new");
+  const before = (await proxy(page, "jobs?limit=1")).body;
+  await page
+    .getByLabel("Link to the vacancy")
+    .fill("https://careers.example.com/jobs/42?utm_source=x");
+  await page
+    .getByLabel("Text of the vacancy")
+    .fill(
+      [
+        "Job title: Payroll Analyst",
+        "Company: Zenith Foods",
+        "Location: Accra, Ghana",
+        "Application deadline: 15 January 2030",
+        "Requirements:",
+        "- Two years of payroll work",
+        "- Excel",
+      ].join("\n"),
+    );
+  await page.getByRole("button", { name: "Read the vacancy" }).click();
+  await expect(page).toHaveURL(/\/applications\/capture\/[0-9a-f-]{36}$/);
+  const draft = page.url();
+  await expect(page.getByLabel("Job title *")).toHaveValue("Payroll Analyst");
+  await expect(page.getByLabel("Company *")).toHaveValue("Zenith Foods");
+  await expect(page.getByLabel("Last day to apply")).toHaveValue("2030-01-15");
+  await expect(page.getByLabel("What they ask for")).toHaveValue(
+    "Two years of payroll work\nExcel",
+  );
+  await expect(page.getByLabel("Pay, as written")).toHaveValue("");
+  expect((await proxy(page, "me/applications")).body.total).toBe(0);
+  await page.getByLabel("Location").fill("Accra");
+  await page.getByRole("button", { name: "Save to my applications" }).click();
+  await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}$/);
+  const appUrl = page.url();
+  const id = appUrl.split("/").pop() as string;
+  const saved = (await proxy(page, `me/applications/${id}`)).body;
+  expect(saved).toMatchObject({ job_id: null, applied_on: null, location: "Accra" });
+  expect(saved.vacancy.provenance.requirements.origin).toBe("extracted");
+  expect((await proxy(page, "jobs?limit=1")).body.total).toBe(before.total); // still private
+
+  // Someone writes, an assessment is set, and both are in the history and the calendar.
+  await page.getByText("Add a contact").click();
+  const add = page.getByRole("form", { name: "Add a contact" });
+  await add.getByLabel("Name").fill("Grace");
+  await add.getByLabel("Email").fill("grace@example.com");
+  await add.getByRole("button", { name: "Add contact" }).click();
+  await expect(add).toHaveCount(0);
+  await page.getByText("Record what happened", { exact: true }).click();
+  const log = page.getByRole("form", { name: "Record what happened" });
+  await log.getByLabel("With").selectOption({ label: "Grace" });
+  await log.getByLabel("Note").fill("Asked for a call");
+  await log.getByRole("button", { name: "Add to history" }).click();
+  const history = page.getByRole("list", { name: "Application history" });
+  await expect(history).toContainText("Email received, Grace");
+  await history.getByText("Correct Email received").click();
+  const fix = page.getByRole("form", { name: "Correct Email received" });
+  await fix.getByLabel("Note").fill("Asked for a video call");
+  await fix.getByRole("button", { name: "Save correction" }).click();
+  await expect(history).toContainText("Corrected once");
+  await expect(history).toContainText("Asked for a video call");
+  await page.getByText("Schedule an interview or assessment").click();
+  await page.getByLabel("Date and time *").fill("2030-01-10T10:30");
+  await page.getByLabel("Type").selectOption("assessment");
+  await page.getByRole("button", { name: "Add interview" }).click();
+  await expect(page.getByLabel("Current status")).toHaveValue("assessment");
+  await page.goto("/applications/calendar?month=2030-01");
+  await expect(page.getByRole("link", { name: "Assessment: Zenith Foods" })).toBeVisible();
+  await page.goto("/applications?view=timeline&what=contact");
+  await expect(page.getByRole("list", { name: "Timeline of all applications" })).toContainText(
+    "Asked for a video call",
+  );
+
+  // A PDF takes the upload route, and a second save of the same vacancy is refused.
+  const pdf = python([
+    "-c",
+    "import sys,base64; sys.path.insert(0,'tests'); from resume_fixtures import make_pdf; print(base64.b64encode(make_pdf('Job title: Payroll Analyst\\nCompany: Zenith Foods\\nWe are looking for a careful analyst for our payroll team in Accra.')).decode())",
+  ]).trim();
+  await page.goto("/applications/new");
+  await page.getByLabel("Or a file or screenshot").setInputFiles({
+    name: "vacancy.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(pdf, "base64"),
+  });
+  await page.getByRole("button", { name: "Read the vacancy" }).click();
+  await expect(page.getByLabel("Company *")).toHaveValue("Zenith Foods");
+  await expect(page.getByText("You already track what looks like the same")).toBeVisible();
+  await page.getByRole("button", { name: "Save to my applications" }).click();
+  await expect(alertText(page).filter({ hasText: "already track" })).toBeVisible();
+
+  // The confirmed draft leads to its application; another user reaches neither.
+  await page.goto(draft);
+  await expect(page).toHaveURL(appUrl);
+  const other = await browser.newPage();
+  await newAccount(other, "capture-other", "/applications");
+  expect((await other.goto(draft))?.status()).toBe(404);
+  const event = saved.events[0].id;
+  for (const [path, body] of [
+    [`${id}/activity`, { kind: "call" }],
+    [`${id}/contacts`, { name: "x" }],
+    [`${id}/events/${event}/correct`, { note: "x" }],
+  ] as const)
+    expect((await proxy(other, `me/applications/${path}`, { method: "POST", body })).status).toBe(
+      404,
+    );
+  expect((await proxy(other, "me/applications/activity")).body.total).toBe(0);
   await other.close();
 });
 

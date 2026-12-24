@@ -50,6 +50,8 @@
   --fill: linear-gradient(90deg, #0a87b0, var(--accent) 52%, #8b2bf0);
 
   /* Pipeline stages take their place on the same run, in order. */
+  --stage-interested: #64798a;
+  --stage-preparing: #3d7c8f;
   --stage-applied: #0a7fa6;
   --stage-assessment: #2563d9;
   --stage-interview: #5b46e8;
@@ -124,6 +126,8 @@
   --shadow: none;
   --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.55), 0 0 0 1px #2a3463;
   --fill: linear-gradient(90deg, var(--cyan), var(--blue) 55%, #a566ff);
+  --stage-interested: #9fb4c4;
+  --stage-preparing: #7cc8d8;
   --stage-applied: #18e0ff;
   --stage-assessment: #5b9bff;
   --stage-interview: #8f86ff;
@@ -159,6 +163,8 @@
     --shadow: none;
     --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.55), 0 0 0 1px #2a3463;
     --fill: linear-gradient(90deg, var(--cyan), var(--blue) 55%, #a566ff);
+    --stage-interested: #9fb4c4;
+    --stage-preparing: #7cc8d8;
     --stage-applied: #18e0ff;
     --stage-assessment: #5b9bff;
     --stage-interview: #8f86ff;
@@ -1672,6 +1678,12 @@ a.item__title:hover {
   clip-path: var(--hex);
   background: var(--stage, var(--stage-closed));
 }
+[data-stage="interested"] {
+  --stage: var(--stage-interested);
+}
+[data-stage="preparing"] {
+  --stage: var(--stage-preparing);
+}
 [data-stage="applied"] {
   --stage: var(--stage-applied);
 }
@@ -2034,7 +2046,8 @@ tbody tr:last-child > * {
 /* The stages of one application: reached ones are filled in their own colour. */
 .stage-track {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 3px;
   list-style: none;
   padding: 0;
@@ -2060,6 +2073,11 @@ tbody tr:last-child > * {
 @media (max-width: 599px) {
   .stage-track {
     font-size: var(--fs-xs);
+  }
+  .stage-track[data-long] {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: var(--s2);
   }
 }
 @media (max-width: 359px) {
@@ -2597,6 +2615,7 @@ tbody tr:last-child > * {
 /* The one thing to do next, on the brand's own ground: nothing else is this strong. */
 .next {
   position: relative;
+  color-scheme: dark; /* its native controls sit on navy in both themes */
   display: grid;
   gap: var(--s4);
   padding: var(--s5);
@@ -2608,6 +2627,10 @@ tbody tr:last-child > * {
   --bg: #050816;
   --text: #edf1ff;
   --muted: #a2aed4;
+  --surface: #141c3f;
+  --surface-2: #1f2850;
+  --line: #33406f;
+  --line-strong: #7f8dbd;
   --signal: #18e0ff;
   --primary: #ffffff;
   --primary-hover: #dfe7ff;
@@ -2781,6 +2804,7 @@ tbody tr:last-child > * {
 
 /* Where applications stand: slanted segments along the brand, each one a filter. */
 .stage-strip {
+  container-type: inline-size;
   display: grid;
   gap: var(--s2);
 }
@@ -2790,6 +2814,14 @@ tbody tr:last-child > * {
   gap: 4px;
   list-style: none;
   padding: 0;
+}
+.stage-strip__open[data-long] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@container (min-width: 960px) {
+  .stage-strip__open[data-long] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .stage-strip__open :is(a, span[data-stage]) {
   position: relative;
@@ -2867,6 +2899,9 @@ tbody tr:last-child > * {
   .stage-strip__open {
     grid-template-columns: repeat(4, minmax(max-content, 1fr));
   }
+  .stage-strip__open[data-long] {
+    grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  }
   .stage-strip__open :is(a, span[data-stage]) {
     /* The right side leaves room for the slant, which cuts in beside the label. */
     padding-inline: 9px;
@@ -2906,12 +2941,20 @@ tbody tr:last-child > * {
 .board > .board__col {
   grid-row: 1 / span 2;
 }
-/* Closed applications share the last column: they are an outcome, not a stage. */
-.board > .board__col:is([data-stage="rejected"], [data-stage="withdrawn"]) {
-  grid-area: 1 / 5;
+/* What is not sent yet shares the first column, and closed applications the last:
+   the columns between are the stages an application moves through once it is sent. */
+.board--full {
+  grid-template-columns: repeat(6, minmax(164px, 1fr));
+}
+.board > .board__col:is([data-stage="interested"], [data-stage="preparing"]) {
+  grid-area: 1 / 1;
   min-height: 146px;
 }
-.board > .board__col[data-stage="withdrawn"] {
+.board > .board__col:is([data-stage="rejected"], [data-stage="withdrawn"]) {
+  grid-area: 1 / 6;
+  min-height: 146px;
+}
+.board > .board__col:is([data-stage="preparing"], [data-stage="withdrawn"]) {
   grid-row: 2;
 }
 .board__col[data-over="true"] {
@@ -2936,6 +2979,7 @@ tbody tr:last-child > * {
 }
 .app-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
   padding: var(--s3) var(--s3) 6px;
   border: 1px solid var(--line);
@@ -2983,14 +3027,16 @@ tbody tr:last-child > * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
+  gap: var(--s1, 4px);
   color: var(--muted);
 }
 .app-card__status select {
   width: auto;
+  min-width: 0;
   min-height: 30px;
   margin-left: -8px;
-  padding: 2px 26px 2px 8px;
+  padding: 2px 22px 2px 8px;
+  text-overflow: ellipsis;
   border-color: transparent;
   background-color: transparent;
   background-position:
@@ -3075,6 +3121,140 @@ tbody tr:last-child > * {
 }
 .with-when--top {
   align-items: flex-start;
+}
+
+/* A history entry the user took back. The words "taken back" stand next to it. */
+.struck {
+  text-decoration: line-through;
+}
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.kinds a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.kinds a[aria-current] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 500;
+}
+@media (pointer: coarse) {
+  .kinds a {
+    min-height: 40px;
+  }
+}
+
+/* The calendar: a month to look over, and its entries by day. */
+.cal {
+  display: grid;
+  gap: var(--s5);
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .cal {
+    grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  }
+  .cal__month {
+    position: sticky;
+    top: calc(var(--topbar) + var(--s4));
+  }
+}
+.cal-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+.cal-grid :is(th, td) {
+  border: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+.cal-grid th {
+  padding: var(--s1) 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+.cal-grid abbr {
+  text-decoration: none;
+}
+.cal-grid td {
+  height: 44px;
+  padding: 1px;
+  color: var(--muted);
+}
+.cal-grid td > a {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  height: 100%;
+  border-radius: var(--r-control);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.cal-grid td[aria-current] > * {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cal-grid td[aria-current] > span {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  border-radius: var(--r-control);
+}
+.cal-dots {
+  display: flex;
+  gap: 3px;
+}
+.cal-dots i {
+  width: 5px;
+  height: 6px;
+  clip-path: var(--hex);
+  background: var(--stage-applied);
+}
+.cal-dots i[data-kind="interview"] {
+  background: var(--stage-interview);
+}
+.cal-dots i[data-kind="assessment"] {
+  background: var(--stage-assessment);
+}
+.cal-dots i:is([data-kind="deadline"], [data-kind="saved_deadline"]) {
+  background: var(--danger);
+}
+.cal-day {
+  display: grid;
+  gap: var(--s2);
+  scroll-margin-top: calc(var(--topbar) + var(--s5));
+}
+.cal-day + .cal-day {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.cal-entry {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--s3);
+}
+.cal-entry__time {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.cal-entry[data-done] .item__title {
+  color: var(--muted);
 }
 
 .due {

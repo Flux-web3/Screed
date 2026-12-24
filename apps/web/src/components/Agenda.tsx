@@ -2,12 +2,19 @@ import Link from "next/link";
 
 import type { ApplicationOverview, PrepOverview } from "@/lib/api/types";
 import { INTERVIEW_KIND_LABELS } from "@/lib/applications";
-import { agenda } from "@/lib/next-actions";
+import { formatDate } from "@/lib/format";
+import { agenda, type AgendaItem } from "@/lib/next-actions";
 import { progressText } from "@/lib/prep";
 
 import { DateLeaf, When } from "./When";
 
-/** Interviews and follow-ups in one list, by date, overdue first. */
+function title(item: AgendaItem): string {
+  if (item.kind === "interview")
+    return item.interviewKind === "assessment" ? "Assessment" : "Interview";
+  return item.kind === "deadline" || item.unsent ? "Apply" : "Follow up";
+}
+
+/** Interviews, follow-ups and last days to apply in one list, by date, overdue first. */
 export function Agenda({
   overview,
   prep = null,
@@ -25,11 +32,12 @@ export function Agenda({
   if (!all.length)
     return (
       <p className="small muted">
-        Nothing scheduled. Interview dates and follow-ups you add to an application appear here.
+        Nothing scheduled. Interviews, follow-ups and closing dates of your applications appear
+        here.
       </p>
     );
   return (
-    <ul className="agenda" aria-label="Interviews and follow-ups">
+    <ul className="agenda" aria-label="Interviews, follow-ups and deadlines">
       {items.map((item) => {
         const plan =
           item.kind === "interview"
@@ -37,15 +45,24 @@ export function Agenda({
             : undefined;
         return (
           <li key={item.key} className="with-when" data-overdue={item.overdue}>
-            <DateLeaf iso={item.at} />
+            <DateLeaf iso={item.at} dayOnly={item.on !== undefined} />
             <div>
               <Link className="item__title" href={`/applications/${item.applicationId}`}>
-                {item.kind === "interview" ? "Interview" : "Follow up"}: {item.company}
+                {title(item)}: {item.company}
               </Link>
               <p className="small muted">
-                {item.overdue ? <span className="due">Overdue since </span> : null}
-                <When mid={item.overdue} iso={item.at} />
-                {item.interviewKind
+                {item.on ? (
+                  <>
+                    {item.overdue ? <span className="due">Passed on </span> : "Last day is "}
+                    {formatDate(item.on)}
+                  </>
+                ) : (
+                  <>
+                    {item.overdue ? <span className="due">Overdue since </span> : null}
+                    <When mid={item.overdue} iso={item.at} />
+                  </>
+                )}
+                {item.interviewKind && item.interviewKind !== "assessment"
                   ? `, ${(INTERVIEW_KIND_LABELS[item.interviewKind] ?? item.interviewKind).toLowerCase()}`
                   : ""}
               </p>
@@ -60,8 +77,8 @@ export function Agenda({
       })}
       {rest ? (
         <li>
-          <Link className="small" href="/applications?view=list&sort=follow_up">
-            {rest} more on your applications
+          <Link className="small" href="/applications/calendar">
+            {rest} more in your calendar
           </Link>
         </li>
       ) : null}

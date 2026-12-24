@@ -3,7 +3,7 @@
 // state and simulate empty or failing catalogues.
 import { createServer } from "node:http";
 
-import { handleApplications } from "./applications.mjs";
+import { handleApplications, handleCaptures } from "./applications.mjs";
 import { handleCandidate } from "./candidate.mjs";
 import { handleDocuments } from "./documents.mjs";
 import { handlePrep } from "./prep.mjs";
@@ -439,6 +439,18 @@ const server = createServer(async (req, res) => {
   )
     return;
   if (
+    handleCaptures(
+      u,
+      method,
+      path,
+      body,
+      req.headers,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    )
+  )
+    return;
+  if (
     handleApplications(
       u,
       method,
@@ -519,7 +531,7 @@ const server = createServer(async (req, res) => {
   }
   if (method === "GET" && path === "/v1/me/notifications") {
     const items = u.telegramLinked
-      ? [F.notification(2, "job_updated", ["salary"]), F.notification(1)]
+      ? [F.notification(2, "job_updated", ["salary"]), F.notification(1), F.unconfirmed(3)]
       : [];
     return send(res, 200, { items, next_cursor: null, limit: 20 });
   }

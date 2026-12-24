@@ -47,6 +47,12 @@ export type ApplicationAnalytics = S["Analytics"];
 export type ApplicationRate = S["Rate"];
 export type InterviewOut = S["InterviewOut"];
 export type ApplicationEventOut = S["EventOut"];
+export type ActivityItem = S["ActivityItem"];
+export type ActivityPage = S["ActivityPage"];
+export type ContactOut = S["ContactOut"];
+export type VacancyOut = S["VacancyOut"];
+export type CalendarItem = S["CalendarItem"];
+export type CaptureOut = S["CaptureOut"];
 export type ApplicationReminderOut = S["ReminderOut"];
 export type JobApplicationStatus = S["JobApplicationStatus"];
 

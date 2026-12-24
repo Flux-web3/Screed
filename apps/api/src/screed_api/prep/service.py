@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.applications import service as applications
 from screed_api.candidate import insights, records
+from screed_api.captures import service as captures
 from screed_api.models import (
     Application,
     ApplicationInterview,
@@ -178,7 +179,7 @@ def create_plan(
         title=(title or f"{job_title}" + (f" · {company}" if company else ""))[:200],
         job_title=job_title[:300],
         company_name=company,
-        requirements=_requirements(job, now),
+        requirements=captures.requirements(db, app, now) or _requirements(job, now),
         profile_version=profile.version,
         resume_document_id=(app.resume_document_id if app else None) or _latest_resume(db, user_id),
         status="active",
@@ -381,6 +382,7 @@ def upcoming(db: Session, user_id: UUID, now: datetime) -> list[dict[str, Any]]:
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at > now,
             ApplicationInterview.scheduled_at <= now + timedelta(days=UPCOMING_DAYS),
+            Application.archived_at.is_(None),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(20)

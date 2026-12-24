@@ -103,8 +103,10 @@ Implemented in Batch 4. Three worker tasks (no n8n, Zapier or Make): `notificati
 ### D-033 — Deduplication by (user, job, episode); one coalesced update alert for material changes
 Implemented in Batch 4. `uq_notifications_user_job_episode` makes a second notification for the same job impossible, whatever the number of matching profiles (the best score wins) or concurrent generators. The episode is `first`, or `reopen:<time>` after a closed job is listed again (ingestion records `jobs.reopened_at`), which yields one `job_reopened` alert. *Batch 4 follow-up (owner decision):* a **material change** yields a `job_updated` alert (episode `update:<time>`, migration 0006). Material facts are salary amount, currency or period; country, city or location text; work arrangement; employment type; closing date; skills; required and preferred qualifications — normalized (`notifications/facts.py`: case, whitespace, list order, punctuation and decimal formatting do not count), so description wording, formatting, URLs and tracking parameters never trigger one. The baseline is the facts snapshot stored on the user's last **delivered** alert for that job (`notifications.job_facts`, captured at claim), so only users who received an alert are eligible and rows from before 0006 (no snapshot) never trigger one. All first-alert eligibility rules apply except the listing-age limit, and the match must be **current** (recalculated for the job's present content): a stale match produces nothing at generation and makes a queued update wait (`awaiting_rescore`, 15 min) at claim; a match that no longer qualifies cancels it (`no_longer_matching`). Cooldown: no update while any alert for that user and job is queued or processing, and none within `NOTIFY_UPDATE_COOLDOWN_HOURS` (24) of the last delivered update; changes made meanwhile are **coalesced**, because the diff is always against the last delivered snapshot and a queued update recomputes its changes at claim (cancelled as `change_reverted` if nothing differs any more). Update alerts count towards the daily cap. A partial unique index (`uq_notifications_one_inflight_update`) keeps concurrent generators to one in-flight update per user and job; reopen and first-listing behaviour is unchanged (an update is never generated for a job reopened after the baseline; the reopen alert covers it).
 
-### D-034 — At-least-once delivery with leases; sent only on Telegram confirmation
-Implemented in Batch 4. Delivery claims due rows with `FOR UPDATE SKIP LOCKED`, re-checks them (account active, alerts on and not paused, active channel, job open, quiet hours, rolling daily cap), sets a 5-minute lease and commits **before** calling Telegram. The outcome is recorded in a separate short transaction, guarded by status and lease owner; `sent` requires a Telegram `message_id`. Temporary errors retry with exponential backoff (60 s doubling to 1 h, `retry_after` honoured, at most 6 attempts); 429 pauses the whole sender and does not use up an attempt; blocked bot or missing chat fails permanently and marks the channel `blocked` (cancelling queued alerts) until the user writes to the bot again; formatting and other 400 errors fail permanently; a rejected token stops the run. Exactly-once is not possible with the Bot API: if a worker dies after Telegram accepts a message but before the commit, the lease expires and the message is sent again. That window is one HTTP call plus one commit.
+### D-034 — Delivery with leases; sent only on Telegram confirmation
+*Amended by D-097: an alert whose outcome is unknown is no longer sent again.*
+
+Implemented in Batch 4. Delivery claims due rows with `FOR UPDATE SKIP LOCKED`, re-checks them (account active, alerts on and not paused, active channel, job open, quiet hours, rolling daily cap), sets a 5-minute lease and commits **before** calling Telegram. The outcome is recorded in a separate short transaction, guarded by status and lease owner; `sent` requires a Telegram `message_id`. Temporary errors retry with exponential backoff (60 s doubling to 1 h, `retry_after` honoured, at most 6 attempts); 429 pauses the whole sender and does not use up an attempt; blocked bot or missing chat fails permanently and marks the channel `blocked` (cancelling queued alerts) until the user writes to the bot again; formatting and other 400 errors fail permanently; a rejected token stops the run. Exactly-once is not possible with the Bot API; D-097 says what happens when the outcome is not known.
 
 ### D-035 — Rate limiting and backpressure in the sender
 Implemented in Batch 4. A per-process `SendThrottle` keeps under 20 messages/s globally (configurable, ≤ 30) and 1 s between messages to one chat, and pauses after a 429 for `retry_after`. Each delivery run is bounded (500 messages, 240 s, batches of 50). When a pause would exceed the remaining time, unsent claimed rows are handed back (`pending`, attempt not counted). With several worker processes the global limit is per process; operators should run one delivery worker or lower the rate accordingly.
@@ -338,6 +340,40 @@ A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compar
 - **Dates show in the reader's time zone** in the browser; the server still renders UTC.
 - **Focused Mini App screens use Telegram's main button** and hide the tab bar meanwhile.
 
+### D-080 — Applications can be worked from the chat, and a reminder is sent once
+From the CM-01 audit (`docs/CAREER_MANAGEMENT.md`). (D-079 is used by an open pull request.)
+- **One reminder per time.** A follow-up or interview time that was reminded, or whose reminder the user cancelled, is not reminded again by an unrelated edit. Choosing a new time is what makes a new reminder.
+- **A follow-up ends as sent or not needed**, with an optional channel, in the append-only history. It reuses the `follow_up_cleared` event, so no migration. SCREED records what the user did and never contacts an employer.
+- **The bot acts on applications**: track a job, open one, change its status, record or move a follow-up. It uses the same service as the website, finds an application only together with its owner, and never shows notes or contacts in chat.
+- **Workspace buttons open the Mini App**, where the user is signed in, not the website in a browser.
+- **History names the surface** (website, Mini App or bot) from the session, not from anything the client sends.
+
+### D-081 — An application begins before it is sent, and can be made again
+Batch 2 of `docs/CAREER_MANAGEMENT.md`, migration 0017.
+- **Interested and Preparing are not applied.** They have no applied date, and the database refuses a sent application without one. Analytics count only sent applications.
+- **Tracking a job starts at Preparing.** Before, opening a job and choosing Track application recorded it as applied today, which was often untrue.
+- **One open attempt per job, any number of closed ones.** Apply again creates a new record instead of reopening the old one, so the first attempt's dates and outcome survive.
+- **Archive is reversible and read-only.** Deleting stays separate and permanent.
+- **"Today" is the user's own day**, from the time zone in their alert settings.
+- **The downgrade refuses** while rows use the new options. Losing a user's history silently is worse than a blocked rollback.
+
+### D-082 — A vacancy from elsewhere is read, reviewed, then saved
+Batch 3 of `docs/CAREER_MANAGEMENT.md`.
+- **Nothing is an application until the user confirms it.** What was read is a draft, deleted after a week. Each value shows how sure the reading is and the words it came from. What was not found stays empty.
+- **Fixed rules read the text, not an AI service.** The same text always gives the same answer, nothing leaves SCREED, and it costs nothing. The price is that unusual layouts give fewer values.
+- **SCREED does not open a pasted link.** It is stored, compared with SCREED's own listings and with the user's applications, and the user adds the text. Fetching pages needs the owner's decision: sources differ in what they permit, and it adds a server-side request risk.
+- **A picture is read on the user's device**, by an open-source recogniser this site serves itself. The picture is never uploaded. A PDF or Word file is read on the server and not kept.
+- **The server decides where a value came from.** A client cannot claim that a value was read when the user typed it.
+- **A captured vacancy is private.** It never becomes a public job. If SCREED lists the same link, the user may choose to link the two.
+
+### D-083 — History is what happened, corrected in the open
+Batch 3, migration 0018.
+- **The user can record what happened elsewhere** (email, message, call, meeting, assessment, offer, note) with the day it happened. History is ordered by that day.
+- **A correction is a new entry that points at the old one.** The history shows the corrected text and keeps the first version readable. "It did not happen" takes an entry back the same way. A status change can get another date or note, but is undone only by another status change.
+- **Every entry says who recorded it and from where.** No employer reports to SCREED, and the page says that nothing in it is confirmed by one.
+- **Contacts can be deleted for good.** History names only their role, so it holds no personal details after that.
+- **The calendar and the timeline are read from existing records.** Neither has a table of its own, so they cannot disagree with the application.
+
 ### D-084 — Deleting, signing out and exporting work for Telegram accounts
 Three production defects found in the release-readiness check, fixed together. No migration. (D-079 to D-083 belong to open branches.)
 - **Deletion without a password.** Accounts created from Telegram have no password, so `DELETE /v1/me` always refused them. They now send `confirm: "DELETE"` from a session opened in the last 15 minutes; an older one gets 403 `reauthentication_required`. Without a password every session was opened by a sign-in Telegram verified, so a recent session is the proof a password would be. Accounts with a password still need it, even in the Mini App. `GET /v1/me` has a new `has_password` field.
@@ -408,6 +444,37 @@ Health reported a failing import after three in a row. For Jobicy that could tak
 - **Unknown error codes are reported at once.** Only a listed code may wait for a streak.
 - **`degraded`, not `failing`:** the service works; the catalogue ages.
 - **A restore puts Jobicy on hold.** A backup brings back old limits, and SCREED cannot tell that it was restored. The runbook therefore sets D-093's own mark, which every start already respects, and 61 minutes. The spacing code is unchanged.
+
+### D-097 — Reminders are opt-in, and a lost answer from Telegram is not a failure
+Owner decision. Two faults were found while alert delivery was still off; production had sent nothing.
+
+**Consent.** A user without a settings row was treated as having asked for application reminders, and a new row turned them on, so turning on job alerts turned on reminders too.
+- A missing row, a missing value and a new row all mean **off**, in the service, the API and the settings form. Only the user's own choice turns reminders on. Alerts and reminders never move each other.
+- Consent, pause, account and chat ownership are checked when a message is claimed and again just before it is sent.
+- **The choice is on record.** Older code, which stays live until the API is deployed, writes `true` for users who only turned on alerts. So `reminders_enabled` counts only together with the audit event `application_reminders_chosen`, written when the user turns reminders on. That event is kept as long as the account. Without it reminders are off and are shown as off. Someone who opts in through the older API has to do it once more after the deployment: better than a message nobody asked for.
+- **No migration.** The column's database default is still `true`, but no code path relies on it. Production had no settings rows when this was written (2026-12-23).
+
+**Delivery.** A timeout was treated as "not sent" and retried, although Telegram may have accepted the message. The Bot API has no idempotency key and no way to ask, so exactly-once is impossible. There are three outcomes:
+
+| Outcome | When | Job alert | Application reminder |
+|---|---|---|---|
+| Confirmed sent | Telegram returned a message id | `sent` | `sent` |
+| Confirmed not sent | Telegram refused it, or no connection was made | Retried with backoff, at most `NOTIFY_MAX_ATTEMPTS` | The same |
+| Unknown | Timeout or disconnect after connecting, a 5xx, an unreadable answer, or the worker died while sending | `failed` / `delivery_unknown`, never sent again; stays in the app | Sent **once** more, marked as a possible repeat; then `failed`, visible in the app |
+
+- **Why they differ.** A missed alert is still a match in the app. A missed interview reminder can cost the interview, and seeing it twice costs little. The one repeat is not renewed by other errors in between, and it is checked again first: an interview that has passed is not repeated.
+- **A marker before every message** (`status_reason = sending`, committed first) tells a worker that died before sending, which is retried, from one that died while sending, which is unknown.
+- **Saving is retried, not sending.** After Telegram confirms, the outcome is saved again for about 30 seconds in new sessions. If that fails, the run stops with an error naming the Telegram message id, and the message becomes unknown when its lease ends. A confirmation that arrives late corrects an unknown outcome.
+- **An outage does not use up everything.** After three unknown outcomes in a row, with no answer from Telegram in between, the worker stops sending. The count runs across batches, runs and both job alerts and reminders. Every scheduled run is a new process, so each delivery run saves the count and the end of the pause in its record (`task_runs.details.breaker`), and the next process continues from it for up to 24 hours. A run that is killed saves nothing; the one after it then allows itself three messages again. After `NOTIFY_RETRY_MAX_SECONDS` it tries again, and one more unknown outcome stops it again. What it had not sent waits.
+- **Only Telegram can refuse for good.** An answer that is not the Bot API's own (a proxy's HTML page, a body without its fields) never ends a message as refused. 429 waits for `Retry-After` (at most an hour), other 3xx and 4xx are retried, 5xx and unreadable 2xx are unknown.
+- **A new interview time is a new reminder**, however close it is to the old one. The interview's history says when it was last moved; reminders made before that do not count for the new time.
+- **Operators cannot requeue** a `delivery_unknown` alert: the retry endpoint answers 409.
+- **One time, one reminder.** An edit changes the reminder in place, and one that was stopped is put back, not replaced. So switching reminders off and on, notes, pauses, closing and reopening, restarts and other errors do not earn a second repeat, and a sent reminder is not sent again. A new time makes a new reminder, and so does moving an interview. The older API still replaces reminders on every edit, so the worker reads what became of the earlier ones for the same time.
+- **An edit wins over a worker.** Edits and the last check before sending lock the application first. A changed time, a closed application or a withdrawn consent takes the reminder away from the worker that holds it, also from one that crashed. The message is written from what is true at that check.
+- **A reminder comes back when the reason has passed.** Reminders stopped because they were off, Telegram was blocked or disconnected, or the account was disabled are queued again when that is over, custom ones too, if they are at most 48 hours late. Older ones stay visible as they ended. What the user cancelled comes back only when the user adds it again. Time spent in a pause does not count as lateness.
+- **After a restore from a backup** (D-099), reminders that were due are not put back, and a choice made after the backup is carried over with its record.
+- **What cannot be stopped:** a change saved after the last check, while the request to Telegram is on its way.
+- **The price:** an alert whose answer was lost may never have reached Telegram, and one reminder may arrive twice.
 
 ### D-098 — The daily backup holds user data, not the job catalogue
 A daily copy of the whole database would have passed its own limit of 2.5 GB in 31 days within a month: the catalogue grows by about 5 MB a day (D-072).

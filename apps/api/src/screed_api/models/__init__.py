@@ -12,9 +12,11 @@ from screed_api.models.account import (
 )
 from screed_api.models.application import (
     Application,
+    ApplicationContact,
     ApplicationEvent,
     ApplicationInterview,
     ApplicationReminder,
+    CapturedVacancy,
 )
 from screed_api.models.candidate import (
     CandidateSkill,
@@ -74,9 +76,11 @@ __all__ = [
     "ProfileChangeEvent",
     "ProfileCertification",
     "Application",
+    "ApplicationContact",
     "ApplicationEvent",
     "ApplicationInterview",
     "ApplicationReminder",
+    "CapturedVacancy",
     "AuthSession",
     "CandidateSkill",
     "AuthToken",

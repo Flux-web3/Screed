@@ -85,7 +85,7 @@ Telegram Bot API for commands, alerts and digests. The Mini App is the same web 
 - `notifications/service.py` — linking challenges, unlinking, channel state and alert settings, shared by the API and the bot.
 - `notifications/generation.py` → `notifications/delivery.py` → `notifications/maintenance.py` — worker tasks (below). `notifications/schedule.py` holds the pure time rules (quiet hours, digests, time zones, expiry, backoff) and `notifications/render.py` the HTML templates. `notifications/facts.py` normalizes the material job facts compared for update alerts (D-033).
 
-Pipeline stages are separate: match detection (Batch 3 matching) → eligibility and event creation (generation, SQL) → scheduling (`scheduled_at`, `expires_at`) → claim and re-check (lease) → rendering → Telegram call (no transaction open) → outcome recording → retry, expiry and lease recovery. Delivery is at-least-once (D-034).
+Pipeline stages are separate: match detection (Batch 3 matching) → eligibility and event creation (generation, SQL) → scheduling (`scheduled_at`, `expires_at`) → claim and re-check (lease) → rendering → Telegram call (no transaction open) → outcome recording → retry, expiry and lease recovery. An alert whose outcome is unknown is not sent again; a reminder is repeated once (D-034, D-097).
 
 ### Production hardening (implemented, Batch 7)
 - `screed_api.ratelimit`: a shared sliding-window rate limiter backed by PostgreSQL (`rate_limit_counters`, D-047).

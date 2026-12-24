@@ -98,6 +98,14 @@ export function routeForStartParam(param: string | null | undefined): string {
     const id = param.slice(4);
     return UUID.test(id) ? `/documents/${id.toLowerCase()}` : "/documents";
   }
+  if (param.startsWith("app_")) {
+    const id = param.slice(4);
+    return UUID.test(id) ? `/applications/${id.toLowerCase()}` : "/applications";
+  }
+  if (param.startsWith("capture_")) {
+    const id = param.slice(8);
+    return UUID.test(id) ? `/applications/capture/${id.toLowerCase()}` : "/applications/new";
+  }
   if (param.startsWith("job_")) {
     const id = param.slice(4);
     return UUID.test(id) ? `/jobs/${id.toLowerCase()}` : "/dashboard";
@@ -109,6 +117,9 @@ export function routeForStartParam(param: string | null | undefined): string {
     jobs: "/jobs",
     saved: "/saved",
     applications: "/applications",
+    new_application: "/applications/new",
+    capture: "/applications/new",
+    calendar: "/applications/calendar",
     interviews: "/applications",
     profile: "/profile",
     resume: "/profile/resume",

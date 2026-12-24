@@ -402,7 +402,8 @@ def test_interview_reminder_carries_prep_progress_only(env: PrepEnv) -> None:
     text = env.telegram.texts(1001)[-1]
     assert "Interview reminder" in text
     assert f"Preparation: 1 of {len(plan['tasks'])} checklist tasks done" in text
-    assert f"/prep/{plan['id']}" in text and "SECRET NOTE" not in text
+    assert f"start=prep_{plan['id']}" in str(env.telegram.sent[-1]["reply_markup"])
+    assert "SECRET NOTE" not in text
 
 
 def test_bot_prep_command_lists_plans_without_private_content(env: PrepEnv) -> None:

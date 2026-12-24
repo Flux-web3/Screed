@@ -228,6 +228,8 @@ class Settings(BaseSettings):
     #: Files are parsed in-process and discarded; nothing is sent elsewhere.
     resume_max_bytes: int = Field(default=2 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
     resume_uploads_per_hour: int = Field(default=20, ge=0)
+    #: Vacancies a user may have read from a link, text or file per hour.
+    captures_per_hour: int = Field(default=60, ge=0)
     notify_generate_interval_minutes: int = Field(default=15, ge=1)
     #: Update alerts (D-033): at most one per user and job per cooldown; only
     #: for jobs alerted within the lookback window.
