@@ -14,7 +14,7 @@ The order for the open pull requests, what must be true before each step, and ho
 ## Which change needs which
 | Release | Pull requests | Migration | Needs |
 |---|---|---|---|
-| A | #45 notification safety, then #37 worker schedule | none | #37 is independent of #45 in code; #45 goes first because #37 makes the worker, and so alerts, run more often |
+| A | #50, which contains #45 notification safety, #37 worker schedule and its own reports about alerts that cannot be sent | none | Nothing. The three belong together: #37 makes the worker run more often, #45 makes that safe, #50 says when alerts do not arrive |
 | S | #35 sources, then #47 job boards, then #48 employer feeds | none | A. More imports need a reliable schedule |
 | B | #38 career workspace, then #40 career lifecycle, then #49 community posts | 0017 and 0018, then 0019 | A, and a restore that has been rehearsed. #40 is built on #38, #49 on #40 |
 
@@ -31,11 +31,11 @@ S and B are independent. All of them were merged together in a trial on 24 Decem
 
 After S meets B, write `apps/web/openapi.json` and the TypeScript types again with the scripts instead of merging them by hand.
 
-#50 (alerts that cannot be sent are reported) was opened after the trial and is not part of it. It touches the same worker files as #37, #45 and S, and its worker part starts with the merge. Release it after A.
+#50 was not part of that trial. S and B now meet it too, in `api/admin.py`, `worker/tasks.py`, `config.py` and the operations documents: keep both sides, but not the reason `notifications_failed_24h`, which #50 replaces.
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
-2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. This shows that run only: the setting can change, and an empty line cannot tell "off" from "token missing".
+2. 🔒 **Confirm that alerts are off:** `SCREED_ALERTS_ENABLED` is not `true`, both as a repository variable and in the `production-worker` environment, which overrides it. In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself.
 3. ✅ **Have one restore point that has been restored once** (next section). Before Release B it must be renewed.
 
 ## A restore point that works
@@ -50,11 +50,18 @@ What it does not cover:
 To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
-1. 🔒 Set `SCREED_WORKER_ENABLED=false` and wait until no worker run is active.
-2. 🔒 Mark #45 ready and merge it. Update #37 from `main`, wait for all five checks, and merge it.
-3. 🔒 Run *Deploy to production (manual)* with the merge commit. There is no migration.
-4. 🔒 Set `SCREED_WORKER_ENABLED=true`. The next run must finish green, with a completed Jobicy import and an empty `TELEGRAM_BOT_TOKEN:`.
-5. 🔒 Set up the Vercel schedule as #37 describes. It counts as working only after a run that Vercel itself started.
+**One merge: #50.** It contains #45 and #37 with their conflicts resolved, and its checks ran on exactly the code that will be on `main`. Use *Create a merge commit*; GitHub then marks #45 and #37 as merged too. Merging the three one by one means resolving the same conflicts again.
+
+1. 🔒 Set `SCREED_WORKER_ENABLED=false` and wait until no worker run is active. Set `SCREED_ALERTS_ENABLED=false`, as a repository variable and, if it exists there, in the `production-worker` environment.
+2. If `main` has moved since #50's last checks, update #50 from it and wait for all five.
+3. 🔒 Mark #50 ready and merge it.
+4. 🔒 Run *Deploy to production (manual)* with the merge commit. There is no migration: it must report revision `0016_remote_eligibility` before and after.
+5. Check `/health/live` (the new commit), `/health/ready` (`ok`), `/healthz` on the website, and `/v1/admin/health`: it has an `alerts` and a `reminders` block.
+6. 🔒 Set `SCREED_WORKER_ENABLED=true`. In the next scheduled run: `SCREED_ALERTS_ENABLED: false`, an empty `TELEGRAM_BOT_TOKEN:`, "Alerts: switched off" in the summary, and a completed Jobicy import when one was due.
+7. After a full day, count the runs. About 20 confirm the new schedule; about 4 mean it did not help (`WORKER_SCHEDULING.md`).
+8. 🔒 Set up the Vercel schedule (`WORKER_SCHEDULING.md`, "Setup"). It counts as working only after a run that Vercel itself started.
+
+Turning alerts on is a separate decision, after steps 1 to 7 and a test on a real phone. Reminders cannot be turned on by a setting alone: `worker.yml` does not pass one.
 
 **To go back:** deploy `f23847e` again and revert the merge on `main`, because the worker follows `main`. No data format changes.
 
