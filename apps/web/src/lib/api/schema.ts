@@ -345,6 +345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/sources/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every researched source: permission, progress and what it has imported */
+        get: operations["admin_source_catalogue_v1_admin_sources_catalogue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/sources/readiness": {
         parameters: {
             query?: never;
@@ -2751,6 +2768,11 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * Category
+         * @enum {string}
+         */
+        Category: "web3_ai" | "global_remote" | "africa" | "country_public" | "employer_systems" | "social_community";
         /** CompanyPage */
         CompanyPage: {
             /** Items */
@@ -3375,6 +3397,8 @@ export interface components {
             country_code: string | null;
             /** Description */
             description: string | null;
+            /** Earlier Posting Closed At */
+            earlier_posting_closed_at: string | null;
             /** Employment Type */
             employment_type: string | null;
             /** Field Provenance */
@@ -3418,6 +3442,8 @@ export interface components {
             /** Quality Score */
             quality_score: number | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
+            /** Reopened At */
+            reopened_at: string | null;
             /** Required Qualifications */
             required_qualifications: string[];
             /** Responsibilities */
@@ -3533,6 +3559,11 @@ export interface components {
              * Format: date-time
              */
             first_seen_at: string;
+            /**
+             * Follow Links
+             * @default false
+             */
+            follow_links: boolean;
             /**
              * Last Seen At
              * Format: date-time
@@ -3843,6 +3874,11 @@ export interface components {
              */
             until: string;
         };
+        /**
+         * Permission
+         * @enum {string}
+         */
+        Permission: "permitted" | "permitted_with_key" | "employer_permission" | "permission_needed" | "terms_not_verified" | "paid_licence" | "prohibited";
         /** PracticeResponseIn */
         PracticeResponseIn: {
             /** Response */
@@ -5794,6 +5830,43 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_source_catalogue_v1_admin_sources_catalogue_get: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["Category"] | null;
+                permission?: components["schemas"]["Permission"] | null;
+                stage?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

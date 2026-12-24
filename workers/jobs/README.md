@@ -4,10 +4,12 @@ The background worker is implemented (Batch 2) as the `screed-worker` command in
 
 ```bash
 cd apps/api
-screed-worker run      # long-running worker
-screed-worker once     # run due tasks once and exit
-screed-worker status   # schedules, outcomes and heartbeats
+screed-worker status
+screed-worker once
+screed-worker run
 ```
+
+`status` shows schedules, outcomes and heartbeats; `once` runs due tasks and exits; `run` keeps running.
 
 It schedules ingestion (fixture sources outside production; live sources only once approved), lifecycle refresh, enrichment backfill, stale-run recovery and history pruning, using database-backed leases so several workers can run safely. It uses bounded batches, idempotent tasks and retry/backoff, fetches remote sources before opening database transactions, and sleeps until the next due task without polling or keepalive queries.
 

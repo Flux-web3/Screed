@@ -123,6 +123,8 @@ export function detail(summary) {
     last_verified_at: NOW,
     closed_at: summary.status === "closed" ? "2026-12-15T00:00:00Z" : null,
     closed_reason: summary.status === "closed" ? "delisted" : null,
+    reopened_at: null,
+    earlier_posting_closed_at: summary.title === "DevOps Engineer" ? "2026-11-03T00:00:00Z" : null,
   };
 }
 
@@ -369,6 +371,60 @@ export const READINESS = [
   ...Array.from({ length: 27 }, (_, i) =>
     readinessRow(`greenhouse-board${String(i + 1).padStart(2, "0")}`),
   ),
+];
+
+const catalogueRow = (key, overrides) => ({
+  key,
+  name: key,
+  url: `https://${key}.example`,
+  category: "global_remote",
+  coverage: "Remote jobs",
+  access: "JSON API",
+  cost: "Free",
+  authentication: "None",
+  attribution: "Credit with a link",
+  apply_link: "The board's own page",
+  retention: "Not stated",
+  finding: "Job boards may show the jobs.",
+  alternative: "Candidates add the vacancy themselves",
+  evidence: null,
+  reviewed_on: "2026-12-24",
+  permission: "permitted",
+  stage: 8,
+  stage_label: "Verified in production",
+  approved: true,
+  sources: [],
+  ...overrides,
+});
+
+export const SOURCE_CATALOGUE = [
+  catalogueRow("jobicy", {
+    sources: [
+      {
+        source_key: "jobicy",
+        is_enabled: true,
+        disabled_reason: null,
+        last_success_at: "2026-12-24T01:43:00Z",
+        last_failure_at: null,
+        last_error_summary: null,
+        runs: 2,
+        fetched: 1590,
+        inserted: 1563,
+        updated: 12,
+        rejected: 3,
+        expired: 41,
+      },
+    ],
+  }),
+  catalogueRow("jobberman", {
+    category: "africa",
+    permission: "prohibited",
+    finding: "Terms forbid automated extraction.",
+    evidence: "https://jobberman.example/terms",
+    stage: 4,
+    stage_label: "Access and permitted use assessed",
+    approved: false,
+  }),
 ];
 
 const scope = (fixture) => ({

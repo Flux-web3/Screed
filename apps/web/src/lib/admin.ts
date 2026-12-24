@@ -51,7 +51,48 @@ export const READINESS_STATES = [
   "approved_disabled",
   "enabled",
 ] as const;
-export const PROVIDER_FAMILIES = ["fixture", "greenhouse", "lever", "adzuna", "jobicy"] as const;
+export const PROVIDER_FAMILIES = [
+  "adzuna",
+  "ashby",
+  "fixture",
+  "greenhouse",
+  "himalayas",
+  "jobicy",
+  "jobsly",
+  "lever",
+  "platsbanken",
+  "recruitee",
+  "remoteok",
+  "weworkremotely",
+] as const;
+/** Filters of the source catalogue: API value → what the operator reads. */
+export const CATALOGUE_CATEGORIES: Record<string, string> = {
+  web3_ai: "Web3, crypto and AI",
+  global_remote: "Global and remote boards",
+  africa: "African boards",
+  country_public: "Country and public-sector sources",
+  employer_systems: "Employer career systems",
+  social_community: "Social and community",
+};
+export const CATALOGUE_PERMISSIONS: Record<string, string> = {
+  permitted: "Permitted",
+  permitted_with_key: "Permitted; needs a free key",
+  employer_permission: "Each employer must agree",
+  permission_needed: "Publisher must confirm or agree",
+  terms_not_verified: "Terms not found or not readable",
+  paid_licence: "Needs a paid licence",
+  prohibited: "Terms forbid automated copying",
+};
+export const CATALOGUE_STAGES: Record<string, string> = {
+  1: "Discovered",
+  2: "Researched",
+  3: "Public endpoint or feed verified",
+  4: "Access and permitted use assessed",
+  5: "Implementation complete",
+  6: "Tests passed",
+  7: "Enabled for automated ingestion",
+  8: "Verified in production",
+};
 export const RUN_STATUSES = ["running", "succeeded", "partial", "failed"] as const;
 export const PAGE_SIZE = 25;
 
@@ -90,6 +131,20 @@ export function readinessQuery(raw: RawParams): URLSearchParams {
   if (kind) query.set("kind", kind);
   if (enabled) query.set("enabled", enabled);
   query.set("offset", String(offsetParam(raw)));
+  return query;
+}
+
+export function catalogueQuery(raw: RawParams): URLSearchParams {
+  const query = new URLSearchParams();
+  const filters = {
+    category: CATALOGUE_CATEGORIES,
+    permission: CATALOGUE_PERMISSIONS,
+    stage: CATALOGUE_STAGES,
+  };
+  for (const [name, allowed] of Object.entries(filters)) {
+    const value = oneOf(first(raw[name]), Object.keys(allowed));
+    if (value) query.set(name, value);
+  }
   return query;
 }
 

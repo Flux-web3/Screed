@@ -323,6 +323,12 @@ Only the API receives Telegram webhooks, so only the API and the Telegram operat
 ### D-074 — No daily cap; alerts are consolidated
 Owner decision, replacing the cap in D-029. There is no limit on how many jobs a user may hear about. Everything due for a user goes out together, best match first, in one message, however many batches the worker works in. It continues in another message only when Telegram would not accept more: 4,096 visible characters (link addresses do not count), or 100 links and bold parts, which is 24 jobs with their usual links. Telegram does not publish that second limit; past it links stop working. No job, title or link is cut, numbering continues across the messages, and each message records its own outcome, so a part that failed is retried alone. A message that is too long is refused and recorded as failed, never as sent. A single "as soon as a match appears" alert keeps its full card and buttons. The column `user_notification_settings.max_per_day` is unused and kept so older code still runs; the API ignores the old field.
 
+### D-075 — Free sources beyond Jobicy, registered off
+The owner asked for as many legitimate free sources as possible, worldwide with a priority on Africa. Himalayas, Remote OK, jobs.ly and Platsbanken publish terms that allow SCREED's use, so they are approved in code; merging that change is the approval, and each still needs an operator to enable it. We Work Remotely, Ashby and Recruitee have working connectors but stay pending until permission is clear. No source that costs money is connected. Facts a feed does not state are left empty: a pay figure without a currency is not shown as pay, and a remote job whose region is unclear is "unspecified", never worldwide. Terms and evidence: `docs/SOURCES.md`.
+
+### D-076 — Near-certain copies merge without an operator
+Extends D-009, because boards now overlap and one vacancy must not become several jobs or alerts. Two open jobs at the same company from different sources merge automatically only when the normalized titles are equal, no fact conflicts, at least 90% of the words in the descriptions are shared, they were published within 14 days, their statements about who may apply do not differ, and neither source lists that title twice. Anything less certain still waits for an operator. The check runs before alerts are generated and looks back 48 hours, since worker runs can be many hours apart. Trade-off: copies whose text a board rewrote stay separate until reviewed.
+
 ### D-077 — One design system and one workspace
 The web app and the Mini App were redesigned on one stylesheet of tokens and components (`docs/DESIGN_SYSTEM.md`), with no UI library. No API contract, session or Telegram behaviour changed.
 - **Navigation:** `lib/account-nav.ts` drives the sidebar, tabs, tab bar and "More" page.
@@ -437,6 +443,13 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
+
+### D-103 — Permitted sources switch themselves on, once
+The owner asked for broad coverage rather than a catalogue of disabled sources. A source whose terms allow SCREED's use is approved in code, and the production worker enables it the first time it sees it, provided its credentials exist and nothing is left to build (`readiness.may_enable`). It happens once: an operator's switch and a database restore are final until an operator changes them. Replaces the "registered off" part of D-075. Trade-off: merging an approval now starts imports, so the approval change is the point to review.
+- **One source per job on screen.** Several publishers require that their own link and credit be used with their text. A job's text, credit and Apply link therefore always come from one source, and move together to the next one if the first stops listing the job. This settles the open question about overlapping boards.
+- **Imports stop at 900 MB.** The database is free up to 1 GB. A failed import is better than a database that refuses every write.
+- **A vacancy posted again is mentioned, not merged.** If the same company closed a job with the same title and place in the last 180 days, the job page says when. It may be another opening, so nothing is joined. Worked out when the page is read; nothing is stored.
+- **The source list is code.** `source_catalogue.py` records what was found about each source; the document and the operator page are produced from it.
 
 ## Proposed, not yet accepted
 

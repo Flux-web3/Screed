@@ -8,12 +8,20 @@ import threading
 from typing import Any
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from test_notifications_postgres import NotifyEnv
+from test_search_api_postgres import ingest
 
-from screed_api.models import PreferenceProfile, TelegramLoginRequest, User, UserIdentity
+from screed_api.models import (
+    Job,
+    PreferenceProfile,
+    SavedJob,
+    TelegramLoginRequest,
+    User,
+    UserIdentity,
+)
 from screed_api.telegram import identity
 
 
@@ -211,3 +219,37 @@ def test_concurrent_first_contact_creates_one_account(
     assert len(ids) == 2 and len(set(ids)) == 1
     with env.factory() as db:
         assert len(db.scalars(select(User)).all()) == 1
+
+
+def test_saved_jobs_belong_to_the_telegram_user_who_saved_them(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    """Search, open and save in the bot: two people share a catalogue, never a list."""
+    env = NotifyEnv(pg_session_factory)
+    ingest(pg_session_factory, "fixture_board_a")
+    with pg_session_factory() as db, db.begin():
+        db.execute(update(Job).values(is_synthetic=False))  # test database only
+    for tg in (555, 777):
+        env.message("/jobs engineer", tg=tg)
+    first, second = (m["reply_markup"]["inline_keyboard"][0][0] for m in env.telegram.sent[-2:])
+    assert first == second  # the same search gives both the same results
+    job = first["callback_data"].removeprefix("job:")
+
+    env.callback(f"job:{job}", tg=555)
+    detail = env.telegram.sent[-1]
+    assert int(detail["chat_id"]) == 555
+    buttons = [b for row in detail["reply_markup"]["inline_keyboard"] for b in row]
+    assert f"save:{job}" in [b.get("callback_data") for b in buttons]
+    env.callback(f"save:{job}", tg=555)
+
+    env.message("/saved", tg=555)
+    assert "Saved jobs" in env.telegram.texts(555)[-1]
+    env.message("/saved", tg=777)
+    assert env.telegram.texts(777)[-1] == "You have no saved jobs."
+    env.callback(f"job:{job}", tg=777)  # still offered: 555's save is not theirs
+    buttons = [b for row in env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
+    assert f"save:{job}" in [b.get("callback_data") for b in buttons]
+    with pg_session_factory() as db:
+        saved = db.scalars(select(SavedJob)).all()
+        owner = db.scalar(select(UserIdentity).where(UserIdentity.provider_subject == "555"))
+        assert owner is not None and [s.user_id for s in saved] == [owner.user_id]

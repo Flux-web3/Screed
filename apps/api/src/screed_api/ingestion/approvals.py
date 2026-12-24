@@ -1,7 +1,9 @@
 """Owner approvals for live sources — the code half of the authorization gate.
 
-A live source is runnable only when its key is listed here *and* an operator
-has enabled it (``sources.is_enabled``, registered ``false``). Adding a key is
+A live source is runnable only when its key is listed here *and* it is enabled
+(``sources.is_enabled``). The production worker enables a listed source the
+first time it sees it (``readiness.may_enable``), so **merging a key starts its
+imports**; an operator can switch it off for good. Adding a key is
 a reviewed change that must cite the owner's written approval and the source
 review in ``docs/SOURCES.md``. Keys not listed here stay ``pending_review``;
 keys in :data:`REJECTED_SOURCES` are recorded as ``rejected``.
@@ -9,7 +11,13 @@ keys in :data:`REJECTED_SOURCES` are recorded as ``rejected``.
 ``jobicy`` (all regions): published terms permit commercial use, storage and
 redistribution with a linked credit and apply links to Jobicy (reviewed again
 2026-12-22, docs/SOURCES.md). The owner's merge of the change adding it is the
-approval. Greenhouse, Lever and Adzuna stay unapproved: none has permission.
+approval.
+
+``himalayas``, ``jobsly``, ``platsbanken``, ``remoteok``: published terms permit
+showing the jobs with a linked credit (reviewed 2026-12-23, docs/SOURCES.md).
+``weworkremotely`` stays pending: its feed page allows use with credit, but
+whether that covers job boards is unconfirmed. Greenhouse, Ashby, Recruitee, Lever
+and Adzuna stay unapproved: no employer or licence permission is held.
 """
 
 from __future__ import annotations
@@ -17,7 +25,9 @@ from __future__ import annotations
 from screed_api.ingestion.contracts import AuthorizationStatus
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
-APPROVED_SOURCES: frozenset[str] = frozenset({"jobicy"})
+APPROVED_SOURCES: frozenset[str] = frozenset(
+    {"himalayas", "jobicy", "jobsly", "platsbanken", "remoteok"}
+)
 
 #: Source keys the owner has decided must not be ingested.
 REJECTED_SOURCES: frozenset[str] = frozenset()

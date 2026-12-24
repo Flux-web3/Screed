@@ -3,7 +3,7 @@
 This document explains how SCREED measures what its job sources actually cover, how it reports what blocks each source, and how an owner should read those figures before approving a source.
 
 **Current state:**
-- Only `jobicy` is approved (D-068). Approval does not enable it; check `GET /v1/admin/sources` for the current state.
+- Approved sources are listed in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md); only `jobicy` has run in production. Check `GET /v1/admin/sources` for the current state.
 - Every coverage figure in a development or test database is therefore "not yet measurable", because only synthetic fixtures exist.
 - None of this is evidence about any market.
 
@@ -13,10 +13,11 @@ Everything here is read-only. Nothing in readiness or coverage approves, enables
 | Surface | What it shows | Protection |
 |---|---|---|
 | `GET /v1/admin/sources/readiness` | The readiness matrix (below). Filters: `state`, `family`, `kind`, `enabled`, `limit`, `offset`. | Admin bearer token (`ADMIN_API_TOKEN`) |
+| `GET /v1/admin/sources/catalogue` | Every researched source: permission, status, and for its imports the last success, last error and the fetched, inserted, updated, rejected and expired counts of the runs still kept. Filters: `category`, `permission`, `stage`. | Admin bearer token |
 | `GET /v1/admin/coverage` | Coverage of real stored listings. Filters: `source_key`, `include_closed`. | Admin bearer token |
 | `GET /v1/admin/coverage/quality` | Run outcomes, rejections and duplicates per source. Filters: `days` (1–365, default 30), `source_key`, `include_synthetic`. | Admin bearer token |
 | `GET /v1/admin/runs` | Recent runs. Filters: `status`, `source_key`, `limit`; `offset` added in Batch 9. | Admin bearer token |
-| Web operator console at `/admin` (sources, coverage, runs) | The same data, with filters and pagination. | See below |
+| Web operator console at `/admin` (sources, source catalogue, coverage, runs) | The same data, with filters and pagination. | See below |
 
 **The operator console:**
 - It is off unless `SCREED_ADMIN_UI_ENABLED=true`; otherwise every `/admin` URL is a 404.

@@ -94,7 +94,7 @@ Free-plan constraints to expect:
   Keep `sslmode=require&channel_binding=require`. Store both strings only in a password manager.
 
 - **Depends on:** 1. **Expected:** project with branch `main`, compute that scales to zero after 5 min (fixed on Free).
-- **Verify (trusted machine):** `DATABASE_DIRECT_URL=… python -m screed_api.release preflight` → exit 2, state `not_migrated`. This is read-only.
+- **Verify (trusted machine):** the *preflight* block of `PRODUCTION_LAUNCH.md` section 4, step 2 → exit 2, state `not_migrated`. This is read-only.
 - **Failure/rollback:** delete the project (no data yet). **Cost:** $0 (100 CU-h, 1 GB, 5 GB egress per month).
 
 ### 3. Render services 🔒
@@ -108,7 +108,7 @@ Free-plan constraints to expect:
 
 ### 4. Environment and secrets 🔒
 
-Generate every secret on a trusted machine (`python -c "import secrets;print(secrets.token_urlsafe(48))"`), never in chat or the repository, and store it in a password manager.
+Let the password manager generate every secret (48 letters and digits), never in chat or the repository. How to enter one in a command: [Entering a secret in a shell](RECOVERY.md#entering-a-secret-in-a-shell).
 
 | Where                                                                  | Name                                                                                                                                                                 | Value                                 |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
@@ -125,7 +125,7 @@ Generate every secret on a trusted machine (`python -c "import secrets;print(sec
 
 Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `PUBLIC_WEB_URL`. Never set: `EMAIL_SMTP_*`, `ADZUNA_*`, `INGESTION_GREENHOUSE_BOARDS`, `INGESTION_LEVER_SITES`, `SCREED_MONITOR_ENABLED` (until step 12). `APPROVED_SOURCES` is a code constant and stays empty.
 
-- **Verify:** `ENVIRONMENT=production … python -m screed_api.release check-config` with the API values exported in a local shell → no problems listed (it prints names, never values). Render's _Environment_ tab shows every key.
+- **Verify:** the service starts. The API runs the same check as `release check-config` at start-up and refuses to start with unsafe settings; its log names them, never their values. Do not copy the production values to a local shell for this. Render's _Environment_ tab shows every key.
 - **Failure/rollback:** correct the value and redeploy the service. Rotating a secret: `PRODUCTION_LAUNCH.md` §2. **Cost:** $0.
 
 ### 5. Database connectivity
@@ -140,7 +140,7 @@ Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELE
 - **Owner action:** in Neon, create branch `pre-deploy-<short-sha>` from `main` (restore point). Optionally take an encrypted dump (step 11 commands).
 - **Technical:** run GitHub Actions **Deploy to production (manual)** with the full `main` SHA, the restore-point name and `deploy production`; approve in the `production` environment. The workflow checks CI on the SHA, runs preflight, applies `0001`→`0009` over the direct URL, deploys both services with `&ref=<sha>`, and runs `release verify`.
 - **Expected:** preflight `not_migrated` → migrate → state `ok` at `0009_saved_searches_job_reports`.
-- **Verify:** workflow log; `DATABASE_DIRECT_URL=… python -m screed_api.release preflight` → exit 0, state `ok`.
+- **Verify:** workflow log; the *preflight* block of `PRODUCTION_LAUNCH.md` section 4, step 2 → exit 0, state `ok`.
 - **Failure/rollback:** a failed migration rolls back its transaction; the database stays at the previous revision. Fix forward in a new commit (`RECOVERY.md` §2). Destructive restore from the branch needs owner approval. **Cost:** $0.
 
 ### 7. API deployment (performed by step 6)
@@ -157,7 +157,7 @@ Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELE
 
 ### 9. Admin access
 
-- **Technical:** `curl -H "Authorization: Bearer $ADMIN_API_TOKEN" https://<api>/v1/admin/health` (token from the password manager, typed into a local shell only).
+- **Technical:** the block with the admin token in `RECOVERY.md`, "Safe diagnostics".
 - **Expected:** status `ok` or `degraded` with reason codes (e.g. no sources, no worker heartbeat), no personal data.
 - **Optional 🔒:** enable the console (`SCREED_ADMIN_UI_ENABLED=true` on the web service and GitHub variable), redeploy, sign in at `/admin`.
 - **Failure:** 401 → token mismatch; rotate per `PRODUCTION_LAUNCH.md` §2. **Cost:** $0.
@@ -177,11 +177,19 @@ Do not set until step 13: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELE
 
 - **Owner action:** choose an encrypted storage location (outside this public repository and outside GitHub artifacts).
 - **Technical (trusted machine, PostgreSQL 16 client):**
-  1. `DATABASE_DIRECT_URL=… python -m screed_api.recovery backup screed-<date>.dump` (writes the dump and a manifest).
+  1. Write the dump and its manifest:
+     ```bash
+     (
+       set +x
+       printf 'Direct URL (hidden): '; IFS= read -rs DATABASE_DIRECT_URL; echo
+       case "$DATABASE_DIRECT_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+       export DATABASE_DIRECT_URL
+       python -m screed_api.recovery backup screed-DATE.dump
+     )
+     ```
   2. Encrypt both files before storing them (e.g. `age -r <recipient>`).
   3. In Neon, create a scratch branch and in it an **empty** database (e.g. `restore_check`); `recovery restore` refuses a non-empty target.
-  4. `SCREED_RESTORE_TARGET_URL=<direct URL of restore_check> python -m screed_api.recovery restore screed-<date>.dump`.
-  5. `python -m screed_api.recovery verify --url <same URL> --manifest <manifest file>`.
+  4. Restore into it and compare: the block of `RECOVERY.md` section 1, step 4, path B, with the names of these files.
 - **Expected:** verify reports matching row counts and migration head; restore time recorded (RTO evidence).
 - **Failure:** keep the original branch untouched; investigate (`RECOVERY.md` §1). Delete scratch branches afterwards (10-branch limit). **Cost:** $0 (watch the 5 GB egress).
 
@@ -200,8 +208,8 @@ Telegram is SCREED's only notification channel, and the website requires a linke
 **13.1 Create the bot and secrets (owner).**
 
 - In Telegram, ask @BotFather `/newbot` for a staging bot (for example `screed_staging_bot`). Keep the token only in a password manager.
-- Generate the webhook secret locally: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Allowed characters are `A-Z a-z 0-9 _ -`, 1–256 characters.
-- Never paste either value into chat, issues, commits, logs or shell history (put a leading space before commands, or use `read -s`).
+- Let the password manager generate the webhook secret: 48 letters and digits. Telegram allows only `A-Z a-z 0-9 _ -`, 1–256 characters.
+- Never paste either value into chat, issues, commits, logs or a command. A block that needs one asks for it ([Entering a secret in a shell](RECOVERY.md#entering-a-secret-in-a-shell)).
 
 **13.2 Supply them to the API (Render dashboard → `screed-api` → Environment, as secret values).**
 
@@ -212,25 +220,43 @@ Telegram is SCREED's only notification channel, and the website requires a linke
 | `TELEGRAM_BOT_USERNAME`   | bot username without `@`                            |
 | `PUBLIC_WEB_URL`          | `https://<web-host>` (for "View on SCREED" buttons) |
 
-Save and redeploy. Expected: the API starts (the production guard refuses a token without a webhook secret). `GET /v1/admin/notifications/health` (`Authorization: Bearer $ADMIN_API_TOKEN`) reports `telegram_configured: true` and `webhook_secret_configured: true`.
+Save and redeploy. Expected: the API starts (the production guard refuses a token without a webhook secret). `GET /v1/admin/notifications/health` ("Safe diagnostics" in `RECOVERY.md`) reports `telegram_configured: true` and `webhook_secret_configured: true`.
 
-**13.3 Operator shell.** Run from Render Shell on `screed-api` (the variables are already present), or locally in `apps/api` with the venv and the two values exported via `read -s`:
+**13.3 Check the bot.** The production bot is changed only with the *Telegram bot operator* workflow in GitHub Actions, where nobody has to enter a value. For a separate staging bot, run these blocks in `apps/api` with its virtual environment active:
 
 ```bash
- read -s TELEGRAM_BOT_TOKEN && export TELEGRAM_BOT_TOKEN
- read -s TELEGRAM_WEBHOOK_SECRET && export TELEGRAM_WEBHOOK_SECRET
-export ENVIRONMENT=production  # same production guard as the service (Render Shell already has it)
-screed-telegram me              # expect {"id": …, "username": "<bot>", "can_join_groups": …}
+(
+  set +x
+  printf 'Bot token (hidden): '; IFS= read -rs TELEGRAM_BOT_TOKEN; echo
+  if [ "${#TELEGRAM_BOT_TOKEN}" -lt 32 ]; then echo 'Bot token too short, nothing was run'; exit 1; fi
+  export TELEGRAM_BOT_TOKEN
+  screed-telegram me
+)
 ```
+
+Expect the bot's `id`, `username` and `can_join_groups`.
 
 Command output never prints the token or the secret.
 
 **13.4 Register the webhook.**
 
+`--drop-pending` discards messages that are waiting. Replace `API_HOST`:
+
 ```bash
-screed-telegram set-webhook https://<api-host>/v1/telegram/webhook --drop-pending
-screed-telegram webhook-info    # url matches, pending_update_count 0, no last_error_message
+(
+  set +x
+  printf 'Bot token (hidden): '; IFS= read -rs TELEGRAM_BOT_TOKEN; echo
+  printf 'Webhook secret (hidden): '; IFS= read -rs TELEGRAM_WEBHOOK_SECRET; echo
+  if [ "${#TELEGRAM_WEBHOOK_SECRET}" -lt 32 ]; then echo 'Webhook secret too short, nothing was run'; exit 1; fi
+  export TELEGRAM_WEBHOOK_SECRET
+  if [ "${#TELEGRAM_BOT_TOKEN}" -lt 32 ]; then echo 'Bot token too short, nothing was run'; exit 1; fi
+  export TELEGRAM_BOT_TOKEN
+  screed-telegram set-webhook https://API_HOST/v1/telegram/webhook --drop-pending
+  screed-telegram webhook-info
+)
 ```
+
+Expect the same `url`, `pending_update_count` 0 and no `last_error_message`.
 
 Check: `curl -s -o /dev/null -w '%{http_code}' -X POST https://<api-host>/v1/telegram/webhook -H 'Content-Type: application/json' -d '{}'` returns `401` (no secret header).
 
@@ -240,9 +266,16 @@ Check: `curl -s -o /dev/null -w '%{http_code}' -X POST https://<api-host>/v1/tel
 - Then run:
 
 ```bash
-screed-telegram configure-menu --web-app-url https://<web-host>/miniapp
-# expect {"commands": ["recommendations","top","saved","searches","settings","alerts","history","help"], "menu_button": "https://<web-host>/miniapp"}
+(
+  set +x
+  printf 'Bot token (hidden): '; IFS= read -rs TELEGRAM_BOT_TOKEN; echo
+  if [ "${#TELEGRAM_BOT_TOKEN}" -lt 32 ]; then echo 'Bot token too short, nothing was run'; exit 1; fi
+  export TELEGRAM_BOT_TOKEN
+  screed-telegram configure-menu --web-app-url https://WEB_HOST/miniapp
+)
 ```
+
+Expect the commands `recommendations`, `top`, `saved`, `searches`, `settings`, `alerts`, `history` and `help`, and the menu button with the address you gave.
 
 - In Telegram, open the bot. The menu shows the commands, and the menu button opens the Mini App. `/help` lists the commands.
 

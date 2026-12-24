@@ -47,9 +47,11 @@ Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed`
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
-screed-ingest list                    # registered connectors and authorization state
-screed-ingest run fixture_board_a     # one run now; prints a JSON run report
+screed-ingest list
+screed-ingest run fixture_board_a
 ```
+
+`list` shows the registered connectors and their authorization state. `run` starts one run now and prints a JSON report.
 
 Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such limits, D-093), `5` blocked: an earlier import ended before Jobicy's answer was recorded ([recovery](#jobicys-answer-was-not-recorded)). Scheduled runs are executed by the worker (below).
 
@@ -130,13 +132,16 @@ SELECT status, error_code, fetched_count, accepted_count, rejected_count, insert
 SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DESC;
 ```
 
+### An import failed with `storage_limit`
+No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more; Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. The storage section of `GET /v1/admin/health` shows the size. Room is made by old run history (pruned by the worker), or by job retention (`SCREED_JOB_RETENTION_ENABLED`), which deletes long-closed jobs that nobody saved or applied to and is the owner's decision. Do not raise the limit on the Free plan.
+
 ### Disable a source (kill switch)
 
 Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
 
 ### Live sources (Batch 6)
 
-Only `jobicy` is approved (D-068), and it stays disabled until an operator enables it. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+Sources approved in code are switched on by the first production worker run that sees them (D-103), once. To stop one, disable it with a reason: no restart or release switches it on again. `INGESTION_AUTO_ENABLE_SOURCES=false` turns the automatic step off. Approving a source follows `docs/SOURCES.md` → "Activation procedure". Check after a release that adds one:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
@@ -149,10 +154,12 @@ Only `jobicy` is approved (D-068), and it stays disabled until an operator enabl
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
-screed-worker run      # long-running process (deploy as a separate background worker)
-screed-worker once     # run every task due now, print a JSON report, exit (cron-style / CI)
-screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
+screed-worker status
+screed-worker once
+screed-worker run
 ```
+
+`status` prints schedules, last outcomes and heartbeats as JSON. `once` runs every task due now, prints a JSON report and exits (cron-style, CI). `run` is the long-running process, for a separate background worker.
 
 `run` handles SIGTERM/SIGINT gracefully: it finishes the current task, records a stopped heartbeat and exits. Several workers may run at once; each task is leased with `FOR UPDATE SKIP LOCKED`, and a lease that outlives `WORKER_LEASE_SECONDS` (default 7200) is reclaimed by another worker, whose claim closes the orphaned `task_runs` row as `failed`.
 
@@ -197,8 +204,17 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 ### Accounts (Batch 3)
 
-- Disable or re-enable an account (revokes its sessions on disable):
-  `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status`
+- Disable or re-enable an account (revokes its sessions on disable). Replace `USER_ID`; use `active` to enable it again ([how to enter the token](RECOVERY.md#entering-a-secret-in-a-shell)):
+  ```bash
+  (
+    set +x
+    API=https://screed-api.vercel.app
+    printf 'Admin token (hidden): '; IFS= read -rs T; echo
+    if [ "${#T}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+    printf 'Authorization: Bearer %s\n' "$T" |
+      curl -q -sS -H @- -H 'Content-Type: application/json' -d '{"status":"disabled"}' "$API/v1/admin/users/USER_ID/status"
+  )
+  ```
 - No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
 - Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
 - Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`
@@ -207,12 +223,16 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 - Exact matches (the same job-specific URL from two providers for one company)
   merge automatically at ingestion.
-- Everything else is evidence only. The `maintenance:duplicates` task queues pairs
+- The `maintenance:duplicates` task, which also runs before every alert generation,
+  merges near-certain copies itself (`decided_by` = `system:dup-v2`): 90% common
+  words in the descriptions, published within 14 days, no different statements about
+  who may apply, and only one such posting per source (D-076).
+- Everything else is evidence only. The task queues pairs
   of open jobs that meet all of these conditions:
   - they come from different sources at the same company;
   - they have the same normalized title;
   - no fact conflicts between them: country, city, work mode, employment type,
-    seniority or disclosed salary.
+    seniority, disclosed salary, or remote jobs with no country in common.
 
   Each queued pair gets a 0–100 confidence score and the evidence behind it.
 
@@ -243,13 +263,22 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 Nothing below has been run against a real bot: no token has been provided, no webhook is registered, and delivery is verified only against a mocked Bot API. Each step changes a live external service and needs owner authorization.
 
 1. Create the bot with @BotFather (owner), then set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, a random `TELEGRAM_WEBHOOK_SECRET` (1–256 of `A-Z a-z 0-9 _ -`) and `PUBLIC_WEB_URL` on the API **and** worker services. Never commit them.
-2. Deploy the API over HTTPS, then from `apps/api` with the same environment:
+2. Deploy the API over HTTPS, then register the webhook. For the production bot use the *Telegram bot operator* workflow in GitHub Actions. For any other bot, in `apps/api`, with `API_HOST` replaced:
    ```bash
-   screed-telegram me                 # verifies the token (prints id and username only)
-   screed-telegram set-webhook https://<api-host>/v1/telegram/webhook
-   screed-telegram webhook-info       # url, pending updates, last error (never the token)
-   screed-telegram delete-webhook     # rollback
+   (
+     set +x
+     printf 'Bot token (hidden): '; IFS= read -rs TELEGRAM_BOT_TOKEN; echo
+     printf 'Webhook secret (hidden): '; IFS= read -rs TELEGRAM_WEBHOOK_SECRET; echo
+     if [ "${#TELEGRAM_WEBHOOK_SECRET}" -lt 32 ]; then echo 'Webhook secret too short, nothing was run'; exit 1; fi
+     export TELEGRAM_WEBHOOK_SECRET
+     if [ "${#TELEGRAM_BOT_TOKEN}" -lt 32 ]; then echo 'Bot token too short, nothing was run'; exit 1; fi
+     export TELEGRAM_BOT_TOKEN
+     screed-telegram me &&
+       screed-telegram set-webhook https://API_HOST/v1/telegram/webhook &&
+       screed-telegram webhook-info
+   )
    ```
+   `me` verifies the token and prints the id and username only; `webhook-info` prints the address, waiting updates and last error, never the token. To undo it, run the block with `delete-webhook` instead.
    `set-webhook` sends the secret token and restricts updates to `message` and `callback_query`.
 3. Live smoke test: link a test account (`POST /v1/me/telegram/link`, open the deep link), send `/settings`, enable alerts, let `notifications:deliver` run, and confirm the message arrives and the row is `sent` with a `provider_message_id`.
 

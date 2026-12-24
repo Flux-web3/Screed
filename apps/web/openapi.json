@@ -1890,6 +1890,18 @@
         "title": "CareerDocumentUpdate",
         "type": "object"
       },
+      "Category": {
+        "enum": [
+          "web3_ai",
+          "global_remote",
+          "africa",
+          "country_public",
+          "employer_systems",
+          "social_community"
+        ],
+        "title": "Category",
+        "type": "string"
+      },
       "CompanyPage": {
         "properties": {
           "items": {
@@ -3732,6 +3744,18 @@
             ],
             "title": "Description"
           },
+          "earlier_posting_closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Posting Closed At"
+          },
           "employment_type": {
             "anyOf": [
               {
@@ -3856,6 +3880,18 @@
               }
             ]
           },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
           "required_qualifications": {
             "items": {
               "type": "string"
@@ -3955,6 +3991,8 @@
           "last_verified_at",
           "closed_at",
           "closed_reason",
+          "reopened_at",
+          "earlier_posting_closed_at",
           "apply_url",
           "quality_flags",
           "field_provenance",
@@ -4344,6 +4382,11 @@
             "format": "date-time",
             "title": "First Seen At",
             "type": "string"
+          },
+          "follow_links": {
+            "default": false,
+            "title": "Follow Links",
+            "type": "boolean"
           },
           "last_seen_at": {
             "format": "date-time",
@@ -5236,6 +5279,19 @@
         ],
         "title": "PauseRequest",
         "type": "object"
+      },
+      "Permission": {
+        "enum": [
+          "permitted",
+          "permitted_with_key",
+          "employer_permission",
+          "permission_needed",
+          "terms_not_verified",
+          "paid_licence",
+          "prohibited"
+        ],
+        "title": "Permission",
+        "type": "string"
       },
       "PracticeResponseIn": {
         "additionalProperties": false,
@@ -10426,6 +10482,107 @@
           }
         },
         "summary": "Registered sources with authorization, health and freshness",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/sources/catalogue": {
+      "get": {
+        "operationId": "admin_source_catalogue_v1_admin_sources_catalogue_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Category"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "permission",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Permission"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 8,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Source Catalogue V1 Admin Sources Catalogue Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every researched source: permission, progress and what it has imported",
         "tags": [
           "admin"
         ]

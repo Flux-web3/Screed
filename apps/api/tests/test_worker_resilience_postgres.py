@@ -218,17 +218,22 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    assert len(ran) == 10 and set(ran.values()) == {1}
+    # Seven maintenance and notification tasks, two fixtures and the five approved
+    # live sources, which are skipped because no operator has enabled them.
+    assert len(ran) == 14 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
         )
         assert per_task == dict.fromkeys(ran, 1)
-        # A real process sees the shipped approvals: Jobicy is approved but off, so skipped.
+        # A real process sees the shipped approvals: approved but off, so skipped.
         unfinished = session.execute(
             select(TaskRun.task_key, TaskRun.status).where(TaskRun.status != "succeeded")
         ).all()
-        assert [tuple(row) for row in unfinished] == [("ingest:jobicy", "skipped")]
+        assert sorted(tuple(row) for row in unfinished) == [
+            (f"ingest:{key}", "skipped")
+            for key in ("himalayas", "jobicy", "jobsly", "platsbanken", "remoteok")
+        ]
         stopped = session.scalars(select(WorkerHeartbeat.stopped_at)).all()
         assert len(stopped) == 3 and all(stopped)  # every invocation recorded its stop
 
@@ -480,8 +485,16 @@ def test_admin_health_reports_leases_unclean_stops_sources_and_storage(
     assert health["worker"]["oldest_task_lease_seconds"] == 40 * 60
     assert health["worker"]["expired_task_leases"] == 0  # held, not yet expired
     assert health["worker"]["unclean_stops_7d"] == 2  # w-diag and w-vanished; not w-ancient
-    # The unapproved live source stays registered but disabled (APPROVED_SOURCES is empty).
-    assert health["ingestion"]["disabled_sources"] == ["fixture_board_b", "jobicy"]
+    # Unapproved live sources stay registered but disabled (APPROVED_SOURCES is empty).
+    assert health["ingestion"]["disabled_sources"] == [
+        "fixture_board_b",
+        "himalayas",
+        "jobicy",
+        "jobsly",
+        "platsbanken",
+        "remoteok",
+        "weworkremotely",
+    ]
     storage = health["storage"]
     assert storage["database_bytes"] > 0 and storage["source_runs"] == 0
     assert 0 < len(storage["largest_tables"]) <= 8

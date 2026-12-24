@@ -204,10 +204,19 @@ def test_blank_database_urls_are_treated_as_unset() -> None:
 
 
 def test_default_registry_has_fixtures_and_only_unapproved_live_sources() -> None:
-    # With no employer boards or Adzuna countries configured, the only live
-    # connector registered is the keyless Jobicy feed, and it is pending review.
+    # With no employer boards or Adzuna countries configured, only the keyless
+    # feeds are registered, and all are pending review here.
     registry = build_default_registry(Settings(_env_file=None, environment="test"))
-    assert registry.keys() == ["fixture_board_a", "fixture_board_b", "jobicy"]
+    assert registry.keys() == [
+        "fixture_board_a",
+        "fixture_board_b",
+        "himalayas",
+        "jobicy",
+        "jobsly",
+        "platsbanken",
+        "remoteok",
+        "weworkremotely",
+    ]
     for key in registry.keys():
         descriptor = registry.descriptor(key)
         if key.startswith("fixture_"):

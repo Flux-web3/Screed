@@ -72,9 +72,9 @@ Each step is yours: they create accounts, keys and a database role, which nobody
 1. **Heartbeat.** At healthchecks.io (free, 20 checks) create the check *SCREED backup*: period 1 day, grace 12 hours. GitHub started this schedule up to 7 hours late in December 2026. Turn on e-mail and, if you like, Telegram. Keep the ping URL.
 2. **Key pair**, on your own computer with [age](https://github.com/FiloSottile/age):
    ```bash
-   age-keygen -o screed-backup.key     # prints the public key, age1...
+   age-keygen -o screed-backup.key
    ```
-   Keep `screed-backup.key` offline in **two** places, such as a password manager and a USB stick. Without it no backup can ever be opened.
+   It prints only the public key, `age1…`. Keep `screed-backup.key` offline in **two** places, such as a password manager and a USB stick. Without it no backup can ever be opened.
 3. **Database role**, in Neon's SQL Editor on `production`, database `screed`, as `screed_owner`. This changes production (a new login role; no table or row).
    ```sql
    CREATE ROLE screed_backup NOLOGIN PASSWORD '<any long throwaway password>';

@@ -3,8 +3,10 @@
     python -m screed_api.recovery backup  FILE            # pg_dump of DATABASE_DIRECT_URL
     python -m screed_api.recovery backup  FILE --user-data   # without the job catalogue
     python -m screed_api.recovery restore FILE   # into $SCREED_RESTORE_TARGET_URL (empty)
-    python -m screed_api.recovery verify  --url URL [--manifest FILE.manifest.json]
-    python -m screed_api.recovery fingerprint --url URL
+    python -m screed_api.recovery verify  [--manifest FILE.manifest.json]
+    python -m screed_api.recovery fingerprint
+
+``--url`` is only for disposable test databases: other programs can read arguments.
 
 Commands:
 * ``backup`` writes a PostgreSQL custom-format dump (``pg_dump -Fc``) plus

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
-from screed_api.catalogue import duplicates, retention
+from screed_api.catalogue import capacity, duplicates, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -76,6 +76,15 @@ Handler = Callable[[TaskContext, dict[str, Any]], dict[str, Any]]
 
 def ingest(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     source_key = params["source_key"]
+    limit = ctx.settings.ingestion_storage_stop_mb * capacity.MIB
+    with ctx.session_factory() as session:
+        used = capacity.database_bytes(session)
+    if used >= limit:
+        # Failed, not skipped: listings stop being refreshed, so an operator must act.
+        raise TaskFailed(
+            f"storage_limit: the databases hold {used // capacity.MIB} MB and imports stop at "
+            f"{ctx.settings.ingestion_storage_stop_mb} MB"
+        )
     try:
         connector = ctx.registry.create(source_key)
         report = ctx.pipeline_factory().run(connector, trigger="schedule")
@@ -119,19 +128,11 @@ def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def detect_duplicates(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
-    """Queue suspected cross-provider duplicates for review (never merges)."""
+    """Merge near-certain cross-provider duplicates; queue the rest for review."""
     now = ctx.now()
     lookback = params.get("lookback_minutes")
     since = None if lookback is None else now - timedelta(minutes=int(lookback))
-    with ctx.session_factory() as session, session.begin():
-        result = duplicates.detect(
-            session,
-            now=now,
-            changed_since=since,
-            company_limit=int(params.get("company_limit", 200)),
-        )
-        superseded = duplicates.supersede_stale(session, now)
-    return result.as_dict() | {"superseded": superseded}
+    return duplicates.sweep(ctx.session_factory, now=now, changed_since=since)
 
 
 def recover_runs(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
@@ -251,6 +252,9 @@ def matching(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Queue notifications for new eligible matches (database only)."""
     started = ctx.monotonic()
+    # Copies of one vacancy that arrived together must be one job before anyone
+    # is alerted, whatever order the due tasks run in.
+    detect_duplicates(ctx, {"lookback_minutes": DUPLICATE_LOOKBACK_MINUTES})
     budget = float(
         params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
     )
@@ -342,6 +346,9 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
     return result.as_dict()
 
 
+#: Scheduled worker runs can be many hours apart, so look back well past that.
+DUPLICATE_LOOKBACK_MINUTES = 48 * 60
+
 HANDLERS: dict[str, Handler] = {
     "ingest": ingest,
     "lifecycle": lifecycle,
@@ -392,7 +399,7 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
             "maintenance:duplicates",
             "detect_duplicates",
             settings.worker_duplicates_interval_minutes * 60,
-            {"lookback_minutes": settings.worker_duplicates_interval_minutes * 2},
+            {"lookback_minutes": DUPLICATE_LOOKBACK_MINUTES},
         ),
         TaskSpec(
             "maintenance:recover_runs",

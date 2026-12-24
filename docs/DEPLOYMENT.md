@@ -12,7 +12,7 @@ resources on the owner's accounts and may incur cost.
 The step-by-step launch runbook, with owner approval gates and the readiness
 assessment, is [`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10).
 
-The Blueprint is [`render.yaml`](../render.yaml).
+The Blueprint was `render.yaml`, which is no longer in the repository.
 `apps/api/tests/test_deploy_config_unit.py` validates it in CI. The tests check that:
 - no secret values are committed;
 - only free web services are declared;
@@ -66,11 +66,7 @@ The code has no Render-specific dependency.
 
 ## Environment contract
 
-Secrets are set only in Render's environment settings: `sync: false` asks for them when the Blueprint is applied, or `generateValue` creates them. Never commit them. Generate random values with:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
+Secrets are set only in Render's environment settings: `sync: false` asks for them when the Blueprint is applied, or `generateValue` creates them. Never commit them. Let the password manager generate random values of 48 letters and digits; `RECOVERY.md`, "Entering a secret in a shell", has another way that does not show them.
 
 ### API (`screed-api`)
 | Variable | Value | Secret |
@@ -154,12 +150,17 @@ The gated form of this procedure is `release preflight` followed by `release mig
 1. Take a restore point: a verified run of the private backup, a manual Neon snapshot, or a Neon branch named after the commit (`docs/RECOVERY.md`, "Restore points and the branch limit").
 2. From a trusted machine with the repository at the commit to deploy, run:
    ```bash
-   cd apps/api
-   export DATABASE_URL='<pooled url>' DATABASE_DIRECT_URL='<direct url>'   # never commit these
-   alembic current          # expect the previous head
-   alembic upgrade head
-   alembic current          # expect the new head (0009_saved_searches_job_reports)
+   (
+     set +x
+     printf 'Direct URL (hidden): '; IFS= read -rs DATABASE_DIRECT_URL; echo
+     case "$DATABASE_DIRECT_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export DATABASE_DIRECT_URL
+     alembic current &&
+       alembic upgrade head &&
+       alembic current
+   )
    ```
+   Run it in `apps/api`; paste the whole block (`RECOVERY.md`, "Entering a secret in a shell"). The first `current` shows the previous head, the second the new one.
 3. Deploy the services (below), then check `GET /health/ready` on the API. The `migrations` field must be `ok`.
 
 Migrations are additive (`docs/DATABASE.md`), so the previous release keeps working against the new schema.

@@ -25,6 +25,8 @@ from screed_api.api.schemas import (
     SourceCredit,
 )
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
+from screed_api.catalogue.duplicates import earlier_posting
+from screed_api.catalogue.links import shown_listings
 from screed_api.intelligence import taxonomy
 from screed_api.models import Company, Job, JobSource, Source
 
@@ -69,21 +71,11 @@ def _salary(row: Any) -> Salary | None:
 
 def source_credits(db: Session, job_ids: list[Any]) -> dict[Any, SourceCredit]:
     """Required source credits for these jobs, keyed by job id (one query)."""
-    if not job_ids:
-        return {}
-    rows = db.execute(
-        select(Job.id, Source.display_name, Source.policy)
-        .join(Source, Source.id == Job.primary_source_id)
-        .where(Job.id.in_(job_ids))
-    ).all()
-    credits = {}
-    for job_id, name, policy in rows:
-        policy = policy or {}
-        if policy.get("attribution_required"):
-            credits[job_id] = SourceCredit(
-                name=policy.get("attribution_text") or name, url=policy.get("attribution_url")
-            )
-    return credits
+    return {
+        job_id: SourceCredit(name=shown.credit, url=shown.credit_url)
+        for job_id, shown in shown_listings(db, job_ids).items()
+        if shown.credit
+    }
 
 
 def with_credits(db: Session, summaries: list[JobSummary]) -> list[JobSummary]:
@@ -226,7 +218,6 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         )
     ).all()
     listings = []
-    apply_url = None
     for listing, key, name, policy in listing_rows:
         policy = policy or {}
         listings.append(
@@ -245,16 +236,17 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
                 attribution_url=policy.get("attribution_url")
                 if policy.get("attribution_required")
                 else None,
+                follow_links=policy.get("attribution_follow") is True,
                 structured_data_allowed=policy.get("structured_data_allowed") is True,
             )
         )
-        is_primary = listing.source_id == job.primary_source_id
-        if listing.missing_since is None and (apply_url is None or is_primary):
-            apply_url = listing.original_url
-    credit = source_credits(db, [job.id]).get(job.id)
+    shown = shown_listings(db, [job.id]).get(job.id)
+    earlier = earlier_posting(db, job)
     return JobDetail(
         **summary_fields(job, company_name),
-        source_credit=credit,
+        source_credit=SourceCredit(name=shown.credit, url=shown.credit_url)
+        if shown and shown.credit
+        else None,
         description=job.description,
         responsibilities=list(job.responsibilities or []),
         required_qualifications=list(job.required_qualifications or []),
@@ -263,7 +255,9 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         last_verified_at=job.last_verified_at,
         closed_at=job.closed_at,
         closed_reason=job.closed_reason,
-        apply_url=apply_url,
+        reopened_at=job.reopened_at,
+        earlier_posting_closed_at=earlier.closed_at if earlier else None,
+        apply_url=shown.apply_url if shown else None,
         quality_flags=list(job.quality_flags or []),
         field_provenance=job.field_provenance or {},
         classifier_version=job.classifier_version,

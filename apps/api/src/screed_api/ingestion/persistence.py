@@ -21,9 +21,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, bindparam, case, func, insert, not_, or_, select, update
+from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
@@ -238,6 +238,8 @@ class _ExistingListing:
     canonical_url: str
     fingerprint: str | None
     job_primary_source_id: UUID | None
+    #: The source whose content the job shows no longer lists it.
+    primary_gone: bool
 
 
 def _load_existing(
@@ -245,6 +247,7 @@ def _load_existing(
 ) -> tuple[dict[str, _ExistingListing], dict[str, _ExistingListing]]:
     ext_ids = [i.candidate.external_id for i in items if i.candidate.external_id is not None]
     urls = [i.candidate.canonical_url for i in items]
+    shown = aliased(JobSource)
     columns = (
         JobSource.id,
         JobSource.job_id,
@@ -252,6 +255,11 @@ def _load_existing(
         JobSource.canonical_url,
         JobSource.source_fingerprint,
         Job.primary_source_id,
+        ~exists().where(
+            shown.job_id == Job.id,
+            shown.source_id == Job.primary_source_id,
+            shown.missing_since.is_(None),
+        ),
     )
     by_ext: dict[str, _ExistingListing] = {}
     by_url: dict[str, _ExistingListing] = {}
@@ -390,17 +398,21 @@ def write_batch(
             }
         )
         touched_jobs.add(existing.job_id)
+        owns_content = existing.job_primary_source_id in (None, source.source_id)
+        # A job shows one source's text, credit and Apply link together. When that
+        # source drops the job, one that still lists it takes over all three.
+        takes_over = not owns_content and existing.primary_gone
+        if takes_over or (changed and owns_content):
+            job_content_updates.append(
+                {
+                    "id": existing.job_id,
+                    "canonical_url": candidate.canonical_url,
+                    "primary_source_id": source.source_id,
+                    **_job_content(candidate, company_for(candidate)),
+                }
+            )
         if changed:
             result.updated += 1
-            owns_content = existing.job_primary_source_id in (None, source.source_id)
-            if owns_content:
-                job_content_updates.append(
-                    {
-                        "id": existing.job_id,
-                        "canonical_url": candidate.canonical_url,
-                        **_job_content(candidate, company_for(candidate)),
-                    }
-                )
         else:
             result.unchanged += 1
 
