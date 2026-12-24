@@ -142,7 +142,22 @@ def test_live_sources_default_to_pending_review_and_unscheduled() -> None:
         )
     )
     live = [k for k in registry.keys() if registry.descriptor(k).kind is SourceKind.LIVE]
-    boards = {"himalayas", "jobsly", "platsbanken", "remoteok"}
+    boards = {
+        "himalayas",
+        "hotnigerianjobs",
+        "jobsly",
+        "myjobmag-gh",
+        "myjobmag-ke",
+        "myjobmag-ng",
+        "myjobmag-za",
+        "platsbanken",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "usajobs",
+        "web3career",
+        "weworkremotely",
+    }
     assert set(live) == boards | {
         "adzuna-za",
         "greenhouse-examplecorp",

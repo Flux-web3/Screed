@@ -8,6 +8,7 @@ query strings, because provider credentials are often passed there.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -19,6 +20,10 @@ import httpx
 from screed_api.ingestion.contracts import ConnectorError
 
 USER_AGENT = "SCREED-ingestion/0.2"
+#: A CDATA section (left alone), or an ``&`` that starts no XML entity.
+_CDATA_OR_AMPERSAND = re.compile(
+    rb"<!\[CDATA\[.*?\]\]>|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", re.DOTALL
+)
 
 
 def redact_url(url: str) -> str:
@@ -110,13 +115,20 @@ class HttpJsonClient:
                 "invalid_response", f"{redact_url(url)} returned invalid JSON", retryable=False
             ) from None
 
-    def get_xml(self, url: str, params: dict[str, Any] | None = None) -> ElementTree.Element:
+    def get_xml(
+        self, url: str, params: dict[str, Any] | None = None, *, repair_ampersands: bool = False
+    ) -> ElementTree.Element:
         """Parsed RSS/XML. Documents that declare a DTD are refused, so no entity
-        can be defined (expansion attacks) and nothing external is loaded."""
+        can be defined (expansion attacks) and nothing external is loaded.
+        ``repair_ampersands`` accepts a feed that writes a bare ``&`` in its URLs."""
         body = self._get(url, params, accept="application/rss+xml, application/xml, text/xml")
         try:
             if b"<!DOCTYPE" in body or b"<!ENTITY" in body or b"\x00" in body:
                 raise ValueError("DTDs are not accepted")
+            if repair_ampersands:
+                body = _CDATA_OR_AMPERSAND.sub(
+                    lambda m: b"&amp;" if m.group() == b"&" else m.group(), body
+                )
             return ElementTree.fromstring(body)
         except (ValueError, ElementTree.ParseError):
             raise ConnectorError(

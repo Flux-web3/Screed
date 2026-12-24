@@ -64,6 +64,41 @@ def title_key(title: str) -> str:
     return " ".join(words)
 
 
+#: An earlier posting older than this says little about the present one.
+REPOST_WINDOW = timedelta(days=180)
+
+
+def earlier_posting(session: Session, job: Job) -> Job | None:
+    """The latest closed vacancy of the same company with the same title in the same
+    place, gone before this one appeared. Perhaps the same vacancy posted again, perhaps
+    another opening: it is only ever mentioned, and never merged."""
+    if job.company_id is None:
+        return None
+    closed = session.scalars(
+        select(Job)
+        .where(
+            Job.company_id == job.company_id,
+            Job.id != job.id,
+            Job.status == "closed",
+            Job.closed_reason.is_distinct_from("duplicate"),
+            Job.closed_at <= job.first_seen_at,
+            Job.closed_at >= job.first_seen_at - REPOST_WINDOW,
+            Job.country_code.is_not_distinct_from(job.country_code),
+        )
+        .order_by(Job.closed_at.desc(), Job.id)
+        .limit(MAX_JOBS_PER_COMPANY)
+    )
+    title = title_key(job.title)
+    return next(
+        (
+            old
+            for old in closed
+            if title and title_key(old.title) == title and not _conflict(old.city, job.city)
+        ),
+        None,
+    )
+
+
 def _tokens(text: str | None, limit: int = 4000) -> set[str]:
     return set(_WORD.findall((text or "")[:limit].casefold()))
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -29,6 +30,14 @@ from screed_api.ingestion.contracts import AuthorizationStatus
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
+from screed_api.ingestion.source_catalogue import (
+    CATALOGUE,
+    STAGE_LABELS,
+    Category,
+    Permission,
+    approved_in_code,
+    current_stage,
+)
 from screed_api.models import (
     Company,
     Job,
@@ -293,6 +302,97 @@ def admin_source_readiness(
         "by_state": summary,
         "items": rows[offset : offset + limit],
     }
+
+
+#: Run counters shown per source in the catalogue.
+COUNTERS = ("fetched", "inserted", "updated", "rejected")
+
+
+def _run_totals(db: Any) -> dict[Any, dict[str, int]]:
+    """What each source's kept runs did together (``worker_history_retention_days``)."""
+    rows = db.execute(
+        select(
+            SourceRun.source_id,
+            func.count().label("runs"),
+            *[
+                func.coalesce(func.sum(getattr(SourceRun, f"{name}_count")), 0).label(name)
+                for name in COUNTERS
+            ],
+        ).group_by(SourceRun.source_id)
+    ).all()
+    return {r.source_id: {name: getattr(r, name) for name in ("runs", *COUNTERS)} for r in rows}
+
+
+@router.get(
+    "/sources/catalogue",
+    summary="Every researched source: permission, progress and what it has imported",
+)
+def admin_source_catalogue(
+    db: DbDep,
+    settings: SettingsDep,
+    category: Category | None = None,
+    permission: Permission | None = None,
+    stage: Annotated[int | None, Query(ge=1, le=8)] = None,
+) -> dict[str, Any]:
+    registry = build_default_registry(settings)
+    family_of = {key: registry.descriptor(key).provider_family for key in registry.keys()}
+    totals, listings = _run_totals(db), _source_listing_counts(db)
+    imports: dict[str, list[dict[str, Any]]] = {}
+    for source in db.scalars(select(Source).order_by(Source.source_key)):
+        family = family_of.get(source.source_key)
+        if family is None:
+            continue
+        kept = totals.get(source.id, {})
+        imports.setdefault(family, []).append(
+            _row(
+                source,
+                (
+                    "source_key",
+                    "is_enabled",
+                    "disabled_reason",
+                    "last_success_at",
+                    "last_failure_at",
+                    "last_error_summary",
+                ),
+            )
+            | {name: kept.get(name, 0) for name in ("runs", *COUNTERS)}
+            | {"expired": listings.get(source.id, {}).get("closed_jobs", 0)}
+        )
+    items = []
+    by_stage: Counter[int] = Counter()
+    for entry in CATALOGUE:
+        sources = imports.get(entry.family, []) if entry.family else []
+        reached = current_stage(
+            entry,
+            enabled=any(s["is_enabled"] for s in sources),
+            # Only a production database can show that production works.
+            verified=settings.environment.strip().lower() == "production"
+            and any(s["is_enabled"] and s["last_success_at"] for s in sources),
+        )
+        if category not in (None, entry.category) or permission not in (None, entry.permission):
+            continue
+        if stage not in (None, reached.value):
+            continue
+        by_stage[reached.value] += 1
+        items.append(
+            _row(
+                entry,
+                (
+                    "key", "name", "url", "coverage", "access", "cost", "authentication",
+                    "attribution", "apply_link", "retention", "finding", "alternative",
+                    "evidence", "reviewed_on",
+                ),
+            )
+            | {
+                "category": entry.category.value,
+                "permission": entry.permission.value,
+                "stage": reached.value,
+                "stage_label": STAGE_LABELS[reached],
+                "approved": approved_in_code(entry),
+                "sources": sources,
+            }
+        )  # fmt: skip
+    return {"total": len(items), "by_stage": dict(sorted(by_stage.items())), "items": items}
 
 
 @router.get("/coverage", summary="Coverage of real (live, non-synthetic) persisted listings")

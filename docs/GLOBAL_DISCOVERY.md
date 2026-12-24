@@ -66,4 +66,13 @@ WHERE s.source_key = 'jobicy' AND js.first_seen_at < '2026-12-24T00:00:00Z'; -- 
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
 ## Next batch
-Research and new connectors start only after the four above are verified in production, as a separate release. We Work Remotely, employer systems and African boards are among the candidates; draft pull requests #35, #47 and #48 hold earlier work on them.
+Built and tested, off, and not part of the first four's release (D-110):
+
+| Group | Sources | Before one can be switched on |
+|---|---|---|
+| Permitted | Remote First Jobs, Real Work From Anywhere | Nothing further |
+| Permitted with a free key | web3.career, USAJOBS | The owner requests the key and stores it as a secret of the `production-worker` environment. No real answer has been read yet, so watch the first run closely |
+| Publisher must agree | We Work Remotely, MyJobMag (four countries), Hot Nigerian Jobs | Written permission, then a reviewed change to `approvals.py` |
+| Employer must agree | Boards on Ashby, Breezy, Greenhouse, Lever, Personio, Pinpoint, Recruitee, SmartRecruiters, Teamtailor | The same, for each employer |
+
+Start with these only after the four above are verified in production. The steps and checks are the same. MyJobMag and Hot Nigerian Jobs matter most: they are the only ones here with local jobs in Nigeria, Ghana, Kenya and South Africa.

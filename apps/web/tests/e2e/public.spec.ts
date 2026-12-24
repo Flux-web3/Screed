@@ -67,6 +67,12 @@ test("links are followed only for a provider that requires it", async ({ page })
   }
 });
 
+test("a vacancy that may be posted again says so", async ({ page }) => {
+  await page.goto("/jobs?q=DevOps");
+  await page.getByRole("link", { name: "DevOps Engineer" }).first().click();
+  await expect(page.getByText(/until 3 Nov 2026\. This may be the same vacancy/)).toBeVisible();
+});
+
 test("no matching jobs shows an empty state with a way out", async ({ page }) => {
   await page.goto("/jobs?q=no-such-role-anywhere");
   await expect(page.getByRole("heading", { name: "No jobs match these filters" })).toBeVisible();

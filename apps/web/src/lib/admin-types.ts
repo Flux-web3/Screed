@@ -48,6 +48,48 @@ export type ReadinessPage = {
   items: ReadinessRow[];
 };
 
+export type CatalogueRow = {
+  key: string;
+  name: string;
+  url: string;
+  category: string;
+  coverage: string;
+  access: string;
+  cost: string;
+  authentication: string;
+  attribution: string;
+  apply_link: string;
+  retention: string;
+  finding: string;
+  alternative: string;
+  evidence: string | null;
+  reviewed_on: string;
+  permission: string;
+  stage: number;
+  stage_label: string;
+  approved: boolean;
+  sources: {
+    source_key: string;
+    is_enabled: boolean;
+    disabled_reason: string | null;
+    last_success_at: string | null;
+    last_failure_at: string | null;
+    last_error_summary: string | null;
+    runs: number;
+    fetched: number;
+    inserted: number;
+    updated: number;
+    rejected: number;
+    expired: number;
+  }[];
+};
+
+export type CataloguePage = {
+  total: number;
+  by_stage: Record<string, number>;
+  items: CatalogueRow[];
+};
+
 type CountShare = { count: number; share: number | null };
 
 export type Distribution = {

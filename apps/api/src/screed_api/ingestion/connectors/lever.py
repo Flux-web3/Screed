@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from screed_api.config import EmployerBoard, Settings
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     amount,
@@ -241,7 +241,7 @@ def lever_connectors(
     settings: Settings, *, transport: httpx.BaseTransport | None = None
 ) -> list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]]:
     result: list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]] = []
-    for site in settings.ingestion_lever_sites:
+    for site in employer_boards("lever", settings.ingestion_lever_sites):
         client = default_client_factory(
             settings, frozenset({HOSTS[site.region]}), transport=transport
         )
