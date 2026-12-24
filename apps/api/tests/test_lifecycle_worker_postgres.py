@@ -210,7 +210,8 @@ def test_job_with_another_active_listing_stays_open(pg_session_factory) -> None:
     run_board(pg_session_factory, key="fixture_board_b", at=t1)
     lifecycle(pg_session_factory, t1 + timedelta(minutes=1))
     with pg_session_factory() as session:
-        assert job_by_title(session, "Senior Backend Engineer").status == "open"
+        # Board B still lists it, so the job stays open and now shows B's text.
+        assert job_by_title(session, "Senior Backend Engineer (Remote)").status == "open"
 
 
 def test_unverified_jobs_go_stale_then_close(pg_session_factory) -> None:
