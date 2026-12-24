@@ -2,14 +2,41 @@
 
 How the background worker is started, and how to set up, watch, repair and switch off the Vercel schedule. Decision: D-079.
 
-**Status: built, not active.** Nothing dispatches until the owner completes "Setup".
+**Status.** The hourly GitHub schedule takes effect when this is merged. The Vercel schedule is built but not active: nothing dispatches until the owner completes "Setup".
+
+## Targets
+
+| | Target | Why |
+|---|---|---|
+| Start of a run | At least every 2 hours | Reminders and imports both depend on it |
+| Late | More than 3 hours since the last finished run | The run says so (see "Monitoring") |
+| Failure | More than 5 hours | Suggested `OPS_WORKER_MAX_GAP_MINUTES=300` once the schedule has proved itself |
+| Follow-up reminder | Usually within 2 hours of its time | A follow-up is a task for the day, not the minute |
+| Interview reminder | At least 21 hours before the interview | It is due 24 hours before. An interview booked later than that gets it at the next run, and one that starts before the next run gets none |
+
+This is not a minute-exact reminder service, and neither schedule guarantees a start. See "If two hours is not enough".
+
+## Why GitHub's schedule ran 4 to 10 hours apart
+
+Measured from 20 to 24 December 2026:
+
+| Workflow | Asked for | Started | Gaps |
+|---|---|---|---|
+| `worker.yml` | 48 a day, on one cron line | 3.6 a day | 4.6 to 9.8 h |
+| `monitor.yml` | 24 a day, on one line | 3.8 a day | 3.6 to 10.1 h |
+| `backup.yml` | 1 a day, 03:41 | 1 a day, 10:44 to 11:10 | about 24 h |
+
+- **It is GitHub, not SCREED.** Every run started the second its event was created, took one to two minutes, and none was queued, cancelled or failed. Concurrency and job duration play no part.
+- **Asking more often did not help.** Twice the slots gave no more runs, yet the daily event was never lost, only seven hours late. That fits GitHub keeping one late event per cron line and planning the next only after it has started. A model of exactly that gives 3.5, 3.5 and 1 runs a day. GitHub does not document this; it is an inference from three days.
+- **So the schedule now has twelve lines**, each asking for two starts a day, twelve hours apart. In the model that gives 24 runs a day, half of the gaps under an hour and 95% under 3 hours, with rare gaps of 5 to 6. With the Vercel schedule as well: 95% under 2 hours, 2.3 at most.
+- **If the inference is wrong,** nothing is lost: the workflow asks for fewer starts than before, shares one concurrency group, and tasks run only when due. **Check it after a day on `main`:** about 20 or more scheduled runs confirm it; about 4 refute it.
 
 ## How it works
 
 | | Vercel schedule (main) | GitHub schedule (fallback) |
 |---|---|---|
 | Defined in | `apps/web/vercel.json`, `schedules.production-worker` | `.github/workflows/worker.yml`, `on.schedule` |
-| Expression | `10 */2 * * *` UTC; Vercel starts it up to 15 minutes later on Hobby | `4,34 * * * *`; GitHub starts it hours late or not at all under load |
+| Expression | `10 */2 * * *` UTC; Vercel starts it up to 15 minutes later on Hobby | Twelve lines, `4 0,12 * * *` to `4 11,23 * * *`: one start an hour. GitHub starts each hours late |
 | Run name | `Scheduled worker (Vercel schedule <execution ID>)` | `Scheduled worker (GitHub schedule)` |
 | GitHub event | `workflow_dispatch` | `schedule` |
 | Recorded origin | `vercel_schedule` | `github_schedule` |
@@ -21,7 +48,7 @@ A run started by hand is named `Scheduled worker (manual)` and recorded as `manu
 3. With it, the function asks GitHub to start `worker.yml` on `main`. Repository, workflow and branch are fixed in the code. It does nothing else: no ingestion, no database, no Telegram.
 4. The workflow runs `screed-worker batch` exactly as before: restricted `screed_app` role, 13-minute limit, source intervals, retries, and alerts only with `SCREED_ALERTS_ENABLED`.
 
-**No overlap.** All origins share the concurrency group `production-worker`: one run at a time, and at most one waiting. When another arrives, GitHub cancels the older *waiting* run (shown as cancelled); that is harmless, because the newer one does the same work. If two runs ever did overlap, task leases in the database let only one take each task.
+**No overlap.** All origins share the concurrency group `production-worker`: one run at a time, and at most one waiting. When another arrives, GitHub cancels the older *waiting* run (shown as cancelled); that is harmless, because the newer one does the same work. If two runs ever did overlap, task leases in the database let only one take each task, and every message is claimed by one worker (both tested with simultaneous runs). Jobicy's 61 minutes between starts and any wait it asked for are stored in the database (D-093), so more frequent runs cannot import sooner.
 
 ## Environment variables
 
@@ -79,6 +106,12 @@ Only the owner can do this: it needs a Vercel and a GitHub sign-in. It is free o
 
 ## Monitoring
 
+| Problem | How it shows |
+|---|---|
+| **Delayed** | The run summary has "Minutes since the last finished run". Over 3 hours it is marked **late** and the run gets a warning. A run that was killed does not count as finished |
+| **Failed** | The run is red, and GitHub notifies the person who last changed the schedule |
+| **Missed altogether** | No run can report its own absence. `worker_runs_missing` in admin health does, read by `monitor.yml`; #44 makes that reliable and adds an outside heartbeat |
+
 - **Vercel**, Schedules → `production-worker`: each run and its status. 200 means GitHub confirmed a workflow run; anything else means none was confirmed. While the switch is off, every run shows as failed (503, `disabled`).
 - **Vercel logs** (kept one hour on Hobby): one `worker_trigger` line with outcome, execution ID, scheduled and received time, attempts and GitHub run ID. When there was no token, `connect_status` and `connect_error` say why. No token, identity or error text is ever logged.
 - **Vercel → Connect → the connector → Observability**: each token request, and which project made it.
@@ -114,30 +147,21 @@ A run with nothing due leaves no task run; its GitHub summary and its row in `wo
 
 ## Import interval
 
-**The worker is triggered every two hours; Jobicy is imported about every 3.5 hours, roughly seven times a day.** Both are intended.
+A Jobicy import becomes due two hours after the previous one finished and runs with the next worker. In the model above that is about 8 imports a day with GitHub's schedule alone and about 9 with both, never less than 2 hours apart. Today it is 3 or 4.
 
-An import becomes due two hours after the previous one *finished*. The next trigger comes about two hours after the previous *start*, so it is often a few minutes early, finds nothing due, and the import waits for the one after. Simulated over 3,000 days with this schedule alone: 3.5 hours apart on average, 4.3 at most. If Vercel always picked the same start within its 15-minute window it would be 4.0 hours. Runs from GitHub's schedule shorten this a little.
+Jobicy's fair-use terms say that "a few synchronization passes per day are usually enough", at most one pass an hour, "away from minute 00 of each hour". The hard limits are enforced in the database whatever starts the worker (D-093): 61 minutes between starts, and any wait Jobicy asked for. To import less often, raise Jobicy's `min_run_interval_seconds`; 4 hours would give about 5 a day. That is an owner decision and is not changed here.
 
-This is enough. Jobicy publishes jobs three hours after posting and lists them for seven days, so nothing is missed. Its fair-use terms say that "a few synchronization passes per day are usually enough", at most one pass an hour, "away from minute 00 of each hour". That is why the schedule fires at minute 10: Vercel starts it between :10 and :25.
+**Cost.** GitHub Actions is free for a public repository. A run keeps Neon awake for about seven minutes at 0.25 compute units, so 36 runs a day are about 32 of the 100 free compute-unit hours a month. The Vercel schedule is about 370 of the team's 5,000 runs a month.
 
-Options if fresher data is ever wanted (none is applied; each is an owner decision):
+## If two hours is not enough
 
-| Change | Average | Longest | Vercel runs a month |
-|---|---|---|---|
-| None (as built) | 3.5 h | 4.3 h | 372 |
-| Schedule hourly | 2.7 h | 3.3 h | 744 |
-| Schedule half-hourly | 2.4 h | 2.8 h | 1,488 |
-| Lower Jobicy's `min_run_interval_seconds` to 100 minutes | 2.0 h | 2.3 h | 372 |
+Each option needs an owner decision; none is applied.
 
-**Cost.** 12 runs a day is about 370 a month of Hobby's 5,000, a limit shared by every project in the Vercel team; beyond it Vercel skips runs until the next billing period. If each run keeps Neon awake for seven minutes, that is about 11 of the 100 free compute hours a month, on top of the fallback.
-
-## Known issue: an import retried after a failure can come too soon
-
-**Not changed here; it needs an owner decision.** This was so before the Vercel schedule and has nothing to do with GitHub access.
-
-Jobicy asks for a new pass "no more than once per hour". After a *successful* import the worker waits two hours. After a *failed* one it waits about 60 seconds, doubling with each failure up to an hour (`retry_delay` in `apps/api/src/screed_api/worker/scheduler.py`), and nothing enforces a gap between the *starts* of two passes. So a failed import can start again less than an hour later, whoever triggered the worker: in the next run, or in the same run if its other tasks last longer than the wait.
-
-Possible fix, for approval: never start a pass within an hour of the previous start for sources that ask for it, whatever the outcome.
+| Option | Delay | What it costs |
+|---|---|---|
+| Vercel schedule every 90 minutes | about 1.75 h at most | 480 of Connect's 500 free tokens a month: almost no room for retries |
+| A Vercel schedule that runs reminder delivery itself, in the API project | 15 to 30 min | A second place that sends messages, and new design and security work |
+| An always-on worker | Under 5 min | A paid host |
 
 ## Recovery
 

@@ -115,8 +115,15 @@ def test_a_run_that_imported_nothing_says_so(tmp_path: Path) -> None:
 def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     flow = yaml.safe_load((ROOT / ".github/workflows/worker.yml").read_text())
     triggers = flow.get("on", flow.get(True))
-    # GitHub's own schedule stays as the fallback.
-    assert triggers["schedule"] == [{"cron": "4,34 * * * *"}]
+    # GitHub's own schedule: every hour once, away from minute 00 (Jobicy), on lines
+    # that fire only twice a day, because GitHub keeps one late event per line (D-098).
+    starts = []
+    for entry in triggers["schedule"]:
+        minute, hours, *rest = entry["cron"].split()
+        assert rest == ["*", "*", "*"] and 0 < int(minute) < 30
+        assert len(hours.split(",")) == 2
+        starts += [int(hour) for hour in hours.split(",")]
+    assert sorted(starts) == list(range(24))
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"execution_id", "scheduled_at", "received_at"}
     assert not any(spec.get("required") for spec in inputs.values())  # manual runs still work

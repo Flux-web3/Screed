@@ -81,6 +81,9 @@ def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: objec
     }
     print(json.dumps(summary, indent=2))
     write_step_summary(summary)
+    if result.late and os.environ.get("GITHUB_ACTIONS") == "true":
+        hours = summary["minutes_since_last_run"] / 60
+        print(f"::warning::late: the last finished run was {hours:.1f} hours ago")
     return result.exit_code
 
 
