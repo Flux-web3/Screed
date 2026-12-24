@@ -9,6 +9,7 @@ CI), in which case a missing database is a test failure, not a skip.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -35,6 +36,19 @@ def no_source_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", frozenset())
     for key in SHIPPED_OPEN_PERMISSIONS:
         monkeypatch.delitem(approvals.OPEN_PERMISSIONS, key)
+
+
+@pytest.fixture(autouse=True)
+def logging_as_it_was() -> Iterator[None]:
+    """The command line sets up logging for the whole process, on the error stream of
+    that moment. Under pytest that stream is closed after the test, so put back the
+    handler that was there; the ones pytest adds are a different class."""
+    root = logging.getLogger()
+    before = [h for h in root.handlers if type(h) is logging.StreamHandler]
+    level = root.level
+    yield
+    root.handlers[:] = [h for h in root.handlers if type(h) is not logging.StreamHandler] + before
+    root.setLevel(level)
 
 
 CATALOGUE_TABLES = (
