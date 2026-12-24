@@ -2,7 +2,22 @@
 
 How the background worker is started, and how to set up, watch, repair and switch off the Vercel schedule. Decision: D-079.
 
-**Status.** The hourly GitHub schedule takes effect when this is merged. The Vercel schedule is built but not active: nothing dispatches until the owner completes "Setup".
+**Status.** The hourly GitHub schedule takes effect when this is merged. The Vercel schedule is built but not active: nothing dispatches until the owner completes "Setup". On 24 December 2026 the Vercel team had no connector and the project neither of the two variables. No run has ever been started by Vercel's schedule, so this route is not proven.
+
+**Does the free plan allow it?** Yes, by Vercel's documentation of 24 December 2026:
+
+| | Hobby | Here |
+|---|---|---|
+| [Availability](https://vercel.com/docs/schedules) | Beta, on all plans | The limits "may change during the beta" |
+| [Shortest interval](https://vercel.com/docs/schedules/limits) | 15 minutes | 2 hours |
+| Start | Up to 15 minutes late, fixed | Minute 10 to 25 of every even hour, UTC |
+| Runs | 5,000 a month for the team; beyond that they are skipped | About 370 |
+| [Duplicates and overlap](https://vercel.com/docs/schedules/concepts) | Possible | Same execution ID: found and not repeated. Otherwise: one run at a time |
+| Failed function run | Not retried | One retry inside the function, then the next occurrence |
+| First production deployment | Active | The switch keeps it from doing anything |
+| Preview deployments | Inactive | The function also answers 404 there |
+
+A legacy Vercel Cron Job would not do: on Hobby it runs once a day. If Vercel withdraws the beta, GitHub's own hourly schedule below remains, free and without setup.
 
 ## Targets
 
@@ -109,8 +124,8 @@ Only the owner can do this: it needs a Vercel and a GitHub sign-in. It is free o
 | Problem | How it shows |
 |---|---|
 | **Delayed** | The run summary has "Minutes since the last finished run". Over 3 hours it is marked **late** and the run gets a warning. A run that was killed does not count as finished |
-| **Failed** | The run is red, and GitHub notifies the person who last changed the schedule |
-| **Missed altogether** | No run can report its own absence. `worker_runs_missing` in admin health does, read by `monitor.yml`; #44 makes that reliable and adds an outside heartbeat |
+| **Failed** | The run is red and names the cause (`docs/OPERATIONS.md`, exit codes), and GitHub notifies the person who last changed the schedule |
+| **Missed altogether** | No run can report its own absence. `worker_runs_missing` in admin health does, read by `monitor.yml`, which also pings an outside heartbeat once the owner sets it up |
 
 - **Vercel**, Schedules → `production-worker`: each run and its status. 200 means GitHub confirmed a workflow run; anything else means none was confirmed. While the switch is off, every run shows as failed (503, `disabled`).
 - **Vercel logs** (kept one hour on Hobby): one `worker_trigger` line with outcome, execution ID, scheduled and received time, attempts and GitHub run ID. When there was no token, `connect_status` and `connect_error` say why. No token, identity or error text is ever logged.

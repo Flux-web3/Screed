@@ -32,10 +32,10 @@
 #   in the database make even an overlapping run safe.
 # - Bounded: the batch stops claiming tasks after 13 minutes and the job is
 #   killed at 20; an interrupted task's lease expires and it is claimed again.
-# - Twice an hour, not more: every run wakes the database for about seven minutes
-#   and Neon Free allows 100 compute hours a month. GitHub starts scheduled runs
-#   late or not at all under load (5-10 hours apart in December 2026). No job is
-#   lost: every due task runs at the next start and Jobicy's feed covers 7 days.
+# - At most about 36 runs a day (24 from GitHub, 12 from Vercel): every run wakes the
+#   database for about seven minutes and Neon Free allows 100 compute hours a month.
+#   A late or missing run loses no job: every due task runs at the next start and
+#   Jobicy's feed covers 7 days.
 # - The worker refuses a database whose schema is behind its code (exit 3), so
 #   a run during a deploy waits for the migration instead of failing tasks.
 name: Scheduled worker
@@ -131,8 +131,9 @@ jobs:
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
-          python -m screed_api.worker.cli batch --max-seconds 780
-          code=$?
+          # GitHub's shell stops at a failing command, so the exit code is caught here.
+          code=0
+          python -m screed_api.worker.cli batch --max-seconds 780 || code=$?
           case "$code" in
             0) ;;
             1) echo "::error::one or more tasks failed (they retry with backoff on the next run)";;
