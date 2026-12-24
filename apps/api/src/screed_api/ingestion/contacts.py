@@ -5,12 +5,13 @@ Runs in the pipeline for **every** source, before a record is stored.
 * **Kept:** shared mailboxes such as ``accommodations@``, ``careers@`` or
   ``recruiting@``. They name no person, and people need them: most are how an
   applicant with a disability asks for help.
-* **Removed:** every other e-mail address, anything at a private mail provider,
-  and phone numbers written with a country code or a leading 0. A person may
+* **Removed:** every other e-mail address (also "name at company dot com"),
+  anything at a private mail provider, phone numbers written with a country code
+  or a leading 0, and WhatsApp or Telegram contacts. A person may
   stand behind them. The applicant finds them on the original posting, which
   every job links to.
 
-Links are never touched. ``PERSONAL_EMAIL`` uses only syntax that PostgreSQL
+The links of a listing are never touched. ``PERSONAL_EMAIL`` uses only syntax that PostgreSQL
 reads the same way: ``docs/OPERATIONS.md`` applies it to stored jobs.
 """
 
@@ -49,6 +50,20 @@ _PERSONAL_EMAIL = re.compile(PERSONAL_EMAIL, re.IGNORECASE)
 _SPELLED_OUT = re.compile(
     r"(?<![\w.+-])[\w.+-]+\s?[(\[{](?:at|snabel-?a)[)\]}]\s?[\w-]+(?:\.[\w-]+)+", re.IGNORECASE
 )
+#: "name at example dot com". A shared mailbox and "work at example dot com" stay.
+_IN_WORDS = re.compile(
+    rf"(?<![\w.+-])(?!(?:{_SHARED}|work\w*|roles?|positions?|join|start\w*|[\w-]*engineers?)\s)"
+    r"[\w.+-]+\s(?:at|[(\[{]at[)\]}])\s[\w-]+(?:(?:\s(?:dot|[(\[{]dot[)\]}])\s|\.)[\w-]+){0,2}"
+    r"\s(?:dot|[(\[{]dot[)\]}])\s(?:com|org|net|io|co|ai|info|uk|za|ng|ke|gh|se|de|eu)\b",
+    re.IGNORECASE,
+)
+#: A chat with one person. Links to a group or a channel of WhatsApp stay.
+_CHAT = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:wa\.me/\+?\d+|(?:api|web)\.whatsapp\.com/send\S*"
+    r"|(?:t|telegram)\.me/\+?\w[\w/+-]*)"
+    r"|(?<=telegram)(\W{1,3}(?:(?:me|us|id|handle|username|on|at)\W{1,3}){0,2})@\w{4,}",
+    re.IGNORECASE,
+)
 _PHONE = re.compile(
     r"(?<![\w/+-])(?<!\d[\s.,:])(?:\+\d|0\d)(?:[^\S\n]?[-–.()/]{0,2}[^\S\n]?\d){6,13}(?!\d)"
 )
@@ -76,7 +91,9 @@ def without_personal_contacts(text: str | None) -> str | None:
     if not text:
         return text
     text = _PERSONAL_EMAIL.sub(CONTACT_REMOVED, text)
+    text = _IN_WORDS.sub(CONTACT_REMOVED, text)
     text = _SPELLED_OUT.sub(CONTACT_REMOVED, text)
+    text = _CHAT.sub(lambda m: (m.group(1) or "") + CONTACT_REMOVED, text)
     return _PHONE.sub(_phone, text)
 
 
