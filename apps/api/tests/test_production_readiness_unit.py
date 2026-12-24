@@ -208,6 +208,7 @@ def test_request_id_is_generated_or_propagated() -> None:
 
 def test_unhandled_errors_hide_internals_but_carry_request_id(caplog) -> None:
     caplog.set_level(logging.ERROR)
+    caplog.handler.addFilter(RequestIdFilter())  # as the application's own log handler has
     response = app_with_failure().get("/v1/boom", headers={REQUEST_ID_HEADER: "trace-abcdef12"})
     assert response.status_code == 500
     body = response.json()
