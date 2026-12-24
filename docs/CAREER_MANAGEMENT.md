@@ -288,6 +288,6 @@ The approved roadmap groups the work into four iterations. Iteration 1 is the au
 
 Batch 5 is iteration 4 (CM-08): built and tested, not released. That completes the roadmap.
 
-Not built: **the posting as it was when the user applied.** For a vacancy from elsewhere SCREED keeps the reviewed text. For a SCREED job it keeps company, title, link and place, and shows the listing as it is now, which the source can change. Keeping a copy needs a migration, because `captured_vacancies.method` allows no value for it: proposed as `0020`, after 0019.
+Not built: **the posting as it was when the user applied.** For a vacancy from elsewhere SCREED keeps the reviewed text. For a SCREED job it keeps company, title, link and place, and shows the listing as it is now, which the source can change. Keeping a copy needs a migration, because `captured_vacancies.method` allows no value for it: proposed as `0021`, after 0020.
 
 Open decision for the owner: whether SCREED may open a link the user pastes. It works without.
