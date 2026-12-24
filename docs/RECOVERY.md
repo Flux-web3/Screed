@@ -486,7 +486,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 | The backup private key (`screed-backup.key`) | Make a new pair, replace `BACKUP_AGE_RECIPIENTS`, run a backup and restore it, then delete the older backups. | Backups made for the old key open only with the old key. |
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
 | `ADMIN_API_TOKEN` (Vercel `screed-api`), the same value as `SCREED_ADMIN_TOKEN` (GitHub `production-monitor`) | 32+ random characters in both places; redeploy the API. | The old token works until the redeployment. Operators sign in again. |
-| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token in Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
+| `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token in Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated. Queued messages wait and expire after 72 hours (`NOTIFY_EXPIRY_HOURS`). |
 | `TELEGRAM_WEBHOOK_SECRET` (Vercel `screed-api`, GitHub `production`) | New value in both, redeploy the API, then run *Telegram bot operator* → `set-webhook`. | Updates rejected until both sides match. Re-registering needs approval. |
 | `RATE_LIMIT_HASH_SECRET` (Vercel `screed-api`, GitHub `production-worker`) | The same new value in both, redeploy the API. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
 | `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
@@ -497,11 +497,11 @@ Password hashes are Argon2. Session and one-time tokens are stored as digests on
 
 ### Rotating several at once
 
-For credentials seen outside their store. Every step needs the owner. Plan 40 minutes; sign-in and saved data are unavailable for a few of them. There are two deployments on purpose: the first proves that deploying works before the database password is changed.
+For credentials seen outside their store. **Known on 24 December 2026:** SCREED values were kept in plain text in a document outside the password manager. That is confirmed. Whether they are the live ones was not tested, and there is no evidence that anyone misused them; the access logs have not been checked. Rotate them anyway: a copy cannot be ruled out. Other projects' credentials found in the same place are rotated separately, in their own systems. Every step needs the owner. Plan 40 minutes; sign-in and saved data are unavailable for a few of them. There are two deployments on purpose: the first proves that deploying works before the database password is changed.
 
 1. **Remove the exposure first:** take the values out of the place where they were seen, including its version history and copies, and stop sharing it. If it belongs to another account, its owner has to do this. Rotation is still needed, because copies cannot be ruled out.
 2. Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` (one in an environment has no effect on this switch). Wait until no *Scheduled worker* run is queued or in progress.
-3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. After a "Deployment rate limited" on a pull request, wait 24 hours from that message and push nothing in between; the mark itself stays on the old commit. Step 6 is the real test. Push nothing until step 9 is done.
+3. **Make sure Vercel accepts deployments.** The free plan allows 100 in 24 hours for the whole account, previews of every project included. Do not rely on the reset time in a "Deployment rate limited" message, or on one preview that worked: on 24 December previews were accepted again within an hour of a refusal that said 24 hours. Step 6 is the real test, and the site keeps running if it fails. Push nothing until step 9 is done.
 4. Generate the new values in a password manager: `ADMIN_API_TOKEN`, `RATE_LIMIT_HASH_SECRET`, `API_CLIENT_IP_RELAY_SECRET` and `TELEGRAM_WEBHOOK_SECRET`, each different, 32 or more letters and digits. Never type them into a chat, an issue or a command line.
 5. Store them. Nothing changes for visitors yet.
    - Vercel, Production only: all four in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
@@ -515,7 +515,14 @@ For credentials seen outside their store. Every step needs the owner. Plan 40 mi
     SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'screed_app';
     ```
 11. Put the same pooled URL in `WORKER_DATABASE_URL` in GitHub `production-worker`.
-12. Check: `/health/ready` is 200; signing in works; `webhook-info` shows no recent error. Set `SCREED_WORKER_ENABLED` to `true`, unless a release follows at once, and check that the next run is green.
+12. **Check that the new values work and the old ones do not.**
+    - `/health/ready` is 200, signing in works, and `webhook-info` shows no recent error.
+    - Admin token: the old one gets 401, the new one 200.
+    - Database: `psql` with the old URL ends with "password authentication failed". Let `psql` ask for the password; do not type it into the command.
+    - Webhook secret: a message to the bot gets an answer. If the bot token was revoked in BotFather, Telegram refuses the old one from that moment; the operator's `me` shows that the new one works.
+    - `RATE_LIMIT_HASH_SECRET` and the visitor-address secret are not logins, so nothing can be tried with the old value. Check that both places were changed and both projects deployed after that.
+
+   Then set `SCREED_WORKER_ENABLED` to `true`, unless a release follows at once, and check that the next run is green.
 13. **Look for misuse** between the first exposure and step 10: `security_audit_events`, unexpected operator actions, and Neon's connection activity. If personal data may have been read, treat it as a data breach (`SECURITY.md`).
 
 If step 9 fails, the site stays down until the API has a working `DATABASE_URL`: correct it and run the deployment again. The old password cannot be brought back.

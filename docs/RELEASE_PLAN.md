@@ -35,7 +35,7 @@ After S meets B, write `apps/web/openapi.json` and the TypeScript types again wi
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
-2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself.
+2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself, and a missing switch means off.
 3. ✅ **Have one restore point that has been restored once** (next section). Before Release B it must be renewed.
 
 ## A restore point that works
@@ -50,7 +50,9 @@ What it does not cover:
 To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
-**Sole candidate: #52 at `e0ed9f6b7a44dd0bf43a8359d03dcde746ac766e`** (branch `claude/integration-37-45-50-51`), by the owner's decision of 24 December 2026. It contains #45 (`2a6d38e`), #37 (`2cb930f`), #50 (`1eed5eb`) and #51 (`0ea1e43`). Its five required checks passed on that commit ([run 51568699920](https://github.com/Flux-web3/Screed/actions/runs/51568699920)), which is exactly the code that would be on `main`.
+**Sole candidate: #52 at `1a8c247689811e0f6ae870433e19ce8f655157f1`** (branch `claude/integration-37-45-50-51`), by the owner's decision of 24 December 2026. It contains #45 (`2a6d38e`), #37 (`2cb930f`), #50 (`1eed5eb`) and #51 (`0ea1e43`). Its five required checks passed on that commit ([run 51582456710](https://github.com/Flux-web3/Screed/actions/runs/51582456710): 1,545 API and 21 migration tests, 186 website unit tests, 129 browser tests, 21 website-to-API tests and the recovery drill, none skipped). Merged into today's `main` (`163e54e`) it gives exactly the files that were tested.
+
+The two commits after `e0ed9f6` close two gaps in the alert switch. Before, a missing `SCREED_ALERTS_ENABLED` plus a token meant "on", and a task that was already scheduled did not look at the switch. Now only an explicit `true` sends, and each sending task checks that itself.
 
 **#37 must stay unmerged.** Since `0d627b1` it holds a second combination of the same four, kept for reference only. #45, #50 and #51 are not merged on their own either.
 
@@ -58,7 +60,7 @@ To repeat it: take the snapshot, restore it **to a new branch, never onto `produ
 
 **The release is not authorized yet.** The steps below prepare it; they are not permission to start.
 
-**Not before** Vercel accepts deployments again: 24 hours after its last "Deployment rate limited", with no pushes in between.
+**Vercel's limit.** The free plan allows 100 deployments in 24 hours for the whole account, previews of every project included. On 24 December it refused some between 09:57 and 10:46 UTC and accepted previews again at 11:37 and 11:48. Its messages said "24 hours" and that was not when it recovered, so **do not rely on a reset time**. One accepted preview does not prove room for the four or more deployments this needs either. The first deployment of step A is the real test, and it is safe to fail there. Push nothing from then until step E is done: every push uses up a deployment.
 
 Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
 
@@ -71,7 +73,7 @@ RECOVERY.md section 7, "Rotating several at once". Leave the worker off at the e
 |---|---|---|
 | `SCREED_WORKER_ENABLED` | **Repository** variable. GitHub decides whether to start the job before it reads the environment, so one in `production-worker` does nothing | `false` |
 | `SCREED_ALERTS_ENABLED` | Repository variable, **and** in `production-worker` if it exists there, because that one wins | `false` |
-| `TELEGRAM_BOT_TOKEN` | Secret in `production-worker`. The workflow hands it over only while alerts are on. Deleting it there is an extra lock; the API has its own copy in Vercel | absent, or kept unused |
+| `TELEGRAM_BOT_TOKEN` | Secret in `production-worker`. The workflow hands it over only while alerts are on. Deleting it there is an extra lock; the API has its own copy in Vercel | absent, or kept unused. A token alone sends nothing |
 | `APPLICATION_REMINDERS_ENABLED` | Vercel `screed-api`; not passed by `worker.yml` | absent |
 
 GitHub → Settings → Secrets and variables → Actions → *Variables*, and Settings → Environments → `production-worker`. Or:
@@ -84,8 +86,8 @@ gh run list -R $R --workflow worker.yml --limit 5
 **Go on when** no run is `queued`, `waiting` or `in_progress`. A run that already started keeps the settings it started with. While the worker is off, GitHub shows its runs as *skipped*.
 
 ### C. Review and merge
-1. The owner has authorized the release. #52 is still at `e0ed9f6…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
-2. Mark it ready (*Ready for review*) and use **Create a merge commit**, or `gh pr merge 52 -R $R --merge --match-head-commit e0ed9f6b7a44dd0bf43a8359d03dcde746ac766e`, which refuses any other commit. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too. #37 stays open, because its later commits are not in #52; do not merge it.
+1. The owner has authorized the release. #52 is still at `1a8c247…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
+2. Mark it ready (*Ready for review*) and use **Create a merge commit**, or `gh pr merge 52 -R $R --merge --match-head-commit 1a8c247689811e0f6ae870433e19ce8f655157f1`, which refuses any other commit. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too. #37 stays open, because its later commits are not in #52; do not merge it.
 3. Wait for the five checks on the merge commit on `main`; the deployment refuses to start without them.
 
 **Stop if** #45, #50 or #51 received a new commit. It would not be in the release, and that pull request would stay open.
@@ -113,7 +115,7 @@ curl -s -H "Authorization: Bearer $T" https://screed-api.vercel.app/v1/admin/hea
 | `/health/live`, `/healthz` | `commit` is the merge commit |
 | `/health/ready` | `ready`; database, migrations and configuration `ok` |
 | `database` | current and expected revision `0016_remote_eligibility` |
-| `alerts` | `status: "ok"`, no problems. That does not prove the switch is off: the settings of step B do, and the summary of the next run (step G) |
+| `alerts` | `status: "ok"`, `delivery: "switched_off"`, no problems. `delivery` is what the last worker run left behind, so the settings of step B and the summary of the next run (step G) are the proof |
 | `reminders` | `enabled: false`; nothing due, sent or being sent |
 | Neon SQL Editor: `SELECT (SELECT count(*) FROM notifications), (SELECT count(*) FROM application_reminders)` | `0, 0`, as before the release, unless users created reminders since |
 
