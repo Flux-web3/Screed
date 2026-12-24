@@ -4,6 +4,7 @@ sources, and the storage stop. No network."""
 from __future__ import annotations
 
 import json
+import logging
 import random
 import re
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ import httpx
 import pytest
 from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 from sqlalchemy import String, cast, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
@@ -36,7 +38,7 @@ from screed_api.ingestion.connectors.remote_boards import remote_board_connector
 from screed_api.ingestion.contracts import JobCandidate
 from screed_api.ingestion.persistence import PreparedCandidate, SourceContext, write_batch
 from screed_api.ingestion.pipeline import IngestionPipeline
-from screed_api.ingestion.registry import ConnectorRegistry
+from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
 from screed_api.ingestion.resilience import Clock
 from screed_api.ingestion.runs import finish_run, start_run
 from screed_api.models import Job, JobSource, ScheduledTask, Source, SourceRun
@@ -74,7 +76,7 @@ def sources(factory: sessionmaker[Session]) -> dict[str, Source]:
 
 # --- switching sources on, and one source failing -----------------------------------------
 
-NEW_SOURCES = ("himalayas", "jobsly", "platsbanken", "remoteok")
+NEW_SOURCES = ("himalayas", "jobsly", "platsbanken")
 
 
 class Providers:
@@ -162,6 +164,12 @@ class Network:
                 key: (r.fetched_count, r.inserted_count, r.unchanged_count, r.rejected_count)
                 for key, r in rows
             }
+
+
+@pytest.fixture
+def remoteok_approved(shipped: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if its written permission had been recorded, to keep the connector tested."""
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS | {"remoteok"})
 
 
 @pytest.fixture
@@ -263,28 +271,107 @@ def test_each_source_has_its_own_switch(network: Network) -> None:
 
 
 def test_an_open_permission_is_run_only_by_a_stated_decision_and_stays_visible(
-    network: Network,
+    network: Network, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Remote OK is built and can run, but nothing calls it approved."""
-    assert network.switch("remoteok", True, acknowledged=False) == 409
-    assert not sources(network.factory)["remoteok"].is_enabled
+    """A source with a recorded open question can run, but nothing calls it approved."""
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS - {"jobsly"})
+    monkeypatch.setitem(approvals.OPEN_PERMISSIONS, "jobsly", "May the jobs be shown?")
+    network = Network(network.factory)
+    assert network.switch("jobsly", True, acknowledged=False) == 409
+    assert not sources(network.factory)["jobsly"].is_enabled
     client = make_client(network.factory)
 
     def row() -> dict[str, Any]:
         items = client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
-        return next(r for r in items if r["source_key"] == "remoteok")
+        return next(r for r in items if r["source_key"] == "jobsly")
 
     assert row()["readiness_state"] == "permission_open"
-    assert network.switch("remoteok", True) == 200
-    assert network.run()["remoteok"] == "succeeded"
+    assert network.switch("jobsly", True, acknowledged=True) == 200
+    network.worker.start()
+    assert network.run()["jobsly"] == "succeeded"
     assert row()["readiness_state"] == "enabled_permission_open"
     assert row()["authorization_status"] == "pending_review"
     assert "permission_open" in {b["code"] for b in row()["blockers"]}
     ingestion = client.get("/v1/admin/health", headers=HEADERS).json()["ingestion"]
-    assert ingestion["enabled_with_open_permission"] == ["remoteok"]
+    assert ingestion["enabled_with_open_permission"] == ["jobsly"]
     assert ingestion["enabled_without_approval"] == ingestion["unapproved_runs_24h"] == []
     public = client.get("/v1/sources").json()
-    assert "Remote OK" in next(s for s in public if s["source_key"] == "remoteok")["attribution"]
+    assert "jobsly" in {s["source_key"] for s in public}
+
+
+WITHHELD = ("remoteok",)
+
+
+@pytest.mark.parametrize("key", WITHHELD)
+def test_a_withheld_source_cannot_be_started_by_anything(
+    shipped: None,
+    pg_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    key: str,
+) -> None:
+    """Admin switch, acknowledgement, a row that is on already, schedule, retry, "run now",
+    command line and the pipeline itself."""
+
+    def no_request(*args: Any, **kwargs: Any) -> httpx.Response:
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", no_request)
+    config = settings()
+    registry = build_default_registry(config)
+    worker = start_worker(pg_session_factory, config)
+    client = make_client(pg_session_factory)
+    url = f"/v1/admin/sources/{key}/status"
+    logging.getLogger("screed.admin").addHandler(caplog.handler)
+    try:
+        for extra in ({}, {"acknowledge_open_permission": True}):
+            answer = client.post(url, headers=HEADERS, json={"enabled": True} | extra)
+            assert answer.status_code == 409
+            assert approvals.WITHHELD_SOURCES[key] in answer.json()["detail"]
+    finally:
+        logging.getLogger("screed.admin").removeHandler(caplog.handler)
+    refused = [r for r in caplog.records if r.getMessage() == "source enable refused"]
+    seen = {(r.source_key, r.reason, r.acknowledged) for r in refused}  # type: ignore[attr-defined]
+    assert seen == {(key, "source_not_approved", False), (key, "source_not_approved", True)}
+
+    items = client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
+    [row] = [r for r in items if r["source_key"] == key]
+    assert (row["readiness_state"], row["is_enabled"]) == ("awaiting_approval", False)
+    assert "approval_withheld" in {b["code"] for b in row["blockers"]}
+
+    # Switched on past the API, with a schedule left over from another version.
+    with pg_session_factory() as session, session.begin():
+        session.execute(update(Source).where(Source.source_key == key).values(is_enabled=True))
+    worker.start()
+    task = f"ingest:{key}"
+    assert task not in {r["task_key"] for r in worker.run_due().ran}
+    with pg_session_factory() as session, session.begin():
+        values = {"task_type": "ingest", "interval_seconds": 7200, "params": {"source_key": key}}
+        values |= {"enabled": True, "next_run_at": NOW, "consecutive_failures": 2}
+        statement = insert(ScheduledTask).values(task_key=task, **values)
+        session.execute(statement.on_conflict_do_update(index_elements=["task_key"], set_=values))
+    assert client.post(f"/v1/admin/tasks/{task}/run-now", headers=HEADERS).status_code == 409
+    [ran] = worker.run_due(only=task).ran
+    assert ran["status"] == "skipped"
+
+    monkeypatch.setattr(cli, "get_settings", lambda: config)
+    monkeypatch.setattr(cli, "require_safe_production", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda *a: None)
+    monkeypatch.setattr(cli, "build_default_registry", lambda: registry)
+    monkeypatch.setattr(cli, "get_session_factory", lambda: pg_session_factory)
+    capsys.readouterr()
+    assert cli.main(["run", key]) == 2
+    assert json.loads(capsys.readouterr().err)["error"] == "source_not_approved"
+    with pytest.raises(SourceNotRunnable):
+        IngestionPipeline(pg_session_factory, config).run(registry.create(key), trigger="test")
+
+    health = client.get("/v1/admin/health", headers=HEADERS).json()
+    assert health["ingestion"]["enabled_without_approval"] == [key]
+    assert "source_enabled_without_approval" in health["reasons"]
+    assert key not in {s["source_key"] for s in client.get("/v1/sources").json()}
+    with pg_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(SourceRun)) == 0
 
 
 def test_one_source_failing_never_stops_the_others(network: Network) -> None:
@@ -293,17 +380,19 @@ def test_one_source_failing_never_stops_the_others(network: Network) -> None:
     network.providers.broken = {"himalayas.app"}
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded") | {"himalayas": "failed"}
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 4
+        assert session.scalar(select(func.count()).select_from(Job)) == 3
     # It recovers by itself at its next run, and nothing is imported twice.
     network.providers.broken = set()
     network.now += timedelta(hours=7)
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded")
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 5
-        assert session.scalar(select(func.count()).select_from(JobSource)) == 5
+        assert session.scalar(select(func.count()).select_from(Job)) == 4
+        assert session.scalar(select(func.count()).select_from(JobSource)) == 4
 
 
-def test_a_second_import_changes_nothing_and_bad_records_are_refused(network: Network) -> None:
+def test_a_second_import_changes_nothing_and_bad_records_are_refused(
+    remoteok_approved: None, network: Network
+) -> None:
     for key in ("jobsly", "platsbanken", "remoteok"):
         network.switch(key, True)
     network.run()
@@ -318,7 +407,10 @@ def test_a_second_import_changes_nothing_and_bad_records_are_refused(network: Ne
 
 
 def test_contact_details_reach_no_table_answer_or_log(
-    network: Network, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    remoteok_approved: None,
+    network: Network,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for field, value in {
         "description": {"text": "Utvecklare. Ring Anna 070-987 65 43, anna.zqleak@example.se"},
@@ -327,7 +419,7 @@ def test_contact_details_reach_no_table_answer_or_log(
     }.items():
         monkeypatch.setitem(PLATSBANKEN_AD, field, value)
     monkeypatch.setitem(REMOTEOK_JOB, "description", "Python. Mail rob.zqleak@example.com")
-    for key in NEW_SOURCES:
+    for key in (*NEW_SOURCES, "remoteok"):
         network.switch(key, True)
     with caplog.at_level("DEBUG"):
         network.run()
@@ -472,6 +564,6 @@ def test_imports_stop_before_the_storage_limit(
     worker = start_worker(pg_session_factory, settings())
     monkeypatch.setattr(httpx.Client, "send", lambda *a, **k: pytest.fail("a request was sent"))
     monkeypatch.setattr(capacity, "database_bytes", lambda session: 900 * capacity.MIB)
-    [run] = worker.run_due(only="ingest:remoteok").ran
+    [run] = worker.run_due(only="ingest:jobsly").ran
     assert run["status"] == "failed" and "storage_limit" in run["error"]
     assert "900 MB" in run["error"]

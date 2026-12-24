@@ -220,7 +220,7 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
     # Seven maintenance and notification tasks, two fixtures and the five approved
     # live sources, which are skipped because no operator has enabled them.
-    assert len(ran) == 14 and set(ran.values()) == {1}
+    assert len(ran) == 13 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
@@ -231,8 +231,7 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
             select(TaskRun.task_key, TaskRun.status).where(TaskRun.status != "succeeded")
         ).all()
         assert sorted(tuple(row) for row in unfinished) == [
-            (f"ingest:{key}", "skipped")
-            for key in ("himalayas", "jobicy", "jobsly", "platsbanken", "remoteok")
+            (f"ingest:{key}", "skipped") for key in ("himalayas", "jobicy", "jobsly", "platsbanken")
         ]
         stopped = session.scalars(select(WorkerHeartbeat.stopped_at)).all()
         assert len(stopped) == 3 and all(stopped)  # every invocation recorded its stop

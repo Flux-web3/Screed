@@ -319,8 +319,8 @@ jobs:
           print([(r["task_key"], r["status"]) for r in first])
           # These sources are approved in code but switched off, so their runs are
           # skipped (no request is sent).
-          off = [f"ingest:{s}" for s in ("himalayas", "jobicy", "jobsly", "platsbanken", "remoteok")]
-          assert len(first) == 14
+          off = [f"ingest:{s}" for s in ("himalayas", "jobicy", "jobsly", "platsbanken")]
+          assert len(first) == 13
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []

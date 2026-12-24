@@ -9,7 +9,7 @@ How SCREED goes from one source to several. Terms, limits and data notes for eac
 |---|---|---|---|---|
 | Jobicy | Remote, mostly US | Released | **Live** since 23 December | Allowed; credit and link |
 | Himalayas | Remote, open worldwide or to Nigeria, Ghana, Kenya, South Africa | This release, off | Never run | Allowed; credit, their Apply link, no passing on |
-| Remote OK | Remote, mostly US | This release, off | Never run | **Open.** The API notice asks for a followed link and a mention; it does not say whether a commercial service may store and show the jobs |
+| Remote OK | Remote, mostly US | This release, off | Never run | **Withheld.** The API notice asks for a followed link and a mention; it does not say whether a commercial service may store and show the jobs |
 | jobs.ly | Libya | This release, off | Never run | Allowed; credit and link |
 | Platsbanken | Sweden | This release, off | Never run | Open data (CC0), confirmed |
 
@@ -38,8 +38,8 @@ One gate, `ensure_runnable`, stands before every import: the schedule, a retry, 
 Each step is a separate decision of the owner. The release itself starts nothing.
 
 1. **Release** API and website first. The worker runs `main`, and the website must be able to show each credit before the jobs arrive.
-2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `permission_open`. They appear after the first worker run on the new code.
-3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. Then `remoteok`, if the owner decides to run it before Remote OK has answered: it needs `"acknowledge_open_permission": true` as well, and every operator view keeps showing the open question. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
+2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `awaiting_approval`, with the reason `approval_withheld`. They appear after the first worker run on the new code.
+3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. `remoteok` cannot be enabled: the switch refuses it, whatever the request states, until Remote OK's written permission is on file and a reviewed change approves it. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
 4. **Wait for the next scheduled run.** Do not start the worker by hand.
 5. **Check** before the next one:
    - `/v1/admin/runs`: the run succeeded; counts are close to the table above; look at every rejection reason.

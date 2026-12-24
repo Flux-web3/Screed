@@ -5,7 +5,7 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **`himalayas`, `jobsly` and `platsbanken` are approved in code and off** (D-107). **`remoteok` is built and off; its permission is open.** A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- **`himalayas`, `jobsly` and `platsbanken` are approved in code and off** (D-107). **`remoteok` is built and withheld:** nothing can switch it on before Remote OK has given written permission. A release starts none of them: an operator enables each approved one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - CI never calls a provider: connectors are tested against sanitized fixtures. Greenhouse, Lever and Adzuna are registered `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
@@ -144,12 +144,12 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. The allowance without a key is shared with every other caller, so a refusal (429) is possible; the run then stops and continues next time. |
 | Completeness | **Partial**: each run sees a part. A job stays open until its stated expiry, at most 35 days after it was last seen, and is never closed for being absent. |
 
-### Remote OK API — permission open · built, off
+### Remote OK API — approval withheld · built, off
 | Item | Finding (notice inside the API response, read 2026-12-24) |
 |---|---|
 | Access | `GET https://remoteok.com/api`, the newest 100 or so jobs, no key. One request, at most every 2 hours. |
 | Conditions | "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source." The logo may not be used. `attribution_follow=True` makes the job page leave out `nofollow`. |
-| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). A public API is not a permission, so the source is not approved in code (`OPEN_PERMISSIONS`). The request to Remote OK is [below](#permission-request-remote-ok). |
+| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). A public API is not a permission, so the source is not approved in code (`WITHHELD_SOURCES`) and no request can switch it on. The request to Remote OK is [below](#permission-request-remote-ok). |
 | Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. About 1 in 4 adverts contain e-mail addresses; see "Contact details" below. Salaries have no currency or period, so they are never shown as pay. |
 | Completeness | **Partial**: the newest 100 only, and no closing dates. A job not seen for 72 hours leaves the search as possibly stale; it is not closed for being absent. |
 | Coverage | Mostly for the United States. |
@@ -240,7 +240,7 @@ To withdraw a source: disable it with a reason (immediate), then remove it from 
 | Adzuna API | Conditionally suitable | Yes (fixtures only) | `pending_review` | No | Licence (paid, not authorized), credentials, card attribution, owner approval |
 | Jobicy API | Terms permit use | Yes | `approved` | **Yes, in production** | None |
 | Himalayas | Terms permit use | Yes (fixtures; real import into a test database) | `approved` | No | Release, then an operator enables it |
-| Remote OK | Open: storage and commercial use not stated | Same | `pending_review`, listed in `OPEN_PERMISSIONS` | No | Remote OK's answer, or the owner's stated decision to run it without one |
+| Remote OK | Open: storage and commercial use not stated | Same | `pending_review`, listed in `WITHHELD_SOURCES` | No | Remote OK's written permission, then a reviewed change that approves it |
 | jobs.ly | Terms permit use | Same | `approved` | No | Same |
 | Platsbanken | Open data (CC0) | Same | `approved` | No | Same |
 | Others above | Not suitable / Unclear | No | — | — | See table |
