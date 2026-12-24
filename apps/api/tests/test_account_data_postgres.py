@@ -59,6 +59,7 @@ VALUES: dict[str, dict[str, Any]] = {
     "user_identities": {"provider": "telegram"},
     "user_notification_settings": {"frequency": "daily"},
     "user_profiles": {"availability": "one_month", "education_level": "master"},
+    "application_link_visits": {"expires_at": T0 + timedelta(hours=72)},
     "applications": {"status": "applied"},
     "auth_tokens": {"purpose": "password_reset"},
     "candidate_skills": {
