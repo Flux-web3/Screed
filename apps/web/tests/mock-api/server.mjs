@@ -519,7 +519,7 @@ const server = createServer(async (req, res) => {
   }
   if (method === "GET" && path === "/v1/me/notifications") {
     const items = u.telegramLinked
-      ? [F.notification(2, "job_updated", ["salary"]), F.notification(1)]
+      ? [F.notification(2, "job_updated", ["salary"]), F.notification(1), F.unconfirmed(3)]
       : [];
     return send(res, 200, { items, next_cursor: null, limit: 20 });
   }
