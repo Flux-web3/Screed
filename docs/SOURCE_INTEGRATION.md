@@ -34,6 +34,15 @@ Steps 1–6 are recorded in `ingestion/source_catalogue.py`. Steps 7 and 8 are n
 - Follow links from a listing, or open the employer's site.
 - Keep contact persons' names, addresses or phone numbers from the feed's own contact fields.
 
+## Adding an employer
+No code is needed for an employer on Ashby, Breezy, Greenhouse, Lever, Personio, Pinpoint, Recruitee, SmartRecruiters or Teamtailor.
+
+1. Get the employer's written agreement ([SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md)).
+2. Find the board's name in its address: `examplecorp` in `examplecorp.pinpointhq.com`. If the careers site has its own domain (Breezy, Personio, Pinpoint, Teamtailor), also set `host`.
+3. Add one `EmployerAuthorization`. Merging it starts the import.
+
+A board listed only in `INGESTION_*_BOARDS` or `INGESTION_LEVER_SITES` is shown to operators as awaiting approval and never runs. An employer on another system can only be added through a feed it creates for SCREED.
+
 ## How a source is switched on
 In production the worker enables a source the first time it sees it, if it is approved in code, needs no missing key and has no open requirement (`readiness.may_enable`). After that the switch belongs to the operator:
 

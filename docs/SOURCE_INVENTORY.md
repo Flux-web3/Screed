@@ -14,9 +14,9 @@ Adding a vacancy by link, text, screenshot or file is built in draft pull reques
 | 1. Discovered | 7 |
 | 2. Researched | 24 |
 | 3. Public endpoint or feed verified | 7 |
-| 4. Access and permitted use assessed | 40 |
+| 4. Access and permitted use assessed | 35 |
 | 5. Implementation complete | 0 |
-| 6. Tests passed | 16 |
+| 6. Tests passed | 21 |
 | 7. Enabled for automated ingestion | 0 |
 | 8. Verified in production | 1 |
 
@@ -1457,6 +1457,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://developers.ashbyhq.com/docs/public-job-posting-api) |
 
+### [Breezy HR](https://breezy.hr)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | Public endpoint; nothing grants third parties the right to republish. |
+| Coverage | Whatever each employer posts |
+| Access | JSON file per employer |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24 |
+
 ### [Greenhouse](https://www.greenhouse.com)
 
 | | |
@@ -1495,6 +1514,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://github.com/lever/postings-api) |
 
+### [Personio](https://www.personio.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | Public endpoint; nothing grants third parties the right to republish. |
+| Coverage | Whatever each employer posts |
+| Access | XML feed per employer |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://developer.personio.de/docs/retrieving-open-job-positions) |
+
+### [Pinpoint](https://www.pinpointhq.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | Public endpoint; nothing grants third parties the right to republish. |
+| Coverage | Whatever each employer posts |
+| Access | JSON file per employer |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24 |
+
 ### [Recruitee](https://recruitee.com)
 
 | | |
@@ -1514,68 +1571,11 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://docs.recruitee.com/reference/intro-to-careers-site-api) |
 
-### [Breezy HR](https://breezy.hr)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Each employer must agree |
-| Finding | Public endpoint; nothing grants third parties the right to republish. |
-| Coverage | Whatever each employer posts |
-| Access | JSON file per employer |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the employer's own posting |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24 |
-
-### [Personio](https://www.personio.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Each employer must agree |
-| Finding | Public endpoint; nothing grants third parties the right to republish. |
-| Coverage | Whatever each employer posts |
-| Access | XML feed per employer |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the employer's own posting |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://developer.personio.de/docs/retrieving-open-job-positions) |
-
-### [Pinpoint](https://www.pinpointhq.com)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Each employer must agree |
-| Finding | Public endpoint; nothing grants third parties the right to republish. |
-| Coverage | Whatever each employer posts |
-| Access | JSON file per employer |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the employer's own posting |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24 |
-
 ### [SmartRecruiters](https://www.smartrecruiters.com)
 
 | | |
 |---|---|
-| Status | 4. Access and permitted use assessed |
+| Status | 6. Tests passed |
 | Enabled | Not enabled |
 | Permission | Each employer must agree |
 | Finding | Public endpoint; nothing grants third parties the right to republish. |
@@ -1594,7 +1594,7 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 
 | | |
 |---|---|
-| Status | 4. Access and permitted use assessed |
+| Status | 6. Tests passed |
 | Enabled | Not enabled |
 | Permission | Each employer must agree |
 | Finding | Public endpoint; nothing grants third parties the right to republish. |

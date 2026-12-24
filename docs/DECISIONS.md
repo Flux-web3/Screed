@@ -451,6 +451,9 @@ The owner asked for broad coverage rather than a catalogue of disabled sources. 
 - **A vacancy posted again is mentioned, not merged.** If the same company closed a job with the same title and place in the last 180 days, the job page says when. It may be another opening, so nothing is joined. Worked out when the page is read; nothing is stored.
 - **The source list is code.** `source_catalogue.py` records what was found about each source; the document and the operator page are produced from it.
 
+### D-104 — One reviewed entry configures and approves an employer's board
+An employer's agreement is an `EmployerAuthorization` in `ingestion/approvals.py`: the recruiting system, the board, the date, where the message is kept and an optional end date. It replaces two separate steps (a setting in every environment, and a key in the approval list) that could disagree. Settings can still list boards, but only as awaiting approval. The entry holds no correspondence and no person's name, because the repository is public. An agreement that has ended stops the import at the next run. (2026-12-24)
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

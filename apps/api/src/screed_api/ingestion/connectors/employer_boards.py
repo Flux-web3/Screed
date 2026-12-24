@@ -20,7 +20,7 @@ import httpx
 
 from screed_api import geo
 from screed_api.config import EmployerBoard, Settings
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     amount,
@@ -334,12 +334,12 @@ def employer_board_connectors(
 ) -> list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]]:
     result: list[tuple[ConnectorDescriptor, Callable[[], SourceConnector]]] = []
     ashby = default_client_factory(settings, frozenset({ASHBY_HOST}), transport=transport)
-    for board in settings.ingestion_ashby_boards:
+    for board in employer_boards("ashby", settings.ingestion_ashby_boards):
         descriptor = _descriptor(
             "ashby", "Ashby", ASHBY_POLICY, board, f"{ASHBY_URL}/{board.token}"
         )
         result.append((descriptor, lambda d=descriptor, b=board: AshbyConnector(d, b, ashby)))
-    for board in settings.ingestion_recruitee_boards:
+    for board in employer_boards("recruitee", settings.ingestion_recruitee_boards):
         host = f"{board.token}.recruitee.com"
         client = default_client_factory(settings, frozenset({host}), transport=transport)
         descriptor = _descriptor(
