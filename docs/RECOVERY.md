@@ -487,7 +487,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 | `BACKUP_HEARTBEAT_URL`, `MONITOR_HEARTBEAT_URL` | Delete the check at the heartbeat service, make a new one, update the secret. | Whoever has the URL can hide a failure, nothing more. |
 | `ADMIN_API_TOKEN` (Vercel `screed-api`), the same value as `SCREED_ADMIN_TOKEN` (GitHub `production-monitor`) | 32+ random characters in both places; redeploy the API. | The old token works until the redeployment. Operators sign in again. |
 | `TELEGRAM_BOT_TOKEN` | BotFather `/revoke`; set the new token in Vercel `screed-api`, GitHub `production` and `production-worker`; redeploy. | Delivery stops until the token is updated (no messages are lost; they retry). |
-| `TELEGRAM_WEBHOOK_SECRET` (Vercel `screed-api`, GitHub `production`) | New value in both, redeploy the API, then run *Telegram operator* → `set-webhook`. | Updates rejected until both sides match. Re-registering needs approval. |
+| `TELEGRAM_WEBHOOK_SECRET` (Vercel `screed-api`, GitHub `production`) | New value in both, redeploy the API, then run *Telegram bot operator* → `set-webhook`. | Updates rejected until both sides match. Re-registering needs approval. |
 | `RATE_LIMIT_HASH_SECRET` (Vercel `screed-api`, GitHub `production-worker`) | The same new value in both, redeploy the API. | Current rate-limit windows reset (counters are keyed by the old HMAC). |
 | `API_CLIENT_IP_RELAY_SECRET` / `SCREED_CLIENT_IP_RELAY_SECRET` | Change both to the same new value, redeploy the API and website. | Until both match, every visitor shares one rate-limit budget. |
 | `EMAIL_SMTP_PASSWORD` (when a provider exists) | Provider console, then Vercel `screed-api`. | Email delivery pauses. |
@@ -507,7 +507,7 @@ For credentials seen outside their store. Every step needs the owner. Plan 40 mi
    - Vercel, Production only: all four in project `screed-api`; the visitor-address one also as `SCREED_CLIENT_IP_RELAY_SECRET` in project `screed`.
    - GitHub: `TELEGRAM_WEBHOOK_SECRET` in `production`, `RATE_LIMIT_HASH_SECRET` in `production-worker`, and the admin token as `SCREED_ADMIN_TOKEN` in `production-monitor` if that environment exists.
 6. **First deployment.** Run *Deploy to production (manual)* for the commit that is live now, and approve it. If it fails, stop here: the database password is still the old one and the site is up.
-7. Run *Telegram operator* → `set-webhook`. From step 6 until here the bot's messages are refused; Telegram sends them again. Then check that the old admin token gets 401 and the new one 200.
+7. Actions → *Telegram bot operator* → Run workflow: action `set-webhook`, confirmation `change production bot`; then approve it. From step 6 until here the bot's messages are refused; Telegram sends them again. Then check that the old admin token gets 401 and the new one 200.
 8. Reset the password of `screed_app` in the Neon Console, and at once put the new **pooled** URL in `DATABASE_URL` of `screed-api`. **The outage starts here.**
 9. **Second deployment,** the same way. **The outage ends** when the API step is done.
 10. End the sessions opened with the old password, in the SQL Editor as `screed_owner`. The API reconnects by itself:

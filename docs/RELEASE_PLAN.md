@@ -173,7 +173,7 @@ Four different things. Usually only the first is needed.
 4. 🔒 Take a new restore point.
 5. 🔒 Merge #38 and #40 and deploy once. Deploying them together means one migration window and one point of no return, instead of two.
 6. **Check before opening the feature to real use**, with the owner's own account: add an application that is not sent, move it through its stages, archive it, delete it.
-7. 🔒 Turn the worker on. Run *Telegram operator* → `configure-menu`, because `/add` and `/calendar` are new commands.
+7. 🔒 Turn the worker on. Run *Telegram bot operator* → `configure-menu`, because `/add` and `/calendar` are new commands.
 
 ### If Release B goes wrong
 | When | What to do |
