@@ -3,7 +3,7 @@
 <!-- Generated from apps/api/src/screed_api/ingestion/source_catalogue.py. Do not edit:
      python -m screed_api.ingestion.source_catalogue > ../../docs/SOURCE_INVENTORY.md -->
 
-Every job source SCREED has looked at: 117 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
+Every job source SCREED has looked at: 119 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
 
 Rules behind the permission column: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). How connectors work: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 
@@ -12,7 +12,7 @@ Adding a vacancy by link, text, screenshot or file is built in draft pull reques
 | Status | Sources |
 |---|---|
 | 1. Discovered | 6 |
-| 2. Researched | 25 |
+| 2. Researched | 27 |
 | 3. Public endpoint or feed verified | 6 |
 | 4. Access and permitted use assessed | 37 |
 | 5. Implementation complete | 0 |
@@ -76,7 +76,7 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **SmartRecruiters** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 - **Teamtailor** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 
-### 3. Awaiting permission (15)
+### 3. Awaiting permission (17)
 
 - **CryptoJobsList** (Crypto jobs worldwide): The RSS feed is marked all rights reserved and API access is by application. crypto.jobs now redirects here.
 - **Moledao** (Web3 jobs, mostly Asia): Terms forbid display, distribution or reproduction without prior written consent.
@@ -86,6 +86,8 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **NGO Jobs in Africa** (NGO jobs across Africa): Its terms only grant redistribution of the alerts it sends.
 - **DPSA vacancy circular** (South African public service): Vacancies are published as documents. Reuse terms are not stated.
 - **ReliefWeb** (Humanitarian jobs, strong in Africa): Needs an approved application name. The site terms allow personal, non-commercial use only.
+- **African Union** (African Union bodies, mostly in Addis Ababa, Nairobi and other seats): Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement.
+- **Wadifa Info** (Morocco: public-service recruitment): Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server.
 - **Workable** (Whatever each employer posts): Workable offers the feed to employers to share with a job board it has no integration with.
 - **BambooHR** (Whatever each employer posts): No documented public job feed.
 - **iCIMS** (Large employers): No open public feed. Only the employer can create one.
@@ -1878,6 +1880,25 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
 
+### [African Union](https://jobs.au.int)
+
+| | |
+|---|---|
+| Status | 2. Researched |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement. |
+| Coverage | African Union bodies, mostly in Addis Ababa, Nairobi and other seats |
+| Access | RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobs.au.int/robots.txt) |
+
 ### [EURES](https://eures.europa.eu)
 
 | | |
@@ -1915,6 +1936,25 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
+
+### [Wadifa Info](https://www.wadifa-info.com)
+
+| | |
+|---|---|
+| Status | 2. Researched |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server. |
+| Coverage | Morocco: public-service recruitment |
+| Access | JSON API, no key |
+| Cost | Free |
+| Authentication | None |
+| Attribution | 'Source : Wadifa Info' with a link, by that description |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.wadifa-info.com/en/api) |
 
 ### [DevNetJobs](https://devnetjobs.org)
 

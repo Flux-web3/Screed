@@ -697,6 +697,31 @@ def _country() -> Iterable[CatalogueEntry]:
         evidence="https://reliefweb.int/terms-conditions",
     )
     yield e(
+        "wadifainfo",
+        "Wadifa Info",
+        "https://www.wadifa-info.com",
+        C.COUNTRY,
+        "Morocco: public-service recruitment",
+        "JSON API, no key",
+        P.ASK,
+        S.RESEARCHED,
+        "Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server.",
+        attribution="'Source : Wadifa Info' with a link, by that description",
+        evidence="https://www.wadifa-info.com/en/api",
+    )
+    yield e(
+        "africanunion",
+        "African Union",
+        "https://jobs.au.int",
+        C.COUNTRY,
+        "African Union bodies, mostly in Addis Ababa, Nairobi and other seats",
+        "RSS",
+        P.ASK,
+        S.RESEARCHED,
+        "Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement.",
+        evidence="https://jobs.au.int/robots.txt",
+    )
+    yield e(
         "unjobnet",
         "UNjobnet",
         "https://www.unjobnet.org",
