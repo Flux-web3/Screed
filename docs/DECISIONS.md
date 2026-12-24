@@ -450,6 +450,9 @@ The owner asked for broad coverage rather than a catalogue of disabled sources. 
 - **Imports stop at 900 MB.** The database is free up to 1 GB. A failed import is better than a database that refuses every write.
 - **The source list is code.** `source_catalogue.py` records what was found about each source; the document and the operator page are produced from it.
 
+### D-104 — One reviewed entry configures and approves an employer's board
+An employer's agreement is an `EmployerAuthorization` in `ingestion/approvals.py`: the recruiting system, the board, the date, where the message is kept and an optional end date. It replaces two separate steps (a setting in every environment, and a key in the approval list) that could disagree. Settings can still list boards, but only as awaiting approval. The entry holds no correspondence and no person's name, because the repository is public. An agreement that has ended stops the import at the next run. (2026-12-24)
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account
