@@ -10,12 +10,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from screed_api.config import Settings
@@ -475,6 +476,31 @@ def lock(session: Session, app: Application) -> None:
     session.refresh(app, with_for_update=True)
 
 
+def last_moves(session: Session, interview_ids: Iterable[UUID]) -> dict[UUID, datetime]:
+    """When each interview was last given another time, for those that were. A
+    reminder made before that says nothing about the new time."""
+    ids = {str(i): i for i in interview_ids}
+    if not ids:
+        return {}
+    moves: dict[UUID, datetime] = {}
+    for event_ in session.scalars(
+        select(ApplicationEvent)
+        .join(
+            ApplicationInterview,
+            ApplicationInterview.application_id == ApplicationEvent.application_id,
+        )
+        .where(
+            ApplicationInterview.id.in_(ids.values()),
+            ApplicationEvent.details["interview_id"].as_string()
+            == cast(ApplicationInterview.id, String),
+        )
+        .order_by(ApplicationEvent.created_at)
+    ):
+        if "scheduled_at" in event_.details.get("fields", ()):
+            moves[ids[event_.details["interview_id"]]] = event_.created_at
+    return moves
+
+
 def _reminders(session: Session, app: Application) -> list[ApplicationReminder]:
     """The application's reminders, locked, newest first."""
     rows = session.scalars(
@@ -543,6 +569,7 @@ def _ensure(
     note: str | None = None,
     renew: bool = False,
     reachable: bool = False,
+    moved_at: datetime | None = None,
 ) -> int:
     """Keep one reminder of this kind for ``due``, and never a second one. Returns how
     many were queued.
@@ -570,6 +597,8 @@ def _ensure(
                     r.note, r.updated_at = note, now
                 return 0
             stop(r, "rescheduled", now)
+    if moved_at is not None:  # also moved while the interview or application was closed
+        mine = [r for r in mine if r.created_at >= moved_at]
     latest = None if moved else next((r for r in mine if covers(r)), None)
     if latest is not None:
         if not _restorable(latest, now, chosen=renew, reachable=reachable):
@@ -635,12 +664,14 @@ def sync_reminders(
         for r in rows:
             if r.kind == "follow_up":
                 stop(r, "follow_up_cleared", now)
-    for interview in session.scalars(
+    interviews = session.scalars(
         select(ApplicationInterview)
         .where(ApplicationInterview.application_id == app.id)
         .order_by(ApplicationInterview.id)
         .execution_options(populate_existing=True)
-    ).all():
+    ).all()
+    moves = last_moves(session, [i.id for i in interviews])
+    for interview in interviews:
         if interview.status != "scheduled" or interview.scheduled_at <= now:
             for r in rows:
                 if r.interview_id == interview.id:
@@ -657,6 +688,7 @@ def sync_reminders(
             interview_id=interview.id,
             renew=renew == interview.id,
             reachable=reachable,
+            moved_at=moves.get(interview.id),
         )
     # Nothing else remembers a custom reminder, so one that SCREED stopped comes back
     # here once the user wants reminders.

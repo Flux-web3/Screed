@@ -37,7 +37,7 @@ const CHAPTERS = [
     title: "Every application, from first click to offer",
     body: [
       "Track a job from its page or add one you found elsewhere. Move it through the pipeline as things happen, and keep contacts, notes and interview dates with it.",
-      "Set a follow-up date and SCREED reminds you when it is time.",
+      "Set a follow-up date, and turn on Telegram reminders if you want to be told when it is time.",
     ],
     Demo: PipelineDemo,
   },
