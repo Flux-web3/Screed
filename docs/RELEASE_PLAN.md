@@ -66,7 +66,7 @@ The two commits after `e0ed9f6` close two gaps in the alert switch. Before, a mi
 
 **Vercel's limit.** The free plan allows 100 deployments in 24 hours for the whole account, previews of every project included. On 24 December it refused some between 09:57 and 10:46 UTC and accepted previews again at 11:37 and 11:48. Its messages said "24 hours" and that was not when it recovered, so **do not rely on a reset time**. Vercel's own list cannot show the room either: it held 83 deployments of the last 24 hours when Vercel was refusing them, and 83 again at 12:55. One accepted preview does not prove room for the four or more deployments this needs either. The first deployment of step A is the real test, and it is safe to fail there. Push nothing from then until step E is done: every push uses up a deployment.
 
-Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
+Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. Set `R=Flux-web3/Screed` first, in the same terminal. No command here needs a secret.
 
 ### A. Rotate exposed credentials
 RECOVERY.md section 7, "Rotating several at once". It ends with the worker on again and an import that worked. Only then does the release begin.
@@ -97,10 +97,14 @@ gh run list -R $R --workflow worker.yml --limit 5
 
 ### D. Deploy
 Actions → *Deploy to production (manual)* → Run workflow, branch `main`; then *Review deployments* → `production` → Approve.
+Look at the commit first. It must be the merge commit:
 ```bash
-SHA=$(gh api repos/$R/commits/main --jq .sha)   # must be the merge commit
-gh workflow run deploy.yml -R $R --ref main -f commit=$SHA \
-  -f restore_point=pre-release-a-1a8c247 -f confirm="deploy production"   # the name of the new restore point
+SHA=$(gh api "repos/$R/commits/main" --jq .sha); echo "$SHA"
+```
+Then start the deployment. `restore_point` is the name of the new restore point:
+```bash
+gh workflow run deploy.yml -R "$R" --ref main -f commit="$SHA" \
+  -f restore_point=pre-release-a-1a8c247 -f confirm="deploy production"
 ```
 **Expected:** the migration step changes nothing, the API and then the website serve the commit, and the verification passes.
 **If it fails:** before the API step nothing has changed. "Deployment rate limited" means Vercel's daily limit: wait, then run it again. If the API is new and the website old, correct the cause and run it again, or go back (below).
@@ -109,6 +113,8 @@ gh workflow run deploy.yml -R $R --ref main -f commit=$SHA \
 ```bash
 curl -s https://screed-api.vercel.app/health/live; curl -s https://screed-api.vercel.app/health/ready
 curl -s https://screed-flux-build.vercel.app/healthz
+```
+```bash
 (
   set +x
   printf 'New admin token (hidden): '; read -rs V; echo

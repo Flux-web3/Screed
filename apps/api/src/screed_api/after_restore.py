@@ -1,11 +1,13 @@
 """Make a restored database safe to use, before anything connects to it (D-099).
 
-    export SCREED_RESTORE_TARGET_URL=...    # the restored database, as its owner
-    export SCREED_PREVIOUS_URL=...          # the database from before the restore
     python -m screed_api.after_restore secure
     python -m screed_api.after_restore secure --previous-lost   # when it cannot be read
     python -m screed_api.after_restore account ID --open        # or --erase
     python -m screed_api.after_restore alerts                   # after the first imports
+
+Reads SCREED_RESTORE_TARGET_URL (the restored database, as its owner) and, except for
+``account``, SCREED_PREVIOUS_URL (the database from before the restore). docs/RECOVERY.md
+shows how to enter them without leaving a password in the shell history.
 
 A backup is the past: it brings back sessions that were signed out, old passwords,
 alerts that were turned off, sources that were switched off and accounts that were
