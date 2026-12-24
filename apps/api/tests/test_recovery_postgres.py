@@ -173,8 +173,26 @@ def test_backup_restore_round_trip_preserves_everything(
                     select(func.count()).where(Notification.status == "sent")
                 ) == before_sent(pg_session_factory)
                 assert session.scalar(select(func.count()).select_from(SourceRun)) == 2
-            # The restored database is usable: an existing user signs in and sees their data.
+            # Nobody can use it yet, whatever connects to it.
             restored_env = Env(restored_factory)
+            assert restored_env.login("grace@example.com").status_code == 500
+            made_safe = subprocess.run(
+                [sys.executable, "-m", "screed_api.after_restore", "secure"],
+                cwd=API_ROOT,
+                env=child_env(
+                    source_url,
+                    SCREED_RESTORE_TARGET_URL=target_url,
+                    SCREED_PREVIOUS_URL=source_url,
+                ),
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            assert made_safe.returncode == 0, made_safe.stderr
+            assert "example.com" not in made_safe.stdout and json.loads(made_safe.stdout)["ok"]
+            restored_factory.kw["bind"].dispose()  # connections opened before then
+
+            # The restored database is usable: an existing user signs in and sees their data.
             login = restored_env.login("grace@example.com")
             assert login.status_code == 200, login.text
             headers = {"Authorization": f"Bearer {login.json()['access_token']}"}

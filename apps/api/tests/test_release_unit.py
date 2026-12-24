@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
+from screed_api import heartbeat, ops_alert, release
 from screed_api.observability import ResponseStats
 from screed_api.release import monitor, verify
 
@@ -149,36 +151,171 @@ def test_verify_waits_for_a_cold_start() -> None:
     assert report.ok and calls["live"] == 3 and slept == [5, 5]
 
 
-def test_monitor_exit_codes_and_no_leakage() -> None:
-    token = "admin-token-value-for-monitor-test-0001"
+TOKEN = "admin-token-value-for-monitor-test-0001"
+GOOD_WEBHOOK = {
+    "state": "ok",
+    "url": f"{API}/v1/telegram/webhook",
+    "pending_updates": 0,
+    "last_error_seconds_ago": None,
+    "allowed_updates": ["message", "callback_query"],
+}
 
-    def admin(status_value: str):  # noqa: ANN202
-        def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/health/live":
-                return httpx.Response(200, json={"status": "ok"})
-            assert request.headers["authorization"] == f"Bearer {token}"
-            return httpx.Response(
-                200,
-                json={
-                    "status": status_value,
-                    "reasons": ["worker_not_running"],
-                    "storage": {"database_bytes": 1},
-                },
-            )
 
-        return handler
+def production(  # noqa: ANN201
+    *,
+    live: int = 200,
+    health: object = None,
+    health_status: int = 200,
+    ready: object = None,
+    webhook: object = None,
+    webhook_status: int = 200,
+    web: int = 200,
+):
+    """A stand-in for production; each argument breaks one part of it."""
 
-    assert monitor(API, token, client=client(admin("ok")), wait=0)[0] == 0
-    code, summary = monitor(API, token, client=client(admin("degraded")), wait=0)
-    assert code == 2 and summary == {"status": "degraded", "reasons": ["worker_not_running"]}
-    assert monitor(API, token, client=client(admin("failing")), wait=0)[0] == 1
-    assert token not in str(summary)
+    def handler(request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if host == "screed.example":
+            return httpx.Response(web)
+        if path == "/health/live":
+            return httpx.Response(live, json={"status": "ok"})
+        if path == "/health/ready":
+            return httpx.Response(503, json=ready or {})
+        assert request.headers["authorization"] == f"Bearer {TOKEN}"
+        if path == "/v1/admin/health":
+            body = {"status": "ok", "reasons": []} if health is None else health
+            return httpx.Response(health_status, json=body)
+        assert path == "/v1/admin/telegram/webhook"
+        return httpx.Response(webhook_status, json=GOOD_WEBHOOK if webhook is None else webhook)
 
-    down = monitor(API, token, client=client(lambda r: httpx.Response(502)), wait=0)
-    assert down[0] == 1 and down[1]["reasons"] == ["api_unreachable"]
-    assert monitor(API, None, client=client(admin("ok")), wait=0)[1]["reasons"] == [
-        "admin_token_missing"
-    ]
+    return handler
+
+
+def check(token: str | None = TOKEN, **broken: object) -> tuple[int, str, list[str]]:
+    code, summary = monitor(
+        API, token, web=WEB, client=client(production(**broken)), wait=0, sleep=lambda _s: None
+    )
+    assert TOKEN not in str(summary) and "https://" not in str(summary)
+    return code, summary["status"], summary["reasons"]
+
+
+def test_monitor_healthy_overdue_and_stopped() -> None:
+    assert check() == (0, "ok", [])
+    overdue = {"status": "degraded", "reasons": ["tasks_overdue"], "storage": {"bytes": 1}}
+    assert check(health=overdue) == (2, "degraded", ["tasks_overdue"])
+    stopped = {"status": "failing", "reasons": ["worker_runs_missing"]}
+    assert check(health=stopped) == (1, "failing", ["worker_runs_missing"])
+
+
+def test_monitor_unreachable_services() -> None:
+    assert check(live=502) == (1, "down", ["api_unreachable"])
+    assert check(live=502, web=503) == (1, "down", ["api_unreachable", "web_unreachable"])
+    assert check(web=503) == (1, "failing", ["web_unreachable"])
+    no_database = {"checks": {"database": "unavailable"}}
+    assert check(health_status=500, ready=no_database) == (1, "unknown", ["database_unavailable"])
+    assert check(health_status=500) == (1, "unknown", ["admin_health_unavailable"])
+
+
+def test_monitor_never_passes_a_check_it_could_not_make() -> None:
+    assert check(token=None) == (1, "unknown", ["admin_token_missing"])
+    for status in (401, 404):
+        assert check(health_status=status) == (1, "unknown", ["admin_token_rejected"])
+    for nonsense in ({}, {"status": None}, {"status": "fine"}, ["ok"]):
+        assert check(health=nonsense) == (1, "unknown", ["admin_health_unavailable"])
+    # An API without the endpoint yet, or a broken answer from it.
+    assert check(webhook_status=404) == (2, "degraded", ["telegram_webhook_unchecked"])
+    assert check(webhook={}) == (2, "degraded", ["telegram_webhook_unchecked"])
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "reasons"),
+    [
+        ({"state": "not_configured"}, 2, ["telegram_not_configured"]),
+        ({"state": "token_rejected"}, 1, ["telegram_token_rejected"]),
+        ({"state": "unreachable"}, 2, ["telegram_unreachable"]),
+        ({"url": ""}, 1, ["telegram_webhook_missing"]),
+        ({"url": "https://old.example/v1/telegram/webhook"}, 1, ["telegram_webhook_wrong_url"]),
+        ({"pending_updates": 1, "last_error_seconds_ago": 30}, 1, ["telegram_webhook_failing"]),
+        ({"last_error_seconds_ago": 30}, 2, ["telegram_webhook_recent_errors"]),
+        ({"pending_updates": 26}, 2, ["telegram_webhook_backlog"]),
+        ({"allowed_updates": ["message"]}, 2, ["telegram_webhook_updates_missing"]),
+        # Fine: an old error that is over, a few updates in flight, Telegram's default set.
+        ({"last_error_seconds_ago": 90_000}, 0, []),
+        ({"pending_updates": 3}, 0, []),
+        ({"allowed_updates": []}, 0, []),
+    ],
+)
+def test_monitor_watches_the_webhook(change: dict, code: int, reasons: list[str]) -> None:
+    status = {0: "ok", 1: "failing", 2: "degraded"}[code]
+    assert check(webhook={**GOOD_WEBHOOK, **change}) == (code, status, reasons)
+
+
+def test_monitor_keeps_the_worst_status_and_every_reason() -> None:
+    failing = {"status": "failing", "reasons": ["worker_runs_missing"]}
+    degraded_hook = {**GOOD_WEBHOOK, "pending_updates": 99}
+    assert check(health=failing, webhook=degraded_hook) == (
+        1,
+        "failing",
+        ["worker_runs_missing", "telegram_webhook_backlog"],
+    )
+
+
+def test_a_passing_telegram_outage_is_retried_before_it_counts() -> None:
+    answers = [{"state": "unreachable"}, GOOD_WEBHOOK]
+    base = production()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/admin/telegram/webhook":
+            return httpx.Response(200, json=answers.pop(0))
+        return base(request)
+
+    slept: list[float] = []
+    code, _ = monitor(API, TOKEN, client=client(handler), wait=0, sleep=slept.append)
+    assert code == 0 and slept == [5]
+
+
+@pytest.mark.parametrize(
+    ("result", "alert", "exit_code", "heartbeat_ok"),
+    [
+        ((0, "ok", []), "delivered", 0, True),
+        # Production is failing but the monitor works: the alert carries the news.
+        ((1, "failing", ["web_unreachable"]), "delivered", 1, True),
+        # The alert reached nobody: the second channel must say so.
+        ((1, "failing", ["web_unreachable"]), "broken", 1, False),
+        ((1, "failing", ["web_unreachable"]), "unconfigured", 1, False),
+    ],
+)
+def test_the_heartbeat_reports_whether_the_monitor_itself_works(
+    result, alert, exit_code, heartbeat_ok, monkeypatch, tmp_path, capsys
+) -> None:
+    code, status, reasons = result
+    monkeypatch.setattr(
+        release, "monitor", lambda *_a, **_k: (code, {"status": status, "reasons": reasons})
+    )
+
+    def send(_text: str) -> None:
+        if alert == "broken":
+            raise httpx.ConnectError("telegram down")
+
+    monkeypatch.setattr(
+        ops_alert, "telegram_sender", lambda: None if alert == "unconfigured" else send
+    )
+    pings: list[tuple[str, bool]] = []
+    monkeypatch.setattr(heartbeat, "send", lambda url, ok: pings.append((url, ok)) or True)
+    monkeypatch.setenv("MONITOR_HEARTBEAT_URL", "https://hc-ping.example/secret-uuid")
+    argv = ["monitor", "--api", API, "--alert-state", str(tmp_path / "s.json"), "--heartbeat"]
+    assert release.main(argv) == exit_code
+    assert pings == [("https://hc-ping.example/secret-uuid", heartbeat_ok)]
+    assert "secret-uuid" not in capsys.readouterr().out
+
+
+def test_a_healthy_check_that_cannot_report_itself_fails(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(release, "monitor", lambda *_a, **_k: (0, {"status": "ok", "reasons": []}))
+    monkeypatch.setattr(ops_alert, "telegram_sender", lambda: None)
+    monkeypatch.delenv("MONITOR_HEARTBEAT_URL", raising=False)
+    argv = ["monitor", "--api", API, "--alert-state", str(tmp_path / "s.json")]
+    assert release.main(argv) == 0
+    assert release.main([*argv, "--heartbeat"]) == 1
 
 
 def test_response_stats_window_is_bounded() -> None:

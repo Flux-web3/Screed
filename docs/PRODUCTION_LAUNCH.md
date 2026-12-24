@@ -104,8 +104,10 @@ set it by hand.
 | `SCREED_API_URL`, `SCREED_WEB_URL` | variable | Health polling and verification |
 | `SCREED_ADMIN_UI_ENABLED` | variable | `false` unless the console is on |
 
-`production-worker`, `production-backup` and `production-monitor` are
-unchanged (see the workflow headers). Restrict all four environments to `main`.
+`production-worker` and `production-monitor`: see the workflow headers and
+`OPERATIONS.md`. Restrict all three environments to `main`. Backups run in a
+separate private repository with its own secrets
+(`ops/backup-repository/README.md`), so `production-backup` is not used.
 
 **Changing an environment variable safely.** Change it in the Vercel project,
 then re-run the deploy workflow for the current commit (Vercel applies
@@ -129,7 +131,7 @@ Migrations are additive and run under an advisory lock, in one transaction.
 An interrupted upgrade leaves the previous revision intact. The previous code
 release keeps working against the new schema.
 
-1. **Restore point** (🔒, owner's Neon account): create a Neon branch of the production branch, named after the deploy, or a manual snapshot. Optionally take an off-platform dump: `python -m screed_api.recovery backup FILE` over the direct URL (`RECOVERY.md`).
+1. **Restore point** (🔒, owner's Neon account): a verified run of the private backup (its run id is the name), or a manual snapshot, or a Neon branch named after the deploy. Neon Free allows 10 branches in all; when none is free, use one of the other two instead of deleting a restore point (`RECOVERY.md`, "Restore points and the branch limit").
 2. **Preflight** (read-only): `DATABASE_DIRECT_URL=… python -m screed_api.release preflight`.
    - Exit 0, state `ok` (or `ahead`): nothing to apply.
    - Exit 2, state `pending` or `not_migrated`: migrations will be applied.
@@ -281,7 +283,7 @@ checked on the deployment.
 - ✅ Telegram webhook requires the secret header; Mini App init data is HMAC-validated with a maximum age.
 - ✅ Cross-user isolation: another user's saved jobs, preferences, alerts and export are refused (PostgreSQL and real integration tests).
 - ✅ Logs redact tokens, passwords and URL credentials; the CI smoke test greps logs for tokens.
-- ✅ Dependencies pinned (`apps/api/requirements.lock`, `apps/web/package-lock.json`) and audited in every CI run (`pip-audit --strict`, `npm audit`).
+- ✅ Dependencies pinned (`apps/api/requirements.lock`, `apps/web/package-lock.json`) and audited in every CI run (`pip-audit --strict`, `npm audit`). Workflows with production secrets install by file hash, and every Action is pinned to a commit (D-100).
 - ✅ `APPROVED_SOURCES` empty; live connectors cannot run without approval. The monitor flags an enabled unapproved source and any unapproved run.
 - 🔍 HSTS and certificate on the real domain (`release verify`).
 - 🔍 Client-address relay and Render's `X-Forwarded-For` chain (section 8 B3).
@@ -296,11 +298,13 @@ Free and built in. No paid monitoring service.
 |---|---|---|
 | API down | Monitor workflow: `/health/live` with a 120 s cold-start allowance | `api_unreachable`, run fails |
 | Elevated server errors | Admin health: 5xx responses in the last 15 min ≥ `OPS_API_ERROR_THRESHOLD` (per API process) | `api_server_errors` (degraded) |
-| Database connection failure | Readiness and the monitor | `/health/ready` returns 503; the monitor reports `admin_health_unavailable` (failing) |
+| Database connection failure | Readiness and the monitor | `/health/ready` returns 503; the monitor reports `database_unavailable` (failing) |
 | Migration mismatch | Admin health, readiness, `release preflight` | `migrations_pending`, `migrations_not_migrated`, `migrations_ahead`, `migrations_unknown` (failing) |
-| Worker down, stale heartbeat | Admin health: no heartbeat within the silence window | `worker_not_running` (failing) |
+| Worker down | Admin health: no finished batch within 12 h (scheduled), or no heartbeat for 10 min (continuous) | `worker_runs_missing`, `worker_not_running` (failing) |
+| Telegram webhook missing, moved or failing | Monitor, through the API: `getWebhookInfo` | `telegram_webhook_*` |
+| The monitor or the backup itself stopped | Heartbeat service | Its own e-mail or Telegram message |
 | Stuck or repeatedly failing tasks | Admin health | `tasks_overdue`, `task_leases_expired`, `tasks_failing` (degraded) |
-| Ingestion failures | Admin health | `sources_failing` (degraded) |
+| Ingestion failures | Admin health | `no_live_source`, `source_blocked`, `source_waiting`, `source_import_failed` the first time; `sources_failing` after 3 in a row (degraded) |
 | Notification backlog | Admin health | `notification_backlog`, `notification_leases_expired`, `notifications_failed_24h` (degraded) |
 | Source authorization violation | Admin health | `source_enabled_without_approval`, `unapproved_source_ran`, `fixture_source_ran_in_production` (all failing) |
 | Abnormal database growth | Admin health: database size > `OPS_DATABASE_SIZE_WARN_MB` | `database_size_high` (degraded) |
@@ -315,7 +319,7 @@ availability on the free plan.
 Limits:
 - The error count is per API process and resets on restart. A free service that sleeps loses its counts.
 - GitHub may delay scheduled runs.
-- There is no paging: e-mail only.
+- Alerts go to the owner's Telegram chat; the heartbeat service and GitHub's e-mail are the second channel.
 
 ## 12. Owner approval gates
 
@@ -389,7 +393,7 @@ on real infrastructure).
 | Pinned and audited dependencies | Ready |
 | Gated deploy workflow, migration gate, post-deploy verification | Ready after owner configuration |
 | Monitoring and alert runbooks | Ready after owner configuration |
-| Backup and restore tooling | Ready (tested on PostgreSQL 16); Not verified on Neon |
+| Backup and restore tooling | Ready (tested on PostgreSQL 16); not set up, never run on Neon |
 | Neon and Render infrastructure | Ready after owner configuration |
 | Background worker in production | Blocked (owner decision G5; not possible on the free plan) |
 | Render cold starts, proxy chain, HSTS, `Secure` cookies on the real domain | Not verified |

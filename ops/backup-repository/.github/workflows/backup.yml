@@ -1,0 +1,235 @@
+# Encrypted SCREED backup with a restore check on the runner.
+#
+# TEMPLATE. This file does nothing here: GitHub runs workflows only from a
+# repository's own .github/workflows. The owner copies it into a separate PRIVATE
+# repository (README.md beside this folder has the steps). It must never run in the
+# public repository: anyone signed in to GitHub can download a public repository's
+# artifacts. The tool asks GitHub and refuses unless the repository is private.
+#
+# Repository secrets    BACKUP_DATABASE_URL     direct (unpooled) URL of the role
+#                                               screed_backup
+#                       BACKUP_HEARTBEAT_URL    ping URL of the heartbeat check
+# Repository variables  SCREED_TOOL_REF         full commit id of the reviewed tool.
+#                                               Required: there is no default
+#                       BACKUP_AGE_RECIPIENTS   the owner's age PUBLIC key(s)
+#                       SCREED_BACKUP_ENABLED   "true" to let it run
+#   optional            SCREED_BACKUP_KEEP (14), SCREED_BACKUP_MAX_TRANSFER_MB (100),
+#                       SCREED_BACKUP_MONTHLY_TRANSFER_MB (2500)
+#
+# Three jobs, so that each holds only what it needs:
+#   backup     reads the database, stores the encrypted files, then restores what was
+#              stored into its own PostgreSQL. It has no permission to delete anything.
+#   retention  starts only if that restore matched. The only job that can delete.
+#   report     always runs, and tells the heartbeat service how it went.
+#
+# Everything that runs is pinned: the tool and the Actions to commits, the database
+# image to its digest, the Python packages to hashes. PostgreSQL's client and age come
+# from Ubuntu's signed archive.
+name: SCREED backup
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: screed-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup and restore check
+    if: vars.SCREED_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # count what the last 31 days transferred
+    outputs:
+      tool: ${{ steps.pin.outputs.tool }}
+      near_limit: ${{ steps.create.outputs.near_limit }}
+    services:
+      postgres:
+        image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+        env:
+          POSTGRES_USER: restore
+          POSTGRES_PASSWORD: throwaway-local-database
+          POSTGRES_DB: restore_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restore -d restore_check"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Settings are complete and the tool is pinned
+        id: pin
+        env:
+          SCREED_TOOL_REF: ${{ vars.SCREED_TOOL_REF }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
+          HAS_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL != '' }}
+          HAS_HEARTBEAT_URL: ${{ startsWith(secrets.BACKUP_HEARTBEAT_URL, 'https://') }}
+        run: |
+          echo "This attempt's record. The name holds the content." > "$RUNNER_TEMP/record.txt"
+          missing=0
+          # A branch, a tag or a short id can point somewhere else tomorrow.
+          [[ "$SCREED_TOOL_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::SCREED_TOOL_REF must be the full 40-character commit id of a reviewed SCREED release"; missing=1; }
+          [ -n "$BACKUP_AGE_RECIPIENTS" ] || { echo "::error::BACKUP_AGE_RECIPIENTS is not set"; missing=1; }
+          [ "$HAS_DATABASE_URL" = true ] || { echo "::error::BACKUP_DATABASE_URL is not set"; missing=1; }
+          [ "$HAS_HEARTBEAT_URL" = true ] || { echo "::error::BACKUP_HEARTBEAT_URL is not set, or not https"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "tool=$SCREED_TOOL_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Get SCREED's backup tool (public code)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Flux-web3/Screed
+          ref: ${{ steps.pin.outputs.tool }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The pinned commit is part of SCREED's main
+        # GitHub also serves commits of forks under this repository's name.
+        env:
+          PINNED: ${{ steps.pin.outputs.tool }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$PINNED" ] || { echo "::error::the checkout is not the pinned commit"; exit 1; }
+          git merge-base --is-ancestor "$PINNED" refs/remotes/origin/main || { echo "::error::SCREED_TOOL_REF is not on SCREED's main branch"; exit 1; }
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL 16 client, age and the locked packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-client-16 age
+          python -m pip install -q --require-hashes --only-binary :all: -r apps/api/requirements.backup.lock
+          echo "SCREED_PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/apps/api/src" >> "$GITHUB_ENV"
+
+      - name: Create the encrypted backup
+        id: create
+        working-directory: apps/api
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
+          SCREED_BACKUP_MAX_TRANSFER_MB: ${{ vars.SCREED_BACKUP_MAX_TRANSFER_MB }}
+          SCREED_BACKUP_MONTHLY_TRANSFER_MB: ${{ vars.SCREED_BACKUP_MONTHLY_TRANSFER_MB }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m screed_api.backup_drill create "$RUNNER_TEMP/backup" --drill-key "$RUNNER_TEMP/drill.key"
+
+      - name: Store it (encrypted files only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screed-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backup/*.age
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Download what was stored
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: screed-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stored
+
+      - name: Restore it here and compare every row
+        working-directory: apps/api
+        env:
+          RESTORE_CHECK_URL: postgresql://restore:throwaway-local-database@127.0.0.1:5432/restore_check
+        run: python -m screed_api.backup_drill drill "$RUNNER_TEMP/stored" --drill-key "$RUNNER_TEMP/drill.key"
+
+      - name: Mark the stored backup as verified
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screed-verified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/record.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Delete this run's key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/drill.key"
+
+      - name: Record what this attempt transferred
+        # Last, so that it can never stop a backup from being stored. An attempt without
+        # this record is counted as the largest backup allowed.
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screed-transfer-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.create.outcome == 'skipped' && '0' || steps.create.outputs.transfer_mb || 'unknown' }}
+          path: ${{ runner.temp }}/record.txt
+          retention-days: 35
+
+  retention:
+    name: Retention (only after a verified backup)
+    needs: backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # delete old backups
+    steps:
+      - name: Get the same pinned tool
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Flux-web3/Screed
+          ref: ${{ needs.backup.outputs.tool }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the locked packages
+        run: |
+          python -m pip install -q --require-hashes --only-binary :all: -r apps/api/requirements.backup.lock
+
+      - name: Delete backups beyond the limits
+        working-directory: apps/api
+        env:
+          PYTHONPATH: src
+          SCREED_BACKUP_KEEP: ${{ vars.SCREED_BACKUP_KEEP }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m screed_api.backup_drill prune
+
+  report:
+    name: Report to the heartbeat service
+    needs: [backup, retention]
+    # Its own machine, so that a crash or a cancelled job is reported too.
+    if: always() && vars.SCREED_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report
+        env:
+          HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+          BACKUP: ${{ needs.backup.result }}
+          NEAR_LIMIT: ${{ needs.backup.outputs.near_limit }}
+          RETENTION: ${{ needs.retention.result }}
+        run: |
+          url="${HEARTBEAT_URL%/}/fail"
+          if [ "$BACKUP" = success ] && [ "$RETENTION" = success ]; then url="${HEARTBEAT_URL%/}"; fi
+          {
+            echo "- Backup and restore check: $BACKUP"
+            echo "- Retention: $RETENTION"
+            echo "- Production was only read. A failed backup job deletes nothing: if its 'Store it' step passed, that backup is kept, unverified."
+            echo "- Runbook: docs/RECOVERY.md in Flux-web3/Screed."
+          } >> "$GITHUB_STEP_SUMMARY"
+          # curl's own message would contain the address, which is a secret.
+          curl -fsS -m 10 --retry 3 --retry-all-errors -o /dev/null -X POST "$url" 2>/dev/null \
+            || { echo "::error::the heartbeat service did not accept the report; it will alert on the missing one"; exit 1; }
+          # The backup is good and reported as good. The run is red so that GitHub writes to
+          # you while there is still time to choose (README, "When backups grow").
+          if [ "$NEAR_LIMIT" = true ]; then
+            echo "- **Growing:** daily backups this size use over half of a transfer limit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::this backup worked, but daily backups this size use over half of a transfer limit: see 'When backups grow' in the README"
+            exit 1
+          fi
