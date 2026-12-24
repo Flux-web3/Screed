@@ -303,10 +303,10 @@ def test_telegram_operator_workflow_is_gated_and_uses_the_existing_tool() -> Non
     job = flow["jobs"]["operate"]
     assert job["environment"] == "production"
     assert job["if"] == "github.ref == 'refs/heads/main'"
-    assert "screed-telegram" in text and "change production bot" in text
+    assert "python -m screed_api.telegram.cli" in text and "change production bot" in text
     # Secrets reach the tool only through the environment, never a command line.
     secret_lines = [line.strip() for line in text.splitlines() if "secrets." in line]
-    assert secret_lines == [
+    assert secret_lines == 2 * [  # the check of the settings, and the tool; not the installer
         "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}",
         "TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}",
     ]

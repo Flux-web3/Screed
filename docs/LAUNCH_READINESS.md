@@ -32,7 +32,7 @@ Every item has exactly one category:
 | Migration procedure | 2 | Documented: `docs/DEPLOYMENT.md`. Never run against Neon. |
 | Backup and restore tooling | 1 | Batch 8: `python -m screed_api.recovery` backup, restore, verify. Real `pg_dump`/`pg_restore` round trips on disposable PostgreSQL with synthetic data in CI (pytest and the `recovery` job): exact checksum match, 69 keys checked, sign-in and leases work after restore. Procedures: `docs/RECOVERY.md`. |
 | Backups and restore on Neon | 2 | **Not rehearsed on Neon.** Neon Free keeps 6 hours of history (audited in `docs/RECOVERY.md`). A drill against a Neon branch needs the owner's project. |
-| Backup schedule, storage location, backup retention, history window | 3 | Built, not set up: `ops/backup-repository/README.md` (private repository, daily, 14 kept, at most 35 days). The owner sets it up. |
+| Backup schedule, storage location, backup retention, history window | 3 | Built, not set up: `ops/backup-repository/README.md` (private repository, daily, user data only (D-098), 14 kept, 35 days, 90 while backups fail). The owner sets it up. |
 
 ## Deploys
 | Item | Category | Evidence and next step |

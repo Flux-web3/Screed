@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check required foundation files
         shell: bash
@@ -65,10 +65,10 @@ jobs:
       SCREED_REQUIRE_POSTGRES_TESTS: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -91,6 +91,13 @@ jobs:
           /tmp/locked/bin/python -m pip install --quiet --no-deps .
           /tmp/locked/bin/python -m pip check
           /tmp/locked/bin/python -c "import screed_api.main, screed_api.worker.cli"
+          # The hash-checked set, installed and run as the production workflows do.
+          python -m venv /tmp/hashed
+          /tmp/hashed/bin/python -m pip install --quiet --require-hashes --only-binary :all: -r requirements.workflow.lock
+          /tmp/hashed/bin/python -m pip check
+          for module in worker.cli telegram.cli release; do
+            PYTHONPATH=src /tmp/hashed/bin/python -m "screed_api.$module" --help > /dev/null
+          done
           python -m pip install --quiet pip-audit
           pip-audit --strict --requirement requirements.lock --no-deps
 
@@ -107,7 +114,7 @@ jobs:
           set -euo pipefail
           bin="$RUNNER_TEMP/pg16/bin"
           mkdir -p "$bin"
-          for tool in pg_dump pg_restore; do
+          for tool in pg_dump pg_restore psql; do
             printf '%s\n' '#!/usr/bin/env bash' \
               "exec docker run --rm --network host --user \"\$(id -u):\$(id -g)\" \\" \
               '  -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE \' \
@@ -158,6 +165,8 @@ jobs:
           tests/test_intelligence_unit.py tests/test_api_unit.py
           tests/test_search_api_postgres.py tests/test_lifecycle_worker_postgres.py
           src/screed_api/recovery.py src/screed_api/db/migration_state.py migrations/env.py
+          src/screed_api/backup_scope.py src/screed_api/after_restore.py
+          tests/test_backup_scope_postgres.py tests/test_after_restore_postgres.py
           tests/recovery_support.py tests/test_recovery_postgres.py
           tests/test_migration_resilience_postgres.py tests/test_worker_resilience_postgres.py tests/test_source_coverage_postgres.py
           src/screed_api/release.py tests/test_release_unit.py tests/test_release_postgres.py
@@ -393,10 +402,10 @@ jobs:
         working-directory: apps/web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -463,10 +472,10 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -483,7 +492,7 @@ jobs:
           python -m pip check
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -531,10 +540,10 @@ jobs:
       PGPASSWORD: screed-ci-password
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -559,7 +568,7 @@ jobs:
           set -euo pipefail
           bin="$RUNNER_TEMP/pg16/bin"
           mkdir -p "$bin"
-          for tool in pg_dump pg_restore; do
+          for tool in pg_dump pg_restore psql; do
             printf '%s\n' '#!/usr/bin/env bash' \
               "exec docker run --rm --network host --user \"\$(id -u):\$(id -g)\" \\" \
               '  -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE \' \
@@ -574,6 +583,10 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/integration_seed.py
+          psql -h localhost -U screed -d screed_source -v ON_ERROR_STOP=1 -qc "
+            WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+            INSERT INTO saved_jobs (user_id, job_id, saved_at)
+            SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
           screed-worker once > worker.json
           python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 10, r"
 
@@ -621,6 +634,32 @@ jobs:
           SCREED_RESTORE_TARGET_URL="$RESTORED_URL" \
             python -m screed_api.recovery restore "$RUNNER_TEMP/screed.dump"
           test $? -eq 2
+
+      - name: The restored database stays closed until old access has been dealt with
+        run: |
+          set -euo pipefail
+          write() { psql -h localhost -U screed -d screed_restored -v ON_ERROR_STOP=1 -qc "DELETE FROM rate_limit_counters"; }
+          if write 2> closed.err; then echo "::error::a service could write"; exit 1; fi
+          grep -q "read-only transaction" closed.err
+          SCREED_RESTORE_TARGET_URL="$RESTORED_URL" SCREED_PREVIOUS_URL="$DATABASE_URL" \
+            python -m screed_api.after_restore secure | tee secure.json
+          python - <<'PY'
+          import json
+          report = json.load(open("secure.json"))
+          assert report["ok"] and report["accounts"] > 0 and not report["accounts_to_decide"]
+          PY
+          write
+          test "$(psql -h localhost -U screed -d screed_restored -Atqc "SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL")" = 0
+          test "$(psql -h localhost -U screed -d screed_restored -Atqc "SELECT count(*) FROM sources WHERE is_enabled")" = 0
+
+      - name: The daily backup (user data without the job catalogue) restores and verifies
+        run: |
+          set -euo pipefail
+          python -m screed_api.recovery backup --user-data "$RUNNER_TEMP/daily.dump"
+          psql -h localhost -U screed -d screed_source -qc "CREATE DATABASE screed_daily"
+          DAILY_URL="${RESTORED_URL%/*}/screed_daily"
+          SCREED_RESTORE_TARGET_URL="$DAILY_URL" python -m screed_api.recovery restore "$RUNNER_TEMP/daily.dump"
+          python -m screed_api.recovery verify --url "$DAILY_URL" --manifest "$RUNNER_TEMP/daily.dump.manifest.json"
 
       - name: The restored database is current and serves the worker
         run: |

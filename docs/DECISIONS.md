@@ -409,6 +409,35 @@ Health reported a failing import after three in a row. For Jobicy that could tak
 - **`degraded`, not `failing`:** the service works; the catalogue ages.
 - **A restore puts Jobicy on hold.** A backup brings back old limits, and SCREED cannot tell that it was restored. The runbook therefore sets D-093's own mark, which every start already respects, and 61 minutes. The spacing code is unchanged.
 
+### D-098 — The daily backup holds user data, not the job catalogue
+A daily copy of the whole database would have passed its own limit of 2.5 GB in 31 days within a month: the catalogue grows by about 5 MB a day (D-072).
+- **What users entered is copied whole; the catalogue is not.** Jobs come back with the next imports. The few that user data refers to are kept, found through the database's foreign keys. Matches are calculated again. The history of sent alerts is dropped because it points at almost every job.
+- **Copied unless named.** Only seven tables are partial. A new table is included by default, and a new reference that would break the copy stops it with an error.
+- **The size now follows the users.** Today 7% of Neon's 5 GB, about 25% with 50 very active users after a year.
+- **Refusal cannot be silent.** A warning at half the limit, a failed heartbeat on refusal, the age of the newest verified backup in the message, and files kept for 90 days while backups fail.
+- **Rejected:** weekly full backups (up to a week of user data lost), changes only (a restore would need an unbroken chain), a paid plan.
+- **Cost:** after a restore from a file the catalogue starts nearly empty, and closed jobs nobody saved are gone. Neon's own restore brings everything back, for 6 hours.
+
+### D-099 — A restored database is unsafe until its past has been undone
+A backup brings back revoked sessions, old passwords, alerts, sources and deleted accounts.
+- **One command, one transaction** (`after_restore secure`). Until it has run, a database restored from a file refuses every write.
+- **The database from before the restore is the truth** about access: accounts, passwords, sign-in methods and alert choices follow it. It is only read.
+- **When in doubt, closed.** Accounts it does not explain are disabled, not deleted and not opened. Without it, every account is disabled and every password removed; each person gets a new link at the registered address.
+- **Alerts and sources stay off** until a person confirms them. Alerts return only for those who had them, for jobs found from then on.
+- **Limit:** single items users deleted since the backup come back. Recording every deletion elsewhere would keep the very data people asked to delete.
+
+### D-100 — Workflows that see production secrets run only code we named
+- **Actions are pinned to commits, Python packages to file hashes** (`requirements.workflow.lock`), in every workflow with a secret. The project itself is run from the checkout, so nothing is built or resolved.
+- **A secret is given to the step that uses it**, never to the job, so installers and Actions do not see it. Checkouts do not keep GitHub's token.
+- **Pull requests get no secrets**; the five required checks need none.
+- What remains is listed in `SECURITY.md`, "Workflows and their dependencies".
+
+### D-101 — Health is never "ok" while no source can bring jobs
+The source checks looked only at sources that are switched on. With none on, all of them passed.
+- **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
+- **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
+- **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

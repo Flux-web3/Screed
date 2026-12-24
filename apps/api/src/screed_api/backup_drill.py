@@ -8,6 +8,8 @@ public one, in three steps so that a failed check never costs the backup:
     python -m screed_api.backup_drill drill DIR --drill-key FILE   # decrypt, restore, verify
     python -m screed_api.backup_drill prune                        # retention, only after a pass
 
+* **User data only:** the job catalogue is left out except for the jobs that user data
+  refers to, so the size follows the users, not the feed (``backup_scope``, D-098).
 * **Consistent:** ``screed_api.recovery`` takes the dump and its checksums from
   one database snapshot.
 * **Private:** ``create`` asks GitHub whether the repository is private and stops
@@ -23,6 +25,7 @@ public one, in three steps so that a failed check never costs the backup:
 * **Bounded:** a dump that would pass the per-backup or the 31-day transfer limit is
   refused before it starts. The price of a run is an upper bound, and a run without a
   record counts as the largest one allowed.
+  Long before a limit is reached, ``create`` asks for the early warning.
 * **Retention** deletes only after a restore passed, and only a backup that was
   restored can take the place of another.
 
@@ -33,6 +36,7 @@ rows or host names, so they are reduced to a cause (``_cause``).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -92,6 +96,11 @@ class Limits:
     stored_mb: int = 100
     total_stored_mb: int = 300
     max_age_days: int = 35
+    #: How long GitHub keeps a stored backup. ``prune`` deletes at ``max_age_days``, but
+    #: only while newer ones work: after weeks of failures the last good one is still there.
+    stored_days: int = 90
+    #: Early warning once a daily backup would use this share of a limit.
+    warn_share: float = 0.5
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Limits:
@@ -124,6 +133,14 @@ class Limits:
             raise DrillError(
                 "limit: 31 days of backups would pass SCREED_BACKUP_MONTHLY_TRANSFER_MB"
             )
+
+    def near(self, cost_mb: int) -> bool:
+        """Whether backups this size, daily, use so much of a limit that somebody should
+        decide now, while they still work."""
+        return (
+            cost_mb > self.transfer_mb * self.warn_share
+            or cost_mb * WINDOW.days > self.monthly_transfer_mb * self.warn_share
+        )
 
 
 def transfer_cost_mb(copy_bytes: int) -> int:
@@ -341,10 +358,12 @@ def dump_tables(dump: Path) -> list[str]:
 
 
 def check_integrity(dump: Path, manifest: dict[str, Any]) -> None:
-    """The dump is the one the manifest describes, and holds every table in it."""
-    if manifest.get("sha256") != sha256(dump):
+    """The files are the ones the manifest describes, and hold every table in it."""
+    rows = recovery.rows_path(dump)
+    if manifest.get("sha256") != sha256(dump) or manifest.get("rows_sha256") != sha256(rows):
         raise DrillError("integrity: checksum mismatch")
-    missing = set(manifest["fingerprint"]["tables"]) - set(dump_tables(dump))
+    in_rows = set(manifest["partial_tables"])
+    missing = set(manifest["fingerprint"]["tables"]) - set(dump_tables(dump)) - in_rows
     if missing:
         raise DrillError(f"integrity: tables missing from the dump: {', '.join(sorted(missing))}")
 
@@ -419,7 +438,7 @@ def create(
     record: Callable[[int], None],
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
-    """An encrypted dump and manifest in ``directory``, and nothing else there.
+    """The encrypted dump, rows and manifest in ``directory``, and nothing else there.
 
     ``record`` is told what this attempt transfers, in MB, *before* each transfer, so
     a run that dies in the middle is still counted.
@@ -440,24 +459,29 @@ def create(
 
     with tempfile.TemporaryDirectory(prefix="screed-plain-") as private:  # mode 0700
         dump = Path(private) / f"screed-{now():%Y%m%dT%H%M%SZ}.dump"
-        recovery.backup(url, dump, before_dump=before_dump)
+        recovery.backup(url, dump, before_dump=before_dump, user_data_only=True)
         manifest_file = recovery.manifest_path(dump)
         manifest = json.loads(manifest_file.read_text())
         manifest["sha256"] = sha256(dump)
+        manifest["rows_sha256"] = sha256(recovery.rows_path(dump))
         check_integrity(dump, manifest)
         manifest_file.write_text(json.dumps(manifest, indent=2, sort_keys=True))
         keys = [*recipients, new_drill_key(drill_key)]
-        encrypted = [encrypt(dump, keys), encrypt(manifest_file, keys)]
+        encrypted = [
+            encrypt(file, keys) for file in (dump, recovery.rows_path(dump), manifest_file)
+        ]
         size = sum(f.stat().st_size for f in encrypted)
         if size > limits.stored_mb * MB:
             raise DrillError(f"limit: the encrypted backup is larger than {limits.stored_mb} MB")
         for file in encrypted:
             shutil.move(file, directory / file.name)
+    cost = transfer_cost_mb(manifest["fingerprint"]["copy_bytes"])
     return {
         "ok": True,
         "stored_mb": round(size / MB, 1),
-        "transfer_mb": transfer_cost_mb(manifest["fingerprint"]["copy_bytes"]),
-        "transfer_mb_31_days": spent + transfer_cost_mb(manifest["fingerprint"]["copy_bytes"]),
+        "transfer_mb": cost,
+        "transfer_mb_31_days": spent + cost,
+        "near_limit": limits.near(cost),
     }
 
 
@@ -482,15 +506,20 @@ def drill(directory: Path, drill_key: Path, target_url: str) -> dict[str, Any]:
     """Open the stored files, restore them on this machine and compare every row."""
     try:
         assert_isolated(target_url)
-        dumps, manifests = (
-            sorted(directory.glob(p)) for p in ("*.dump.age", "*.manifest.json.age")
-        )
-        if len(dumps) != 1 or len(manifests) != 1:
-            raise DrillError("integrity: expected one stored dump and one manifest")
+        stored = [
+            sorted(directory.glob(p))
+            for p in ("*.dump.age", "*.rows.gz.age", "*.manifest.json.age")
+        ]
+        if [len(files) for files in stored] != [1, 1, 1]:
+            raise DrillError("integrity: expected one stored dump, one rows file and one manifest")
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="screed-plain-") as private:
-            dump = decrypt(dumps[0], drill_key, Path(private) / "restored.dump")
-            manifest_file = decrypt(manifests[0], drill_key, Path(private) / "manifest.json")
+            dump = Path(private) / "restored.dump"
+            manifest_file = recovery.manifest_path(dump)
+            for (file,), target in zip(
+                stored, (dump, recovery.rows_path(dump), manifest_file), strict=True
+            ):
+                decrypt(file, drill_key, target)
             check_integrity(dump, json.loads(manifest_file.read_text()))
             recovery.restore(dump, target_url)
             # The checkout may be a release ahead of production: the backup is compared
@@ -533,9 +562,7 @@ def to_delete(
     * All: at most ``max_age_days`` old.
     * Over the total size: the oldest unverified first, then the oldest verified.
     """
-    proven = {
-        m.groups() for a in artifacts if (m := VERIFIED_NAME.fullmatch(str(a.get("name", ""))))
-    }
+    proven = _proven(artifacts)
     verified, unverified = [], []
     for artifact in sorted(artifacts, key=lambda a: _time(a["created_at"]), reverse=True):
         m = BACKUP_NAME.fullmatch(str(artifact.get("name", "")))
@@ -553,6 +580,24 @@ def to_delete(
     while kept and _size([*protected, *kept]) > limits.total_stored_mb * MB:
         kept.pop()
     return [a for a in [*verified, *unverified] if a not in protected and a not in kept]
+
+
+def _proven(artifacts: list[dict[str, Any]]) -> set[tuple[str, ...]]:
+    names = (VERIFIED_NAME.fullmatch(str(a.get("name", ""))) for a in artifacts)
+    return {m.groups() for m in names if m}
+
+
+def newest_verified_days(artifacts: list[dict[str, Any]], now: datetime) -> int | None:
+    """How old the newest backup is that was restored and compared; None without one."""
+    proven = _proven(artifacts)
+    ages = [
+        (now - _time(a["created_at"])).days
+        for a in artifacts
+        if (m := BACKUP_NAME.fullmatch(str(a.get("name", ""))))
+        and m.groups() in proven
+        and not a.get("expired")
+    ]
+    return min(ages, default=None)
 
 
 def _size(artifacts: list[dict[str, Any]]) -> int:
@@ -591,9 +636,13 @@ def _number(name: str) -> int:
 
 def record_transfer(mb: int) -> None:
     """For the workflow, which stores the last value as this attempt's record."""
+    _output("transfer_mb", str(mb))
+
+
+def _output(name: str, value: str) -> None:
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a", encoding="utf-8") as output:
-            output.write(f"transfer_mb={mb}\n")
+            output.write(f"{name}={value}\n")
 
 
 #: What a tool's or driver's error means, without repeating it.
@@ -631,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("prune", help="enforce backup retention")
     args = parser.parse_args(argv)
     os.umask(0o077)
+    # A run that makes no backup says what is left to restore from.
+    left: dict[str, Any] = {}
     try:
         if args.command == "drill":
             result = drill(args.directory, args.drill_key, _need("RESTORE_CHECK_URL"))
@@ -641,6 +692,9 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == "prune":
                     result = prune(repository, limits)
                 else:
+                    with contextlib.suppress(DrillError):
+                        days = newest_verified_days(repository.artifacts(), datetime.now(UTC))
+                        left["newest_verified_backup_days"] = days
                     result = create(
                         _need("BACKUP_DATABASE_URL"),
                         args.directory,
@@ -662,9 +716,11 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - a traceback could carry a URL or a row
         reason = f"{args.command}: unexpected {type(error).__name__}"
     else:
+        if args.command == "create":
+            _output("near_limit", str(result["near_limit"]).lower())
         print(json.dumps(result, sort_keys=True))
         return 0
-    print(json.dumps({"ok": False, "error": reason}), file=sys.stderr)
+    print(json.dumps({"ok": False, "error": reason, **left}), file=sys.stderr)
     return 1
 
 

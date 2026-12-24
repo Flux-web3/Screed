@@ -731,15 +731,14 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     def unapproved(key: str) -> bool:
         return authorization_for(key) is not AuthorizationStatus.APPROVED
 
-    enabled_unapproved = sorted(
-        key
-        for key in db.scalars(
-            select(Source.source_key).where(
-                Source.source_kind == "live", Source.is_enabled.is_(True)
-            )
-        )
-        if unapproved(key)
-    )
+    enabled_live = db.scalars(
+        select(Source.source_key).where(Source.source_kind == "live", Source.is_enabled.is_(True))
+    ).all()
+    enabled_unapproved = sorted(filter(unapproved, enabled_live))
+    # The checks above look at sources that are on. With none, nothing would ever be
+    # imported and every one of them would pass. An unapproved source cannot run either.
+    if not set(enabled_live) - set(enabled_unapproved):
+        reasons.append("no_live_source")
     recent_runs = db.execute(
         select(Source.source_key, Source.source_kind)
         .join(SourceRun, SourceRun.source_id == Source.id)

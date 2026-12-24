@@ -60,10 +60,12 @@ python -m screed_api.recovery verify                 # integrity report (read-on
 ## 1. Database restoration
 
 There are two restore paths:
-- **A. Neon instant restore** (point in time, within the history window).
-- **B. Logical restore** from a `pg_dump` file taken with `python -m screed_api.recovery backup`.
+- **A. Neon instant restore** (point in time, within the history window: 6 hours on the Free plan). The whole database comes back. Not rehearsed.
+- **B. Backup file** from the private repository. It holds everything users entered, but not the job catalogue (D-098). CI-tested on disposable PostgreSQL.
 
 Prefer A for recent mistakes. Use B when the history window has passed, the project is lost, or the data must move to another project or provider.
+
+**A backup is the past, and the past is unsafe to open.** It brings back sessions that were signed out, old passwords, alerts that were turned off, sources that were switched off, and accounts that were deleted. So nothing may use a restored database until `after_restore secure` has run on it (D-099).
 
 **Symptoms**
 - Data deleted or corrupted by an operator, a bug or a bad migration.
@@ -72,49 +74,111 @@ Prefer A for recent mistakes. Use B when the history window has passed, the proj
 
 **Safe diagnostic commands**
 - The safe diagnostics above.
-- `python -m screed_api.recovery fingerprint` gives per-table counts and checksums, which you can compare against a backup manifest.
+- `python -m screed_api.recovery fingerprint` gives per-table counts and checksums, which you can compare against a full backup's manifest.
 - Neon Console: Branches, and the branch's history window and snapshots. Use Time Travel Assist for read-only queries at a past timestamp before choosing a restore point.
 
-**Recovery steps**
+**Recovery steps.** Do them in this order, on a trusted computer, from a checkout of the commit that production runs. If that commit has no `after_restore`, use `main`.
 
-*A. Neon instant restore (not rehearsed)*
-1. Stop writers: stop every import ("Jobicy after a restore" below, step 1) and put the API in maintenance by scaling it down or redeploying with no traffic.
-2. Use Time Travel Assist to find the last good timestamp, and confirm it is inside the history window.
-3. Restore the production branch from its own history to that timestamp (Console: Backup & Restore, Restore from history). Neon keeps the pre-restore state as a branch named `<branch>_old_<timestamp>`. The connection string does not change; existing connections are interrupted for a few seconds.
-4. **Hold Jobicy at once** ("Jobicy after a restore", step 2). The address did not change, so a worker would connect by itself.
-5. Run `alembic current` and `python -m screed_api.recovery verify` against the restored branch.
-6. Bring the API back, then the worker (section 4, verification). Then finish "Jobicy after a restore".
+#### Close
 
-*B. Logical restore (CI-tested on disposable PostgreSQL)*
-1. For a real recovery, stop every import first ("Jobicy after a restore" below, step 1). Then get the backup. For an automated one: in the private repository, open the newest **successful** run of *SCREED backup*, download its artifact and unzip it on a trusted computer. Then decrypt both files with your offline key:
+1. **Stop every import.** Set the repository variable `SCREED_WORKER_ENABLED` to `false`. Wait until no *Scheduled worker* run is queued or in progress, and start no `screed-worker` or `screed-ingest` by hand. Note the time.
+2. **Stop the API.** Vercel → project `screed-api` → *Settings → General → Pause Project*. It answers 503 until step 9. Telegram keeps messages to the bot and sends them again later.
+3. **Stop the backups:** set `SCREED_BACKUP_ENABLED` to `false` in the private repository, so that a damaged database is not copied.
+
+#### Restore
+
+4. Restore by path A **or** path B.
+
+   *Path A.*
+   1. **Check the number of branches first.** Neon keeps the state from before the restore as a new branch, `production_old_<time>`, and the Free plan allows 10 branches. On 23 December 2026 all 10 were in use, so Neon may refuse the restore. Deleting a restore point to make room needs the owner's approval ("Restore points and the branch limit" below). If the 6 hours are running out, that decision is urgent.
+   2. Find the last good moment with Time Travel Assist and confirm that it is inside the history window.
+   3. Console → `production` → *Backup & Restore* → *Restore from history*. The address stays the same, which is why step 2 comes first.
+   4. The `_old_` branch has no compute. Add one (*Branches* → the branch → *Computes*), then copy its **direct** address: it is `SCREED_PREVIOUS_URL` in step 6.
+   5. Passwords of database roles are part of the database, so they went back too. Set the present ones again, or change them (section 7).
+
+   *Path B.*
+   1. In the private repository, find the newest *SCREED backup* run that has a `screed-verified-…` artifact. The run itself may be red: a warning about size or a failed clean-up does not make its backup worse. Download the `screed-backup-…` artifact of the same number and unzip it. A backup without a `verified` artifact was never restored; use one only if there is no other.
+   2. Decrypt all three files with your offline key, under these names:
+      ```bash
+      umask 077
+      age -d -i screed-backup.key -o screed.dump               screed-*.dump.age
+      age -d -i screed-backup.key -o screed.dump.rows.gz       screed-*.dump.rows.gz.age
+      age -d -i screed-backup.key -o screed.dump.manifest.json screed-*.dump.manifest.json.age
+      ```
+   3. Create an **empty** database in a new Neon project, so that the damaged one stays as it is. The tool refuses a database that already has tables. To rehearse, use PostgreSQL 16 on your own computer instead.
+   4. Restore and compare every row with the backup:
+      ```bash
+      cd apps/api
+      export SCREED_RESTORE_TARGET_URL='<direct URL of the EMPTY database>'   # as its owner
+      python -m screed_api.recovery restore /secure/screed.dump
+      python -m screed_api.recovery verify --url "$SCREED_RESTORE_TARGET_URL" \
+          --manifest /secure/screed.dump.manifest.json
+      ```
+      A damaged or incomplete file leaves the database empty, never half-loaded. After `restore` the database refuses every write until step 6, whoever connects.
+5. **Bring the schema up to date.** This does nothing if it already is:
    ```bash
-   umask 077
-   age -d -i screed-backup.key -o screed.dump               screed-*.dump.age
-   age -d -i screed-backup.key -o screed.dump.manifest.json screed-*.dump.manifest.json.age
+   export SCREED_RESTORE_TARGET_URL='<direct URL of the restored database>'   # path A: production's
+   DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" alembic upgrade head
    ```
-   A failed run may also hold a backup, if its *Store it* step passed. It is verified only if the run also has a `screed-verified-…` artifact with the same number; prefer an older verified one.
-2. Create an **empty** database. To rehearse, use PostgreSQL 16 on your own computer. For a real recovery, use a new Neon project, so that the damaged one stays as evidence. The tool refuses a database that already has tables.
-3. Restore, verify against the backup's manifest, then migrate if the backup is from an older release:
+
+#### Make it safe
+
+6. **End all old access.** Give it the database from before the restore: path A, the `_old_` branch; path B, the damaged project. It is only read.
    ```bash
-   cd apps/api
-   export SCREED_RESTORE_TARGET_URL='<direct URL of the EMPTY target>'   # not on the command line
-   python -m screed_api.recovery restore /secure/screed.dump
-   python -m screed_api.recovery verify --url "$SCREED_RESTORE_TARGET_URL" \
-       --manifest /secure/screed.dump.manifest.json
-   DATABASE_DIRECT_URL="$SCREED_RESTORE_TARGET_URL" alembic upgrade head   # no-op when at head
+   export SCREED_PREVIOUS_URL='<direct URL of the database before the restore>'
+   python -m screed_api.after_restore secure > after-restore.json
    ```
-4. `restore` runs `pg_restore --single-transaction --exit-on-error`. A damaged or truncated dump leaves the target empty, never half-loaded (CI-tested).
-5. In a new project, create the roles again (`python -m screed_api.db.roles grants` and `backup-grants`): a dump holds no roles or grants.
-6. **Hold Jobicy** ("Jobicy after a restore", step 2) before anything connects. Do it after `verify`: the hold changes a row, so the manifest would no longer match.
-7. Point the services at the restored database: `DATABASE_URL` on the Vercel API project (then redeploy), `DATABASE_DIRECT_URL` and `WORKER_DATABASE_URL` in GitHub, and `BACKUP_DATABASE_URL` in the private repository. Then finish "Jobicy after a restore".
-8. Delete the decrypted files.
+   If that database cannot be read, **or you do not trust it** (somebody changed accounts or passwords in it), leave `SCREED_PREVIOUS_URL` unset and run `secure --previous-lost`. That is safe but hard on users: see the table. A project that Neon suspended for its limits is not damaged; ask first whether waiting or a paid month is better than a restore.
+
+   Everything happens in one transaction. If the command fails, nothing changed and the database stays closed. Keep the output: steps 7 and 10 need it. It has account ids, no addresses.
+
+   | After `secure` | With the previous database | `--previous-lost` |
+   |---|---|---|
+   | Sessions, reset links, open Telegram requests | All ended. Everybody signs in again | The same |
+   | Passwords and sign-in methods | As just before the restore. An old password does not work | Every password removed |
+   | Accounts deleted since the backup | Deleted again, if that database's log accounts for all of them. Otherwise disabled, for you to decide | Unknown, so **every** account is disabled |
+   | Disabled accounts | As just before the restore | Disabled |
+   | Alerts and reminders | Off for everybody; what was queued is cancelled | The same |
+   | Sources | All off, with a report. Jobicy is on hold as well | The same |
+
+7. **Decide about the accounts in `accounts_to_decide`.** They are disabled: nobody can sign in and nothing is sent. Do not open one because it is on the list. Wait until the person writes, find the account by its address, and send the link **only to the address the account is registered with**, never to another one, not even the one they write from.
+   ```bash
+   APP_BASE_URL='https://<website>' python -m screed_api.after_restore account <id> --open    # wants to keep it
+   python -m screed_api.after_restore account <id> --erase                                    # had deleted it
+   ```
+   `--open` removes the old password and any Telegram link and prints a link, valid for 30 minutes, with which the person sets a new password. It works once the website is back (step 9). Accounts in `of_these_disabled_before_backup` had been disabled by an operator: find out why first. An account that nobody asks for stays disabled; when to erase it is the owner's decision.
+
+#### Connect
+
+8. *Path B only.* The new project has no roles or grants. Create `screed_app` and `screed_backup` and run `python -m screed_api.db.roles grants` and `backup-grants`. Then change the addresses: `DATABASE_URL` on the Vercel project, `DATABASE_DIRECT_URL` and `WORKER_DATABASE_URL` in GitHub, `BACKUP_DATABASE_URL` in the private repository.
+9. **Open the API again:** unpause the project; for path B also redeploy it, so that it uses the new address. Check that `/health/ready` is 200 and that a known test account can sign in with its present password. `/v1/admin/health` stays `degraded` with `no_live_source` until step 10, which is right.
+10. **Confirm the sources one at a time.** In the report of step 6, look at each source's `on_before_restore`. Switch one on only if **all** of this is true; if anything is unknown (`null`), ask the owner:
+    - it was on just before the restore (`true`), and no `reason_before_restore` says otherwise;
+    - it is still in `APPROVED_SOURCES`, and no incident or message from the provider since the backup says stop;
+    - the owner agrees. For **Jobicy**: also finish "Jobicy after a restore" below first.
+    ```bash
+    curl -X POST -H @"$ADMIN" -H 'Content-Type: application/json' \
+         -d '{"enabled": true, "reason": "confirmed after restore <incident id>"}' \
+         "$API/v1/admin/sources/<source_key>/status"
+    ```
+11. **Start the worker:** `SCREED_WORKER_ENABLED=true`. Wait for one run with a successful import. After path B the catalogue starts with the jobs people saved or applied to; Jobicy shows about seven days, so the rest fills up from there. Matches are calculated again.
+
+#### Reopen
+
+12. **Alerts, last.** Only after the first successful imports:
+    ```bash
+    python -m screed_api.after_restore alerts     # needs both addresses of step 6
+    ```
+    It turns alerts and reminders on again only for people who had them on just before the restore and have not changed the setting since. Alerts cover jobs found from now on, so nothing old is sent. Without the previous database there is no such list: everybody turns them on again in the settings. Never turn them on for all.
+13. **Tell the users** what was lost and that they must sign in again. Things they deleted one by one since the backup, such as a document or a saved search, are back: say so, and ask them to delete them again.
+14. **Tidy up.** Delete the decrypted files and `after-restore.json`. Turn the backups on again, run one by hand and wait for it to pass. Keep the previous database until all accounts are decided and the owner approves deleting it: it holds personal data too.
 
 #### Jobicy after a restore
 
 SCREED keeps its limits towards Jobicy in the database (D-093), so a restore takes them back too: when the last import started (`last_run_started_at`), a wait Jobicy asked for (`not_before`) and the mark of an unrecorded answer (`unanswered_run`). The checks still run, but on old values: an import could start within the hour, or in the middle of a wait. SCREED cannot tell that it was restored. These steps apply to every restore, a deploy's restore point included, and again after each one.
 
-1. **Before the restore, stop every import.** Set the repository variable `SCREED_WORKER_ENABLED` to `false`. Wait until no *Scheduled worker* run is queued or in progress, and start no `screed-worker` or `screed-ingest` by hand. Note the time.
-2. **Hold Jobicy**, before anything else uses the restored database. As its owner (Neon SQL editor):
+1. **Before the restore, every import was stopped** (step 1 above). You need the time you noted.
+2. **Hold Jobicy**, before anything else uses the restored database. `after_restore secure` has done this. Only if it could not be used, run it by hand, as the database's owner (Neon SQL editor). After path B, type `SET default_transaction_read_only = off;` first:
 
    ```sql
    UPDATE sources
@@ -132,7 +196,7 @@ SCREED keeps its limits towards Jobicy in the database (D-093), so a restore tak
    ```
 
    One row means that every Jobicy import is now refused, whatever starts it and however much time passes, until step 5. The 61 minutes count from now, which is later than any import step 1 let finish. Nothing is shortened. No row means that the backup is older than Jobicy's set-up. SCREED then registers Jobicy switched off; before you switch it on, wait until the 61 minutes and any wait found in step 4 are over.
-3. The worker may run again (`SCREED_WORKER_ENABLED=true`) once the services use the restored database. Everything but Jobicy works. Until step 5 its import fails with `answer_unknown`, the workflow run turns red and admin health reports `source_blocked`. That is the hold working.
+3. The worker may run meanwhile. While Jobicy is switched off its import is skipped. If it is switched on before step 5, its import fails with `answer_unknown`, the workflow run turns red and admin health reports `source_blocked`. That is the hold working.
 4. **Find the last wait Jobicy asked for.** Use the first of these that is possible:
    - *The database from before the restore can still be read, and you trust this row* (path A: the `_old_` branch; path B: the damaged project):
      ```sql
@@ -145,7 +209,9 @@ SCREED keeps its limits towards Jobicy in the database (D-093), so a restore tak
 
 Never remove the mark or `not_before` by hand to save time. Never start a worker against the old database or a rehearsal copy: each database counts for itself, so together they would import too often.
 
+
 *Taking backups.* Use `python -m screed_api.recovery backup FILE` with `DATABASE_DIRECT_URL` set to the **direct (unpooled)** URL, as Neon advises for `pg_dump`. Use `pg_dump` version 16 or later, matching the server.
+- It copies the whole database. The daily job adds `--user-data`: everything users entered, but only those jobs that user data refers to, and no matches or history of sent alerts (`backup_scope.py`). Those rows are in a third file, `FILE.rows.gz`, and all three belong together.
 - It writes a custom-format dump plus `FILE.manifest.json` (revision, per-table counts and md5 checksums, constraints, indexes; hashes only, no row data). Both come from one exported snapshot, so the application can keep writing.
 - Only one backup of a database runs at a time; a second one stops with "another backup of this database is still running".
 - The checksums do not depend on the server's language or time zone (version 2, D-095). `verify` refuses a manifest of another version.
@@ -156,16 +222,20 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - A: every write after the restore point is discarded, across **all databases on the branch**. It is recoverable only from the `_old_` backup branch until that branch is deleted.
 - B: every write after the dump was taken is lost.
 - Both:
-  - users who registered, saved jobs or changed settings after the restore point lose those changes;
-  - notifications sent after that point may be **sent again**, because the restored rows say "queued";
-  - Telegram link codes issued since then stop working.
+  - users who registered since the restore point have to register again; saved jobs, applications and documents since then are gone;
+  - single things users deleted since then are back (step 13). Only whole accounts are deleted again;
+  - everybody has to sign in again, and alerts stop until step 12. Matches found in between are visible in SCREED but not sent.
+- B as well: the job catalogue, matches and the history of sent alerts. The first two come back by themselves.
+- **Skipping `secure`** lets revoked sessions and old passwords work again and sends queued alerts a second time.
 - The worker's leases and rate-limit windows are restored as they were. Leases expire on their own (CI-tested), and rate-limit windows age out.
-- Jobicy's limits go back too and do **not** correct themselves: "Jobicy after a restore" above. So does the on/off switch of every source: one switched off since the backup is on again (section 6).
+- Jobicy's limits and every source's switch go back too and do **not** correct themselves; `secure` stops both.
 
 **Verification**
 - `verify` returns `ok: true`, `migration_state: ok`, no problems; with a manifest, also `matches_backup: true`.
 - `/health/ready` returns 200, and `/v1/admin/health` has no `migrations_*` reason.
-- A known test account can sign in, and its saved jobs and export are present.
+- A known test account can sign in, and its saved jobs and export are present. A session from before the restore gets 401.
+- An account that was deleted since the backup cannot sign in (check one from `accounts_deleted_again` by count only).
+- `/v1/admin/sources` shows exactly the sources confirmed in step 10 as enabled.
 - `screed-worker status` shows schedules, and leases clear within `WORKER_LEASE_SECONDS`.
 - `/v1/admin/health` has no `source_blocked` once Jobicy is released, and the next `ingest:jobicy` run succeeds.
 
@@ -174,6 +244,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - Deleting the `_old_` backup branch.
 - Changing the Neon history window or snapshot schedule (affects cost).
 - Restoring a dump outside Neon (moves personal data).
+- Switching any source on again, erasing accounts in step 7, and turning alerts on (step 12).
 
 ---
 
@@ -498,17 +569,17 @@ There are three kinds of request:
 1. **Access:** the user downloads `/v1/me/export` themselves, from the website's account page. There is no admin export endpoint, by design.
 2. **Erasure:** the user deletes the account (`DELETE /v1/me`). This removes their personal data permanently, and is tested since Batch 3.
    - Copies remain in backups: Neon history up to the window, and any `pg_dump` files.
-   - They age out with the retention decision. Restoring a backup restores the deleted account, so **after any restore, re-apply erasures made since the backup** (keep a log of erasure request IDs and times, not of personal data).
+   - They age out with the retention decision. Restoring a backup restores the deleted account, so `after_restore secure` deletes it again, or disables it if nobody can tell any more (section 1, steps 6 and 7).
 3. **Restore of deleted data:** there is no self-service undo. Recovering a deleted account means extracting one user's rows from a backup or Neon branch into production. This is a manual, owner-approved data operation and is rarely appropriate.
 4. **Lost access** (forgotten password, no email provider yet): password reset needs an email provider (not configured). Until then, there is no recovery path that would not hand an account to whoever asks. Do not change passwords on request. The same applies to deletion: the planned resolution is D-085 in `DECISIONS.md`.
 
 **Data-loss risks**
 - Erasure is permanent by design.
-- A restore can resurrect erased data; this is a compliance risk.
+- A restore can bring erased data back. Whole accounts are handled in section 1; single items a user deleted since the backup are not.
 
 **Verification**
 - After erasure: the user's sign-in fails and the user ID has no rows (check with counts only).
-- After a restore: the erasure log has been re-applied.
+- After a restore: `accounts_to_decide` is empty, or every account left in it is disabled.
 
 **Requires owner approval**
 - Any manual extraction from backups.
@@ -563,7 +634,7 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | Closed jobs no user ever touched, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-070); counted otherwise | Off; 30 days after closing | Owner decision |
 | All other jobs, and companies | Never pruned; jobs are closed by lifecycle | — | Kept: users or open listings refer to them |
 | Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |
-| Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14 verified; at most 35 days and 300 MB. Nothing is deleted unless a restore has just passed | Owner/legal (an erased user persists in backups for up to 35 days) |
+| Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14 verified; at most 35 days and 300 MB while backups work. Nothing is deleted unless a restore has just passed; GitHub deletes everything after 90 days | Owner/legal (an erased user persists in backups for up to 35 days, or 90 if backups keep failing) |
 | Neon history, snapshots and restore branches | Not managed by the code | Neon Free: 6 h history; branches until deleted | Owner/legal (erased users persist in backups until they age out) |
 
 Orphans and stale records:
@@ -585,11 +656,14 @@ No retention period was changed in Batch 8, and no new deletion of user data was
 | Command | Effect | Exit codes |
 |---|---|---|
 | `backup FILE` | `pg_dump -Fc --no-owner --no-privileges --snapshot=…` of `DATABASE_DIRECT_URL` (falls back to `DATABASE_URL`), plus `FILE.manifest.json`. Refuses an existing file. | 0 ok, 2 refused or failed |
-| `restore FILE` | `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL` (or `--target-url`). Refuses a target that has tables. | 0, 2 |
+| `backup FILE --user-data` | The daily job's form: user data and the jobs it refers to, plus `FILE.rows.gz`. | 0, 2 |
+| `restore FILE` | Either form. `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` into `$SCREED_RESTORE_TARGET_URL` (or `--target-url`). Refuses a target that has tables. Leaves the database read-only until `after_restore secure`. | 0, 2 |
 | `verify [--url URL] [--manifest M]` | Migration state; every constraint validated; foreign-key orphans; primary-key and unique duplicates. With a manifest, also an exact comparison of schema, row counts and checksums. | 0 ok, 1 problems, 2 error |
 | `fingerprint [--url URL]` | Revision, per-table counts and md5 checksums, constraints, indexes (JSON). | 0, 2 |
 
-Credentials go to `pg_dump` and `pg_restore` only through libpq environment variables. They never appear in arguments, output or the manifest (CI-tested).
+`python -m screed_api.after_restore` (section 1): `secure [--previous-lost]`, `account ID --open` or `--erase`, `alerts`. Exit codes: 0 done, 1 database error, 2 refused. Each command is one transaction.
+
+Credentials go to `pg_dump`, `pg_restore` and `psql` only through libpq environment variables. They never appear in arguments, output or the manifest (CI-tested).
 
 The client tools must have the **same major version as the server**. `backup` and `restore` check this before doing anything and refuse a mismatch. A newer `pg_dump` writes settings that an older server rejects partway through a restore; CI hit this with a newer runner client against PostgreSQL 16. Set `SCREED_PG_BIN_DIR` to choose the binaries, for example `/usr/lib/postgresql/16/bin`. Neon gives the server version of each project.
 
@@ -635,8 +709,9 @@ Neon suggests 7 days for production.
 
 **Restore points and the branch limit.** Neon Free allows 10 branches, and on 23 December 2026 all 10 were in use: `production` and nine `pre-deploy-*` / `pre-redeploy-*` branches.
 - Backups and their restore check no longer need a branch, so the limit does not affect them.
+- **An instant restore does need one:** Neon keeps the previous state [in a new branch](https://neon.com/docs/postgres/backup-restore/branch-restore#automatic-backups). With all 10 in use it may be refused. Until a branch is free or the independent backup runs, do not count on the 6-hour history.
 - A deployment does not need a new branch either. Its workflow asks for the *name* of a restore point. Before a deployment **without** a migration, the 6-hour history covers a mistake. Before one **with** a migration, run the backup by hand and wait for it to pass, or take the one manual snapshot Neon Free includes, and give that name.
-- So deleting branches is housekeeping, not a precondition. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
+- So backups and deployments do not wait for a branch to be deleted; a quick recovery by path A may. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
 - The four oldest (`pre-deploy-a377f8f`, `pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
 - Keep all of them until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
 
@@ -654,6 +729,8 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 | The backup role cannot change SCREED's data; what it can do is noticed; the clean-up of section 7 works as written, run by an owner who is no superuser | `test_backup_role_postgres.py` |
 | A truncated dump leaves the target empty, and the intact dump still restores | `::test_truncated_dump_restores_nothing` |
 | Restoring a backup takes Jobicy's limits back (reproduced with a real dump); the hold and release in section 1, run as written, let no import start before 61 minutes and Jobicy's wait are over | `test_restore_jobicy_postgres.py` |
+| After a restore: revoked sessions, old passwords, unlinked Telegram accounts and reset links do not work; deleted accounts are deleted again or disabled; alerts stay off and come back only for those who had them; sources stay off; Jobicy is held; a wrong or damaged previous database is refused; an interrupted run changes nothing | `test_after_restore_postgres.py` |
+| The daily backup: every row users entered is there, a new table is copied by default, size over a year of growth, damaged or missing files refused | `test_backup_scope_postgres.py`, `test_operations_unit.py` |
 | `verify` detects lost rows, orphaned foreign keys and unvalidated constraints | `::test_verify_detects_lost_rows_orphans_and_unvalidated_constraints` |
 | Upgrade from base and from each of 0001–0007 converges to a schema identical to a fresh install, with seeded rows preserved, integrity ok and `alembic check` clean | `test_migration_resilience_postgres.py::test_upgrade_from_every_previous_revision_converges_and_keeps_data` (8 cases) |
 | Downgrade 0008→0006 and re-upgrade (data preserved; 0007's column values lost as documented); full downgrade to base and back | `::test_downgrade_and_reupgrade_of_additive_migrations`, `::test_full_downgrade_to_base_and_back_on_an_empty_database` |
@@ -669,11 +746,13 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 ## Limitations and owner decisions
 
 **Not verified against real infrastructure.**
-- No restore from Neon and no `pg_dump` against Neon has been run. The backup workflow has never run on GitHub.
+- No restore from Neon and no `pg_dump` against Neon has been run. Whether Neon Free allows an instant restore while all 10 branches are in use is unknown. The backup workflow has never run on GitHub.
 - No Render deploy or rollback has been run.
 - Timings (restore duration, lease expiry) are from local or CI runs only.
 
-**At-least-once delivery.** A worker killed between Telegram's confirmation and recording it can send that one alert twice. A point-in-time restore can resend alerts sent after the restore point.
+**At-least-once delivery.** A worker killed between Telegram's confirmation and recording it can send that one alert twice. After a restore nothing old is sent, because `secure` cancels it.
+
+**After a restore, single items users deleted since the backup are back.** SCREED keeps no record of such deletions. With daily backups that is about a day's worth.
 
 **Recovery time after a hard kill** is up to `WORKER_LEASE_SECONDS`: 2 hours by default for the claimed task. Lowering it shortens recovery but risks a slow task being run twice. This is an engineering trade-off, unchanged.
 

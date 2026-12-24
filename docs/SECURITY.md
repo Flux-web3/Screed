@@ -178,6 +178,27 @@ The last two are open to anyone with any database password, also a strictly read
 
 **Rotation and recovery:** `RECOVERY.md`, section 7.
 
+## Workflows and their dependencies
+
+Which code runs beside production's secrets (D-100). Reviewed on 24 December 2026.
+
+| Workflow | Secrets | Token | What it runs |
+|---|---|---|---|
+| Worker, monitor, Telegram | Only in the steps that need them; environment limited to `main` | `contents: read` | Actions by commit, Python packages by hash, SCREED's own checkout |
+| Deploy, website deploy | The same, after the owner's approval | `contents: read`, `checks: read` | The same, and the Vercel CLI |
+| CI (every pull request) | **None** | `contents: read` | The pull request's code, so it must never get a secret |
+| Backup (private repository) | Database address, in one step | Its own repository only | A reviewed commit of the tool; hashes; PostgreSQL's image by digest |
+
+**Updating.** Actions: look up the commit of the new tag with `git ls-remote` and read what changed. Python: the command is at the top of `apps/api/requirements.workflow.lock`; CI fails if it and `requirements.lock` disagree.
+
+**What remains**
+- **The Vercel CLI** has a fixed version, but the packages it depends on do not. They run in the deploy job beside the Vercel token. The approval gate is the only guard.
+- **GitHub's runner image** and its tools, and Ubuntu's signed packages (`age`, PostgreSQL's client) in the backup job, are trusted as delivered.
+- **A pinned version can still have a fault.** `pip-audit` and `npm audit` in CI report known ones; nobody is told between CI runs.
+- **CI** installs development tools without hashes and PostgreSQL by tag. It has no secrets, and its result is what the merge relies on.
+- **Rolling back** to a release from before the hash file installs by version only, with a warning in the log.
+- **Whoever can push to `main`** can change any of this. That is one account; protect it with two-factor sign-in.
+
 ## Privacy review (Batch 7)
 Reviewed against the code. Items marked *owner/legal* need approval before launch.
 - **Collected:**

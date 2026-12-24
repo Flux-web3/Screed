@@ -23,15 +23,16 @@ from test_start_interval_postgres import (  # noqa: F401 - fixture
 )
 
 from screed_api import ingestion
+from screed_api.config import Settings
 from screed_api.ingestion.attention import PASSING_ERRORS
-from screed_api.models import Source
+from screed_api.models import ScheduledTask, Source
 from screed_api.ops_alert import decide
 from screed_api.worker.batch import run_batch
 
 pytestmark = pytest.mark.postgres
 
 H = timedelta(hours=1)
-WATCHED = ("source", "tasks_failing", "ingestion")
+WATCHED = ("source", "tasks_failing", "ingestion", "no_live_source", "worker")
 
 
 @pytest.fixture
@@ -176,15 +177,79 @@ def test_a_lost_answer_is_reported_until_it_is_settled(pg_session_factory: Any) 
     assert "source_blocked" not in health(world)[1]
 
 
-def test_a_source_switched_off_is_not_reported(world: World) -> None:
+def switch(world: World, on: bool, key: str = "jobicy") -> None:
+    with world.factory() as session, session.begin():
+        session.execute(update(Source).where(Source.source_key == key).values(is_enabled=on))
+
+
+def test_a_failing_source_switched_off_is_reported_only_as_missing(world: World) -> None:
     world.clock.advance(hours=2)
     world.answer = lambda: httpx.Response(403)
     assert batch(world) == 1
+    switch(world, False)
+    assert health(world) == ("degraded", {"no_live_source"})
+
+
+def test_with_every_source_off_health_is_never_ok(world: World) -> None:
+    """The worker runs, no task fails and nothing is stale, but no job will ever come."""
+    switch(world, False)
+    kinds, state = [], None
+    for _ in range(8 * 6):  # eight days, looked at every four hours
+        world.clock.advance(hours=4)
+        assert batch(world) == 0
+        assert health(world) == ("degraded", {"no_live_source"})
+        decision = decide(state, "degraded", ["no_live_source"], world.clock())
+        kinds.append(decision.kind)
+        state = decision.state
+    assert kinds[0] == "alert" and set(kinds[1:]) == {"none", "reminder"}
+    assert kinds.count("reminder") == 23  # one message every eight hours, not every look
+    switch(world, True)
+    assert health(world) == ("degraded", {"ingestion_stale"})  # on, but nothing came yet
+    assert batch(world) == 0
+    assert health(world)[1] == set()
+    assert decide(state, "ok", [], world.clock()).kind == "recovered"
+
+
+def test_a_source_that_may_not_run_does_not_count_as_live(world: World) -> None:
+    switch(world, False)
+    with world.factory() as session, session.begin():
+        for key, kind in (("somebody-elses-board", "live"), ("synthetic", "fixture")):
+            session.add(
+                Source(
+                    source_key=key,
+                    display_name=key,
+                    base_url="https://board.example",
+                    source_kind=kind,
+                    authorization_status="approved" if kind == "live" else "fixture",
+                    is_enabled=True,
+                    last_success_at=world.clock(),
+                )
+            )
+    status, reasons = health(world)  # the row says "approved"; the reviewed code does not
+    assert status == "failing" and reasons == {"no_live_source", "source_enabled_without_approval"}
+
+
+def test_late_imports_and_missing_runs_are_reported_when_due_and_not_before(world: World) -> None:
+    started = world.clock()
+    # The worker keeps running, but the import is never due (a wrong time in the schedule).
     with world.factory() as session, session.begin():
         session.execute(
-            update(Source).where(Source.source_key == "jobicy").values(is_enabled=False)
+            update(ScheduledTask)
+            .where(ScheduledTask.task_key == TASK)
+            .values(next_run_at=started + 30 * DAY)
         )
-    assert health(world)[1] == set()
+    for hours, expected in ((6, set()), (30, set()), (36, set()), (37, {"ingestion_stale"})):
+        world.clock.value = started + timedelta(hours=hours)
+        worker = world.worker(f"batch:{hours}")
+        assert run_batch(worker, max_seconds=600, require_restricted=False).exit_code == 0
+        assert health(world)[1] == expected, hours
+    # Then the worker stops as well: its own reason joins once the allowed gap is over.
+    gap = Settings(_env_file=None).ops_worker_max_gap_minutes
+    last = world.clock()
+    world.clock.value = last + timedelta(minutes=gap)
+    assert health(world)[1] == {"ingestion_stale"}
+    world.clock.value = last + timedelta(minutes=gap + 1)
+    assert health(world) == ("failing", {"ingestion_stale", "worker_runs_missing"})
 
 
 def test_the_owner_gets_one_message_and_one_when_it_is_over(world: World) -> None:

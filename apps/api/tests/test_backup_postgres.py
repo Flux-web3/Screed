@@ -11,10 +11,11 @@ import json
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -45,6 +46,14 @@ def source(pg_engine, pg_session_factory) -> Iterator[str]:
     """The seeded database, reached as the backup role the runbook creates."""
     ingest(pg_session_factory, "fixture_board_a")  # that fixture also empties the tables
     with pg_engine.begin() as conn:
+        # One person saved three jobs: a daily backup holds those, not the whole catalogue.
+        conn.execute(
+            text(
+                "WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id)"
+                " INSERT INTO saved_jobs (user_id, job_id, saved_at)"
+                " SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
+            )
+        )
         owner = conn.scalar(text("SELECT current_user"))
         conn.execute(text(f"CREATE ROLE {ROLE} LOGIN PASSWORD 'backup-test-only'"))
         for statement in backup_statements(
@@ -83,7 +92,9 @@ def restore_check(options: str = "") -> Iterator[str]:
         admin.dispose()
 
 
-def github(*, private: bool = True, status: int = 200) -> backup_drill.Repository:
+def github(
+    *, private: bool = True, status: int = 200, now: datetime = NOW
+) -> backup_drill.Repository:
     """The private repository on the day of its first run."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -95,8 +106,9 @@ def github(*, private: bool = True, status: int = 200) -> backup_drill.Repositor
         if request.url.path == "/repos/o/backups/actions/artifacts":
             return httpx.Response(200, json={"total_count": 0, "artifacts": []})
         assert request.url.path == "/repos/o/backups/actions/runs"
-        assert request.url.params["created"] == ">=2026-10-22"  # 31 days, and 31 for repeats
-        runs = [{"id": 7, "run_attempt": 1, "conclusion": None, "updated_at": NOW.isoformat()}]
+        since = (now - timedelta(days=62)).date()  # 31 days, and 31 for repeats
+        assert request.url.params["created"] == f">={since}"
+        runs = [{"id": 7, "run_attempt": 1, "conclusion": None, "updated_at": now.isoformat()}]
         return httpx.Response(200, json={"total_count": 1, "workflow_runs": runs})
 
     return backup_drill.Repository("o/backups", "tok", transport=httpx.MockTransport(handler))
@@ -128,9 +140,19 @@ def test_backup_is_encrypted_stored_reopened_restored_and_verified(
 ) -> None:
     key, public = owner_key
     result = create(source, tmp_path, public)
-    assert set(result) == {"ok", "stored_mb", "transfer_mb", "transfer_mb_31_days"}  # totals only
+    assert set(result) == {  # totals only
+        "ok",
+        "stored_mb",
+        "transfer_mb",
+        "transfer_mb_31_days",
+        "near_limit",
+    }
     files = sorted((tmp_path / "out").iterdir())
-    assert [f.name.split(".", 1)[1] for f in files] == ["dump.age", "dump.manifest.json.age"]
+    assert [f.name.split(".", 1)[1] for f in files] == [
+        "dump.age",
+        "dump.manifest.json.age",
+        "dump.rows.gz.age",
+    ]
     for file in files:  # nothing readable is stored, not even table names or counts
         content = file.read_bytes()
         assert content.startswith(b"age-encryption.org/v1")
@@ -145,14 +167,17 @@ def test_backup_is_encrypted_stored_reopened_restored_and_verified(
     assert code == 0 and report["ok"] and report["keys_checked"] > 50
     assert not (tmp_path / "drill.key").exists()  # this run's key does not outlive it
 
-    # The owner's documented procedure: decrypt both files, restore, verify.
-    dump = backup_drill.decrypt(files[0], key, tmp_path / "mine.dump")
-    manifest = backup_drill.decrypt(files[1], key, tmp_path / "mine.json")
+    # The owner's documented procedure: decrypt the three files, restore, verify.
+    dump = tmp_path / "mine.dump"
+    manifest = recovery.manifest_path(dump)
+    for file, plain in zip(files, (dump, manifest, recovery.rows_path(dump)), strict=True):
+        backup_drill.decrypt(file, key, plain)
     with scratch_database("owner_restore") as target:
         recovery.restore(dump, target)
         assert recovery.verify(target, manifest)["ok"]
         with create_engine(target).connect() as connection:
-            assert connection.scalar(text("SELECT count(*) FROM jobs")) > 0
+            assert connection.scalar(text("SELECT count(*) FROM saved_jobs")) == 3
+            assert connection.scalar(text("SELECT count(*) FROM jobs")) == 3
 
 
 def test_writes_during_the_backup_are_in_both_dump_and_checksums_or_in_neither(
@@ -424,19 +449,22 @@ def test_only_one_backup_runs_at_a_time_wherever_it_was_started(
 def test_a_failed_dump_or_encryption_leaves_nothing_behind(
     source, tmp_path, owner_key, monkeypatch
 ) -> None:
-    before = set(Path("/tmp").glob("screed-plain-*"))
+    plain = tmp_path / "plain"  # the only place for temporary files in this test
+    plain.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(plain))
     with pytest.raises(backup_drill.DrillError, match="encryption failed"):
         create(source, tmp_path, "age1notarealkey")
     assert leftovers(tmp_path) == []
 
     def broken(argv: list[str], _url: str) -> None:
         Path(argv[-1].split("=", 1)[1]).write_bytes(b"half a dump")
+        assert len(list(plain.iterdir())) == 1
         raise recovery.ToolError("pg_dump failed: server closed the connection unexpectedly")
 
     monkeypatch.setattr(recovery, "_run", broken)
     with pytest.raises(recovery.ToolError):
         create(source, tmp_path, owner_key[1])
-    assert leftovers(tmp_path) == [] and set(Path("/tmp").glob("screed-plain-*")) == before
+    assert leftovers(tmp_path) == [] and list(plain.iterdir()) == []
 
 
 def damage(tmp_path: Path, change: str, key: Path, public: str) -> None:
@@ -465,7 +493,7 @@ def damage(tmp_path: Path, change: str, key: Path, public: str) -> None:
     [
         ("truncated", "could not be opened"),
         ("one flipped byte", "could not be opened"),
-        ("missing manifest", "one stored dump and one manifest"),
+        ("missing manifest", "one stored dump, one rows file and one manifest"),
         ("another dump", "checksum mismatch"),
     ],
 )
@@ -515,13 +543,16 @@ def test_the_command_line_hides_what_database_errors_quote(
     monkeypatch.setenv("GITHUB_RUN_ID", "7")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    repositories = [github(), github()]  # each run closes its own
+    repositories = [github(now=datetime.now(UTC)) for _ in range(2)]  # each run closes its own
     monkeypatch.setattr(backup_drill, "Repository", lambda *_a: repositories.pop())
     argv = ["create", str(tmp_path / "out"), "--drill-key", str(tmp_path / "drill.key")]
 
     assert backup_drill.main(argv) == 1
-    error = json.loads(capsys.readouterr().err)["error"]
-    assert error == "create: the database refused the user name or password"
+    assert json.loads(capsys.readouterr().err) == {
+        "ok": False,
+        "error": "create: the database refused the user name or password",
+        "newest_verified_backup_days": None,  # nothing to restore from: the reader must know
+    }
     assert (tmp_path / "output").read_text() == "transfer_mb=5\n"  # for the workflow's record
 
     monkeypatch.setenv("BACKUP_DATABASE_URL", source)

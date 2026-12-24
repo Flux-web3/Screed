@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from screed_api.release import FAILED, OK, monitor
 
 ROOT = Path(__file__).resolve().parents[3]
 T = datetime(2026, 12, 20, 12, tzinfo=UTC)
+LIMITS = backup_drill.Limits()
 
 
 # -- Telegram operations alerts ----------------------------------------------------------------
@@ -155,8 +157,80 @@ def test_transfer_limits_at_their_exact_boundaries() -> None:
     assert backup_drill.transfer_cost_mb(0) == backup_drill.FIXED_TRANSFER_MB == 5
     assert backup_drill.transfer_cost_mb(1) == 6
     assert backup_drill.transfer_cost_mb(100 * mb) == 105 + 5
-    # A daily backup of today's database (about 32 MB of rows) fits with room to grow.
-    limits.check_transfer(backup_drill.transfer_cost_mb(35 * mb), 30 * 42)
+    # The early warning: over half of one backup's limit, or of a month at this size.
+    assert not limits.near(40) and limits.near(41)  # 31 times 40 is 1,240 of 2,500
+    assert backup_drill.Limits(transfer_mb=20).near(11)
+
+
+# -- backups: growth over a month and beyond (D-098) ------------------------------------------------
+
+#: Production, 24 December 2026: bytes of row text, and the growth measured for D-072.
+JOB_BYTES = (26_228_808 + 2_286_828) / 1773  # with its listing; 16 KB
+MATCH_BYTES = 4_895_362 / 1768  # per user and job
+COMPANIES = 61_233
+JOBS, JOBS_PER_DAY, OPEN_DAYS = 1773, 227, 31
+#: The worker's own history: ten tasks a run, two runs an hour, kept for 30 days.
+TASK_HISTORY = 48 * 10 * 30 * (15_824 / 44)
+#: Generous: production's fullest account has 12 KB of resumes and documents.
+ACCOUNT_BYTES = 60_000
+
+
+def month(
+    price: Callable[[int], int],
+    *,
+    days: int = 31,
+    limits: backup_drill.Limits = LIMITS,
+) -> tuple[int, list[int], list[int]]:
+    """Daily backups under the real rules: MB of the busiest 31 days, and the days on
+    which a backup was refused, or came with the early warning."""
+    spent, refused, warned = [], [], []
+    for day in range(days):
+        cost = price(day)
+        try:
+            limits.check_transfer(cost, sum(spent[-30:]))
+        except backup_drill.DrillError:
+            refused.append(day)
+            spent.append(backup_drill.FIXED_TRANSFER_MB)
+            continue
+        if limits.near(cost):
+            warned.append(day)
+        spent.append(cost)
+    return max(sum(spent[i : i + 31]) for i in range(days)), refused, warned
+
+
+def whole_database(day: int) -> int:
+    """What a daily copy of everything cost, for two users."""
+    jobs = min(JOBS + JOBS_PER_DAY * day, JOBS_PER_DAY * (OPEN_DAYS + 30))  # D-072's ceiling
+    return backup_drill.transfer_cost_mb(
+        int(jobs * (JOB_BYTES + MATCH_BYTES) + COMPANIES + TASK_HISTORY)
+    )
+
+
+def user_data(users: int, jobs_each: int) -> Callable[[int], int]:
+    """The daily backup, if no two people ever refer to the same job."""
+    rows = users * (ACCOUNT_BYTES + jobs_each * JOB_BYTES) + TASK_HISTORY
+    return lambda _day: backup_drill.transfer_cost_mb(int(rows))
+
+
+def test_a_month_of_backups_stays_far_below_neons_transfer_allowance() -> None:
+    # The reason for D-098: copying everything stops within the month.
+    _, refused, _ = month(whole_database)
+    assert refused and refused[0] < 31
+    # The daily backup today, with the job history of a worker that never misses a run.
+    total, refused, warned = month(user_data(2, 1))
+    assert (total, refused, warned) == (341, [], [])  # 7% of 5 GB
+    # Fifty very active people, for a year: no refusal, no warning, a quarter of 5 GB.
+    total, refused, warned = month(user_data(50, 20), days=365)
+    assert not refused and not warned and total <= 1250
+
+
+def test_growth_warns_long_before_it_refuses() -> None:
+    people = lambda day: 40 + day // 3  # noqa: E731 - one more every three days
+    total, refused, warned = month(lambda day: user_data(people(day), 20)(day), days=540)
+    assert refused and refused[0] - warned[0] > 120  # months in which to decide
+    assert total <= LIMITS.monthly_transfer_mb  # and the rule itself always holds
+    # A refused day is not the end: older days leave the window and backups go on.
+    assert len(refused) < 540 - refused[0]
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "9999999", "lots", "1.5"])
@@ -380,6 +454,19 @@ def test_failed_restores_never_cost_a_verified_backup() -> None:
     assert kept_ages([a(2, mb=290)], [a(1, mb=90)]) == [1, 2]
 
 
+def test_weeks_of_failures_do_not_expire_the_last_good_backup() -> None:
+    """Pruning needs a success, so only GitHub's own expiry could take it: after 90 days."""
+    verified, failed = backup_artifact(60), [backup_artifact(i) for i in range(1, 60)]
+    listed = [verified, proof(verified), *failed]
+    assert backup_drill.newest_verified_days(listed, T) == 60
+    assert verified not in backup_drill.to_delete(listed, LIMITS, T)
+    assert LIMITS.stored_days == 90 > LIMITS.max_age_days + 31
+    # Expired or unproven is not a backup to rely on.
+    assert backup_drill.newest_verified_days(failed, T) is None
+    gone = backup_artifact(5, expired=True)
+    assert backup_drill.newest_verified_days([gone, proof(gone)], T) is None
+
+
 def test_prune_deletes_only_backups() -> None:
     seen: list[str] = []
 
@@ -481,7 +568,7 @@ def test_worker_uses_the_restricted_role_and_a_bounded_batch() -> None:
     assert step["env"]["DATABASE_URL"] == "${{ secrets.WORKER_DATABASE_URL }}"
     assert "DIRECT" not in json.dumps(step["env"])  # never the owner/migration URL
     assert step["env"]["OPS_WORKER_MODE"] == "scheduled"
-    assert "screed-worker batch --max-seconds" in step["run"]
+    assert "python -m screed_api.worker.cli batch --max-seconds" in step["run"]
     assert "--allow-owner-role" not in step["run"]
     seconds = int(step["run"].split("--max-seconds")[1].split()[0])
     assert seconds < job["timeout-minutes"] * 60
@@ -565,7 +652,8 @@ def test_the_backup_job_stores_before_it_checks_and_cannot_delete() -> None:
     assert stored["path"] == "${{ runner.temp }}/backup/*.age"  # encrypted files only
     for step in steps:
         if "upload-artifact" in step.get("uses", ""):
-            assert step["with"]["retention-days"] == backup_drill.Limits().max_age_days
+            days = LIMITS.max_age_days if "transfer" in step["with"]["name"] else LIMITS.stored_days
+            assert step["with"]["retention-days"] == days
             assert step["with"]["path"].endswith(("/backup/*.age", "/record.txt"))
     # Production's address reaches the one step that reads it, and never the restore.
     holders = [s["name"] for s in steps if "secrets.BACKUP_DATABASE_URL }}" in json.dumps(s)]
@@ -579,14 +667,84 @@ def test_the_backup_job_stores_before_it_checks_and_cannot_delete() -> None:
             assert "${{" not in step.get("run", ""), step["name"]
 
 
+WORKFLOWS = [*sorted((ROOT / ".github" / "workflows").glob("*.y*ml")), TEMPLATE]
+#: Every workflow that is given a production secret.
+PRIVILEGED = [p for p in WORKFLOWS if "secrets." in p.read_text()]
+HASHED = "pip install --require-hashes --only-binary :all: -r requirements.workflow.lock"
+
+
+def test_every_action_is_pinned_to_a_commit() -> None:
+    known: dict[str, set[str]] = {}
+    for path in WORKFLOWS:
+        uses = [line for line in path.read_text().splitlines() if re.search(r"\buses:", line)]
+        assert uses, path.name
+        for line in uses:
+            m = re.search(r"uses: (actions/[\w-]+)(/\w+)?@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$", line)
+            assert m, f"{path.name}: {line}"
+            known.setdefault(m[1], set()).add(f"{m[3]} {m[4]}")
+    assert all(len(pins) == 1 for pins in known.values()), known  # one version everywhere
+
+
+def test_production_secrets_never_meet_unchecked_code() -> None:
+    assert {p.name for p in PRIVILEGED} == {
+        "backup.yml",
+        "deploy-website.yml",
+        "deploy.yml",
+        "monitor.yml",
+        "telegram.yml",
+        "worker.yml",
+    }
+    for path in WORKFLOWS:
+        flow = yaml.safe_load(path.read_text())
+        events = set(flow[True])
+        assert not events & {"pull_request_target", "workflow_run", "issue_comment"}, path.name
+        if path in PRIVILEGED:  # no pull request, and no branch but main, gets there
+            assert events <= {"schedule", "workflow_dispatch"}, path.name
+        # The token can read; the one job that deletes old backups is the exception.
+        assert set(flow["permissions"].values()) <= {"read"}, path.name
+        assert "secrets." not in json.dumps(flow.get("env", {})), path.name
+        for name, job in flow["jobs"].items():
+            for permission, value in job.get("permissions", {}).items():
+                assert value == "read" or (path, name, permission) == (
+                    TEMPLATE,
+                    "retention",
+                    "actions",
+                )
+            # A secret in the job's environment would reach the installer and every Action.
+            assert "secrets." not in json.dumps(job.get("env", {})), path.name
+            for step in job["steps"]:
+                if re.search(r"\b(pip|npm|apt-get) (install|ci)\b", step.get("run", "")):
+                    assert "secrets." not in json.dumps(step), f"{path.name}: {step['name']}"
+                if "actions/checkout" in step.get("uses", "") and path in PRIVILEGED:
+                    assert step["with"]["persist-credentials"] is False, path.name
+
+
+def test_packages_beside_production_secrets_are_the_reviewed_files() -> None:
+    for path in PRIVILEGED:
+        if path == TEMPLATE:
+            continue  # below, with its own smaller set
+        installs = [li.strip() for li in path.read_text().splitlines() if "pip install" in li]
+        old_release = "python -m pip install --only-binary :all: --no-deps -r requirements.lock"
+        expected = {f"python -m {HASHED}"}
+        if path.name.startswith("deploy"):  # a rollback to a release without the hashes
+            expected.add(old_release)
+        assert set(installs) == expected, path.name
+        # The code runs from the checkout: nothing is built, so no build tool is fetched.
+        assert 'echo "PYTHONPATH=$GITHUB_WORKSPACE/apps/api/src"' in path.read_text(), path.name
+
+    def pins(name: str, pattern: str) -> list[str]:
+        found = re.findall(pattern, (ROOT / "apps" / "api" / name).read_text(), re.M)
+        return sorted(p.lower().replace("_", "-") for p in found)
+
+    locked = pins("requirements.workflow.lock", r"^([A-Za-z][\w.-]*==\S+) \\$")
+    assert locked == pins("requirements.lock", r"^([A-Za-z][\w.-]*==\S+)$") and len(locked) > 30
+    text = (ROOT / "apps" / "api" / "requirements.workflow.lock").read_text()
+    blocks = re.split(r"^(?=[A-Za-z])", text, flags=re.M)[1:]
+    assert all("--hash=sha256:" in block for block in blocks)
+
+
 def test_everything_the_backup_runs_is_pinned() -> None:
     flow = template()
-    for path in (TEMPLATE, ROOT / ".github" / "workflows" / "monitor.yml"):
-        for line in path.read_text().splitlines():
-            if "uses:" in line:
-                assert re.search(r"uses: actions/[\w/-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line), (
-                    line
-                )
     assert re.search(
         r"@sha256:[0-9a-f]{64}$", flow["jobs"]["backup"]["services"]["postgres"]["image"]
     )
@@ -722,6 +880,26 @@ def test_the_report_says_success_only_when_everything_passed(
     assert (tmp_path / "asked").read_text().strip() == f"https://hc-ping.example{path}"
     summary = (tmp_path / "GITHUB_STEP_SUMMARY").read_text()
     assert "secret-uuid" not in done.stdout + done.stderr + summary
+
+
+def test_a_growing_backup_is_reported_as_good_but_turns_the_run_red(tmp_path: Path) -> None:
+    curl = tmp_path / "curl"
+    curl.write_text('#!/bin/bash\necho "${@: -1}" > "$RUNNER_TEMP/asked"\n')
+    curl.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "HEARTBEAT_URL": "https://hc-ping.example/secret-uuid",
+        "BACKUP": "success",
+        "RETENTION": "success",
+    }
+    for near, code in (("false", 0), ("", 0), ("true", 1)):
+        done = run_step(template_step("Report"), tmp_path, env | {"NEAR_LIMIT": near})
+        # The heartbeat stays "up", so that a real failure tomorrow still raises an alert.
+        assert (tmp_path / "asked").read_text().strip() == "https://hc-ping.example/secret-uuid"
+        assert done.returncode == code and ("over half" in done.stdout) == bool(code)
+    outputs = template()["jobs"]["backup"]["outputs"]
+    assert outputs["near_limit"] == "${{ steps.create.outputs.near_limit }}"
+    assert template_step("Report")["env"]["NEAR_LIMIT"] == "${{ needs.backup.outputs.near_limit }}"
 
 
 def monitor_step(name: str) -> dict:

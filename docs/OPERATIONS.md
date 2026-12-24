@@ -77,6 +77,7 @@ Admin health decides by what the problem needs, not only by how often it happene
 | The last import ended with an error that will not end by itself: access refused, address gone, answer unreadable or too large, a limit of ours reached, a bug | first time | `source_import_failed` |
 | Timeout, network error, server error, a 429 with a shorter wait, a worker that was cut off | third time in a row | `sources_failing`, `tasks_failing` |
 | No successful import for 36 hours, whatever the reason | then | `ingestion_stale` |
+| No source that may run is switched on, so no job will ever come | first time | `no_live_source` (D-101) |
 
 - **A passing fault stays quiet.** An import already tries a request up to four times, and only the state when the monitor looks counts. An error code that SCREED does not know is reported the first time.
 - **Three failures alone were not enough.** A refused import is not a failure, so during a long wait the count stops at one: a wait of a week showed only after 36 hours. With GitHub's late starts, three failures can also take most of a day.
@@ -306,7 +307,7 @@ Start with configurable 30–60 minute batches during development and beta. Tune
   - Poll it sparingly on Neon: every query resumes a suspended compute.
 - `GET /v1/admin/health` (admin token) returns `ok`, `degraded` or `failing` with reasons:
   - `worker_not_running` (continuous worker silent for 10 min); `worker_runs_missing` (no finished batch in 12 h); `tasks_overdue`; `task_leases_expired`; `tasks_failing` (3+ consecutive failures);
-  - `sources_failing` (3+ in a row); `source_blocked`, `source_waiting`, `source_import_failed` (the first time, D-096); `notification_backlog`; `notification_leases_expired`; `notifications_failed_24h`;
+  - `sources_failing` (3+ in a row); `source_blocked`, `source_waiting`, `source_import_failed` (the first time, D-096); `no_live_source` (D-101); `notification_backlog`; `notification_leases_expired`; `notifications_failed_24h`;
   - `migrations_*`.
 
   It also reports the email delivery mode and the _number_ of production configuration problems, never their values.
@@ -361,6 +362,7 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `source_blocked` | degraded | No Jobicy import starts until someone acts. After a restore: `RECOVERY.md` section 1, "Jobicy after a restore", steps 4 and 5. Otherwise: "Jobicy's answer was not recorded" above. |
 | `source_waiting` | degraded | Nothing to repair: Jobicy asked for a long wait and SCREED keeps it. `/v1/admin/sources` shows until when. If it happens again, ask Jobicy why. Never shorten it. |
 | `source_import_failed` | degraded | `/v1/admin/sources`: error summary of the last run. Access refused: disable the source and contact the provider; never work around a refusal. Unreadable answer or a bug: fix the connector. It clears with the next successful import. |
+| `no_live_source` | degraded | Every live source is off, or none of those that are on is approved. `ingestion.disabled_sources` names them; `/v1/admin/sources` has the reason. Switched off on purpose: the reminders go on until a source is on again, because the catalogue is ageing. After a restore: `RECOVERY.md` section 1, step 10. Never switch a source on just to end the message. |
 | `sources_failing`                                                                   | degraded | `/v1/admin/sources`: last run status and error class. Disable the source if the provider changed or refused access; never work around a refusal.                                                                                                                                                  |
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
@@ -424,7 +426,7 @@ Order: deploy the API that has `/v1/admin/telegram/webhook`; let one worker batc
 
 **How soon a misuse of the backup password is noticed.** The backup runs daily and its heartbeat alerts after 12 hours' grace. The monitor checks storage each time it runs, which GitHub starts 4 to 8 hours apart. Neither is on yet: turn the monitor on before or together with the backups.
 
-**Backups.** Set-up, settings, access and limits: `ops/backup-repository/README.md`. Restoring: `RECOVERY.md` section 1. Backups never run in, or upload to, the public repository; the tool refuses.
+**Backups.** A red run with "over half of a transfer limit" has made a good backup: `ops/backup-repository/README.md`, "When backups grow". Set-up, settings, access and limits: `ops/backup-repository/README.md`. Restoring: `RECOVERY.md` section 1. Backups never run in, or upload to, the public repository; the tool refuses.
 
 ## Metrics
 

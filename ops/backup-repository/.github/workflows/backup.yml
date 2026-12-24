@@ -49,6 +49,7 @@ jobs:
       actions: read # count what the last 31 days transferred
     outputs:
       tool: ${{ steps.pin.outputs.tool }}
+      near_limit: ${{ steps.create.outputs.near_limit }}
     services:
       postgres:
         image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
@@ -129,7 +130,7 @@ jobs:
           name: screed-backup-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/backup/*.age
           if-no-files-found: error
-          retention-days: 35
+          retention-days: 90
           compression-level: 0
 
       - name: Download what was stored
@@ -150,7 +151,7 @@ jobs:
           name: screed-verified-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/record.txt
           if-no-files-found: error
-          retention-days: 35
+          retention-days: 90
 
       - name: Delete this run's key
         if: always()
@@ -211,6 +212,7 @@ jobs:
         env:
           HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
           BACKUP: ${{ needs.backup.result }}
+          NEAR_LIMIT: ${{ needs.backup.outputs.near_limit }}
           RETENTION: ${{ needs.retention.result }}
         run: |
           url="${HEARTBEAT_URL%/}/fail"
@@ -224,3 +226,10 @@ jobs:
           # curl's own message would contain the address, which is a secret.
           curl -fsS -m 10 --retry 3 --retry-all-errors -o /dev/null -X POST "$url" 2>/dev/null \
             || { echo "::error::the heartbeat service did not accept the report; it will alert on the missing one"; exit 1; }
+          # The backup is good and reported as good. The run is red so that GitHub writes to
+          # you while there is still time to choose (README, "When backups grow").
+          if [ "$NEAR_LIMIT" = true ]; then
+            echo "- **Growing:** daily backups this size use over half of a transfer limit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::this backup worked, but daily backups this size use over half of a transfer limit: see 'When backups grow' in the README"
+            exit 1
+          fi

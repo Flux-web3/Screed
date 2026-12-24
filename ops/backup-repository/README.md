@@ -2,6 +2,8 @@
 
 Neon's free plan can undo mistakes for 6 hours and holds everything in one account. This template makes the independent copy: a daily encrypted backup, kept in a separate **private** GitHub repository and proven by restoring it.
 
+**What it holds.** Everything users entered: accounts, profiles, saved jobs, applications, documents, settings. Every table is copied whole unless the tool names it, so a new one is not forgotten. **Left out:** the job catalogue, except for the jobs that user data refers to, and matches and the history of sent alerts. The catalogue grows by about 230 jobs a day whoever uses SCREED, and it is imported again after a restore. Copying it daily would pass the transfer limit within a month ("Limits" below).
+
 **Nothing here runs from the public repository.** Its artifacts can be downloaded by anyone signed in to GitHub. The tool asks GitHub and refuses unless the repository it runs in is private.
 
 ## What a run does
@@ -12,7 +14,7 @@ Neon's free plan can undo mistakes for 6 hours and holds everything in one accou
 2. Gets exactly that commit, and stops if it is not on SCREED's `main`.
 3. Checks that this repository is private, adds up what the last 31 days transferred, and checks that the database role cannot change anything.
 4. Takes the dump and a checksum of every table from **one** database snapshot, so writes made meanwhile cannot make them disagree. A transfer limit is applied before the dump. Only one backup can run at a time, wherever it was started.
-5. Encrypts both files to your public key (and to a key that exists only for this run), then deletes the plaintext.
+5. Encrypts the three files (dump, kept job rows, manifest) to your public key (and to a key that exists only for this run), then deletes the plaintext.
 6. **Stores the encrypted files.**
 7. Downloads what was stored, opens it with the run's key, restores it into a throwaway PostgreSQL on the runner and compares every row and key. That step is given neither production's address nor any secret.
 8. Marks the stored backup as verified, and records what the run transferred.
@@ -21,13 +23,13 @@ Neon's free plan can undo mistakes for 6 hours and holds everything in one accou
 
 **Job 3, report.** Always runs, on its own machine. It tells the heartbeat service "ok" only if both others passed, and "failed" otherwise. If even that does not arrive, the service alerts you.
 
-**If the restore fails**, you get an alert and nothing is deleted: the new file stays, unverified, and so does every older backup. Unverified backups do not count towards the 14 that are kept, so a run of failures cannot push out the ones that work. Everything still expires after 35 days. If you ignored the alerts for that long, the last good backup would be gone too.
+**If the restore fails**, you get an alert and nothing is deleted: the new file stays, unverified, and so does every older backup. Unverified backups do not count towards the 14 that are kept, so a run of failures cannot push out the ones that work. GitHub deletes every file after 90 days. If you ignored the alerts for that long, the last good backup would be gone too, so each failure message says how old the newest verified one is. Do not delete workflow runs: their files go with them.
 
 ## Who can see what
 
 | Item | Where | Who can read it |
 |---|---|---|
-| Encrypted dump and manifest | Artifacts of the private repository, at most 35 days | You. Useless without the private key |
+| Encrypted dump, job rows and manifest | Artifacts of the private repository, 35 days while backups work, never more than 90 | You. Useless without the private key |
 | Private key | Offline, two places. **Never on GitHub** | You |
 | Public key | Repository variable | Not secret: it can only encrypt |
 | Database URL of `screed_backup` | Repository secret | Workflows of the private repository. The role reads everything and cannot change SCREED's data; it is not strictly read-only |
@@ -52,7 +54,7 @@ The Actions are pinned to commits, PostgreSQL's image to its digest and the Pyth
    ```bash
    git fetch origin main
    git log --oneline OLD..NEW -- apps/api/src/screed_api apps/api/requirements.backup.lock ops/backup-repository
-   git diff OLD..NEW -- apps/api/src/screed_api/{backup_drill,recovery}.py \
+   git diff OLD..NEW -- apps/api/src/screed_api/{backup_drill,backup_scope,recovery}.py \
      apps/api/src/screed_api/config.py apps/api/src/screed_api/db/{session,migration_state,roles}.py \
      apps/api/requirements.backup.lock ops/backup-repository
    ```
@@ -64,8 +66,9 @@ The Actions are pinned to commits, PostgreSQL's image to its digest and the Pyth
 
 ## Set-up (owner, about 30 minutes)
 
-Each step is yours: they create accounts, keys and a database role, which nobody else should do for you. Do them in this order; nothing runs on its own until step 7.
+Each step is yours: they create accounts, keys and a database role, which nobody else should do for you. Do them in this order; nothing runs on its own until step 6.
 
+0. **Clean up the old set-up.** The backup workflow that used to be in the public repository had its own environment. Look at *Settings → Environments* there: if `production-backup` exists, delete it with its secrets (`DATABASE_DIRECT_URL`, `NEON_API_KEY`). Nothing uses them any more.
 1. **Heartbeat.** At healthchecks.io (free, 20 checks) create the check *SCREED backup*: period 1 day, grace 12 hours. GitHub started this schedule up to 7 hours late in December 2026. Turn on e-mail and, if you like, Telegram. Keep the ping URL.
 2. **Key pair**, on your own computer with [age](https://github.com/FiloSottile/age):
    ```bash
@@ -90,19 +93,19 @@ Each step is yours: they create accounts, keys and a database role, which nobody
    | `SCREED_BACKUP_MAX_TRANSFER_MB` | variable, optional | Largest single backup: 100 |
    | `SCREED_BACKUP_MONTHLY_TRANSFER_MB` | variable, optional | All backups of any 31 days: 2500 (at most 3500) |
 
-6. **Prove it once by hand.** Set the variable `SCREED_BACKUP_ENABLED` to `true`, open *Actions → SCREED backup → Run workflow*, and wait for every step to pass. Then restore that file yourself with your own key (`docs/RECOVERY.md`, section 1, path B). Until you have done this, you do not have a backup you can rely on.
+6. **Prove it once by hand.** Set the variable `SCREED_BACKUP_ENABLED` to `true`, open *Actions → SCREED backup → Run workflow*, and wait for every step to pass. Then restore that file yourself with your own key, on your own computer (`docs/RECOVERY.md`, section 1, step 4, path B), and delete the restored copy afterwards. Until you have done this, you do not have a backup you can rely on.
    *Optional, recommended once this works:* back up from a **read replica**, so that the stored URL cannot be used to write at all. Neon Console → *Branches* → `production` → *Add Read Replica*, smallest size. Put the replica's direct host into `BACKUP_DATABASE_URL` and run the workflow again. Neon Free allows 3; it sleeps when unused and adds a few minutes of compute a day. The same password still works on the main address, so keep it just as safe. This was tested on plain PostgreSQL, not on Neon: go back to the main host if the run fails.
-7. **Leave it on.** The daily schedule is now active. To stop it, set `SCREED_BACKUP_ENABLED` to `false` and pause the heartbeat check.
+7. **Leave it on.** The daily schedule has been active since step 6. To stop it, set `SCREED_BACKUP_ENABLED` to `false` and pause the heartbeat check.
 
 Every three months, and after changing the key, repeat the restore with your own key and change the database password. The daily check proves everything except that *you* still have it.
 
 ## Limits
 
-| Plan limit | What a daily backup uses (23 December 2026) | Guard |
+| Plan limit | What a daily backup uses (24 December 2026) | Guard |
 |---|---|---|
-| Neon Free: 5 GB transfer a month, shared with the API and worker. Passing it suspends the database | Priced at about 45 MB a run, 1.4 GB a month | Refuses a dump priced over 100 MB, or 31 days over 2.5 GB |
+| Neon Free: 5 GB transfer a month, shared with the API and worker. Passing it suspends the database | Priced at about 11 MB a run, 341 MB in 31 days: 7% | Warns at half, refuses at the limit: 100 MB a dump, 2.5 GB in 31 days |
 | Neon Free: 100 compute hours a month | A few minutes a day | A killed run's connection ends after 30 minutes |
-| GitHub Free: 500 MB of private artifacts | A few MB a backup | One backup at most 100 MB, all together at most 300 MB |
+| GitHub Free: 500 MB of private artifacts | Under 2 MB a backup | One backup at most 100 MB, all together at most 300 MB |
 | GitHub Free: $12 of private Actions minutes a month (about 2,000) | About 8 minutes a day over three jobs | The jobs stop at 30, 10 and 5 minutes |
 
 **How a run is priced.** Neon counts the bytes its proxy sends to the client; compression happens only after that.
@@ -113,4 +116,21 @@ Every three months, and after changing the key, repeat the restore with your own
 - It cannot see what the API, the worker or you transfer. That is why the limit is half of Neon's 5 GB. Neon's project page shows the total.
 - Use this repository only for the backup: runs of other workflows would be counted too.
 
-When a limit refuses a backup the run fails and you are alerted: decide between fewer backups, less data and a paid plan. Nothing here upgrades or pays for anything.
+**How it grows.** Calculated by the tests in `test_operations_unit.py` from production's row sizes on 24 December 2026 and D-072 (227 new jobs a day, 22.5 KB each):
+
+| Case | Most in 31 days | Of Neon's 5 GB |
+|---|---|---|
+| Today | 341 MB | 7% |
+| 50 very active users, 20 different jobs each, after a year | at most 1,250 MB | 25% |
+| *The earlier design (whole database), after one month* | *refused at 2,500 MB before the month was over* | *–* |
+
+The rest stays for the API and the worker. In the week of 24 December they had used 15.6 MB of that month's allowance.
+
+## When backups grow
+
+A backup that is refused is a day without a copy, so the warning comes first. Once a daily backup this size would use half of the 31-day or single-file limit, the run **succeeds, stores and verifies the backup, and still ends red** with "over half of a transfer limit". The heartbeat stays "ok", because there is a good backup. In a model that keeps growing, the refusal follows more than 120 days later.
+
+1. Look at the size of the largest tables: `/v1/admin/health`, `storage.largest_tables`. Unexpected growth is a fault to fix, not a reason for more transfer.
+2. If it is real growth, the owner chooses: raise the two limits (up to their ceilings, after a look at Neon's project page), run every second day, leave out more of what can be rebuilt (a change to `backup_scope.py`), or a paid plan. Nothing here upgrades or pays for anything.
+
+**If a backup is refused anyway,** the run fails, the heartbeat alerts, and the message names the limit and the age of the newest verified backup. Nothing is deleted while backups fail. Act within days: a restore would lose everything since that backup.
