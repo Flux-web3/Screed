@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
 import sys
 from datetime import UTC, datetime
@@ -23,7 +24,12 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
-from screed_api.worker.batch import UNSAFE_ROLE, run_batch, write_step_summary
+from screed_api.worker.batch import (
+    TELEGRAM_NOT_CONFIGURED,
+    UNSAFE_ROLE,
+    run_batch,
+    write_step_summary,
+)
 from screed_api.worker.liveness import BATCH_PREFIX, SCHEDULED_PREFIXES
 from screed_api.worker.runner import SchemaNotReady, Worker
 
@@ -78,7 +84,21 @@ def _batch(worker: Worker, max_seconds: float, restricted: bool, settings: objec
     summary = {"worker_id": worker.worker_id, **result.summary()}
     print(json.dumps(summary, indent=2))
     write_step_summary(summary)
+    if result.alerts == "not_configured":
+        _annotate_missing_token()
     return result.exit_code
+
+
+def _annotate_missing_token() -> None:
+    """Names the setting on the run's page. From here, because the workflow's shell
+    stops at a failing command and never reaches its own messages."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(
+            "::error title=Alerts cannot be sent::SCREED_ALERTS_ENABLED is true but the "
+            "worker has no TELEGRAM_BOT_TOKEN. Tasks that do not send alerts are not affected. "
+            "See docs/OPERATIONS.md, exit code 6.",
+            file=sys.stderr,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -121,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 worker.shutdown()
             print(json.dumps({"worker_id": worker.worker_id, "ran": tick.ran}, indent=2))
+            if settings.alerts_token_missing:
+                return TELEGRAM_NOT_CONFIGURED
             return 0 if all(r["status"] != "failed" for r in tick.ran) else 1
 
         def handle_signal(signum: int, _frame: object) -> None:
