@@ -25,7 +25,6 @@ import httpx
 from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
-    CONTACT_REMOVED,
     ClientFactory,
     amount,
     default_client_factory,
@@ -38,7 +37,6 @@ from screed_api.ingestion.connectors.common import (
     require_list,
     single_line,
     text_id,
-    without_contacts,
 )
 from screed_api.ingestion.contracts import (
     AuthorizationStatus,
@@ -211,9 +209,7 @@ class HimalayasConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(job.get("title")) or "",
             company_name=single_line(job.get("companyName"), 240),
-            description=without_contacts(
-                html_to_text(job.get("description")), note=CONTACT_REMOVED
-            ),
+            description=html_to_text(job.get("description")),
             location_text=location[:500] or None,
             country_code=_single_country(eligibility),
             work_mode=WorkMode.REMOTE,
@@ -339,7 +335,7 @@ class RemoteOkConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(job.get("position")) or "",
             company_name=single_line(job.get("company"), 240),
-            description=without_contacts(description, note=CONTACT_REMOVED),
+            description=description,
             location_text=place,
             country_code=_single_country(eligibility),
             work_mode=WorkMode.REMOTE,

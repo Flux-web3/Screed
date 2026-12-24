@@ -4,7 +4,6 @@ fictional record in the shape the provider really returns (checked 2026-12-23)."
 from __future__ import annotations
 
 import json
-import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,7 +15,6 @@ from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion import approvals
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.connectors.common import CONTACT_REMOVED, without_contacts
 from screed_api.ingestion.connectors.national_boards import national_board_connectors
 from screed_api.ingestion.connectors.remote_boards import (
     HIMALAYAS_WALK_PAGES,
@@ -330,47 +328,6 @@ def test_platsbanken_uses_swedish_time_and_never_keeps_contacts() -> None:
     assert job.work_mode is None  # the search filter is not the employer's statement
     stored = json.dumps(job.model_dump(mode="json"))
     assert "A Person" not in stored and "hr@example.com" not in stored
-
-
-def test_platsbanken_removes_addresses_an_employer_wrote_into_the_text() -> None:
-    text = "Frågor? Anna.Svensson+jobb@kommun.exempel.se. Lön: 30 000 kr @ månad."
-    job = only(
-        connector("platsbanken", {"hits": [{**PLATSBANKEN_AD, "description": {"text": text}}]})[0]
-    )
-    assert job.description == "Frågor? [kontaktuppgift: se annonsen]. Lön: 30 000 kr @ månad."
-
-
-@pytest.mark.parametrize(
-    "contact",
-    [
-        "a.b@example.se", "a.b (at) example.se", "a.b[at]example.se", "070-123 45 67",
-        "08-123 456 78", "0701234567", "+46 (0)70-123 45 67", "+46701234567", "Tel:0123 – 45 67 89",
-    ],
-)  # fmt: skip
-def test_contact_details_are_recognised(contact: str) -> None:
-    kept = without_contacts(f"Ring {contact}, tack", note="#", phones=True)
-    assert not re.search(r"\d|example", kept) and kept.endswith("#, tack")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Lön 30 000-45 000 kr", "2026-12-24 08:00-17:00", "ref 2026-000123456", "50 000 000 kr",
-        "Follow @example", "10.000.000", "python@3", "org.nr 556123-4567", "24/7, 100%",
-    ],
-)  # fmt: skip
-def test_other_numbers_and_signs_are_kept(text: str) -> None:
-    assert without_contacts(text, note="#", phones=True) == text
-
-
-def test_every_new_source_removes_addresses_from_its_text() -> None:
-    text = "Write to jane.doe@example.com now"
-    jobs = [
-        only(connector("himalayas", himalayas_page(description=text))[0]),
-        only(remoteok(description=text)),
-        only(connector("jobsly", f"<jobs>{jobsly_job(1, description=text)}</jobs>")[0]),
-    ]
-    assert {j.description for j in jobs} == {f"Write to {CONTACT_REMOVED} now"}
 
 
 def test_jobsly_never_believes_an_empty_feed() -> None:

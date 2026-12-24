@@ -7,7 +7,7 @@
 * **Platsbanken** — the Swedish public employment service's JobSearch API,
   ``GET https://jobsearch.api.jobtechdev.se/search``. Adverts are CC0. SCREED
   reads the adverts the service marks as possibly remote. The contact fields are
-  never read, and e-mail addresses and phone numbers inside the text are removed.
+  never read.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ import httpx
 from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
-    CONTACT_REMOVED,
     ClientFactory,
     amount,
     default_client_factory,
@@ -36,7 +35,6 @@ from screed_api.ingestion.connectors.common import (
     require_list,
     single_line,
     text_id,
-    without_contacts,
     xml_items,
 )
 from screed_api.ingestion.contracts import (
@@ -151,9 +149,7 @@ class JobsLyConnector(SourceConnector):
             external_id=listing.external_id,
             title=single_line(item.get("title")) or "",
             company_name=company,
-            description=without_contacts(
-                html_to_text(item.get("description")), note=CONTACT_REMOVED
-            ),
+            description=html_to_text(item.get("description")),
             location_text=", ".join(
                 filter(None, [city, geo.country_name(country) if country else None])
             )
@@ -204,7 +200,6 @@ PLATSBANKEN_PAGE_SIZE = 100
 #: The API refuses offsets above 2,000.
 PLATSBANKEN_MAX_OFFSET = 2000
 _STOCKHOLM = ZoneInfo("Europe/Stockholm")
-_CONTACT_REMOVED = "[kontaktuppgift: se annonsen]"
 _HOURS = {"heltid": "full_time", "deltid": "part_time"}
 
 PLATSBANKEN_POLICY = SourcePolicy(
@@ -293,17 +288,12 @@ class PlatsbankenConnector(SourceConnector):
         if country is None and str(address.get("country")).casefold() == "sverige":
             country = "SE"
         city = single_line(address.get("city") or address.get("municipality"), 160)
-        description = without_contacts(
-            html_to_text(_part(ad.get("description")).get("text")),
-            note=_CONTACT_REMOVED,
-            phones=True,
-        )
         hours = str(_part(ad.get("working_hours_type")).get("label")).casefold()
         return JobCandidate(
             external_id=listing.external_id,
             title=single_line(ad.get("headline")) or "",
             company_name=single_line(_part(ad.get("employer")).get("name"), 240),
-            description=description,
+            description=html_to_text(_part(ad.get("description")).get("text")),
             location_text=", ".join(
                 filter(None, [city, geo.country_name(country) if country else None])
             )
@@ -327,7 +317,7 @@ class PlatsbankenConnector(SourceConnector):
                     external_id="id",
                     title="headline",
                     company_name="employer.name",
-                    description="description.text (e-mail addresses and phone numbers removed)",
+                    description="description.text",
                     country_code="workplace_address.country",
                     city="workplace_address.city or municipality",
                     employment_type="working_hours_type",

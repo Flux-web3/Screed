@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS
 from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
 from screed_api.ingestion.registry import not_runnable_reason
 
@@ -43,6 +44,8 @@ class ReadinessState(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"  # pending_review: no owner approval in code
     APPROVED_BLOCKED = "approved_blocked"  # approved, but something else prevents a run
     APPROVED_DISABLED = "approved_disabled"  # approved and ready; the kill switch is off
+    PERMISSION_OPEN = "permission_open"  # built, off; the publisher has not confirmed
+    ENABLED_PERMISSION_OPEN = "enabled_permission_open"  # runs by the owner's decision
     ENABLED = "enabled"  # approved, enabled and runnable
 
 
@@ -236,7 +239,7 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         geography="Remote jobs, mostly for the United States.",
         country_basis="`location`, only when it names exactly one country",
         rate_limits="Not published; one request per run, at most every 2 h.",
-        evidence_required=("Owner acceptance of the API notice (followed link and mention)",),
+        evidence_required=("Written confirmation from Remote OK that covers this use",),
     ),
     "jobsly": ProviderReadiness(
         family="jobsly",
@@ -300,6 +303,7 @@ RUN_BLOCKERS = {
     "fixture_not_allowed": "Synthetic fixtures are not allowed in this environment",
     "source_not_approved": "No owner approval in code (APPROVED_SOURCES)",
     "credentials_missing": "Required credentials are not configured",
+    "permission_open": "The publisher has not confirmed this use",
     "source_disabled": "Disabled by the operator kill switch",
 }
 
@@ -326,7 +330,11 @@ def readiness_state(
     if authorization == AuthorizationStatus.SUSPENDED.value:
         return ReadinessState.SUSPENDED
     if authorization != AuthorizationStatus.APPROVED.value:
-        return ReadinessState.AWAITING_APPROVAL
+        if descriptor.source_key not in OPEN_PERMISSIONS:
+            return ReadinessState.AWAITING_APPROVAL
+        if run_blocker is None:
+            return ReadinessState.ENABLED_PERMISSION_OPEN
+        return ReadinessState.PERMISSION_OPEN
     if run_blocker == "source_disabled" and not provider.activation_blockers:
         return ReadinessState.APPROVED_DISABLED
     if run_blocker is None and not provider.activation_blockers:
@@ -363,6 +371,9 @@ def source_readiness(
             {"code": "activation_requirement", "detail": text}
             for text in provider.activation_blockers
         )
+        question = OPEN_PERMISSIONS.get(source.source_key)
+        if question and authorization != AuthorizationStatus.APPROVED.value:
+            blockers.append({"code": "permission_open", "detail": question})
         if authorization != AuthorizationStatus.APPROVED.value:
             blockers.extend(
                 {"code": "evidence_required", "detail": text} for text in provider.evidence_required

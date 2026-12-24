@@ -1,0 +1,244 @@
+"""Personal contact details in adverts never reach the database, whichever source
+sends them. Every name, address and number here is invented."""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import json
+import re
+from typing import Any
+
+import httpx
+import pytest
+from live_fixtures import ADZUNA_SEARCH, GREENHOUSE_BOARD, JOBICY_PAGE_1, LEVER_POSTINGS
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session, sessionmaker
+from support import FakeClock
+from test_source_expansion_unit import (
+    PLATSBANKEN_AD,
+    REMOTEOK_JOB,
+    himalayas_page,
+    jobsly_job,
+)
+
+from screed_api.config import EmployerBoard, Settings
+from screed_api.ingestion import approvals
+from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors.adzuna import adzuna_connectors
+from screed_api.ingestion.connectors.greenhouse import greenhouse_connectors
+from screed_api.ingestion.connectors.jobicy import jobicy_connectors
+from screed_api.ingestion.connectors.lever import lever_connectors
+from screed_api.ingestion.connectors.national_boards import national_board_connectors
+from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
+from screed_api.ingestion.contacts import (
+    CONTACT_REMOVED,
+    PERSONAL_EMAIL,
+    protect_contacts,
+    without_personal_contacts,
+)
+from screed_api.ingestion.contracts import FetchContext, JobCandidate, WorkMode
+from screed_api.ingestion.pipeline import IngestionPipeline
+from screed_api.ingestion.registry import sync_source
+from screed_api.ingestion.resilience import Clock
+from screed_api.models import Job, JobSource, Source
+
+PERSONAL = [
+    "jane.doe@example.com", "jdoe@example.com", "jane@example.com", "Anna.Svensson+jobb@kommun.se",
+    "jane.recruiter@example.com", "hr.jane@example.com", "careers@gmail.com", "hiring.acme@yahoo.co.uk",
+    "a.b (at) example.se", "a.b[at]example.se", "recruiting (at) example.com", "x_y@sub.example.co.za",
+    "talentedjane@example.com", "peoples@example.com",
+]  # fmt: skip
+SHARED = [
+    "accommodations@example.com", "Accessibility@example.com", "careers@example.com",
+    "hr@example.com", "talent.acquisition@example.com", "talentacquisition@example.com",
+    "hr-privacy@example.com", "jobs+apply@example.com", "security@example.com",
+    "accommodation-request@example.co.uk", "ReasonableAccommodations@example.com",
+    "recruitingops@example.com", "accessibleinterviewing@example.com",
+    "registrator@kommun.se", "rekrytering@example.se", "humanresources@example.com",
+]  # fmt: skip
+NOT_ADDRESSES = [
+    "Follow @example", "python@3", "rules@taxonomy", "50k @ month", "a @ b.com",
+    "https://example.com/apply?ref=1", "https://medium.com/@example/post",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("address", PERSONAL)
+def test_a_personal_address_is_removed(address: str) -> None:
+    assert without_personal_contacts(f"Write to {address}, or apply.") == (
+        f"Write to {CONTACT_REMOVED}, or apply."
+    )
+
+
+@pytest.mark.parametrize("words", SHARED + NOT_ADDRESSES)
+def test_a_shared_mailbox_and_other_text_stay(words: str) -> None:
+    line = f"Contact: {words}. Thanks"
+    assert without_personal_contacts(line) == line
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "070-123 45 67", "08-123 456 78", "0701234567", "+46 (0)70-123 45 67", "+46701234567",
+        "0123 – 45 67 89", "+234 803 555 0101", "0044 20 7946 0958", "+1 (212) 555-0101",
+        "0803 555 0101",
+    ],
+)  # fmt: skip
+def test_a_phone_number_is_removed(number: str) -> None:
+    assert without_personal_contacts(f"Tel: {number}, ask") == f"Tel: {CONTACT_REMOVED}, ask"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Lön 30 000-45 000 kr", "2026-12-24 08:00-17:00", "ref 2026-000123456", "50 000 000 kr",
+        "10.000.000", "org.nr 556123-4567", "24/7, 100%", "$120,000 - $150,000", "0900-1700",
+        "01/02/2027", "+1 800 555 0101", "0800 555 010", "ID 0012345678", "+10 000 000 users",
+    ],
+)  # fmt: skip
+def test_other_numbers_stay(words: str) -> None:
+    assert without_personal_contacts(words) == words
+
+
+@pytest.mark.parametrize("value", ["a" * 200_000, "careers" * 20_000, "0 " * 50_000, "a." * 50_000])
+def test_a_hostile_text_is_read_quickly(value: str) -> None:
+    import time
+
+    started = time.monotonic()
+    without_personal_contacts(value + "@")
+    assert time.monotonic() - started < 3
+
+
+# --- every adapter ------------------------------------------------------------------------
+
+LINE = f"Ask {PERSONAL[0]} or +46 70 123 45 67. Help: {SHARED[0]}."
+CLEAN = f"Ask {CONTACT_REMOVED} or {CONTACT_REMOVED}. Help: {SHARED[0]}."
+
+
+def _with(record: Any, **changes: Any) -> Any:
+    return {**copy.deepcopy(record), **changes}
+
+
+ANSWERS: dict[str, Any] = {
+    "greenhouse-examplecorp": {"jobs": [_with(GREENHOUSE_BOARD["jobs"][0], content=LINE)]},
+    "lever-acme": [_with(LEVER_POSTINGS[0], descriptionPlain=LINE)],
+    "adzuna-za": _with(
+        ADZUNA_SEARCH, count=1, results=[_with(ADZUNA_SEARCH["results"][0], description=LINE)]
+    ),
+    "jobicy": _with(
+        JOBICY_PAGE_1, jobCount=1, jobs=[_with(JOBICY_PAGE_1["jobs"][0], jobDescription=LINE)]
+    ),
+    "himalayas": himalayas_page(description=LINE),
+    "remoteok": [{"legal": "terms"}, _with(REMOTEOK_JOB, description=LINE)],
+    "jobsly": f"<jobs>{jobsly_job(1, description=LINE)}</jobs>",
+    "platsbanken": {"hits": [_with(PLATSBANKEN_AD, description={"text": LINE})]},
+}
+
+
+def config() -> Settings:
+    return Settings(
+        _env_file=None,
+        environment="test",
+        ingestion_greenhouse_boards=[EmployerBoard(token="examplecorp", company="Example Corp")],
+        ingestion_lever_sites=[EmployerBoard(token="acme", company="Acme")],
+        adzuna_countries=["za"],
+        adzuna_app_id="id",
+        adzuna_app_key="key",
+    )
+
+
+def adapter(key: str) -> Any:
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = ANSWERS[key]
+        return httpx.Response(200, **({"text": body} if isinstance(body, str) else {"json": body}))
+
+    transport = httpx.MockTransport(answer)
+    for family in (
+        greenhouse_connectors, lever_connectors, adzuna_connectors, jobicy_connectors,
+        remote_board_connectors, national_board_connectors,
+    ):  # fmt: skip
+        for descriptor, make in family(config(), transport=transport):
+            if descriptor.source_key == key:
+                return make()
+    raise AssertionError(key)
+
+
+def test_every_registered_source_is_covered_here() -> None:
+    registry = build_default_registry(config())
+    assert {k for k in registry.keys() if not k.startswith("fixture")} == set(ANSWERS)
+
+
+@pytest.mark.parametrize("key", sorted(ANSWERS))
+def test_only_the_text_changes(key: str) -> None:
+    """The application link, identity, employer and credit are the publisher's own."""
+    source = adapter(key)
+    [listing] = source.fetch_page(None, FetchContext(key)).listings
+    before = source.normalize(listing)
+    after = protect_contacts(before)
+    assert CLEAN in after.description and LINE in before.description
+    assert after.model_copy(update={"description": None}) == before.model_copy(
+        update={"description": None}
+    )
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("key", sorted(ANSWERS))
+def test_no_source_can_store_a_personal_contact(
+    key: str,
+    pg_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", frozenset({key}))
+    source = adapter(key)
+    source.descriptor = dataclasses.replace(
+        source.descriptor, authorization_status=approvals.authorization_for(key)
+    )
+    clock = FakeClock()  # no real waiting between requests
+    pipeline = IngestionPipeline(
+        pg_session_factory, config(), clock=Clock(clock.monotonic, clock.sleep)
+    )
+    with pg_session_factory() as session, session.begin():
+        sync_source(session, source.descriptor)
+        session.execute(update(Source).where(Source.source_key == key).values(is_enabled=True))
+    pipeline.run(source, trigger="test")
+    with pg_session_factory() as session:
+        job, link = session.execute(select(Job, JobSource).join(JobSource)).one()
+        assert CLEAN in job.description and link.original_url.startswith("https://")
+        tables = session.scalars(
+            text("select table_name from information_schema.tables where table_schema = 'public'"
+                 " and table_type = 'BASE TABLE'")
+        ).all()  # fmt: skip
+        stored = json.dumps(
+            [session.scalars(text(f'select t::text from "{t}" t')).all() for t in tables]
+        )
+    for place in (stored, caplog.text):
+        assert "jane.doe" not in place and "123 45 67" not in place
+    assert SHARED[0] in stored
+
+
+@pytest.mark.postgres
+def test_postgresql_reads_the_pattern_the_same_way(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    """The clean-up of stored jobs (docs/OPERATIONS.md) uses this pattern in SQL."""
+    plain = [a for a in PERSONAL if "@" in a]
+    with pg_session_factory() as session:
+        for words in plain + SHARED + NOT_ADDRESSES:
+            line = f"Write to {words}, please"
+            found = session.scalar(
+                text("select regexp_replace(:line, :pattern, '#', 'gi')"),
+                {"line": line, "pattern": PERSONAL_EMAIL},
+            )
+            assert found == re.sub(PERSONAL_EMAIL, "#", line, flags=re.IGNORECASE)
+
+
+def test_a_title_is_covered_too() -> None:
+    candidate = JobCandidate(
+        external_id="1",
+        title="Nurse, call 070-123 45 67",
+        company_name="Example",
+        original_url="https://example.com/1",
+        work_mode=WorkMode.REMOTE,
+    )
+    assert protect_contacts(candidate).title == f"Nurse, call {CONTACT_REMOVED}"

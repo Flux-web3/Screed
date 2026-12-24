@@ -1,0 +1,91 @@
+"""Contact details inside adverts: what is kept and what is removed.
+
+Runs in the pipeline for **every** source, before a record is stored.
+
+* **Kept:** shared mailboxes such as ``accommodations@``, ``careers@`` or
+  ``recruiting@``. They name no person, and people need them: most are how an
+  applicant with a disability asks for help.
+* **Removed:** every other e-mail address, anything at a private mail provider,
+  and phone numbers written with a country code or a leading 0. A person may
+  stand behind them. The applicant finds them on the original posting, which
+  every job links to.
+
+Links are never touched. ``PERSONAL_EMAIL`` uses only syntax that PostgreSQL
+reads the same way: ``docs/OPERATIONS.md`` applies it to stored jobs.
+"""
+
+from __future__ import annotations
+
+import re
+
+from screed_api.ingestion.contracts import JobCandidate
+
+CONTACT_REMOVED = "[contact details: see the original posting]"
+
+#: Whole words of a shared mailbox that may also be written together.
+_WORDS = (
+    "accommodations?|accessib(?:ility|le)|interview(?:s|ing)?|coordination|ops|ext|adjustments?|disabilit(?:y|ies)|reasonable|assistance"
+    "|recruit(?:ing|ments?|ers?)?|talent|acquisition|careers?|jobs?|hiring|staffing|people"
+    "|human|resources|applications?|applicants?|apply|candidates?|resumes?|vacanc(?:y|ies)"
+    "|employment|employees?|workplace|benefits|leave|privacy|legal|compliance|security|fraud"
+    "|abuse|report(?:ing)?|protection|support|helpdesk|help|service|services|contact|info"
+    "|information|hello|enquir(?:y|ies)|inquir(?:y|ies)|questions|office|admin|team|requests?"
+    "|global|operations|communications|media|press|sales|customer|care|joinus|workwithus"
+    "|rekrytering|bemanning|kontakt|kommun|registrator|jobba?|kundtj[aä]nst"
+)
+#: Short ones count only on their own: together they could spell a name.
+_SHORT = "hr|ta|us|usa|uk|eu|emea|apac|na|ada|eeo|eoe|cv|cvs|dpo|gdpr|data|it"
+_TOKEN = f"(?:(?:{_WORDS})+|{_SHORT})"
+_PRIVATE_MAIL = (
+    "(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|gmx|proton|protonmail"
+    "|mail|zoho|yandex|telia|comhem)[.]"
+)
+_SHARED = f"{_TOKEN}(?:[._+-]{_TOKEN})*"
+
+#: One pattern for Python and PostgreSQL (flags: ignore case).
+PERSONAL_EMAIL = rf"(?<![\w.+-])(?!{_SHARED}@(?!{_PRIVATE_MAIL}))[\w.+-]+@[\w-]+(?:[.][\w-]+)+"
+_PERSONAL_EMAIL = re.compile(PERSONAL_EMAIL, re.IGNORECASE)
+#: "name (at) example.com": written that way by a person, so always removed.
+_SPELLED_OUT = re.compile(
+    r"(?<![\w.+-])[\w.+-]+\s?[(\[{](?:at|snabel-?a)[)\]}]\s?[\w-]+(?:\.[\w-]+)+", re.IGNORECASE
+)
+_PHONE = re.compile(
+    r"(?<![\w/+-])(?<!\d[\s.,:])(?:\+\d|0\d)(?:[^\S\n]?[-–.()/]{0,2}[^\S\n]?\d){6,13}(?!\d)"
+)
+#: Dates (24/12/2026), hours (0900-1700), grouped amounts (+10 000 000), free
+#: numbers of a company (+1 800 ..., 0800 ...).
+_NOT_A_PHONE = re.compile(
+    r"\d\d[-/.]\d\d[-/.]\d{2,4}$|\d{4}\s?[-–]\s?\d{4}$|\+?\d{1,3}(?:[\s.]000)+$"
+    r"|\+1[\s.(-]*8(?:00|33|44|55|66|77|88)|00?800"
+)
+
+
+def _phone(match: re.Match[str]) -> str:
+    text = match.group()
+    digits = re.sub(r"\D", "", text)
+    if _NOT_A_PHONE.match(text):
+        return text
+    # A bare run of digits is a phone number only at the usual lengths; others
+    # are reference numbers.
+    if text.isdigit() and len(digits) not in ((12, 13, 14) if text[:2] == "00" else (10, 11)):
+        return text
+    return CONTACT_REMOVED
+
+
+def without_personal_contacts(text: str | None) -> str | None:
+    if not text:
+        return text
+    text = _PERSONAL_EMAIL.sub(CONTACT_REMOVED, text)
+    text = _SPELLED_OUT.sub(CONTACT_REMOVED, text)
+    return _PHONE.sub(_phone, text)
+
+
+def protect_contacts(candidate: JobCandidate) -> JobCandidate:
+    """The candidate without personal contact details in any free text."""
+    changed = {
+        name: cleaned
+        for name in ("title", "description", "location_text")
+        if (cleaned := without_personal_contacts(getattr(candidate, name)))
+        != getattr(candidate, name)
+    }
+    return candidate.model_copy(update=changed) if changed else candidate

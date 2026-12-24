@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from conftest import SHIPPED_APPROVALS
+from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -33,7 +33,8 @@ def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> Setti
 
 
 def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
-    reviewed = ["himalayas", "jobicy", "jobsly", "platsbanken", "remoteok"]
+    reviewed = ["himalayas", "jobicy", "jobsly", "platsbanken"]
+    assert set(SHIPPED_OPEN_PERMISSIONS) == {"remoteok"}  # built; the publisher has not confirmed
     assert SHIPPED_APPROVALS == frozenset(reviewed)
     registry = build_default_registry(shipped)
     approved = [

@@ -22,7 +22,7 @@ from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS, authorization_for, may_run
 from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.contracts import AuthorizationStatus
@@ -324,6 +324,8 @@ class SourceStatusChange(BaseModel):
     enabled: bool
     #: Required when disabling: why (shown to other operators).
     reason: str | None = Field(default=None, min_length=3, max_length=500)
+    #: Needed to enable a source whose publisher has not confirmed the use.
+    acknowledge_open_permission: bool = False
 
 
 @router.post(
@@ -337,12 +339,22 @@ def admin_set_source_status(
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
     if body.enabled:
-        if source.source_kind == "live" and source.authorization_status != "approved":
+        current = authorization_for(source_key)
+        if source.source_kind == "live" and not may_run(source_key, current):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 "Only approved live sources can be enabled; approval is a reviewed code change "
                 "(docs/SOURCES.md)",
             )
+        question = OPEN_PERMISSIONS.get(source_key)
+        if question and current is not AuthorizationStatus.APPROVED:
+            if not body.acknowledge_open_permission:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"The publisher has not confirmed this use: {question} To run it anyway, "
+                    "the owner's decision must be stated with acknowledge_open_permission=true",
+                )
+            logger.warning("source enabled with open permission", extra={"source_key": source_key})
         source.is_enabled = True
         source.disabled_reason = None
     else:
@@ -729,7 +741,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     # Defence in depth for the authorization gate (Batch 10): the pipeline refuses
     # these, so any hit means the gate or the data was bypassed (e.g. by SQL).
     def unapproved(key: str) -> bool:
-        return authorization_for(key) is not AuthorizationStatus.APPROVED
+        return not may_run(key, authorization_for(key))
 
     enabled_live = db.scalars(
         select(Source.source_key).where(Source.source_kind == "live", Source.is_enabled.is_(True))
@@ -805,6 +817,12 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,
+            "enabled_with_open_permission": sorted(
+                k
+                for k in enabled_live
+                if k in OPEN_PERMISSIONS
+                and authorization_for(k) is not AuthorizationStatus.APPROVED
+            ),
             "unapproved_runs_24h": unapproved_ran,
             "fixture_runs_24h": fixture_ran,
         },

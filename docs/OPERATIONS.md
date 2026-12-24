@@ -139,13 +139,46 @@ No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (
 
 ### Live sources (Batch 6)
 
-`jobicy` (in production) and `himalayas`, `remoteok`, `jobsly` and `platsbanken` (off) are approved in code. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks for the four: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+`jobicy` (in production) and `himalayas`, `jobsly` and `platsbanken` (off) are approved in code. `remoteok` is built and off, with a permission still open (`OPEN_PERMISSIONS`): the switch then asks for `"acknowledge_open_permission": true`, and `/v1/admin/health` lists the source under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks for the four: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
 - Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
 - Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
 - Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
+
+### Remove personal addresses from stored jobs
+New imports are cleaned (`ingestion/contacts.py`). This is for jobs stored before that and no longer in Jobicy's feed. **Needs the owner's approval; not run so far.** Do it between two scheduled imports, after the release has imported Jobicy once.
+
+1. Print the pattern: `python -c "from screed_api.ingestion.contacts import PERSONAL_EMAIL; print(PERSONAL_EMAIL)"` in `apps/api`.
+2. In one session, put it in a setting and look first:
+```sql
+SELECT set_config('screed.pattern', '<the pattern>', false);
+CREATE TEMP VIEW affected AS
+  SELECT j.id, j.description FROM jobs j
+  WHERE j.description ~* current_setting('screed.pattern')
+    AND EXISTS (SELECT 1 FROM job_sources js JOIN sources s ON s.id = js.source_id
+                WHERE js.job_id = j.id AND s.source_key = 'jobicy');
+SELECT count(*) FROM affected; -- 85 on 24 December, fewer after an import
+```
+3. Keep the old text for undoing it, in the database only, never in a file or this repository:
+```sql
+BEGIN;
+CREATE TABLE contact_cleanup_undo AS SELECT id, description FROM affected;
+REVOKE ALL ON contact_cleanup_undo FROM PUBLIC;
+UPDATE jobs j SET description = regexp_replace(j.description, current_setting('screed.pattern'),
+    '[contact details: see the original posting]', 'gi'),
+    -- One job repeats an address in a field taken from the text: have it worked out again.
+    classifier_version = CASE WHEN j.required_qualifications::text ~* current_setting('screed.pattern')
+                              THEN NULL ELSE j.classifier_version END
+  FROM contact_cleanup_undo u WHERE u.id = j.id;
+SELECT count(*) FROM affected; -- must be 0, otherwise ROLLBACK
+COMMIT;
+```
+The search index follows by itself (a generated column). Nothing else changes: not the job, its link, its credit, its closing date or its matches.
+
+4. Check a few jobs on the website. **To undo:** `UPDATE jobs j SET description = u.description FROM contact_cleanup_undo u WHERE u.id = j.id;`
+5. After seven days at most, `DROP TABLE contact_cleanup_undo;`. Until then it still holds the addresses, and so do the restore points until they expire.
 
 ## Running the worker (Batch 2)
 

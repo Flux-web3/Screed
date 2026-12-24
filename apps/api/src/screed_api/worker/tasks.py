@@ -21,7 +21,8 @@ from screed_api.catalogue import capacity, duplicates, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
-from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
+from screed_api.ingestion.approvals import may_run
+from screed_api.ingestion.contracts import SourceKind
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, SourceNotRunnable
 from screed_api.ingestion.runs import SourceAnswerUnknown, SourceBusy, SourceTooSoon
@@ -366,7 +367,7 @@ HANDLERS: dict[str, Handler] = {
 
 def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[TaskSpec]:
     """Schedules the worker should have. Live sources are scheduled only when
-    approved in code (they still need ``sources.is_enabled`` to actually run);
+    approved in code, or listed with an open permission (they still need ``sources.is_enabled`` to actually run);
     fixture sources only where fixtures are allowed."""
     specs: list[TaskSpec] = []
     ingest_interval = settings.worker_ingestion_interval_minutes * 60
@@ -375,7 +376,7 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
         if descriptor.kind is SourceKind.FIXTURE:
             if not (settings.fixture_sources_allowed and settings.worker_schedule_fixture_sources):
                 continue
-        elif descriptor.authorization_status is not AuthorizationStatus.APPROVED:
+        elif not may_run(key, descriptor.authorization_status):
             continue
         interval = max(ingest_interval, descriptor.min_run_interval_seconds)
         params: dict[str, Any] = {"source_key": key}
