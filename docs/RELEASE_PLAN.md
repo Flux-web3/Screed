@@ -50,7 +50,9 @@ What it does not cover:
 To repeat it: take the snapshot, restore it **to a new branch, never onto `production`**, compare with `python -m screed_api.recovery fingerprint` on both and `verify` on the copy, then delete the copy.
 
 ## Release A
-**One merge: #37.** It contains #45, #50 and #51 with their conflicts resolved, and its checks ran on exactly the code that will be on `main`. #50 alone is **not** the release: its branch holds only its own change. The combination was on it for twenty minutes on 24 December and then moved here.
+**One merge: #37 at `0d627b11a08cb68835c206f1ef1517f49f1b4311`.** The owner chose it on 24 December 2026. It contains #45 (`2a6d38e`), #50 (`1eed5eb`) and #51 (`0ea1e43`) with their conflicts resolved, and its checks ran on exactly the code that will be on `main` ([run 51566632996](https://github.com/Flux-web3/Screed/actions/runs/51566632996)). **#52 combines the same four in another way and is not merged.** #50 alone is not the release either.
+
+**Not before** Vercel accepts deployments again: 24 hours after its last "Deployment rate limited", with no pushes in between.
 
 Every step below is the owner's. Commands need the GitHub CLI signed in as the owner; the same is possible in the browser. `R=Flux-web3/Screed`.
 
@@ -76,8 +78,8 @@ gh run list -R $R --workflow worker.yml --limit 5
 **Go on when** no run is `queued`, `waiting` or `in_progress`. A run that already started keeps the settings it started with. While the worker is off, GitHub shows its runs as *skipped*.
 
 ### C. Review and merge
-1. #37 still has the commit named in its description, and its five required checks are green. If `main` has moved, update #37 from it and wait for all five again.
-2. Mark it ready and use **Create a merge commit**. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too.
+1. #37 is still at `0d627b1…` and its five required checks are green. If it or `main` has moved, stop: the new commit needs its own five checks and a new look.
+2. Mark it ready (*Ready for review*) and use **Create a merge commit**, or `gh pr merge 37 -R $R --merge --match-head-commit 0d627b11a08cb68835c206f1ef1517f49f1b4311`, which refuses any other commit. Not squash or rebase: only a merge commit marks #45, #50 and #51 as merged too.
 3. Wait for the five checks on the merge commit on `main`; the deployment refuses to start without them.
 
 **Stop if** #45, #50 or #51 received a new commit. It would not be in the release, and that pull request would stay open.
@@ -128,7 +130,7 @@ Actions → *Scheduled worker* → the newest run that is not skipped.
 | Summary | `completed`, exit code 0, "Alerts: switched off", no `notifications:generate`, `notifications:deliver` or `applications:reminders` |
 | `ingest:jobicy` | `succeeded`, if its last import was more than 61 minutes ago; `/v1/admin/sources` shows the counts. A run without it proves the worker, not the import |
 
-**Stop** (`SCREED_WORKER_ENABLED=false`) **if** the log shows `***` after `TELEGRAM_BOT_TOKEN:`, the switch says `true`, or an alert task ran. Exit codes: `OPERATIONS.md`.
+**Stop** (`SCREED_WORKER_ENABLED=false`) **if** the log shows `***` after `TELEGRAM_BOT_TOKEN:`, the switch says `true`, or an alert task ran. **If the run is red with exit code 3,** the database is behind the code: no task ran and nothing was changed or sent. The worker never migrates by itself. It cannot happen in Release A unless something else is wrong, because there is no migration; turn the worker off and look at `/health/ready`. Other codes: `OPERATIONS.md`.
 
 ### H. A full day
 ```bash
@@ -169,7 +171,7 @@ Four different things. Usually only the first is needed.
 
 1. Release A is live and stable, and the restore rehearsal has passed.
 2. Update #38 from `main`, resolve the conflicts, run all checks; then update #40 from #38. Run the full test suite on the exact result.
-3. 🔒 Turn the worker off. A worker from newer code than the schema stops safely with exit code 3, but does nothing.
+3. 🔒 Turn the worker off. A worker from newer code than the schema does nothing and fails its run with exit code 3.
 4. 🔒 Take a new restore point.
 5. 🔒 Merge #38 and #40 and deploy once. Deploying them together means one migration window and one point of no return, instead of two.
 6. **Check before opening the feature to real use**, with the owner's own account: add an application that is not sent, move it through its stages, archive it, delete it.

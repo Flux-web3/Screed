@@ -12,7 +12,7 @@ resources on the owner's accounts and may incur cost.
 The step-by-step launch runbook, with owner approval gates and the readiness
 assessment, is [`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10).
 
-The Blueprint is [`render.yaml`](../render.yaml).
+The Blueprint was `render.yaml`, which is no longer in the repository.
 `apps/api/tests/test_deploy_config_unit.py` validates it in CI. The tests check that:
 - no secret values are committed;
 - only free web services are declared;
