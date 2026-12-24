@@ -13,11 +13,13 @@
 #                                     messages, only the API receives them)
 #   variables SCREED_WEB_URL          https URL of the website (alert links)
 #
-# More *repository* variables, both off unless set to "true":
-#   SCREED_ALERTS_ENABLED         passes the bot token on, so alerts are delivered
+# More variables, both off unless set to "true". They may be set in the environment
+# or for the repository; the environment's value wins:
+#   SCREED_ALERTS_ENABLED         passes the bot token on, so alerts are delivered.
+#                                 Without a token the run then fails (exit 6)
 #   SCREED_JOB_RETENTION_ENABLED  lets the daily prune remove closed jobs that no
 #                                 user ever touched (it only counts them otherwise)
-# SCREED_WORKER_ENABLED must be a repository variable too: GitHub evaluates the
+# SCREED_WORKER_ENABLED must be a repository variable: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
 # Safety:
@@ -82,6 +84,7 @@ jobs:
           OPS_WORKER_MODE: scheduled
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           RATE_LIMIT_HASH_SECRET: ${{ secrets.RATE_LIMIT_HASH_SECRET }}
+          SCREED_ALERTS_ENABLED: ${{ vars.SCREED_ALERTS_ENABLED == 'true' }}
           TELEGRAM_BOT_TOKEN: ${{ vars.SCREED_ALERTS_ENABLED == 'true' && secrets.TELEGRAM_BOT_TOKEN || '' }}
           JOB_RETENTION_ENABLED: ${{ vars.SCREED_JOB_RETENTION_ENABLED == 'true' }}
           APP_BASE_URL: ${{ vars.SCREED_WEB_URL }}

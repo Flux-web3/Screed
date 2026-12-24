@@ -263,6 +263,12 @@ def notifications_generate(ctx: TaskContext, params: dict[str, Any]) -> dict[str
     return result.as_dict()
 
 
+def _no_token(ctx: TaskContext) -> Exception:
+    """Skipped where nobody asked for alerts, failed where they are switched on."""
+    outcome = TaskFailed if ctx.settings.alerts_token_missing else TaskSkipped
+    return outcome("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+
+
 def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due notifications through Telegram (rate limited, time bounded)."""
     client = (
@@ -271,7 +277,7 @@ def notifications_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str,
         else TelegramClient.from_settings(ctx.settings)
     )
     if client is None:
-        raise TaskSkipped("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+        raise _no_token(ctx)
     throttle = SendThrottle(
         ctx.settings.telegram_global_messages_per_second,
         ctx.settings.telegram_per_chat_interval_seconds,
@@ -315,7 +321,7 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
         else TelegramClient.from_settings(ctx.settings)
     )
     if client is None:
-        raise TaskSkipped("telegram_not_configured: TELEGRAM_BOT_TOKEN is not set")
+        raise _no_token(ctx)
     throttle = SendThrottle(
         ctx.settings.telegram_global_messages_per_second,
         ctx.settings.telegram_per_chat_interval_seconds,
@@ -409,9 +415,10 @@ def plan_schedules(registry: ConnectorRegistry, settings: Settings) -> list[Task
         ),
         TaskSpec("notifications:maintenance", "notifications_maintenance", 3600, {}),
     ]
-    if settings.telegram_enabled:
-        # Without a bot token nothing can be delivered, so neither task is
-        # scheduled (no idle polling of the database).
+    if settings.alerts_scheduled:
+        # Switched off, neither task is scheduled (no idle polling of the database).
+        # Switched on without a token, both stay and delivery fails visibly: alerts
+        # wait in the queue, as they do when Telegram rejects the token.
         specs += [
             TaskSpec(
                 "notifications:generate",

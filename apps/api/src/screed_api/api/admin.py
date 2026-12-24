@@ -45,6 +45,7 @@ from screed_api.models import (
     User,
     WorkerHeartbeat,
 )
+from screed_api.notifications.alert_health import alert_health
 from screed_api.notifications.maintenance import queue_health
 from screed_api.notifications.service import log_transitions
 from screed_api.observability import response_stats
@@ -761,8 +762,8 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
         reasons.append("notification_backlog")
     if queue["stale_leases"]:
         reasons.append("notification_leases_expired")
-    if sum(queue["failed_last_24h_by_error"].values()):
-        reasons.append("notifications_failed_24h")
+    alert_reasons, alerts = alert_health(db, now)
+    reasons += alert_reasons
     email = delivery_mode(get_mailer(request))
     readiness = database_checks(request)
     if readiness["migrations"] != "ok":
@@ -809,6 +810,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             "fixture_runs_24h": fixture_ran,
         },
         "api": api_stats,
+        "alerts": alerts,
         "notifications": {
             "telegram_configured": settings.telegram_enabled,
             **queue,
@@ -827,6 +829,7 @@ def admin_notification_health(db: DbDep, settings: SettingsDep, now: NowDep) -> 
         "telegram_configured": settings.telegram_enabled,
         "webhook_secret_configured": settings.telegram_webhook_secret is not None,
         **queue_health(db, now),
+        "alerts": alert_health(db, now)[1],
     }
 
 

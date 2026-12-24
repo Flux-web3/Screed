@@ -15,6 +15,8 @@ On top of that a batch run:
 * finishes what it started: due tasks run most overdue first, so matching and
   alerts can run before the import that gives them work. Runs may be hours
   apart, so one follow-up pass brings those steps forward (``FOLLOW_UP``);
+* fails when alerts are switched on but there is no bot token to send them with,
+  after doing everything else (D-104);
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary
@@ -39,6 +41,7 @@ from screed_api.worker.scheduler import is_outdated
 
 #: Exit codes (documented in docs/OPERATIONS.md).
 OK, TASKS_FAILED, SCHEMA_NOT_READY, UNSAFE_ROLE, DATABASE_UNAVAILABLE = 0, 1, 3, 4, 5
+TELEGRAM_NOT_CONFIGURED = 6
 
 #: Steps that use the output of others, in order. A step that ran before the
 #: work it depends on (or was not due) runs once more at the end of the batch.
@@ -102,6 +105,8 @@ class BatchResult:
     outages: int = 0
     stopped_by: str | None = None
     duration_s: float = 0.0
+    #: "on", "off" or "not_configured" (on, without a token).
+    alerts: str = "off"
 
     def summary(self) -> dict[str, Any]:
         counts: dict[str, int] = {}
@@ -110,6 +115,7 @@ class BatchResult:
         return {
             "outcome": self.outcome,
             "exit_code": self.exit_code,
+            "alerts": self.alerts,
             "tasks": counts,
             "ran": self.ran,
             "database_outages": self.outages,
@@ -118,7 +124,23 @@ class BatchResult:
         }
 
 
-def run_batch(
+def run_batch(worker: Worker, **options: Any) -> BatchResult:
+    """Run due tasks (``_run_due``), then report whether alerts could be sent at all.
+    The missing token outranks failed tasks, which the summary lists anyway, and a
+    schema that is behind, which the workflow treats as a warning."""
+    result = _run_due(worker, **options)
+    settings = worker.settings
+    result.alerts = "on" if settings.alerts_scheduled else "off"
+    if settings.alerts_token_missing:
+        result.alerts = "not_configured"
+        if result.exit_code in (OK, TASKS_FAILED, SCHEMA_NOT_READY):
+            result.exit_code = TELEGRAM_NOT_CONFIGURED
+        if result.outcome in ("completed", "tasks_failed"):
+            result.outcome = "telegram_not_configured"
+    return result
+
+
+def _run_due(
     worker: Worker,
     *,
     max_seconds: float,
@@ -189,6 +211,13 @@ def run_batch(
         worker.release_connections()
 
 
+ALERTS_TEXT = {
+    "on": "on",
+    "off": "switched off (`SCREED_ALERTS_ENABLED` is not `true`)",
+    "not_configured": "**not sent**: switched on, but `TELEGRAM_BOT_TOKEN` is missing",
+}
+
+
 def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None:
     """GitHub Actions step summary (Markdown). Task keys and statuses only."""
     target = path or os.environ.get("GITHUB_STEP_SUMMARY")
@@ -199,6 +228,7 @@ def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None
         "",
         f"- Exit code: {summary['exit_code']}",
         f"- Duration: {summary['duration_s']} s",
+        f"- Alerts: {ALERTS_TEXT[summary['alerts']]}",
         f"- Database outages waited out: {summary['database_outages']}",
         f"- Tasks: {json.dumps(summary['tasks'], sort_keys=True) or '{}'}",
     ]
