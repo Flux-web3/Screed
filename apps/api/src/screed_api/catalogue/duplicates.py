@@ -36,7 +36,14 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob
+from screed_api.models import (
+    Application,
+    ApplicationLinkVisit,
+    Job,
+    JobDuplicateCandidate,
+    JobSource,
+    SavedJob,
+)
 
 DETECTOR_VERSION = "dup-v1"
 MIN_CONFIDENCE = 60
@@ -374,6 +381,17 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
     session.execute(
         update(SavedJob)
         .where(SavedJob.job_id == duplicate_id, SavedJob.user_id.not_in(already_saved))
+        .values(job_id=canonical_id)
+    )
+    already_opened = select(ApplicationLinkVisit.user_id).where(
+        ApplicationLinkVisit.job_id == canonical_id
+    )
+    session.execute(
+        update(ApplicationLinkVisit)
+        .where(
+            ApplicationLinkVisit.job_id == duplicate_id,
+            ApplicationLinkVisit.user_id.not_in(already_opened),
+        )
         .values(job_id=canonical_id)
     )
     # Applications follow the vacancy too, unless the user already tracks the

@@ -386,6 +386,8 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   const href = await page.locator("#job-apply").getAttribute("href");
   await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.MainButton.press());
   expect(await calls()).toContain(`open:${href}`);
+  // Telegram opened it, not the link, and SCREED still remembers that it was opened.
+  await expect.poll(() => mock("opened-links", { email: "ada@example.com" })).toEqual([jobId(1)]);
 
   // Back works on the first page too, although Telegram's script came late.
   expect(await calls()).toContain("back:show");

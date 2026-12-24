@@ -125,6 +125,26 @@ class SavedJob(Base):
     )
 
 
+class ApplicationLinkVisit(Base):
+    """The last time a user opened a job's application link. It is not an application.
+    One short-lived row per user and job (``applications.links``)."""
+
+    __tablename__ = "application_link_visits"
+    __table_args__ = (
+        CheckConstraint("expires_at > opened_at", name="expires_after_opening"),
+        Index("ix_application_link_visits_expires_at", "expires_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class JobMatch(Base):
     """Persisted result of scoring one job against one preference profile.
 

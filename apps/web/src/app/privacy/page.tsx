@@ -116,7 +116,8 @@ export default function PrivacyPage() {
           Job listings come from third-party sources that SCREED is authorised to use and link to
           the original posting. SCREED does not send your personal data to job sources. When you
           click “Apply” you leave SCREED for the employer’s or source’s site, whose own policies
-          apply.
+          apply. If you are signed in, SCREED remembers which job’s link you opened and when. It
+          does not see whether you applied.
         </p>
       </section>
 
@@ -134,6 +135,10 @@ export default function PrivacyPage() {
         <ul>
           <li>Account data: until you delete the account.</li>
           <li>Alert history: 180 days by default.</li>
+          <li>
+            Application links you opened: listed for 3 days by default after the last time, then
+            removed by the next daily cleanup.
+          </li>
           <li>Expired sessions and one-time links: removed about 7 days after expiry.</li>
           <li>Security records: 365 days by default, without a link to a deleted account.</li>
         </ul>

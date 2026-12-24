@@ -554,6 +554,30 @@ test("searches can be saved, managed and isolated; listings can be reported", as
   await expect(page.getByText("No saved searches yet")).toBeVisible();
 });
 
+test("an opened application link is remembered by the real API, not as an application", async ({
+  page,
+  context,
+}) => {
+  await context.route(
+    (url) => url.hostname !== "localhost" && url.hostname !== "127.0.0.1",
+    (route) => route.fulfill({ contentType: "text/html", body: "<title>Elsewhere</title>" }),
+  );
+  await newAccount(page, "links", "/jobs");
+  await page.locator(".job-list > li").first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  await page.waitForLoadState("networkidle");
+  const apply = page.locator("#job-apply");
+  const href = await apply.getAttribute("href");
+  const saved = page.waitForResponse((r) => r.url().includes("/me/application-links/"));
+  await apply.click();
+  expect((await saved).status()).toBe(200);
+  const list = await proxy(page, "me/application-links");
+  expect(list.body.items).toHaveLength(1);
+  expect(list.body.items[0].apply_url).toBe(href);
+  expect(list.body.items[0].job.id).toBe(page.url().split("/").pop());
+  expect((await proxy(page, "me/applications")).body.items).toEqual([]);
+});
+
 test("application workspace against the real API: track, history, ownership", async ({
   page,
   browser,

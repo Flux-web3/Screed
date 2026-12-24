@@ -438,6 +438,16 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
 
+### D-103 — An opened application link is remembered for 72 hours, and is not an application
+People who followed "Apply" had no way back to the job unless they had saved it.
+- **Opening is not applying.** SCREED cannot see what happens on another site, so a click never creates or changes an application.
+- **One row per user and job,** renewed by a later click. It points at the job and copies nothing. Signed-out visitors leave no record.
+- **Hidden on time, deleted daily.** The list leaves out what has expired; the existing prune task deletes it. No new task or service.
+- **The link never waits.** Recording runs beside it, and its failure is not shown.
+- **Not covered:** links in Telegram chat messages open without SCREED knowing.
+
+Behaviour, API and what the design must settle: `docs/APPLICATION_LINKS.md`. (D-102 is used by PR #37.)
+
 ## Proposed, not yet accepted
 
 ### D-085 — How someone who forgot their password deletes their account

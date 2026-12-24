@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from screed_api.api.account_schemas import SavedJobOut, SavedJobPage
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.api.jobs import summary_fields, with_credits
+from screed_api.api.jobs import summary_fields, visible_job, with_credits
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.models import Company, Job, SavedJob
@@ -27,13 +27,6 @@ from screed_api.models import Company, Job, SavedJob
 router = APIRouter(prefix="/v1/me/saved-jobs", tags=["saved jobs"])
 
 _SORT = "saved"
-
-
-def _visible_job(db: DbDep, job_id: UUID, fixtures_allowed: bool) -> Job:
-    job = db.get(Job, job_id)
-    if job is None or (job.is_synthetic and not fixtures_allowed):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
-    return job
 
 
 def _saved_statement(user_id: UUID, fixtures_allowed: bool) -> Any:
@@ -111,7 +104,7 @@ def get_saved_job(
 def save_job(
     job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> SavedJobOut:
-    _visible_job(db, job_id, settings.fixture_sources_allowed)
+    visible_job(db, job_id, settings)
     statement = pg_insert(SavedJob).values(
         user_id=principal.user_id, job_id=job_id, saved_at=now, unsaved_at=None
     )
