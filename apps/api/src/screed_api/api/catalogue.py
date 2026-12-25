@@ -12,7 +12,7 @@ from screed_api.api.deps import DbDep, SettingsDep, ViewerDep
 from screed_api.api.schemas import CompanyPage, CompanySummary, PublicSource
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.auth.service import Principal
-from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.viewed import still_to_see
 from screed_api.ingestion.approvals import OPEN_PERMISSIONS
 from screed_api.models import Company, Job, Source
 
@@ -24,7 +24,7 @@ def _open_jobs(settings_allow_synthetic: bool, viewer: Principal | None):  # noq
     if not settings_allow_synthetic:
         condition = and_(condition, Job.is_synthetic.is_(False))
     if viewer is not None:
-        condition = and_(condition, not_hidden(viewer.user_id))
+        condition = and_(condition, still_to_see(viewer.user_id))
     return select(func.count()).where(condition).correlate(Company).scalar_subquery()
 
 

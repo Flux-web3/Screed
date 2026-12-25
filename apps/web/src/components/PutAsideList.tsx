@@ -4,13 +4,49 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import type { HiddenJobOut } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
 import { formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
+import { markPutBack } from "@/lib/viewed";
 
-/** Hidden jobs, each with "Show again", and one button for all of them. */
-export function HiddenJobsList({ items, total }: { items: HiddenJobOut[]; total: number }) {
+export type PutAside = {
+  job_id: string;
+  title: string;
+  company_name: string | null;
+  location_text: string | null;
+  available: boolean;
+  /** When it was hidden or last opened. */
+  at: string;
+};
+
+const WORDS = {
+  hidden: {
+    path: "me/hidden-jobs",
+    one: "Show again",
+    all: "Show all again",
+    ask: (total: number) => `Show all ${total} hidden jobs again?`,
+    allDone: "All your hidden jobs can appear in your lists again.",
+  },
+  viewed: {
+    path: "me/viewed-jobs",
+    one: "Put back",
+    all: "Put all back",
+    ask: (total: number) => `Put all ${total} viewed jobs back in your lists?`,
+    allDone: "All the jobs you viewed can appear in your lists again.",
+  },
+};
+
+/** Jobs that left the user's lists, each with a button to bring it back, and one for all. */
+export function PutAsideList({
+  kind,
+  items,
+  total,
+}: {
+  kind: keyof typeof WORDS;
+  items: PutAside[];
+  total: number;
+}) {
+  const words = WORDS[kind];
   const router = useRouter();
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -22,6 +58,7 @@ export function HiddenJobsList({ items, total }: { items: HiddenJobOut[]; total:
     setMessage(null);
     try {
       await api(path, { method: "DELETE" });
+      if (kind === "viewed") markPutBack(ids);
       setGone((before) => new Set([...before, ...ids]));
       setMessage({ text: done });
       haptic("success");
@@ -62,7 +99,7 @@ export function HiddenJobsList({ items, total }: { items: HiddenJobOut[]; total:
                     {[
                       item.company_name,
                       item.location_text,
-                      `hidden ${formatDate(item.hidden_at)}`,
+                      `${kind} ${formatDate(item.at)}`,
                       item.available ? null : "no longer listed",
                     ]
                       .filter(Boolean)
@@ -76,13 +113,14 @@ export function HiddenJobsList({ items, total }: { items: HiddenJobOut[]; total:
                   onClick={() =>
                     show(
                       item.job_id,
-                      `me/hidden-jobs/${item.job_id}`,
+                      `${words.path}/${item.job_id}`,
                       `“${item.title}” can appear in your lists again.`,
                       [item.job_id],
                     )
                   }
                 >
-                  Show again<span className="visually-hidden"> {item.title}</span>
+                  {words.one}
+                  <span className="visually-hidden"> {item.title}</span>
                 </button>
               </li>
             ))}
@@ -93,16 +131,16 @@ export function HiddenJobsList({ items, total }: { items: HiddenJobOut[]; total:
               className="button button--secondary"
               disabled={busy !== null}
               onClick={() => {
-                if (!window.confirm(`Show all ${total} hidden jobs again?`)) return;
+                if (!window.confirm(words.ask(total))) return;
                 void show(
                   "all",
-                  "me/hidden-jobs",
-                  "All your hidden jobs can appear in your lists again.",
+                  words.path,
+                  words.allDone,
                   items.map((item) => item.job_id),
                 );
               }}
             >
-              Show all again
+              {words.all}
             </button>
           </div>
         </>

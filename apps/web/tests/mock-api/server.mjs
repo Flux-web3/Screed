@@ -38,6 +38,7 @@ function user(email) {
       preferences: [],
       saved: new Map(),
       hidden: new Map(),
+      viewed: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -71,12 +72,16 @@ async function readBody(req) {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** Jobs the signed-in caller did not hide; copies count as in the API (same title and company). */
+/** Jobs the signed-in caller neither hid nor opened; copies count as in the API (same title and company). */
 function shownTo(req, jobs) {
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
-  const hidden = state.users.get(state.tokens.get(token))?.hidden;
-  if (!hidden?.size) return jobs;
-  const names = new Set([...hidden.values()].map(({ job }) => `${job.title}|${job.company?.id}`));
+  const u = state.users.get(state.tokens.get(token));
+  if (!u?.hidden.size && !u?.viewed.size) return jobs;
+  const names = new Set(
+    [...u.hidden.values(), ...u.viewed.values()].map(
+      ({ job }) => `${job.title}|${job.company?.id}`,
+    ),
+  );
   return jobs.filter((j) => !names.has(`${j.title}|${j.company?.id}`));
 }
 
@@ -625,6 +630,31 @@ const server = createServer(async (req, res) => {
     return u.saved.has(found.id)
       ? send(res, 200, u.saved.get(found.id))
       : error(res, 404, "Saved job not found");
+  }
+  if (path === "/v1/me/viewed-jobs") {
+    if (method === "DELETE") return (u.viewed.clear(), send(res, 204));
+    const all = [...u.viewed.values()]
+      .reverse()
+      .filter(({ job }) => !u.hidden.has(job.id))
+      .map(({ job }) => ({
+        job_id: job.id,
+        title: job.title,
+        company_name: job.company?.name ?? null,
+        location_text: job.location_text,
+        viewed_at: F.NOW,
+        available: true,
+      }));
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(all, url, limit);
+    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
+  }
+  if ((m = path.match(/^\/v1\/me\/viewed-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
+    if (method === "PUT" && !found) return error(res, 404, "Job not found");
+    u.viewed.delete(m[1]);
+    if (method === "PUT") u.viewed.set(found.id, { job: found });
+    return send(res, 204);
   }
   if (path === "/v1/me/hidden-jobs") {
     if (method === "DELETE") return (u.hidden.clear(), send(res, 204));

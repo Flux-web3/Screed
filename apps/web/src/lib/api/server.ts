@@ -39,6 +39,7 @@ import type {
   ResumeDetail,
   ResumeOut,
   HiddenJobPage,
+  ViewedJobPage,
   OwnerDashboard,
   SupportContactOut,
   SupportContactPublic,
@@ -207,6 +208,8 @@ export const me = {
       .catch(() => new Set<string>()),
   hidden: (query: URLSearchParams) =>
     authed<HiddenJobPage>(`/v1/me/hidden-jobs?${query.toString()}`),
+  viewed: (query: URLSearchParams) =>
+    authed<ViewedJobPage>(`/v1/me/viewed-jobs?${query.toString()}`),
   isHidden: (jobId: string) =>
     authed<{ hidden: boolean }>(`/v1/me/hidden-jobs/${encodeURIComponent(jobId)}`).then(
       (state) => state.hidden,

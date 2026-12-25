@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-import { HiddenJobsList } from "@/components/HiddenJobsList";
 import { Pagination } from "@/components/Pagination";
+import { PutAsideList } from "@/components/PutAsideList";
 import { EmptyState } from "@/components/States";
 import { PageHead } from "@/components/ui";
 import { me } from "@/lib/api/server";
@@ -23,7 +23,11 @@ export default async function HiddenPage({ searchParams }: { searchParams: Promi
         lede="Jobs you are not interested in. They stay out of your search, matches and alerts."
       />
       {/* Stays mounted when the list empties, so its last message can be read. */}
-      <HiddenJobsList items={page.items} total={page.total} />
+      <PutAsideList
+        kind="hidden"
+        items={page.items.map((item) => ({ ...item, at: item.hidden_at }))}
+        total={page.total}
+      />
       {page.items.length === 0 ? (
         <EmptyState title={page.total ? "Nothing more on this page" : "No hidden jobs"}>
           <p>Press the X on any job to remove it from your lists. You can bring it back here.</p>

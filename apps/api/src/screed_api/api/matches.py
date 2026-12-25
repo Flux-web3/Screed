@@ -48,7 +48,7 @@ from screed_api.api.preferences_api import default_profile, matching_state, owne
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.eligibility import UNSTATED, in_places, is_place, places_of
-from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.viewed import still_to_see
 from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job, recalculate
@@ -75,7 +75,7 @@ def _profile(db: DbDep, user_id: UUID, preference_id: UUID | None) -> Preference
 
 
 def _listed(profile: PreferenceProfile, settings: SettingsDep) -> Select[Any]:
-    """The profile's current matches that its owner has not hidden, in no order yet."""
+    """The profile's current matches that its owner has not hidden or opened, in no order yet."""
     statement = (
         select(
             *LIST_COLUMNS,
@@ -92,7 +92,7 @@ def _listed(profile: PreferenceProfile, settings: SettingsDep) -> Select[Any]:
         .where(
             current_match_condition(profile),
             JobMatch.user_id == profile.user_id,
-            not_hidden(profile.user_id),
+            still_to_see(profile.user_id),
         )
     )
     if not settings.fixture_sources_allowed:
@@ -432,7 +432,7 @@ def recalculate_profile(
             select(func.count())
             .select_from(JobMatch)
             .join(Job, Job.id == JobMatch.job_id)
-            .where(current_match_condition(profile), not_hidden(principal.user_id))
+            .where(current_match_condition(profile), still_to_see(principal.user_id))
         )
         or 0,
         matching=matching_state(profile),

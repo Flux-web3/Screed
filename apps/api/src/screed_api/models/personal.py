@@ -130,19 +130,13 @@ class SavedJob(Base):
     )
 
 
-class HiddenJob(Base):
-    """A job this user does not want to see again (``catalogue.hidden``).
+class _PutAside:
+    """What describes a vacancy that a user's lists leave out (``catalogue.hidden``).
 
     ``job_id`` is deliberately not a foreign key, and the row carries what describes the
-    vacancy: hiding a job must neither keep it in the catalogue nor be forgotten when the
+    vacancy: it must neither keep the job in the catalogue nor be forgotten when the
     catalogue drops the job and imports it again under another id.
     """
-
-    __tablename__ = "hidden_jobs"
-    __table_args__ = (
-        UniqueConstraint("user_id", "job_id", name="uq_hidden_jobs_user_job"),
-        Index("ix_hidden_jobs_user_hidden", "user_id", "hidden_at", "id"),
-    )
 
     id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -165,10 +159,33 @@ class HiddenJob(Base):
     city: Mapped[str | None] = mapped_column(Text)
     work_mode: Mapped[str | None] = mapped_column(Text)
     employment_type: Mapped[str | None] = mapped_column(Text)
-    #: The sources that listed the job when it was hidden: a second posting from one of
-    #: them is another vacancy, not a copy.
+    #: The sources that listed the job at the time: a second posting from one of them is
+    #: another vacancy, not a copy.
     source_ids: Mapped[list[str]] = mapped_column(JSONDocument, nullable=False)
+
+
+class HiddenJob(_PutAside, Base):
+    """A job this user does not want to see again."""
+
+    __tablename__ = "hidden_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_hidden_jobs_user_job"),
+        Index("ix_hidden_jobs_user_hidden", "user_id", "hidden_at", "id"),
+    )
+
     hidden_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ViewedJob(_PutAside, Base):
+    """A job whose page this user has opened, last at ``viewed_at`` (``catalogue.viewed``)."""
+
+    __tablename__ = "viewed_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_viewed_jobs_user_job"),
+        Index("ix_viewed_jobs_user_viewed", "user_id", "viewed_at", "id"),
+    )
+
+    viewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class JobMatch(Base):

@@ -53,6 +53,7 @@ from screed_api.models.personal import (
     PreferenceProfile,
     SavedJob,
     SavedSearch,
+    ViewedJob,
 )
 from screed_api.models.prep import (
     PracticeResponse,
@@ -111,6 +112,7 @@ __all__ = [
     "StarAnswer",
     "RateLimitCounter",
     "HiddenJob",
+    "ViewedJob",
     "SavedJob",
     "SavedSearch",
     "JobReport",

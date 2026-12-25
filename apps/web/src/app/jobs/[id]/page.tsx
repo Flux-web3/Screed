@@ -13,6 +13,7 @@ import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
 import { NativeAction } from "@/components/NativeAction";
 import { Pop } from "@/components/Pop";
+import { RecordView } from "@/components/RecordView";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
 import { PrepStartButton } from "@/components/PrepStartButton";
@@ -107,6 +108,7 @@ export default async function JobPage({ params }: Props) {
         />
       ) : null}
       <CountApplyClicks jobId={job.id} />
+      {signedIn ? <RecordView jobId={job.id} /> : null}
       <header className="job-hero">
         <p className="crumbs">
           <Link href="/jobs">All jobs</Link>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -8,30 +9,37 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 import { api, errorMessage } from "@/lib/client";
 import { haptic } from "@/lib/telegram";
+import { noOpenedJobs, onOpenedChange, openedJobs } from "@/lib/viewed";
 
 import { Icon } from "./Icon";
 import { SwipeCard } from "./SwipeCard";
 
 type Job = { id: string; title: string };
-type Notice = { job: Job; error?: string; tip?: boolean };
+type Notice = { job: Job; error?: string; tip?: boolean; moved?: boolean };
 
 const HideContext = createContext<{
   gone: ReadonlySet<string>;
   hide: (job: Job, swiped?: boolean) => boolean;
+  leftBehind: (job: Job) => void;
 }>({
   gone: new Set(),
   hide: () => false,
+  leftBehind: () => {},
 });
 
 /** How long "Undo" stays. Hovering or focusing it stops the clock. */
 const UNDO_MS = 10_000;
 /** After a card leaves, the next one moves under the same finger: ignore a double tap. */
 const DOUBLE_TAP_MS = 400;
+
+/** Said once: afterwards the user knows where an opened job goes. */
+let toldAboutViewed = false;
 
 const cards = () => [...document.querySelectorAll<HTMLElement>("[data-hideable]")];
 const focusCard = (card: HTMLElement | undefined) =>
@@ -99,7 +107,7 @@ export function HideJobs({ children }: { children: ReactNode }) {
   );
 
   const undo = useCallback(() => {
-    if (!notice || notice.error) return;
+    if (!notice || notice.error || notice.moved) return;
     const { job } = notice;
     last.current = 0; // The next press is meant, however soon it comes.
     mark(job.id, false);
@@ -110,6 +118,17 @@ export function HideJobs({ children }: { children: ReactNode }) {
     focusCard(cards()[0]);
     send(job, false);
   }, [notice, send]);
+
+  /** Back on a list that still holds a job opened from it: fill the place it leaves. */
+  const leftBehind = useCallback(
+    (job: Job) => {
+      router.refresh();
+      if (toldAboutViewed) return;
+      toldAboutViewed = true;
+      setNotice({ job, moved: true });
+    },
+    [router],
+  );
 
   // Runs after every drawing: the card may return only when the page has been read again.
   useEffect(() => {
@@ -133,13 +152,13 @@ export function HideJobs({ children }: { children: ReactNode }) {
       event.preventDefault();
       undo();
     };
-    if (!notice || notice.error) return;
+    if (!notice || notice.error || notice.moved) return;
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [notice, undo]);
 
   return (
-    <HideContext.Provider value={{ gone, hide }}>
+    <HideContext.Provider value={{ gone, hide, leftBehind }}>
       {children}
       <div className="undo" aria-live="polite">
         {notice ? (
@@ -154,6 +173,13 @@ export function HideJobs({ children }: { children: ReactNode }) {
               <p className="error-text">
                 Nothing was changed for “{notice.job.title}”. {notice.error}
               </p>
+            ) : notice.moved ? (
+              <>
+                <p>Jobs you open move to Viewed jobs</p>
+                <Link className="button button--small button--secondary" href="/viewed">
+                  See them
+                </Link>
+              </>
             ) : (
               <>
                 <p>
@@ -182,9 +208,14 @@ export function HideJobs({ children }: { children: ReactNode }) {
 
 /** One entry of a list inside `HideJobs`. On a touch screen it can be swiped as well. */
 export function HideableJob({ job, children }: { job: Job; children: ReactNode }) {
-  const { gone, hide } = useContext(HideContext);
+  const { gone, hide, leftBehind } = useContext(HideContext);
+  const opened = useSyncExternalStore(onOpenedChange, openedJobs, noOpenedJobs).has(job.id);
   const item = useRef<HTMLLIElement>(null);
-  if (gone.has(job.id)) return null;
+  const { id, title } = job;
+  useEffect(() => {
+    if (opened) leftBehind({ id, title });
+  }, [opened, leftBehind, id, title]);
+  if (opened || gone.has(id)) return null;
   return (
     <li ref={item} data-hideable={job.id}>
       <SwipeCard

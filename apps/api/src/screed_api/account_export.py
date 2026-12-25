@@ -41,6 +41,7 @@ SECTIONS: dict[str, str] = {
     "preference_profiles": "preference_profiles",
     "saved_jobs": "saved_jobs",
     "hidden_jobs": "hidden_jobs",
+    "viewed_jobs": "viewed_jobs",
     "saved_searches": "saved_searches",
     "job_matches": "matches",
     "match_visits": "match_visits",
@@ -90,6 +91,11 @@ OMITTED: dict[str, dict[str, str]] = {
         "matches_requested_at": _MATCHING,
     },
     "hidden_jobs": {
+        "title_key": _NORMALISED,
+        "company_key": _NORMALISED,
+        "source_ids": "internal ids of the job sources, used to tell copies apart",
+    },
+    "viewed_jobs": {
         "title_key": _NORMALISED,
         "company_key": _NORMALISED,
         "source_ids": "internal ids of the job sources, used to tell copies apart",
@@ -238,6 +244,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "preference_profiles": rows(m.PreferenceProfile, m.PreferenceProfile.created_at),
         "saved_jobs": rows(m.SavedJob, m.SavedJob.saved_at),
         "hidden_jobs": rows(m.HiddenJob, m.HiddenJob.hidden_at),
+        "viewed_jobs": rows(m.ViewedJob, m.ViewedJob.viewed_at),
         "saved_searches": rows(m.SavedSearch, m.SavedSearch.created_at),
         "matches": rows(m.JobMatch, m.JobMatch.computed_at),
         "match_visits": rows(m.MatchVisit, m.MatchVisit.last_seen_at),

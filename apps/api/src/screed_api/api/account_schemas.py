@@ -336,6 +336,27 @@ class HiddenJobState(BaseModel):
     hidden: bool
 
 
+# --- viewed jobs --------------------------------------------------------------------
+
+
+class ViewedJobOut(BaseModel):
+    job_id: UUID
+    title: str
+    company_name: str | None
+    location_text: str | None
+    #: The last time it was opened.
+    viewed_at: datetime
+    #: False when the job page no longer exists.
+    available: bool
+
+
+class ViewedJobPage(BaseModel):
+    items: list[ViewedJobOut]
+    next_cursor: str | None
+    limit: int
+    total: int
+
+
 # --- matches ------------------------------------------------------------------------
 
 

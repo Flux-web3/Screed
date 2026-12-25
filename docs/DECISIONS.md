@@ -599,3 +599,13 @@ On a touch screen, a swipe to the left hides a job and a swipe to the right open
 - A swipe must be clearly sideways and go a third of the card, or be short and fast. Anything else is scrolling or a press. A swipe that starts at the left edge of the screen belongs to the browser's "back".
 - Nothing on the screen shows that a card can be swiped, so on a touch screen the message after pressing the X says it.
 - A visitor who is not signed in can swipe to open, and has no list to clear. (2026-12-25)
+
+### D-158 — An opened job moves to "Viewed jobs"
+A job whose page a signed-in user opens leaves that user's search results, matches, dashboard, open-job counts and bot lists, and is on the page "Viewed jobs" (Discover), the latest first. "Put back" returns one job to the lists and "Put all back" returns all of them.
+
+- **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, the job stays in the lists.
+- **Copies** go and come back with it, by the rule of D-150: otherwise the same advert from another board would stand in its place.
+- **"Back"** shows a list from the browser's memory, so the opened job is taken out there too and the next job fills the place. The first time, a message says where opened jobs go.
+- **Not filtered:** saved jobs, applications and the job's own page, as for hidden jobs, and also alerts: a new salary or a closing date matters for a job the user has looked at.
+- **Hidden wins.** A job hidden after it was opened is listed under "Hidden jobs" only.
+- **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching. (2026-12-25)

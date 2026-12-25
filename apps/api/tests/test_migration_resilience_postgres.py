@@ -59,6 +59,7 @@ REVISIONS = (
     "0016c_support_contacts",
     "0016d_match_visits",
     "0016e_remote_areas",
+    "0016f_viewed_jobs",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

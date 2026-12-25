@@ -21,7 +21,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Uuid, column, delete, or_, select, text
+from sqlalchemy import ColumnElement, TextClause, Uuid, column, delete, or_, select, text
 from sqlalchemy.orm import Session
 
 from screed_api.models import HiddenJob, Job
@@ -42,17 +42,21 @@ def _no_conflict(name: str) -> str:
     )
 
 
-#: ``(hidden_id, user_id, job_id)`` for every job the users ``:user_ids`` do not want to see.
-HIDDEN_JOBS = f"""
+def put_aside(table: str, at: str) -> str:
+    """``(hidden_id, user_id, job_id)``: the jobs in ``table`` and their copies.
+
+    For the users ``:user_ids``; ``at`` is the column with the time the row was written.
+    """
+    return f"""
     SELECT h.id AS hidden_id, h.user_id, h.job_id
-    FROM hidden_jobs h WHERE h.user_id = ANY(:user_ids)
+    FROM {table} h WHERE h.user_id = ANY(:user_ids)
     UNION ALL
     SELECT h.id, h.user_id, merged.duplicate_of_job_id
-    FROM hidden_jobs h JOIN jobs merged ON merged.id = h.job_id
+    FROM {table} h JOIN jobs merged ON merged.id = h.job_id
     WHERE h.user_id = ANY(:user_ids) AND merged.duplicate_of_job_id IS NOT NULL
     UNION ALL
     SELECT h.id, h.user_id, j.id
-    FROM hidden_jobs h
+    FROM {table} h
     JOIN companies c ON c.normalized_name = h.company_key
     JOIN jobs j ON j.company_id = c.id AND j.id <> h.job_id
     WHERE h.user_id = ANY(:user_ids)
@@ -67,7 +71,7 @@ HIDDEN_JOBS = f"""
               WHERE js.job_id = j.id AND jsonb_exists(h.source_ids, CAST(js.source_id AS text))
           )
           OR (
-              j.first_seen_at > h.hidden_at
+              j.first_seen_at > h.{at}
               AND NOT EXISTS (
                   SELECT 1 FROM jobs original
                   WHERE original.id = h.job_id AND original.status = 'open'
@@ -81,11 +85,18 @@ HIDDEN_JOBS = f"""
       )
 """
 
-_HIDE = text(
-    f"""
-    INSERT INTO hidden_jobs (
+
+#: Every job the users ``:user_ids`` do not want to see.
+HIDDEN_JOBS = put_aside("hidden_jobs", "hidden_at")
+
+
+def remember(table: str, at: str, *, again: str) -> TextClause:
+    """Write ``:job_id`` into ``table`` with what describes it; ``again`` when it is there."""
+    return text(
+        f"""
+    INSERT INTO {table} (
         user_id, job_id, title, title_key, company_name, company_key, location_text,
-        country_code, city, work_mode, employment_type, source_ids, hidden_at
+        country_code, city, work_mode, employment_type, source_ids, {at}
     )
     SELECT :user_id, j.id, j.title, {_title_key("j.title")}, c.name, c.normalized_name,
         j.location_text, j.country_code, j.city, j.work_mode, j.employment_type,
@@ -96,23 +107,34 @@ _HIDE = text(
         :now
     FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
     WHERE j.id = :job_id
-    ON CONFLICT ON CONSTRAINT uq_hidden_jobs_user_job DO NOTHING
+    ON CONFLICT ON CONSTRAINT uq_{table}_user_job {again}
     """
-)
+    )
 
 
-def _pairs(user_ids: Collection[UUID]):  # noqa: ANN202
+_HIDE = remember("hidden_jobs", "hidden_at", again="DO NOTHING")
+
+
+def pairs_of(sql: str, user_ids: Collection[UUID]):  # noqa: ANN201
     return (
-        text(HIDDEN_JOBS)
+        text(sql)
         .bindparams(user_ids=list(user_ids))
         .columns(column("hidden_id", Uuid()), column("user_id", Uuid()), column("job_id", Uuid()))
         .subquery("hidden")
     )
 
 
+def _pairs(user_ids: Collection[UUID]):  # noqa: ANN202
+    return pairs_of(HIDDEN_JOBS, user_ids)
+
+
 def not_hidden(user_id: UUID) -> ColumnElement[bool]:
     """SQL condition on ``Job``: this user has not hidden it, nor a copy of it."""
-    return Job.id.not_in(select(_pairs([user_id]).c.job_id))
+    return not_hidden_id(user_id, Job.id)
+
+
+def not_hidden_id(user_id: UUID, job_id: ColumnElement[UUID]) -> ColumnElement[bool]:
+    return job_id.not_in(select(_pairs([user_id]).c.job_id))
 
 
 def hidden_pairs(session: Session, user_ids: Collection[UUID]) -> set[tuple[UUID, UUID]]:

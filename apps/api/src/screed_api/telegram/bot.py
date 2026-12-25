@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.api.search import SearchParams, build_search
 from screed_api.auth.service import has_password
-from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.viewed import still_to_see, view
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
@@ -626,7 +626,7 @@ def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
         .where(
             current_match_condition(profile),
             JobMatch.user_id == profile.user_id,
-            not_hidden(profile.user_id),
+            still_to_see(profile.user_id),
         )
     )
     if not ctx.settings.fixture_sources_allowed:
@@ -1139,6 +1139,7 @@ def _on_callback(
             answer, result.outcome = "This job is no longer available.", "job_missing"
         elif action == "job":
             card = load_cards(session, [job.id])[job.id]
+            view(session, user_id=user.id, job_id=job.id, now=now)
             saved = (
                 session.scalar(
                     select(SavedJob.id).where(
