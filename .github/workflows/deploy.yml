@@ -1,8 +1,8 @@
-# Production deploy (Batch 10) - PREPARED, NEVER RUN.
+# Production deploy (Batch 10).
 #
-# Manual only (workflow_dispatch); there is no push or schedule trigger. It does
-# nothing until the owner creates the GitHub environment "production" (with
-# required reviewers) and its secrets and variables - docs/PRODUCTION_LAUNCH.md.
+# Manual only (workflow_dispatch); there is no push or schedule trigger. It needs
+# the GitHub environment "production" (with required reviewers) and its secrets
+# and variables - docs/PRODUCTION_LAUNCH.md.
 # Each step must pass before the next starts, in this order:
 #   1. the typed confirmation and the required configuration are present;
 #   2. the commit is on main and every required CI job passed on it;

@@ -47,9 +47,11 @@ Troubleshooting: Mini App sign-in failures are audited as `miniapp_login_failed`
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
-screed-ingest list                    # registered connectors and authorization state
-screed-ingest run fixture_board_a     # one run now; prints a JSON run report
+screed-ingest list
+screed-ingest run fixture_board_a
 ```
+
+`list` shows the registered connectors and their authorization state. `run` starts one run now and prints a JSON report.
 
 Exit codes: `0` succeeded, `1` partial/failed run, `2` source not runnable (disabled, not approved, or fixture in production), `3` another run for the source is in progress, `4` too soon: the source allows no import start yet (`earliest_start_at` in the error says when; only Jobicy has such limits, D-093), `5` blocked: an earlier import ended before Jobicy's answer was recorded ([recovery](#jobicys-answer-was-not-recorded)). Scheduled runs are executed by the worker (below).
 
@@ -149,10 +151,12 @@ Only `jobicy` is approved (D-068), and it stays disabled until an operator enabl
 From `apps/api` with `DATABASE_URL` set:
 
 ```bash
-screed-worker run      # long-running process (deploy as a separate background worker)
-screed-worker once     # run every task due now, print a JSON report, exit (cron-style / CI)
-screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
+screed-worker status
+screed-worker once
+screed-worker run
 ```
+
+`status` prints schedules, last outcomes and heartbeats as JSON. `once` runs every task due now, prints a JSON report and exits (cron-style, CI). `run` is the long-running process, for a separate background worker.
 
 `run` handles SIGTERM/SIGINT gracefully: it finishes the current task, records a stopped heartbeat and exits. Several workers may run at once; each task is leased with `FOR UPDATE SKIP LOCKED`, and a lease that outlives `WORKER_LEASE_SECONDS` (default 7200) is reclaimed by another worker, whose claim closes the orphaned `task_runs` row as `failed`.
 
@@ -197,8 +201,17 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 ### Accounts (Batch 3)
 
-- Disable or re-enable an account (revokes its sessions on disable):
-  `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"status":"disabled"}' $API/v1/admin/users/<user_id>/status`
+- Disable or re-enable an account (revokes its sessions on disable). Replace `USER_ID`; use `active` to enable it again ([how to enter the token](RECOVERY.md#entering-a-secret-in-a-shell)):
+  ```bash
+  (
+    set +x
+    API=https://screed-api.vercel.app
+    printf 'Admin token (hidden): '; IFS= read -rs T; echo
+    if [ "${#T}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+    printf 'Authorization: Bearer %s\n' "$T" |
+      curl -q -sS -H @- -H 'Content-Type: application/json' -d '{"status":"disabled"}' "$API/v1/admin/users/USER_ID/status"
+  )
+  ```
 - No email provider is configured: verification and reset emails are **not sent** (the `NullMailer` logs only the message kind). Keep `AUTH_REQUIRE_VERIFIED_EMAIL=false` until a provider is approved and wired.
 - Security events: `SELECT event_type, count(*) FROM security_audit_events WHERE created_at > now() - interval '1 day' GROUP BY 1;` — a spike in `login_failed`/`login_blocked` indicates credential stuffing.
 - Match freshness: `SELECT count(*) FILTER (WHERE matches_computed_at IS NULL) AS never, count(*) FILTER (WHERE matches_fingerprint IS DISTINCT FROM fingerprint) AS stale FROM preference_profiles WHERE is_active;`
@@ -243,13 +256,22 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 Nothing below has been run against a real bot: no token has been provided, no webhook is registered, and delivery is verified only against a mocked Bot API. Each step changes a live external service and needs owner authorization.
 
 1. Create the bot with @BotFather (owner), then set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, a random `TELEGRAM_WEBHOOK_SECRET` (1–256 of `A-Z a-z 0-9 _ -`) and `PUBLIC_WEB_URL` on the API **and** worker services. Never commit them. The worker sends nothing until `SCREED_ALERTS_ENABLED=true` is set for it too (D-106).
-2. Deploy the API over HTTPS, then from `apps/api` with the same environment:
+2. Deploy the API over HTTPS, then register the webhook. For the production bot use the *Telegram bot operator* workflow in GitHub Actions. For any other bot, in `apps/api`, with `API_HOST` replaced:
    ```bash
-   screed-telegram me                 # verifies the token (prints id and username only)
-   screed-telegram set-webhook https://<api-host>/v1/telegram/webhook
-   screed-telegram webhook-info       # url, pending updates, last error (never the token)
-   screed-telegram delete-webhook     # rollback
+   (
+     set +x
+     printf 'Bot token (hidden): '; IFS= read -rs TELEGRAM_BOT_TOKEN; echo
+     printf 'Webhook secret (hidden): '; IFS= read -rs TELEGRAM_WEBHOOK_SECRET; echo
+     if [ "${#TELEGRAM_WEBHOOK_SECRET}" -lt 32 ]; then echo 'Webhook secret too short, nothing was run'; exit 1; fi
+     export TELEGRAM_WEBHOOK_SECRET
+     if [ "${#TELEGRAM_BOT_TOKEN}" -lt 32 ]; then echo 'Bot token too short, nothing was run'; exit 1; fi
+     export TELEGRAM_BOT_TOKEN
+     screed-telegram me &&
+       screed-telegram set-webhook https://API_HOST/v1/telegram/webhook &&
+       screed-telegram webhook-info
+   )
    ```
+   `me` verifies the token and prints the id and username only; `webhook-info` prints the address, waiting updates and last error, never the token. To undo it, run the block with `delete-webhook` instead.
    `set-webhook` sends the secret token and restricts updates to `message` and `callback_query`.
 3. Live smoke test: link a test account (`POST /v1/me/telegram/link`, open the deep link), send `/settings`, enable alerts, let `notifications:deliver` run, and confirm the message arrives and the row is `sent` with a `provider_message_id`.
 

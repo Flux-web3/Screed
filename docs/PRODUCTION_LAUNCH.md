@@ -132,11 +132,21 @@ An interrupted upgrade leaves the previous revision intact. The previous code
 release keeps working against the new schema.
 
 1. **Restore point** (🔒, owner's Neon account): a verified run of the private backup (its run id is the name), or a manual snapshot, or a Neon branch named after the deploy. Neon Free allows 10 branches in all; when none is free, use one of the other two instead of deleting a restore point (`RECOVERY.md`, "Restore points and the branch limit").
-2. **Preflight** (read-only): `DATABASE_DIRECT_URL=… python -m screed_api.release preflight`.
+2. **Preflight** (read-only), in `apps/api`:
+   ```bash
+   (
+     set +x
+     printf 'Direct URL (hidden): '; IFS= read -rs DATABASE_DIRECT_URL; echo
+     case "$DATABASE_DIRECT_URL" in (postgres*://*:*@*/*) ;; (*) echo 'Not a complete database URL, nothing was run'; exit 1 ;; esac
+     export DATABASE_DIRECT_URL
+     python -m screed_api.release preflight
+     echo "exit $?"
+   )
+   ```
    - Exit 0, state `ok` (or `ahead`): nothing to apply.
    - Exit 2, state `pending` or `not_migrated`: migrations will be applied.
    - Exit 1: the database is unreachable or its revision is unknown. **Stop.** Output shows only the error type, never the URL.
-3. **Migrate:** `python -m screed_api.release migrate --restore-point <name>`. It refuses without a restore point name, and refuses `ahead` (the database is newer than this code) or `unknown`. It prints the state before and after, and fails unless the state after is `ok`.
+3. **Migrate:** the same block with `python -m screed_api.release migrate --restore-point NAME` instead of `preflight`. It refuses without a restore point name, and refuses `ahead` (the database is newer than this code) or `unknown`. It prints the state before and after, and fails unless the state after is `ok`.
 4. **Confirm** that `GET /health/ready` shows `checks.migrations: ok` after the API deploy.
 
 **If a migration fails:** the transaction rolls back, so the database stays at
@@ -203,9 +213,11 @@ For each public host (API and website, `*.onrender.com` or a custom domain):
 
 ```bash
 cd apps/api
-python -m screed_api.release verify --api https://<api> --web https://<site> \
-  [--expect-commit <sha>] [--expect-admin-ui]
+python -m screed_api.release verify --api https://screed-api.vercel.app \
+  --web https://screed-flux-build.vercel.app --expect-commit COMMIT_SHA
 ```
+
+Add `--expect-admin-ui` if the operator console is switched on.
 
 It waits up to 120 s for a cold start, then checks:
 - both use https;
@@ -223,7 +235,16 @@ It waits up to 120 s for a cold start, then checks:
 It prints one JSON line with every check and exits non-zero if any fails. It
 creates no data.
 
-Then `SCREED_ADMIN_TOKEN=… python -m screed_api.release monitor --api https://<api>`.
+Then, still in `apps/api`:
+```bash
+(
+  set +x
+  printf 'Admin token (hidden): '; IFS= read -rs SCREED_ADMIN_TOKEN; echo
+  if [ "${#SCREED_ADMIN_TOKEN}" -lt 32 ]; then echo 'Too short, nothing was sent'; exit 1; fi
+  export SCREED_ADMIN_TOKEN
+  python -m screed_api.release monitor --api https://screed-api.vercel.app
+)
+```
 It reports `ok`, `degraded` or `failing` with reason codes. While no worker
 runs it will say `failing` / `worker_not_running` (option D).
 
@@ -241,7 +262,7 @@ If any check fails, roll back (section 9).
 |---|---|
 | Deploy workflow failed **before** migration | No production change was made. Fix and rerun. |
 | Failed **during** migration | The transaction rolled back; the database is at the previous revision. The old release keeps running. See section 4. |
-| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or promote the previous deployment in Vercel: **website first, then API**. The workflow rolls the API back first, so for the few minutes before the website follows, account deletion is refused with an error (nothing is deleted; D-084). Additive migrations keep the old code working. |
+| New release is bad, schema already migrated | Run the deploy workflow with the **previous** commit (it reports `ahead` at preflight and skips migration), or promote the previous deployment in Vercel: **website first, then API**. Never promote one from before a credential rotation: it brings the old values back. The workflow rolls the API back first, so for the few minutes before the website follows, account deletion is refused with an error (nothing is deleted; D-084). Additive migrations keep the old code working, **except for the career release (0017 to 0020) once people use it**: then fix forward ([RELEASE_PLAN.md](RELEASE_PLAN.md)). |
 | Data damaged | Restore from the restore point (🔒, destructive). `RECOVERY.md` section 1. |
 | Bad environment variable | Revert it in the Vercel project, redeploy that service, `release verify`. |
 | A source misbehaves | Kill switch: `POST /v1/admin/sources/{key}/status`. `RECOVERY.md` section 6. |
@@ -262,7 +283,8 @@ commit, and checks that the API is still the release it was.
 To roll the website back, in order of speed:
 
 1. **Vercel:** project `screed` → *Instant Rollback* → the previous production
-   deployment. On the Hobby plan only the immediately previous one is offered.
+   deployment. **Never one from before a credential rotation:** it brings the old
+   values back; use 2. On the Hobby plan only the immediately previous one is offered.
    Nothing is rebuilt. Vercel then stops giving new production deployments the
    public address, so **undo the rollback before the next deploy**; otherwise
    the workflow waits 15 minutes for the new commit and fails.
