@@ -326,23 +326,25 @@ jobs:
           # These sources are approved in code but switched off, so their runs are
           # skipped (no request is sent).
           off = [f"ingest:{s}" for s in (
-              "ashby-idinsight", "ashby-lemfi", "ashby-m-kopa", "ashby-taptapsend",
-              "authenticjobs", "bamboohr-africapractice", "bamboohr-busara", "bamboohr-cellulant",
+              "ashby-idinsight", "ashby-lemfi", "ashby-livekit", "ashby-m-kopa", "ashby-oyster",
+              "ashby-ozow", "ashby-supabase", "ashby-taptapsend", "authenticjobs",
+              "bamboohr-africapractice", "bamboohr-busara", "bamboohr-cellulant",
               "bamboohr-chowdeck", "bamboohr-duplo", "bamboohr-flutterwavego", "bamboohr-raenest",
               "bamboohr-yellowcard", "breezy-busha", "breezy-cowrywise", "cryptojobslist",
               "greenhouse-beaconpowerservices", "greenhouse-binance", "greenhouse-canonical",
               "greenhouse-cloudflare", "greenhouse-consensys", "greenhouse-datadog",
-              "greenhouse-elastic", "greenhouse-gitlab", "greenhouse-givedirectly",
-              "greenhouse-grafanalabs", "greenhouse-jumia", "greenhouse-luno",
-              "greenhouse-mongodb", "greenhouse-moniepoint", "greenhouse-monzo",
-              "greenhouse-mozilla", "greenhouse-okx", "greenhouse-oneacrefund",
+              "greenhouse-educate", "greenhouse-elastic", "greenhouse-flyzipline",
+              "greenhouse-gitlab", "greenhouse-givedirectly", "greenhouse-grafanalabs",
+              "greenhouse-jumia", "greenhouse-luno", "greenhouse-mongodb", "greenhouse-moniepoint",
+              "greenhouse-monzo", "greenhouse-mozilla", "greenhouse-okx", "greenhouse-oneacrefund",
               "greenhouse-payoneer", "greenhouse-ripple", "greenhouse-stripe",
-              "greenhouse-teachforall", "greenhouse-wikimedia", "himalayas", "hotnigerianjobs",
-              "jobicy", "jobsly", "jobzilla", "myjobmag-ng", "myjobnigeria", "nelex", "nycjobs",
-              "pinpoint-sunking", "platsbanken", "pythonorg", "realworkfromanywhere",
-              "remotefirstjobs", "remoteok", "smartrecruiters-huskpowersystems",
-              "teachingvacancies", "usajobs", "web3career", "weworkremotely", "workable-kuda")]
-          assert len(first) == 69
+              "greenhouse-teachforall", "greenhouse-thunes", "greenhouse-wikimedia", "himalayas",
+              "hotnigerianjobs", "jobicy", "jobsly", "jobzilla", "myjobmag-ng", "myjobnigeria",
+              "nelex", "nycjobs", "pinpoint-sunking", "platsbanken", "pythonorg",
+              "realworkfromanywhere", "remotefirstjobs", "remoteok",
+              "smartrecruiters-huskpowersystems", "teachingvacancies", "usajobs", "web3career",
+              "weworkremotely", "workable-kuda")]
+          assert len(first) == 76
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []
@@ -613,7 +615,7 @@ jobs:
             INSERT INTO saved_jobs (user_id, job_id, saved_at)
             SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 69, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 76, r"
 
       - name: Back up with the recovery CLI
         run: |

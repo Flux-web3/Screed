@@ -298,6 +298,7 @@ def test_a_greenhouse_board_longer_than_one_page_is_read_once_and_completely() -
         ("Home Based - Americas; Home based - EMEA", "regions", (), ("emea", "latam", "north_america")),
         ("Home based - EMEA; Office Based - London, UK", "regions", (), ("emea",)),
         ("Remote Sweden", "countries", ("SE",), ()),
+        ("Remote in USA; Austin, Texas, USA", "countries", ("US",), ()),
         ("Republic of Ireland (Remote)", "countries", ("IE",), ()),
         ("Remote, Nigeria", "countries", ("NG",), ()),
         ("Remote locations: Cote D'Ivoire, Kenya, Nigeria and Thailand.", "countries", ("CI", "KE", "NG", "TH"), ()),

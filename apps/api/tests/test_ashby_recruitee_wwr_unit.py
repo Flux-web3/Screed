@@ -152,6 +152,44 @@ def test_ashby_hides_salary_the_employer_hides_and_reads_eu_as_a_region() -> Non
     assert job.country_code is None
 
 
+@pytest.mark.parametrize(
+    ("labels", "mode", "expected"),
+    [
+        # Labels employers used on 2026-12-25, on postings without a country.
+        (["Remote, Global"], None, ("worldwide", (), ())),
+        (["Remote, EMEA", "Europe"], None, ("regions", (), ("emea", "europe"))),
+        (["Remote, AMER"], "Remote", ("regions", (), ("latam", "north_america"))),
+        (["North America", "San Francisco, CA (Hybrid)", "EMEA"], "Remote", ("regions", (), ("emea", "north_america"))),
+        (["Remote, Japan"], "Remote", ("countries", ("JP",), ())),
+        (["Remote", "EMEA"], "Remote", ("unspecified", (), ())),
+        (["Remote, Middle-earth"], None, ("unspecified", (), ())),
+    ],
+)  # fmt: skip
+def test_ashby_labels_say_who_may_apply_when_there_is_no_country(
+    labels: list[str], mode: str | None, expected: tuple[Any, ...]
+) -> None:
+    first, *others = ({"location": label, "address": None} for label in labels)
+    job = only(
+        ashby(
+            {**ASHBY_JOB, "workplaceType": mode, "isRemote": None}
+            | first
+            | {"secondaryLocations": others}
+        )
+    )
+    assert job.work_mode is WorkMode.REMOTE
+    assert (job.remote_scope, job.eligible_countries, job.eligible_regions) == expected
+    assert job.country_code == ("JP" if "JP" in expected[1] else None)
+
+
+def test_an_ashby_office_is_not_made_remote_by_its_label() -> None:
+    job = only(
+        ashby(
+            {**ASHBY_JOB, "workplaceType": "Hybrid", "isRemote": False, "location": "Remote, EMEA"}
+        )
+    )
+    assert (job.work_mode, job.remote_scope) == (WorkMode.HYBRID, None)
+
+
 def test_recruitee_maps_one_work_mode_and_utc_dates() -> None:
     offer = {
         "id": 7,

@@ -145,6 +145,51 @@ def work_mode_from_label(label: str | None) -> WorkMode | None:
     return None
 
 
+#: Employers' words for working from home, in the location's own label.
+_AT_HOME = re.compile(
+    r"\bremote(?:\s+locations?)?\b|\bhome[ -]based\b|^\s*distributed\s*$", re.IGNORECASE
+)
+
+
+def open_area(label: str) -> geo.Eligibility:
+    """The area a remote job's label names, without the words for working from home:
+    "Remote, EMEA", "Remote in USA", "Global"."""
+    rest = _AT_HOME.sub(" ", label).replace("(", " ").replace(")", " ").strip(" ,:.-–—")
+    rest = re.sub(r"^in\s+", "", rest, flags=re.IGNORECASE)
+    if rest.casefold() in ("global", "worldwide", "anywhere"):
+        return geo.Eligibility(geo.WORLDWIDE)
+    if rest.casefold() in ("americas", "amer"):
+        return geo.Eligibility(geo.REGIONS, (), ("latam", "north_america"))
+    names = [n.strip() for n in re.split(r",|\band\b", rest) if n.strip()]
+    found = geo.country_list(names)
+    if found.scope == geo.UNSPECIFIED:
+        found = geo.parse_label(rest)
+    if found.scope == geo.UNSPECIFIED and (country := geo.country_of_place(rest)):
+        found = geo.Eligibility(geo.COUNTRIES, (country,))
+    return found
+
+
+def any_of(areas: list[geo.Eligibility]) -> geo.Eligibility:
+    """Open to all of ``areas``. One that is not understood leaves the whole unspecified:
+    a partial reading could wrongly exclude someone the employer meant to include."""
+    scopes = {area.scope for area in areas}
+    if geo.WORLDWIDE in scopes:
+        return geo.Eligibility(geo.WORLDWIDE)
+    if not areas or geo.UNSPECIFIED in scopes:
+        return geo.Eligibility(geo.UNSPECIFIED)
+    countries = tuple(sorted({c for area in areas for c in area.countries}))
+    regions = tuple(sorted({r for area in areas for r in area.regions}))
+    return geo.Eligibility(geo.REGIONS if regions else geo.COUNTRIES, countries, regions)
+
+
+def who_may_apply(label: str) -> geo.Eligibility | None:
+    """Who a label is open to: "Home based - EMEA", "Remote Sweden; Berlin", "Canada (Remote)".
+
+    ``None`` when no part says remote. Office parts beside a remote one add nothing."""
+    homes = [part for part in label.split(";") if _AT_HOME.search(part)]
+    return any_of([open_area(home) for home in homes]) if homes else None
+
+
 _EMPLOYMENT = {
     "full-time": "full_time",
     "full time": "full_time",

@@ -34,6 +34,7 @@ from screed_api.ingestion.connectors.common import (
     require_list,
     single_country,
     single_line,
+    who_may_apply,
     work_mode_from_label,
 )
 from screed_api.ingestion.contracts import (
@@ -98,46 +99,10 @@ def descriptor_for(board: EmployerBoard) -> ConnectorDescriptor:
     )
 
 
-#: Employers' words for working from home, in the location's own label.
-_AT_HOME = re.compile(
-    r"\bremote(?:\s+locations?)?\b|\bhome[ -]based\b|^\s*distributed\s*$", re.IGNORECASE
-)
 #: "Hybrid", "In-Office": how people work, not where.
 _ONLY_MODE = re.compile(
     r"\s*(?:(?:hybrid|remote|distributed|in-office|on-?site)\s*(?:;\s*|$))+", re.IGNORECASE
 )
-
-
-def _who_may_apply(label: str) -> geo.Eligibility | None:
-    """Who a remote label is open to: "Home based - EMEA", "Remote Sweden", "Canada (Remote)".
-
-    ``None`` when no part says remote. Office parts beside a remote one add nothing. One
-    remote part that is not understood leaves the whole label unspecified."""
-    homes = [part for part in label.split(";") if _AT_HOME.search(part)]
-    if not homes:
-        return None
-    countries: set[str] = set()
-    regions: set[str] = set()
-    for home in homes:
-        rest = _AT_HOME.sub(" ", home).replace("(", " ").replace(")", " ").strip(" ,:.-–—")
-        if rest.casefold() in ("global", "worldwide", "anywhere"):
-            return geo.Eligibility(geo.WORLDWIDE)
-        if rest.casefold() == "americas":
-            regions |= {"latam", "north_america"}
-            continue
-        names = [n.strip() for n in re.split(r",|\band\b", rest) if n.strip()]
-        found = geo.country_list(names)
-        if found.scope == geo.UNSPECIFIED:
-            found = geo.parse_label(rest)
-        if found.scope == geo.UNSPECIFIED and (country := geo.country_of_place(rest)):
-            found = geo.Eligibility(geo.COUNTRIES, (country,))
-        if found.scope == geo.UNSPECIFIED:
-            return found
-        countries |= set(found.countries)
-        regions |= set(found.regions)
-    return geo.Eligibility(
-        geo.REGIONS if regions else geo.COUNTRIES, tuple(sorted(countries)), tuple(sorted(regions))
-    )
 
 
 def _office_places(offices: Any) -> str | None:
@@ -204,7 +169,7 @@ class GreenhouseConnector(SourceConnector):
         work_mode = work_mode_from_label(location_name)
         eligibility = None
         if location_name and work_mode is not WorkMode.HYBRID:
-            eligibility = _who_may_apply(location_name)
+            eligibility = who_may_apply(location_name)
             if eligibility is not None:
                 work_mode = WorkMode.REMOTE
         if work_mode is not None:
