@@ -208,10 +208,14 @@ def test_default_registry_has_fixtures_and_only_unapproved_live_sources() -> Non
     # feeds are registered, and all are pending review here.
     registry = build_default_registry(Settings(_env_file=None, environment="test"))
     assert registry.keys() == [
+        "authenticjobs",
+        "cryptojobslist",
         "devitjobs-ch",
         "devitjobs-de",
         "devitjobs-uk",
         "devitjobs-us",
+        "djangojobs",
+        "elixirjobs",
         "euraxess",
         "fixture_board_a",
         "fixture_board_b",

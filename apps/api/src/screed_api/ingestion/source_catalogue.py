@@ -151,19 +151,6 @@ def _web3() -> Iterable[CatalogueEntry]:
         family="web3career",
     )
     yield e(
-        "cryptojobslist",
-        "CryptoJobsList",
-        "https://cryptojobslist.com",
-        C.WEB3_AI,
-        "Crypto jobs worldwide",
-        "RSS; API by application",
-        P.ASK,
-        S.ACCESS_ASSESSED,
-        "The RSS feed is marked all rights reserved and API access is by application. crypto.jobs now redirects here.",
-        authentication="API access is granted on application",
-        evidence="https://cryptojobslist.com/api-access",
-    )
-    yield e(
         "moledao",
         "Moledao",
         "https://moledao.io",
@@ -406,18 +393,6 @@ def _global() -> Iterable[CatalogueEntry]:
         S.ACCESS_ASSESSED,
         "Terms forbid copying and republishing.",
         evidence="https://landing.jobs/tos",
-    )
-    yield e(
-        "authenticjobs",
-        "Authentic Jobs",
-        "https://authenticjobs.com",
-        C.GLOBAL,
-        "Design and web jobs",
-        "RSS",
-        P.ASK,
-        S.ACCESS_ASSESSED,
-        "Terms do not mention use of the feed.",
-        evidence="https://authenticjobs.com/terms/",
     )
     yield e(
         "themuse",
@@ -828,6 +803,7 @@ def _feeds() -> Iterable[CatalogueEntry]:
         "teachingvacancies": C.COUNTRY, "getonboard": C.COUNTRY, "jobweb-ke": C.AFRICA,
         "jobweb-gh": C.AFRICA, "ugandanjobline": C.AFRICA, "vacancymail": C.AFRICA,
         "jobzilla": C.AFRICA, "myjobnigeria": C.AFRICA, "nelex": C.AFRICA,
+        "cryptojobslist": C.WEB3_AI,
     }  # fmt: skip
     for board in BOARDS:
         asked = board.commercial_use.startswith("Not confirmed")
@@ -854,7 +830,9 @@ def _looked_at() -> Iterable[CatalogueEntry]:
         ("latviavacancies", "State Employment Agency of Latvia", "https://data.gov.lv/dati/lv/dataset/vakances", C.COUNTRY, "Latvia, in Latvian", "Open data, about 1,080 vacancies", P.PERMITTED, S.ACCESS_ASSESSED, "CC0, but the data names no employer (only its registration number) and holds no job text. Not useful as a source.", "https://data.gov.lv/dati/lv/dataset/vakances"),
         ("jobadlinks", "JobTech JobAd Links", "https://links.api.jobtechdev.se", C.COUNTRY, "Sweden", "JSON API", P.PERMITTED, S.ACCESS_ASSESSED, "Links to adverts on other Swedish sites, mostly those Platsbanken already holds. It gives no job text.", None),
         ("czechvacancies", "Czech Labour Office", "https://data.mpsv.cz", C.COUNTRY, "Czechia, in Czech", "One file of 17 MB compressed", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The whole country comes in one file, larger than a run may read.", None),
-        ("nofluffjobs", "No Fluff Jobs", "https://nofluffjobs.com", C.GLOBAL, "Technology jobs in Central Europe", "JSON answer of 125 MB", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The answer is larger than a run may read, and no terms for it were found.", None),
+        ("nofluffjobs", "No Fluff Jobs", "https://nofluffjobs.com", C.GLOBAL, "Technology jobs in Central Europe", "RSS with about 3,500 jobs; JSON answer of 125 MB", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The RSS feed (seen on 2026-12-25) gives title, employer, city and pay, mostly in Poland. Its terms page has no text that can be read without its scripts.", None),
+        ("jobsinkenya", "Jobs in Kenya", "https://www.jobsinkenya.co.ke", C.AFRICA, "Kenya", "RSS with 47 jobs", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The site checks for automated visitors before it answers, also for its feed. SCREED does not work around that.", None),
+        ("jobgurus", "Jobgurus", "https://www.jobgurus.com.ng", C.AFRICA, "Nigeria", "RSS with 70 jobs and their closing dates", P.PROHIBITED, S.ACCESS_ASSESSED, "The feed is offered to readers, but the terms forbid commercial use and public display of its content.", "https://www.jobgurus.com.ng/terms-and-conditions"),
         ("epso", "EU Careers (EPSO)", "https://eu-careers.europa.eu", C.COUNTRY, "European Union institutions", "RSS", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "The feed holds news and competitions, not vacancies with an employer and a closing date.", None),
         ("opportunitiesforafricans", "Opportunities for Africans", "https://www.opportunitiesforafricans.com", C.AFRICA, "Africa", "RSS", P.UNVERIFIED, S.ENDPOINT_VERIFIED, "Mostly scholarships and grants, not jobs.", None),
         ("unjobs", "UNjobs", "https://unjobs.org", C.SOCIAL, "International organisations", "Website only", P.UNVERIFIED, S.RESEARCHED, "The site blocks automated reading, which SCREED does not work around.", None),

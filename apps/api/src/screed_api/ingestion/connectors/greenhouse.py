@@ -15,6 +15,7 @@ therefore needs the employer's permission before approval (docs/SOURCES.md).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -31,6 +32,8 @@ from screed_api.ingestion.connectors.common import (
     provenance,
     require_dict,
     require_list,
+    single_country,
+    single_line,
     work_mode_from_label,
 )
 from screed_api.ingestion.contracts import (
@@ -95,6 +98,58 @@ def descriptor_for(board: EmployerBoard) -> ConnectorDescriptor:
     )
 
 
+#: Employers' words for working from home, in the location's own label.
+_AT_HOME = re.compile(
+    r"\bremote(?:\s+locations?)?\b|\bhome[ -]based\b|^\s*distributed\s*$", re.IGNORECASE
+)
+#: "Hybrid", "In-Office": how people work, not where.
+_ONLY_MODE = re.compile(
+    r"\s*(?:(?:hybrid|remote|distributed|in-office|on-?site)\s*(?:;\s*|$))+", re.IGNORECASE
+)
+
+
+def _who_may_apply(label: str) -> geo.Eligibility | None:
+    """Who a remote label is open to: "Home based - EMEA", "Remote Sweden", "Canada (Remote)".
+
+    ``None`` when no part says remote. Office parts beside a remote one add nothing. One
+    remote part that is not understood leaves the whole label unspecified."""
+    homes = [part for part in label.split(";") if _AT_HOME.search(part)]
+    if not homes:
+        return None
+    countries: set[str] = set()
+    regions: set[str] = set()
+    for home in homes:
+        rest = _AT_HOME.sub(" ", home).replace("(", " ").replace(")", " ").strip(" ,:.-–—")
+        if rest.casefold() in ("global", "worldwide", "anywhere"):
+            return geo.Eligibility(geo.WORLDWIDE)
+        if rest.casefold() == "americas":
+            regions |= {"latam", "north_america"}
+            continue
+        names = [n.strip() for n in re.split(r",|\band\b", rest) if n.strip()]
+        found = geo.country_list(names)
+        if found.scope == geo.UNSPECIFIED:
+            found = geo.parse_label(rest)
+        if found.scope == geo.UNSPECIFIED and (country := geo.country_of_place(rest)):
+            found = geo.Eligibility(geo.COUNTRIES, (country,))
+        if found.scope == geo.UNSPECIFIED:
+            return found
+        countries |= set(found.countries)
+        regions |= set(found.regions)
+    return geo.Eligibility(
+        geo.REGIONS if regions else geo.COUNTRIES, tuple(sorted(countries)), tuple(sorted(regions))
+    )
+
+
+def _office_places(offices: Any) -> str | None:
+    """ "Dublin, Ireland; London, United Kingdom": the addresses of the job's offices."""
+    places = [
+        single_line(office.get("location"), 160)
+        for office in (offices if isinstance(offices, list) else [])
+        if isinstance(office, dict)
+    ]
+    return "; ".join(dict.fromkeys(p for p in places if p))[:500] or None
+
+
 class GreenhouseConnector(SourceConnector):
     def __init__(
         self, descriptor: ConnectorDescriptor, board: EmployerBoard, client: ClientFactory
@@ -102,21 +157,28 @@ class GreenhouseConnector(SourceConnector):
         self.descriptor = descriptor
         self.board = board
         self._client = client
+        self._jobs: list[Any] = []
 
     def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
-        with self._client() as client:
-            body = require_dict(
-                client.get_json(f"{BASE_URL}/{self.board.token}/jobs", {"content": "true"}),
-                "board response",
-            )
-        jobs = require_list(body.get("jobs"), "jobs")
+        """Greenhouse answers with the whole board; the cursor walks through that one answer."""
+        start = int(cursor or 0)
+        if not start:
+            with self._client() as client:
+                body = require_dict(
+                    client.get_json(f"{BASE_URL}/{self.board.token}/jobs", {"content": "true"}),
+                    "board response",
+                )
+            self._jobs = require_list(body.get("jobs"), "jobs")
+        end = start + context.max_items_per_page
+        jobs = self._jobs[start:end]
+        following = str(end) if end < len(self._jobs) else None
         listings = []
         for job in jobs:
             if not isinstance(job, dict):
                 listings.append(RawListing(payload={"_invalid": repr(job)[:200]}))
                 continue
             listings.append(RawListing(payload=job, external_id=_text_id(job.get("id"))))
-        return SourcePage(listings=listings, next_cursor=None)
+        return SourcePage(listings=listings, next_cursor=following)
 
     def normalize(self, listing: RawListing) -> JobCandidate:
         job = listing.payload
@@ -140,12 +202,30 @@ class GreenhouseConnector(SourceConnector):
         if location_name:
             fields["location_text"] = "location.name"
         work_mode = work_mode_from_label(location_name)
+        eligibility = None
+        if location_name and work_mode is not WorkMode.HYBRID:
+            eligibility = _who_may_apply(location_name)
+            if eligibility is not None:
+                work_mode = WorkMode.REMOTE
         if work_mode is not None:
-            fields["work_mode"] = "location.name (explicit 'Remote'/'Hybrid')"
-        country = geo.country_of_place(location_name)
+            fields["work_mode"] = "location.name (explicit remote, home-based or hybrid)"
+        if eligibility is not None:
+            country = single_country(eligibility)
+        else:
+            country = geo.country_of_place(location_name)
         if country is not None:
             fields["country_code"] = "location.name (names the country or a town in it)"
-        remote = work_mode is WorkMode.REMOTE
+        elif eligibility is None and location_name:
+            # "Hybrid" or "Dublin": the offices say where that is.
+            offices = _office_places(job.get("offices"))
+            if offices and _ONLY_MODE.fullmatch(location_name):
+                location_name = offices
+                fields["location_text"] = "offices.location"
+                country = geo.country_of_place(offices)
+            elif offices and location_name.casefold() in offices.casefold():
+                country = geo.country_of_place(offices)
+            if country is not None:
+                fields["country_code"] = "offices.location"
         if published is not None:
             fields["published_at"] = "first_published"
         return JobCandidate(
@@ -157,8 +237,9 @@ class GreenhouseConnector(SourceConnector):
             country_code=country,
             work_mode=work_mode,
             # "Remote, Nigeria" says who may apply; "Remote" alone does not.
-            remote_scope=(geo.COUNTRIES if country else geo.UNSPECIFIED) if remote else None,
-            eligible_countries=(country,) if remote and country else (),
+            remote_scope=eligibility.scope if eligibility else None,
+            eligible_countries=eligibility.countries if eligibility else (),
+            eligible_regions=eligibility.regions if eligibility else (),
             published_at=published,
             original_url=url,
             source_metadata={

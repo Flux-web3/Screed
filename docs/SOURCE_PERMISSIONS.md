@@ -33,7 +33,7 @@ A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, b
 The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
 
 ## Listed on the owner's decision
-A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** agreed. By the owner's decision of 25 December 2026 (D-140) its jobs are shown like a search result: the facts, at most 200 characters of text, the publisher's name, and the link where people read the advert and apply. Rules 2 and 3 above do not hold for these eight sources; 4 and 6 do. The owner explicitly asked for this also where the publisher's terms forbid it, as MyJobNigeria's do, and will obtain the permission (D-146).
+A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** agreed. By the owner's decision of 25 December 2026 (D-140) its jobs are shown like a search result: the facts, at most 200 characters of text, the publisher's name, and the link where people read the advert and apply. Rules 2 and 3 above do not hold for these sources; 4 and 6 do. The table shows the first eight; Remote OK, We Work Remotely (no text), Authentic Jobs, CryptoJobsList (no text) and 37 more employers followed (D-151), and none of them has been asked yet. The owner explicitly asked for this also where the publisher's terms forbid it, as MyJobNigeria's do, and will obtain the permission (D-146).
 
 | Right | MyJobMag | MyJobNigeria | Hot Nigerian Jobs, Jobzilla | NELEX | Moniepoint, Flutterwave, Kuda |
 |---|---|---|---|---|---|
@@ -48,10 +48,10 @@ A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** a
 **When one agrees,** move its key out of `OWNER_DECISIONS` into `APPROVED_SOURCES` (an employer: `EMPLOYER_AUTHORIZATIONS`) in a reviewed change; the full text then follows with the next import. **When one refuses or asks for removal,** switch it off with `"take_down": true` the same day (`OPERATIONS.md`), then remove its key.
 
 ## Withheld until there is written permission
-A key in `WITHHELD_SOURCES` has a tested connector and never runs. That is `remoteok`, by the owner's decision of 24 December 2026. The switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either. To approve it, record Remote OK's written permission as described below. It has to cover commercial use, republication, attribution and application links. Then move the key to `APPROVED_SOURCES` in a reviewed change.
+A key in `WITHHELD_SOURCES` has a tested connector and never runs. The list is empty: `remoteok` was on it from 24 to 25 December 2026, when the owner decided to list it (D-151). For a key on the list the switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either.
 
 ## Permitted, but held back
-Permission is necessary, not sufficient. `pythonorg` may be shown, but part of its links lead nowhere, so its key is not in `APPROVED_SOURCES`. The switch refuses it like any source without approval (409), also with `acknowledge_open_permission`: there is no open permission to acknowledge. To approve it, check that its links work, then add the key in a reviewed change and remove `held_back` from its record in `feed_boards.py`.
+Permission is necessary, not sufficient. A board whose data is unsound gets a reason in `held_back` of its record in `feed_boards.py`, and its key stays out of `APPROVED_SOURCES`; the switch then refuses it like any source without approval (409). None is held back now: `pythonorg` was, until its connector read the job pages (D-151).
 
 ## Recording a permission
 **A publisher or employer agrees in writing.** Record it in the pull request that adds the approval:
@@ -89,7 +89,7 @@ SCREED does not write to a publisher without the owner's decision. The open ques
 | Moniepoint, Flutterwave, Kuda | May SCREED show the jobs of their own career pages in full? Listed meanwhile (D-140) |
 | Jobberman, BrighterMonday | A partner feed; their terms forbid copying without written approval |
 | Moledao | An API or feed; none is documented |
-| We Work Remotely | Does "anyone can use the feed" include job boards, given that the API terms are narrower? |
+| We Work Remotely (listed on the owner's decision) | Does "anyone can use the feed" include job boards, given that the API terms are narrower? |
 | CryptoJobsList | Access to its partner feed (application form) |
 | UN Careers | About 510 current jobs worldwide, but the site terms allow only non-commercial use. May a free job search show them with a link? |
 | Working Nomads, Get on Board, VueJobs, Golangprojects, WordPress Jobs | The feed or API is public and says nothing about job boards. May SCREED store and show the jobs, commercially, with credit and a link? |

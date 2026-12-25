@@ -4,8 +4,7 @@ A record says where the feed is, how to read a page and how one entry becomes a
 job; :class:`FeedBoardConnector` does the rest the same way for all of them. Three
 are published for anyone to reuse: Teaching Vacancies (Open Government Licence),
 Jobs NYC (New York City's open data law) and the Python Job Board (its legal page
-licenses posts to every user of the site). The last one is held back because of its
-data (:attr:`Board.held_back`). The others answer without a key, but
+licenses posts to every user of the site). The others answer without a key, but
 their publishers have not said whether a job board may store and show the jobs;
 see ``approvals.OPEN_PERMISSIONS``, ``approvals.OWNER_DECISIONS`` and
 docs/SOURCE_PERMISSIONS.md.
@@ -91,6 +90,10 @@ class Board:
     newest_days: int | None = None
     #: Why a board that may be read is not approved: something is wrong with its data.
     held_back: str | None = None
+    #: A server that knows only one type answers an error when a list of XML types is asked for.
+    any_type: bool = False
+    #: Requests a run may add to read single jobs.
+    details: int = 0
     family: str = ""
 
     @property
@@ -167,9 +170,10 @@ def _rss(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bo
     if page > 1:
         url = url.copy_merge_params({"paged": page})
     # "{http://purl.org/dc/elements/1.1/}creator" -> "creator"
+    root = client.get_xml(str(url), accept="*/*") if board.any_type else client.get_xml(str(url))
     items = [
         {name.rpartition("}")[2]: value for name, value in item.items()}
-        for item in xml_items(client.get_xml(str(url)), "item")
+        for item in xml_items(root, "item")
     ]
     if board.key != "euraxess":  # it names the employing institution there, not a person
         for item in items:
@@ -359,6 +363,28 @@ def _nyc(job: Item) -> Item:
 
 # -- Python Job Board ------------------------------------------------------------------
 
+_POSTED = re.compile(r'<time[^>]*\bdatetime="([^"]+)"')
+
+
+def _python_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bool]:
+    """The feed gives no dates and keeps jobs whose page is gone, so each page is read."""
+    items, _ = _rss(client, board, 1)
+    found: list[Any] = []
+    for item in items:
+        try:
+            detail = client.get_text(own_page(item.get("link"), board.page_host))
+        except CandidateRejected:
+            found.append(item)  # refused, and counted, when it is read
+            continue
+        except ConnectorError as error:
+            if error.code == "not_found":
+                continue
+            raise
+        posted = _POSTED.search(detail)
+        found.append(item | {"posted": posted[1] if posted else None})
+    return found, False
+
+
 _LEGAL_FORM = re.compile(r"(?:Inc|LLC|Ltd|Limited|GmbH|Corp|PLC|S\.?A|B\.?V)\.?", re.IGNORECASE)
 
 
@@ -379,6 +405,7 @@ def _python(item: Item) -> Item:
         "title": title,
         "company_name": company,
         "description": html_to_text(str(item.get("description") or "")[len(place) :]),
+        "published_at": parse_timestamp(item.get("posted"), field_name="posted"),
         "original_url": item.get("link"),
     }
 
@@ -412,6 +439,106 @@ def _golang(item: Item) -> Item:
         "company_name": company,
         "description": text or None,
         "original_url": item.get("link"),
+    }
+
+
+#: These feeds keep adverts for up to a year and never say when one ends.
+_UNDATED_END = timedelta(days=90)
+
+
+def _recent(item: Item) -> datetime | None:
+    posted = parse_http_date(item.get("pubDate"), field_name="pubDate")
+    if posted and posted < datetime.now(UTC) - _UNDATED_END:
+        raise _reject("old advert without a closing date")
+    return posted
+
+
+def _authentic(item: Item) -> Item:
+    title, _, company = (single_line(item.get("title")) or "").rpartition(" at ")
+    if not title:
+        raise _reject("the employer is not named")
+    return {
+        "title": title,
+        "company_name": company[:240],
+        "description": html_to_text(item.get("description")),
+        "published_at": _recent(item),
+        "original_url": item.get("link"),
+        "metadata": {"summary_only": True},
+    }
+
+
+def _django(item: Item) -> Item:
+    company = single_line(item.get("company"), 240)
+    title = single_line(item.get("title")) or ""
+    if company:
+        title = title.removesuffix(f" at {company}").rstrip()
+    label = single_line(item.get("location"), 500)
+    mode = work_mode_from_label(item.get("work_mode"))
+    if mode is WorkMode.REMOTE:
+        who = re.sub(r"^remote\b[\s,:()–-]*|\)$", "", label or "", flags=re.IGNORECASE)
+        where = _remote(who or None) | {"location_text": label}
+    else:
+        where = _place(label) | {"work_mode": mode}
+    return where | {
+        "title": title,
+        "company_name": company,
+        "description": html_to_text(item.get("description")),
+        "employment_type": employment_type(item.get("employment_type")),
+        "published_at": _recent(item),
+        "original_url": item.get("link"),
+        "metadata": {"category": single_line(item.get("category"), 80)},
+    }
+
+
+def _crypto_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bool]:
+    """Here ``dc:creator`` is the employer, not a person."""
+    items = [
+        {name.rpartition("}")[2]: value for name, value in item.items()}
+        for item in xml_items(client.get_xml(board.url), "item")
+    ]
+    for item in items:
+        item["company"] = item.pop("creator", None)
+    return items, False
+
+
+def _crypto(item: Item) -> Item:
+    label = single_line(item.get("location"), 500)
+    names = [n.strip() for n in (label or "").split(",") if n.strip()]
+    countries = {code for n in names if (code := geo.country_code(n))}
+    fields: Item = {"location_text": label}
+    if len(countries) == 1 and len(names) == 1:
+        fields["country_code"] = countries.pop()
+    elif label:
+        fields |= {k: v for k, v in _place(label).items() if len(countries) < 2}
+    if label and re.search(r"\bremote\b", label, re.IGNORECASE):
+        fields |= {"work_mode": WorkMode.REMOTE, "remote_scope": geo.UNSPECIFIED}
+    return fields | {
+        "title": single_line(unescape(str(item.get("title") or ""))) or "",
+        "company_name": single_line(item.get("company"), 240),
+        "description": html_to_text(item.get("description")),
+        "original_url": item.get("link"),
+    }
+
+
+_ELIXIR = re.compile(r"Job (place|type|location):\s*([^\n]*)")
+
+
+def _elixir(item: Item) -> Item:
+    text = html_to_text(item.get("description")) or ""
+    said = {name: value.strip() for name, value in _ELIXIR.findall(text[:400])}
+    where = _place(said.get("location"))
+    if said.get("place") == "Remote":
+        who = re.sub(r"^remote[\s,:-]*", "", said.get("location", ""), flags=re.IGNORECASE)
+        where = _remote(who or None) | {"location_text": said.get("location") or "Remote"}
+    elif said.get("place") == "Onsite":
+        where["work_mode"] = WorkMode.ON_SITE
+    return where | {
+        "title": single_line(item.get("title")) or "",
+        "description": _ELIXIR.sub("", text, count=3).strip() or None,
+        "employment_type": employment_type(said.get("type")),
+        "published_at": _recent(item),
+        "original_url": item.get("link"),
+        "metadata": {"employer_in_text_only": True},
     }
 
 
@@ -943,11 +1070,9 @@ BOARDS: tuple[Board, ...] = (
     ),
     Board(
         "pythonorg", "Python Job Board", "https://www.python.org/jobs/feed/rss/",
-        _rss, _python, "www.python.org", "Python jobs worldwide; the newest 20",
+        _python_page, _python, "www.python.org", "Python jobs worldwide; the newest 20",
         "Posts are licensed to all users of the site to reproduce, distribute and display",
-        terms_url="https://www.python.org/about/legal/",
-        held_back="Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December "
-        "2026, and it gives no dates",
+        terms_url="https://www.python.org/about/legal/", details=20,
     ),
     Board(
         "workingnomads", "Working Nomads", "https://www.workingnomads.com/api/exposed_jobs/",
@@ -1029,6 +1154,16 @@ BOARDS: tuple[Board, ...] = (
         "ugandanjobline", "The Ugandan Jobline", "https://theugandanjobline.com/feed",
         _rss, _uganda, "theugandanjobline.com", "Uganda", SILENT, pages=3, hours=3,
     ),
+    Board(
+        "djangojobs", "DjangoJobs", "https://djangojobs.net/feed.xml",
+        _rss, _django, "djangojobs.net", "Python and Django jobs worldwide; the newest 100",
+        SILENT, terms_url="https://djangojobs.net/terms", hours=12,
+    ),
+    Board(
+        "elixirjobs", "Elixir Jobs", "https://elixirjobs.net/rss",
+        _rss, _elixir, "elixirjobs.net", "Elixir jobs worldwide; employer in the text only",
+        SILENT, terms_url="https://elixirjobs.net/terms-and-conditions", hours=12, any_type=True,
+    ),
     # Listed on the owner's decision, as a search result only (approvals.OWNER_DECISIONS).
     Board(
         "jobzilla", "Jobzilla Nigeria", "https://www.jobzilla.ng/feed",
@@ -1040,6 +1175,17 @@ BOARDS: tuple[Board, ...] = (
         _rss, _myjobnigeria, "www.myjobnigeria.com", "Nigeria; about 470 recent jobs",
         "Not confirmed: the terms forbid storing or showing its content without written permission",
         terms_url="https://www.myjobnigeria.com/terms-of-use/", hours=6,
+    ),
+    Board(
+        "authenticjobs", "Authentic Jobs", "https://authenticjobs.com/job-feed.xml",
+        _rss, _authentic, "authenticjobs.com", "Design and technology jobs, mostly United States",
+        "Not confirmed: the terms do not mention the feed",
+        terms_url="https://authenticjobs.com/terms/", hours=12,
+    ),
+    Board(
+        "cryptojobslist", "CryptoJobsList", "https://api.cryptojobslist.com/jobs.rss",
+        _crypto_page, _crypto, "cryptojobslist.com", "Crypto jobs worldwide; the newest 100",
+        "Not confirmed: the feed is marked all rights reserved", hours=12,
     ),
     Board(
         "nelex", "National Electronic Labour Exchange (NELEX)", "https://nelex.gov.ng/jobs",
@@ -1068,8 +1214,8 @@ def _descriptor(board: Board) -> ConnectorDescriptor:
             retention_policy="Not stated; closed at the stated date, never for leaving the feed",
             commercial_use=board.commercial_use,
             geographic_coverage=board.covers,
-            rate_limit_notes=f"No limit published; at most {board.pages} requests every "
-            f"{board.hours} hours",
+            rate_limit_notes=f"No limit published; at most {board.pages + board.details} requests "
+            f"every {board.hours} hours",
             review_reference="docs/SOURCES.md#boards-read-through-one-connector",
             terms_reviewed_on=REVIEWED_ON.isoformat(),
             close_when_unseen=False,
@@ -1079,7 +1225,7 @@ def _descriptor(board: Board) -> ConnectorDescriptor:
         rate_limit_per_minute=20,
         urls_identify_jobs=True,
         min_run_interval_seconds=board.hours * 3600,
-        max_requests_per_run=board.pages + 5,
+        max_requests_per_run=board.pages + board.details + 5,
     )
 
 

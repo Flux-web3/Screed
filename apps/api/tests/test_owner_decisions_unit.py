@@ -69,6 +69,10 @@ def test_a_decision_is_not_recorded_as_a_permission() -> None:
     assert not OWNER_DECISIONS.keys() & (WITHHELD_SOURCES.keys() | SHIPPED_OPEN_PERMISSIONS.keys())
     boards = {f"{f}-{b.token}" for f, listed in SHIPPED_OWNER_BOARDS.items() for b in listed}
     assert boards < OWNER_DECISIONS.keys()
+    assert all(OWNER_DECISIONS[key].extract == 200 for key in boards)
+    # Terms that forbid storing, or reserve all rights: facts and the link only.
+    for key in ("cryptojobslist", "myjobnigeria", "weworkremotely"):
+        assert OWNER_DECISIONS[key].extract == 0
     # The publisher whose terms forbid it: not one sentence of its text.
     assert OWNER_DECISIONS["myjobnigeria"].extract == 0
     assert "forbid" in OWNER_DECISIONS["myjobnigeria"].publisher
@@ -246,6 +250,15 @@ def test_bamboohr_places_and_closed_jobs() -> None:
     assert job.work_mode is WorkMode.REMOTE
     source, _ = feed("bamboohr", bamboo(["7"], jobOpeningStatus="Closed"))
     assert source.fetch_page(None, FetchContext("x")).listings == []
+
+
+def test_bamboohr_remote_jobs_without_an_office_name_the_country_they_hire_in() -> None:
+    nowhere = {"city": None, "state": None, "addressCountry": None}
+    hiring = {"country": "South Africa", "state": None, "city": None}
+    reply = bamboo(["7"], location=nowhere, atsLocation=hiring, locationType="1")
+    job = only(feed("bamboohr", reply)[0])
+    assert (job.location_text, job.country_code) == ("South Africa", "ZA")
+    assert (job.work_mode, job.remote_scope) == (WorkMode.REMOTE, "unspecified")
 
 
 def test_bamboohr_refuses_an_employer_that_is_too_large() -> None:

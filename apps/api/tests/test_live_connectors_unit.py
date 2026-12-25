@@ -41,6 +41,7 @@ from screed_api.ingestion.contracts import (
     CandidateRejected,
     ConnectorError,
     FetchContext,
+    JobCandidate,
     RejectionReason,
     SourceKind,
     WorkMode,
@@ -143,10 +144,14 @@ def test_live_sources_default_to_pending_review_and_unscheduled() -> None:
     )
     live = [k for k in registry.keys() if registry.descriptor(k).kind is SourceKind.LIVE]
     boards = {
+        "authenticjobs",
+        "cryptojobslist",
         "devitjobs-ch",
         "devitjobs-de",
         "devitjobs-uk",
         "devitjobs-us",
+        "djangojobs",
+        "elixirjobs",
         "euraxess",
         "getonboard",
         "golangprojects",
@@ -257,6 +262,80 @@ def test_greenhouse_fetches_the_whole_board_with_content() -> None:
     )
     assert connector.descriptor.full_snapshot is True
     assert connector.descriptor.urls_identify_jobs is True
+
+
+def greenhouse_job(**changes: Any) -> JobCandidate:
+    board = copy_of(GREENHOUSE_BOARD)
+    board["jobs"] = [board["jobs"][0] | changes]
+    connector = greenhouse_connector(Recorder(board))
+    [listing] = connector.fetch_page(None, CTX).listings
+    return connector.normalize(listing)
+
+
+def test_a_greenhouse_board_longer_than_one_page_is_read_once_and_completely() -> None:
+    board = copy_of(GREENHOUSE_BOARD)
+    board["jobs"] = [board["jobs"][0] | {"id": n} for n in range(1, 6)]
+    recorder = Recorder(board)
+    connector = greenhouse_connector(recorder)
+    context = FetchContext("test", max_items_per_page=2)
+    seen, cursor = [], None
+    while True:
+        page = connector.fetch_page(cursor, context)
+        assert len(page.listings) <= 2
+        seen += [listing.external_id for listing in page.listings]
+        if (cursor := page.next_cursor) is None:
+            break
+    assert seen == ["1", "2", "3", "4", "5"]
+    assert len(recorder.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "scope", "countries", "regions"),
+    [
+        # Labels employers used on 2026-12-25.
+        ("Home based - Worldwide", "worldwide", (), ()),
+        ("Home based - EMEA", "regions", (), ("emea",)),
+        ("Home Based - Americas; Home based - EMEA", "regions", (), ("emea", "latam", "north_america")),
+        ("Home based - EMEA; Office Based - London, UK", "regions", (), ("emea",)),
+        ("Remote Sweden", "countries", ("SE",), ()),
+        ("Republic of Ireland (Remote)", "countries", ("IE",), ()),
+        ("Remote, Nigeria", "countries", ("NG",), ()),
+        ("Remote locations: Cote D'Ivoire, Kenya, Nigeria and Thailand.", "countries", ("CI", "KE", "NG", "TH"), ()),
+        ("Remote", "unspecified", (), ()),
+        ("Remote - Somewhere", "unspecified", (), ()),
+        ("Remote Germany; Remote Somewhere", "unspecified", (), ()),
+        ("Distributed", "unspecified", (), ()),
+    ],
+)  # fmt: skip
+def test_greenhouse_remote_labels_say_who_may_apply(
+    label: str, scope: str, countries: tuple[str, ...], regions: tuple[str, ...]
+) -> None:
+    job = greenhouse_job(location={"name": label})
+    assert (job.work_mode, job.remote_scope) == (WorkMode.REMOTE, scope)
+    assert (job.eligible_countries, job.eligible_regions) == (countries, regions)
+    assert job.country_code == (countries[0] if len(countries) == 1 else None)
+    assert job.location_text == label
+
+
+@pytest.mark.parametrize(
+    ("label", "offices", "text", "country", "mode"),
+    [
+        ("Hybrid", ["Austin, Texas, United States"], "Austin, Texas, United States", "US", WorkMode.HYBRID),
+        ("In-Office", ["Lagos, Nigeria"], "Lagos, Nigeria", "NG", None),
+        ("Hybrid", ["Lagos, Nigeria", "London, United Kingdom"], "Lagos, Nigeria; London, United Kingdom", None, WorkMode.HYBRID),
+        ("Hybrid", [None], "Hybrid", None, WorkMode.HYBRID),
+        ("Dublin", ["Dublin, Ireland"], "Dublin", "IE", None),
+        ("Dublin", ["London, United Kingdom"], "Dublin", None, None),
+    ],
+)  # fmt: skip
+def test_greenhouse_offices_say_where_a_job_is_when_the_label_does_not(
+    label: str, offices: list[str | None], text: str, country: str | None, mode: WorkMode | None
+) -> None:
+    job = greenhouse_job(
+        location={"name": label}, offices=[{"name": "Office", "location": o} for o in offices]
+    )
+    assert (job.location_text, job.country_code, job.work_mode) == (text, country, mode)
+    assert job.remote_scope is None
 
 
 def test_greenhouse_normalizes_only_stated_facts() -> None:

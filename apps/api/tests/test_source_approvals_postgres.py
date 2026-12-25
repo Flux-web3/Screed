@@ -42,6 +42,7 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "jobsly",
         "nycjobs",
         "platsbanken",
+        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
         "teachingvacancies",
@@ -50,13 +51,54 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
     ]
     # Search results only, on the owner's decision of 2026-12-25 (D-140).
     decided = [
+        "ashby-idinsight",
+        "ashby-lemfi",
+        "ashby-m-kopa",
+        "ashby-taptapsend",
+        "authenticjobs",
+        "bamboohr-africapractice",
+        "bamboohr-busara",
+        "bamboohr-cellulant",
+        "bamboohr-chowdeck",
+        "bamboohr-duplo",
         "bamboohr-flutterwavego",
+        "bamboohr-raenest",
+        "bamboohr-yellowcard",
+        "breezy-busha",
+        "breezy-cowrywise",
+        "cryptojobslist",
+        "greenhouse-beaconpowerservices",
+        "greenhouse-binance",
+        "greenhouse-canonical",
+        "greenhouse-cloudflare",
+        "greenhouse-consensys",
+        "greenhouse-datadog",
+        "greenhouse-elastic",
+        "greenhouse-gitlab",
+        "greenhouse-givedirectly",
+        "greenhouse-grafanalabs",
+        "greenhouse-jumia",
+        "greenhouse-luno",
+        "greenhouse-mongodb",
         "greenhouse-moniepoint",
+        "greenhouse-monzo",
+        "greenhouse-mozilla",
+        "greenhouse-okx",
+        "greenhouse-oneacrefund",
+        "greenhouse-payoneer",
+        "greenhouse-ripple",
+        "greenhouse-stripe",
+        "greenhouse-teachforall",
+        "greenhouse-wikimedia",
         "hotnigerianjobs",
         "jobzilla",
         "myjobmag-ng",
         "myjobnigeria",
         "nelex",
+        "pinpoint-sunking",
+        "remoteok",
+        "smartrecruiters-huskpowersystems",
+        "weworkremotely",
         "workable-kuda",
     ]
     assert sorted(approvals.OWNER_DECISIONS) == decided
@@ -65,6 +107,8 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "devitjobs-de",
         "devitjobs-uk",
         "devitjobs-us",
+        "djangojobs",
+        "elixirjobs",
         "euraxess",
         "getonboard",
         "golangprojects",
@@ -83,8 +127,8 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "wordpressjobs",
         "workingnomads",
     }
-    assert set(approvals.WITHHELD_SOURCES) == {"remoteok"}  # built; nothing in writing
-    assert not may_run("remoteok", authorization_for("remoteok"))
+    assert approvals.WITHHELD_SOURCES == {}
+    assert may_run("remoteok", authorization_for("remoteok"))
     assert SHIPPED_APPROVALS == frozenset(reviewed + decided)
     registry = build_default_registry(shipped)
     approved = [
