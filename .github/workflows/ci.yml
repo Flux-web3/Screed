@@ -320,11 +320,23 @@ jobs:
           # These sources are approved in code but switched off, so their runs are
           # skipped (no request is sent).
           off = [f"ingest:{s}" for s in (
-              "bamboohr-flutterwavego", "greenhouse-moniepoint", "himalayas", "hotnigerianjobs",
+              "ashby-idinsight", "ashby-lemfi", "ashby-m-kopa", "ashby-taptapsend",
+              "authenticjobs", "bamboohr-africapractice", "bamboohr-busara", "bamboohr-cellulant",
+              "bamboohr-chowdeck", "bamboohr-duplo", "bamboohr-flutterwavego", "bamboohr-raenest",
+              "bamboohr-yellowcard", "breezy-busha", "breezy-cowrywise", "cryptojobslist",
+              "greenhouse-beaconpowerservices", "greenhouse-binance", "greenhouse-canonical",
+              "greenhouse-cloudflare", "greenhouse-consensys", "greenhouse-datadog",
+              "greenhouse-elastic", "greenhouse-gitlab", "greenhouse-givedirectly",
+              "greenhouse-grafanalabs", "greenhouse-jumia", "greenhouse-luno",
+              "greenhouse-mongodb", "greenhouse-moniepoint", "greenhouse-monzo",
+              "greenhouse-mozilla", "greenhouse-okx", "greenhouse-oneacrefund",
+              "greenhouse-payoneer", "greenhouse-ripple", "greenhouse-stripe",
+              "greenhouse-teachforall", "greenhouse-wikimedia", "himalayas", "hotnigerianjobs",
               "jobicy", "jobsly", "jobzilla", "myjobmag-ng", "myjobnigeria", "nelex", "nycjobs",
-              "platsbanken", "realworkfromanywhere", "remotefirstjobs", "teachingvacancies",
-              "usajobs", "web3career", "workable-kuda")]
-          assert len(first) == 27
+              "pinpoint-sunking", "platsbanken", "pythonorg", "realworkfromanywhere",
+              "remotefirstjobs", "remoteok", "smartrecruiters-huskpowersystems",
+              "teachingvacancies", "usajobs", "web3career", "weworkremotely", "workable-kuda")]
+          assert len(first) == 69
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []
