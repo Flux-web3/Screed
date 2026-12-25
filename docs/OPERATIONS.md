@@ -399,7 +399,7 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 
 | Workflow                                | Opt-in variable          | Environment          | Schedule        | What it does                                                                                                                            |
 | --------------------------------------- | ------------------------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | twice an hour   | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
+| Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | every two hours | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
 | Encrypted backup (`ops/backup-repository`, in a separate **private** repository) | `SCREED_BACKUP_ENABLED` | none (repository secrets) | daily 03:41 UTC | One-snapshot dump, encrypt, store, reopen, restore on the runner, compare, retention. Set-up: `ops/backup-repository/README.md` |
 | Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website, admin health and Telegram webhook; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`; heartbeat |
 
@@ -409,6 +409,7 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 - Heartbeats written before this release carry no mark and count as continuous. Expect `worker_not_running` until the first batch of the new release has run.
 - Set the mode by hand only if both kinds run against one database.
 
+A Vercel schedule can also start the scheduled worker, every two hours (off until set up): see [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md). The same page says how to be told when the worker stops ("Missed runs").
 **Imports in a batch.** A batch starts with the imports that are due and runs up to
 `WORKER_IMPORT_CONCURRENCY` (default 4, at most 5) of them side by side; everything else follows, one
 after another (D-149).

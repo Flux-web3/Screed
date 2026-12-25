@@ -536,6 +536,15 @@ On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing it
 
 The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
 
+### D-155 — Two free schedules start the worker, and every run reports to an outside check
+GitHub started the worker 4 to 10 hours apart, whatever was asked for. A Vercel schedule now asks GitHub every two hours to start the same workflow, with a one-hour token from Vercel Connect and no stored credential. GitHub's own schedule stays as the fallback: twelve lines, one a day each, because a daily line is the only kind seen to arrive every day. Nothing else changes: one run at a time, the same leases, limits and retries.
+
+- **Off until the owner sets it up** (`SCREED_WORKER_TRIGGER_ENABLED`, the connector, `WORKER_HEARTBEAT_URL`). Alerts stay as they are.
+- **At most 24 starts a day**, to stay far inside Neon's 100 free hours. An hourly fallback was rejected for that reason, and a paid scheduler because the free one has not been tried yet.
+- **A source that is switched on is due at that moment**, no longer only from the next worker start (D-149), so the operator sees when it will run.
+- **Tasks of a killed run are free after 25 minutes**, not two hours.
+- D-150 to D-154 belong to other branches. Runbook: `docs/WORKER_SCHEDULING.md`. (2026-12-25)
+
 ### D-149 — A worker batch imports several sources side by side
 One slow source used to hold up all the others. A batch now starts with the due imports, four at a time, the Nigerian sources first. Leases, run locks, rate limits, retries, the storage stop and the page transactions are the ones that were there. Three things are new because of the parallel runs: two sources of one provider never run together; an import has a time limit; and before a page looks for adverts another source already brought, it locks their addresses until it is committed, so the same advert arriving twice at once still becomes one job. A source that is switched on is due at the next worker start instead of a whole interval later. A page's jobs are written in one statement; before, there was one per combination of filled fields, and those round trips were most of the time an import took. D-148 belongs to another branch. (2026-12-25)
 

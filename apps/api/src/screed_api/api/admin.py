@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
 from screed_api.api.health import database_checks
@@ -435,6 +435,26 @@ class SourceStatusChange(BaseModel):
     take_down: bool = False
 
 
+def _import_now(db: DbDep, source: Source, settings: SettingsDep, now: datetime) -> None:
+    """Make the import of a source that is being switched on due, as early as its provider
+    allows. Without a task yet, the worker's next start creates one that is due."""
+    registry = build_default_registry(settings)
+    if source.source_key not in registry.keys():
+        return
+    descriptor = registry.descriptor(source.source_key)
+    earliest = earliest_start(source, descriptor.min_start_interval_seconds)
+    due = max(now, earliest) if earliest else now
+    db.execute(
+        update(ScheduledTask)
+        .where(
+            ScheduledTask.task_key == f"ingest:{source.source_key}",
+            ScheduledTask.next_run_at > due,
+            ScheduledTask.lease_owner.is_(None),
+        )
+        .values(next_run_at=due, updated_at=now)
+    )
+
+
 @router.post(
     "/sources/{source_key}/status",
     summary="Kill switch: enable or disable a source (enabling needs an approved source)",
@@ -479,6 +499,8 @@ def admin_set_source_status(
                     "the owner's decision must be stated with acknowledge_open_permission=true",
                 )
             logger.warning("source enabled with open permission", extra={"source_key": source_key})
+        if not source.is_enabled:
+            _import_now(db, source, settings, now)
         source.is_enabled = True
         source.disabled_reason = None
     else:

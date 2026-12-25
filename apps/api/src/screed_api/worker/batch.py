@@ -18,7 +18,8 @@ On top of that a batch run:
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary
-  holding task keys, statuses and durations only, never URLs or secrets.
+  holding the trigger, task keys, statuses, counts and durations only, never URLs
+  or secrets.
 """
 
 from __future__ import annotations
@@ -29,16 +30,20 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.models import WorkerHeartbeat
 from screed_api.worker.runner import DATABASE_OUTAGE, SchemaNotReady, Worker
 from screed_api.worker.scheduler import is_outdated
 
 #: Exit codes (documented in docs/OPERATIONS.md).
 OK, TASKS_FAILED, SCHEMA_NOT_READY, UNSAFE_ROLE, DATABASE_UNAVAILABLE = 0, 1, 3, 4, 5
+#: Runs are meant to start at most two hours apart (D-155). Beyond this one is late.
+LATE_AFTER = timedelta(hours=3)
 
 #: Steps that use the output of others, in order. A step that ran before the
 #: work it depends on (or was not due) runs once more at the end of the batch.
@@ -102,6 +107,12 @@ class BatchResult:
     outages: int = 0
     stopped_by: str | None = None
     duration_s: float = 0.0
+    #: Time since the last run that finished; None for the first one.
+    gap: timedelta | None = None
+
+    @property
+    def late(self) -> bool:
+        return self.gap is not None and self.gap > LATE_AFTER
 
     def summary(self) -> dict[str, Any]:
         counts: dict[str, int] = {}
@@ -115,7 +126,23 @@ class BatchResult:
             "database_outages": self.outages,
             "stopped_by": self.stopped_by,
             "duration_s": round(self.duration_s, 1),
+            "minutes_since_last_run": self.gap and round(self.gap.total_seconds() / 60),
+            "late": self.late,
         }
+
+
+def time_since_last_run(worker: Worker) -> timedelta | None:
+    """How long the queue was left alone before this worker started."""
+    with worker.session_factory() as session:
+        own = session.get(WorkerHeartbeat, worker.worker_id)
+        assert own is not None  # written by worker.start()
+        finished = session.scalar(
+            select(func.max(WorkerHeartbeat.stopped_at)).where(
+                WorkerHeartbeat.worker_id != own.worker_id,
+                WorkerHeartbeat.stopped_at <= own.started_at,
+            )
+        )
+        return own.started_at - finished if finished else None
 
 
 def run_batch(
@@ -145,6 +172,7 @@ def run_batch(
                 if not began:
                     worker.start()
                     began = True
+                    result.gap = time_since_last_run(worker)
                 # Imports first, side by side; the steps below then see all they brought.
                 worker.run_imports(
                     result.ran,
@@ -199,7 +227,7 @@ def run_batch(
 
 
 def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None:
-    """GitHub Actions step summary (Markdown). Task keys and statuses only."""
+    """GitHub Actions step summary (Markdown). Trigger, task keys, statuses and counts only."""
     target = path or os.environ.get("GITHUB_STEP_SUMMARY")
     if not target:
         return
@@ -209,8 +237,20 @@ def write_step_summary(summary: dict[str, Any], path: str | None = None) -> None
         f"- Exit code: {summary['exit_code']}",
         f"- Duration: {summary['duration_s']} s",
         f"- Database outages waited out: {summary['database_outages']}",
+        f"- Minutes since the last finished run: {summary.get('minutes_since_last_run', '?')}"
+        + (" (**late**)" if summary.get("late") else ""),
         f"- Tasks: {json.dumps(summary['tasks'], sort_keys=True) or '{}'}",
     ]
+    if summary.get("trigger"):
+        lines += ["", "| Trigger | |", "|---|---|"]
+        lines += [f"| {k} | {v or 'not known'} |" for k, v in summary["trigger"].items()]
+    ingested = [r for r in summary["ran"] if "ingestion" in r]
+    lines += ["", "### Ingestion", ""]
+    lines += [
+        f"- `{r['task_key']}`: {r['status']}"
+        + "".join(f", {name} {count}" for name, count in r["ingestion"].items())
+        for r in ingested
+    ] or ["- No source was due in this run."]
     if summary["ran"]:
         lines += ["", "| Task | Status | Attempt | Seconds |", "|---|---|---|---|"]
         lines += [

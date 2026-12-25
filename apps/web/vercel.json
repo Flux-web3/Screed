@@ -2,5 +2,22 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "regions": ["fra1"],
-  "git": { "deploymentEnabled": { "main": false } }
+  "git": { "deploymentEnabled": { "main": false } },
+  "functions": {
+    "src/app/internal/dispatch-worker/route.ts": {
+      "maxDuration": 180,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "production-worker": {
+      "schedule": "10 */2 * * *",
+      "timezone": "UTC",
+      "function": "internal/dispatch-worker"
+    }
+  }
 }

@@ -11,6 +11,9 @@
 #             TELEGRAM_BOT_TOKEN      only once alerts are switched on; the webhook
 #                                     secret is not needed here (the worker sends
 #                                     messages, only the API receives them)
+#             WORKER_HEARTBEAT_URL    optional: ping URL of an outside check that
+#                                     tells the owner when no run reports
+#                                     (docs/WORKER_SCHEDULING.md "Missed runs")
 #   variables SCREED_WEB_URL          https URL of the website (alert links)
 #
 # More *repository* variables, both off unless set to "true":
@@ -20,25 +23,63 @@
 # SCREED_WORKER_ENABLED must be a repository variable too: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
+# Two schedulers start it (docs/WORKER_SCHEDULING.md): the Vercel schedule
+# "production-worker" dispatches it through the GitHub API every two hours, off
+# until the owner sets it up, and GitHub's own schedule below stays as a fallback.
+# The run's name says which one started it.
+#
 # Safety:
 # - Runs only for main (schedule, or a manual dispatch from main). Pull requests
 #   and other branches cannot reach the environment or its secrets.
 # - One run at a time (concurrency group, never cancelled mid-task); task leases
 #   in the database make even an overlapping run safe.
 # - Bounded: the batch stops claiming tasks after 13 minutes and the job is
-#   killed at 20; an interrupted task's lease expires and it is claimed again.
-# - Twice an hour, not more: every run wakes the database for about seven minutes
-#   and Neon Free allows 100 compute hours a month. GitHub starts scheduled runs
-#   late or not at all under load (5-10 hours apart in December 2026). No job is
-#   lost: every due task runs at the next start and Jobicy's feed covers 7 days.
+#   killed at 20. WORKER_LEASE_SECONDS is just longer than that, so the next run
+#   can take over what a killed one left.
+# - At most 24 runs a day (12 from GitHub, 12 from Vercel): every run wakes the
+#   database and Neon Free allows 100 compute hours a month. A late or missing run
+#   loses no job: every due task runs at the next start.
 # - The worker refuses a database whose schema is behind its code (exit 3), so
 #   a run during a deploy waits for the migration instead of failing tasks.
 name: Scheduled worker
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Scheduled worker (GitHub schedule)'
+  || inputs.execution_id && format('Scheduled worker (Vercel schedule {0})', inputs.execution_id)
+  || 'Scheduled worker (manual)' }}
 
 on:
   schedule:
-    - cron: "4,34 * * * *"
+    # One start every odd hour, each on its own line on purpose (D-155). GitHub starts an
+    # event hours late and seems to keep only one waiting per line: a single line asking
+    # for 48 starts a day got 4, while a line asking for one a day has always got it.
+    - cron: "34 1 * * *"
+    - cron: "34 3 * * *"
+    - cron: "34 5 * * *"
+    - cron: "34 7 * * *"
+    - cron: "34 9 * * *"
+    - cron: "34 11 * * *"
+    - cron: "34 13 * * *"
+    - cron: "34 15 * * *"
+    - cron: "34 17 * * *"
+    - cron: "34 19 * * *"
+    - cron: "34 21 * * *"
+    - cron: "34 23 * * *"
   workflow_dispatch:
+    inputs:
+      # Set only by the Vercel schedule; leave them empty for a manual run.
+      # Recorded, never used to decide what runs.
+      execution_id:
+        description: "Vercel execution ID (leave empty for a manual run)"
+        type: string
+        default: ""
+      scheduled_at:
+        description: "Vercel scheduled time (leave empty for a manual run)"
+        type: string
+        default: ""
+      received_at:
+        description: "When Vercel's function received it (leave empty for a manual run)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -71,6 +112,7 @@ jobs:
           echo "PYTHONPATH=$GITHUB_WORKSPACE/apps/api/src" >> "$GITHUB_ENV"
 
       - name: Run due tasks (bounded)
+        id: batch
         working-directory: apps/api
         env:
           ENVIRONMENT: production
@@ -80,6 +122,7 @@ jobs:
           INGESTION_ALLOW_FIXTURE_SOURCES: "false"
           WORKER_SCHEDULE_FIXTURE_SOURCES: "false"
           OPS_WORKER_MODE: scheduled
+          WORKER_LEASE_SECONDS: "1500"
           DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           RATE_LIMIT_HASH_SECRET: ${{ secrets.RATE_LIMIT_HASH_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ vars.SCREED_ALERTS_ENABLED == 'true' && secrets.TELEGRAM_BOT_TOKEN || '' }}
@@ -90,12 +133,18 @@ jobs:
           WEB3CAREER_API_TOKEN: ${{ secrets.WEB3CAREER_API_TOKEN }}
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
           USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
+          TRIGGER_EXECUTION_ID: ${{ inputs.execution_id }}
+          TRIGGER_SCHEDULED_AT: ${{ inputs.scheduled_at }}
+          TRIGGER_RECEIVED_AT: ${{ inputs.received_at }}
         run: |
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
-          python -m screed_api.worker.cli batch --max-seconds 780
-          code=$?
+          # GitHub's shell stops at a failing command, so the exit code is caught here.
+          code=0
+          python -m screed_api.worker.cli batch --max-seconds 780 || code=$?
+          # Finished, even if a source failed: that one retries and admin health shows it.
+          if [ "$code" -le 1 ]; then echo "finished=true" >> "$GITHUB_OUTPUT"; fi
           case "$code" in
             0) ;;
             1) echo "::error::one or more tasks failed (they retry with backoff on the next run)";;
@@ -104,3 +153,18 @@ jobs:
             5) echo "::error::database unavailable after bounded retries";;
           esac
           exit "$code"
+
+      # A run that never starts cannot say so. The outside check expects this report.
+      - name: Report to the outside heartbeat
+        if: always()
+        working-directory: apps/api
+        env:
+          WORKER_HEARTBEAT_URL: ${{ secrets.WORKER_HEARTBEAT_URL }}
+          FINISHED: ${{ steps.batch.outputs.finished }}
+        run: |
+          if [ -z "$WORKER_HEARTBEAT_URL" ]; then
+            echo "::notice::WORKER_HEARTBEAT_URL is not set: nobody is told when the worker stops"
+            exit 0
+          fi
+          python -c 'import os, sys; from screed_api.heartbeat import send; sys.exit(not send(os.environ["WORKER_HEARTBEAT_URL"], os.environ["FINISHED"] == "true"))' \
+            || echo "::warning::the outside heartbeat did not accept the report"

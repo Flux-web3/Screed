@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import random
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -38,7 +38,7 @@ from screed_api.ingestion.persistence import SourceContext
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry
 from screed_api.ingestion.resilience import Clock
-from screed_api.models import Job, JobSource, Source
+from screed_api.models import Job, JobSource, ScheduledTask, Source
 from screed_api.worker.runner import Worker
 
 pytestmark = pytest.mark.postgres
@@ -120,6 +120,41 @@ class Network:
 @pytest.fixture
 def network(shipped: None, pg_session_factory: sessionmaker[Session]) -> Network:  # noqa: F811
     return Network(pg_session_factory)
+
+
+def test_a_source_switched_on_is_due_at_once(network: Network) -> None:
+    """At the moment of the press, whatever its task was waiting for."""
+    key = "remotefirstjobs"
+    network.now = datetime.now(UTC)
+
+    def due() -> datetime:
+        with network.factory() as session:
+            return session.scalar(
+                select(ScheduledTask.next_run_at).where(ScheduledTask.task_key == f"ingest:{key}")
+            )
+
+    def wait(**limits: Any) -> datetime:
+        later = datetime.now(UTC) + timedelta(hours=20)
+        with network.factory() as session, session.begin():
+            session.execute(
+                update(ScheduledTask)
+                .where(ScheduledTask.task_key == f"ingest:{key}")
+                .values(next_run_at=later)
+            )
+            session.execute(update(Source).where(Source.source_key == key).values(**limits))
+        return later
+
+    assert network.switch(key, True) == 200  # no task yet: the worker's next start adds it
+    network.worker.start()
+    assert due() <= datetime.now(UTC)
+    later = wait(is_enabled=True)
+    assert network.switch(key, True) == 200 and due() == later  # it was on already
+    assert network.switch(key, False) == 200 and due() == later
+    assert network.switch(key, True) == 200 and due() <= datetime.now(UTC)
+    # A wait the provider asked for still counts.
+    not_before = datetime.now(UTC) + timedelta(hours=3)
+    wait(is_enabled=False, sync_state={"not_before": not_before.isoformat()})
+    assert network.switch(key, True) == 200 and due() == not_before
 
 
 def test_a_release_starts_none_of_them(
