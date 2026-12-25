@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,33 @@ def test_github_schedule_is_never_mistaken_for_the_vercel_schedule() -> None:
     trigger = trigger_from_env({**ACTIONS, **VERCEL, "GITHUB_EVENT_NAME": "schedule"})
     assert trigger is not None and trigger.origin == "github_schedule"
     assert trigger.execution_id is trigger.scheduled_at is trigger.received_at is None
+
+
+@pytest.mark.parametrize(
+    ("cron", "slot"),
+    [
+        ("34 19 * * *", "2026-12-25T19:34:00+00:00"),
+        ("34 21 * * *", "2026-12-25T21:34:00+00:00"),  # exactly on time
+        ("34 23 * * *", "2026-12-24T23:34:00+00:00"),  # started after midnight
+        ("*/30 * * * *", None),
+        ("", None),
+        ("34 19 * * * | forged |", None),
+    ],
+)
+def test_a_github_start_records_the_slot_it_was_meant_for(cron: str, slot: str | None) -> None:
+    now = datetime(2026, 12, 25, 21, 34, tzinfo=UTC)
+    env = {
+        **ACTIONS,
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_EVENT_NAME": "schedule",
+        "TRIGGER_GITHUB_CRON": cron,
+    }
+    trigger = trigger_from_env(env, now)
+    assert trigger is not None and trigger.scheduled_at == slot
+    # What someone started by hand never counts as a slot, nor does re-running a scheduled run.
+    for by_hand in ({"GITHUB_EVENT_NAME": "workflow_dispatch"}, {"GITHUB_RUN_ATTEMPT": "2"}):
+        trigger = trigger_from_env({**env, **by_hand}, now)
+        assert trigger is not None and trigger.scheduled_at is None
 
 
 def test_vercel_dispatch_keeps_its_execution_and_times() -> None:
@@ -136,9 +164,11 @@ def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     env = next(s["env"] for s in job["steps"] if "TRIGGER_EXECUTION_ID" in s.get("env", {}))
     for name in inputs:
         assert env[f"TRIGGER_{name.upper()}"] == f"${{{{ inputs.{name} }}}}"
+    assert env["TRIGGER_GITHUB_CRON"] == "${{ github.event.schedule }}"
     # The dispatch credential belongs to Vercel; the worker never sees it.
     assert "DISPATCH_TOKEN" not in (ROOT / ".github/workflows/worker.yml").read_text()
     assert "github.event_name == 'schedule'" in flow["run-name"]
+    assert "github.event.schedule" in flow["run-name"]
     # A run GitHub killed cannot release its tasks: the lease outlives the job, not more.
     batch = next(s for s in job["steps"] if s.get("id") == "batch")
     limit = job["timeout-minutes"] * 60
