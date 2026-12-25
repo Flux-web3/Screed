@@ -69,50 +69,53 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data)
 
 
+#: An advert's HTML beyond this is not read. The longest real advert has about 21,000
+#: characters of text, and 100,000 are kept.
+_MAX_SOURCE = 1_000_000
+_MAX_TEXT = 100_000
+_OPENING_TAG = re.compile(r"<(p|div|ul|ol|li|h[1-6]|strong|span)(?:\s[^<>]*)?>")
+
+
 def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
     """Plain text from source HTML (scripts/styles dropped, block structure kept).
 
     ``unescape_first`` handles providers that HTML-escape their HTML (Greenhouse).
+    A feed that does so only in some adverts is recognised by the tags left over.
     The result is stored and rendered as text, never as HTML.
     """
     if not isinstance(value, str) or not value.strip():
         return None
-    source = html.unescape(value) if unescape_first else value
+    if len(value) > _MAX_SOURCE:
+        value = value[:_MAX_SOURCE]
+        # Never end inside a tag: the rest of it would be read as text.
+        value = value[: value.rfind("<")] if value.rfind("<") > value.rfind(">") else value
+    text = _plain(html.unescape(value) if unescape_first else value)
+    if _still_html(text):
+        text = _plain(text)
+    return text[:_MAX_TEXT] or None
+
+
+def _still_html(text: str) -> bool:
+    """Whether text that should have no tags holds a pair: the feed encoded its HTML twice.
+
+    Each tag name is looked up once, so the time grows with the length of the text only.
+    """
+    seen: set[str] = set()
+    for tag in _OPENING_TAG.finditer(text):
+        name = tag.group(1)
+        if name not in seen:
+            if text.rfind(f"</{name}>") >= tag.end():
+                return True
+            seen.add(name)  # a later one of the same name has no end either
+    return False
+
+
+def _plain(source: str) -> str:
     parser = _TextExtractor()
     parser.feed(source)
     parser.close()
     lines = [_SPACES.sub(" ", line).strip() for line in "".join(parser.parts).split("\n")]
-    text = _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
-    return text[:100_000] or None
-
-
-_EMAIL = re.compile(
-    r"[\w.+-]+(?:@|\s?[(\[](?:at|snabel-?a)[)\]]\s?)[\w-]+(?:\.[\w-]+)+", re.IGNORECASE
-)
-#: Swedish and international numbers as adverts write them: a leading 0 or +,
-#: then 7-13 more digits on the same line.
-_PHONE = re.compile(
-    r"(?<![\w/-])(?<!\d[.,:])(?:\+\d|00?[1-9])(?:[^\S\n]?[-–/()]?[^\S\n]?\d){6,12}(?!\d)"
-)
-CONTACT_REMOVED = "[contact details: see the original posting]"
-
-
-def without_contacts(text: str | None, *, note: str, phones: bool = False) -> str | None:
-    """Remove the e-mail addresses (and phone numbers) people wrote into an advert.
-
-    They are personal data SCREED has no use for; applicants find them on the
-    original posting. Runs before anything is stored.
-    """
-    if not text:
-        return text
-    text = _EMAIL.sub(note, text)
-    return _PHONE.sub(note, text) if phones else text
-
-
-def advert_text(*parts: Any) -> str | None:
-    """An advert's HTML parts as one text, without the contact details in it."""
-    text = "\n\n".join(filter(None, map(html_to_text, parts)))
-    return without_contacts(text, note=CONTACT_REMOVED, phones=True) or None
+    return _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
 
 
 def single_line(value: Any, limit: int = 300) -> str | None:

@@ -3,24 +3,164 @@
 <!-- Generated from apps/api/src/screed_api/ingestion/source_catalogue.py. Do not edit:
      python -m screed_api.ingestion.source_catalogue > ../../docs/SOURCE_INVENTORY.md -->
 
-Every job source SCREED has looked at: 95 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
+Every job source SCREED has looked at: 119 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
 
 Rules behind the permission column: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). How connectors work: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 
-Adding a vacancy by link, text, screenshot or file belongs to the career release, which is not in production yet.
+Adding a vacancy by link, text, screenshot or file is built in draft pull request #38 and is not in production yet.
 
 | Status | Sources |
 |---|---|
-| 1. Discovered | 7 |
-| 2. Researched | 24 |
-| 3. Public endpoint or feed verified | 7 |
-| 4. Access and permitted use assessed | 35 |
+| 1. Discovered | 6 |
+| 2. Researched | 27 |
+| 3. Public endpoint or feed verified | 6 |
+| 4. Access and permitted use assessed | 37 |
 | 5. Implementation complete | 0 |
-| 6. Tests passed | 21 |
+| 6. Tests passed | 42 |
 | 7. Enabled for automated ingestion | 0 |
 | 8. Verified in production | 1 |
 
-Status 7 is set by a deployment, not by this document. A source marked **Approved** below stays off until an operator switches it on.
+Status 7 is set by a deployment, not by this document. A source marked **Approved** may run once an operator switches it on. Nothing switches itself on.
+
+## Roadmap
+
+Every source below is off until an operator switches it on. Only Jobicy is on in production.
+
+### 1. Ready and permitted (10)
+
+- **web3.career** (Web3 jobs worldwide): The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed.
+- **Himalayas** (Remote jobs worldwide; SCREED reads worldwide jobs and jobs open to Nigeria, Ghana, Kenya and South Africa): Job boards may show the jobs without asking. They must not be passed on to other boards or Google Jobs.
+- **Jobicy** (Remote jobs worldwide, mostly United States): Free for commercial job boards. The paid option only adds direct employer links, which SCREED does not use.
+- **Real Work From Anywhere** (Jobs open to people anywhere in the world): 'Can I show the jobs on my own site or app? Yes, you don't need to ask first.'
+- **Remote First Jobs** (Remote jobs worldwide, including African countries): The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup.
+- **Jobs NYC (NYC Open Data)** (City government jobs in New York, open to the public): Open data: city law allows no licence requirement or limits on use.
+- **jobs.ly** (Libya): The feed is published for job-board aggregators. Applicants must never be charged.
+- **Platsbanken** (Sweden): 'Ads are licensed under CC0.'
+- **Teaching Vacancies (GOV.UK)** (Schools and colleges in England): Open Government Licence; no fee may be charged for contacting, interviewing or hiring.
+- **USAJOBS** (United States federal jobs, mostly for US citizens): Commercial redistribution is allowed without approval. No government seal and no implied affiliation.
+
+### 2. Implemented but not approved for activation (32)
+
+Sources marked `*` can run if the owner decides so without the publisher's answer, with an explicit acknowledgement. The others cannot run at all: the switch refuses them until a reviewed code change approves them.
+
+- **DevITjobs UK**`*` (Developer jobs in UK): Not confirmed: the terms page has no text that can be read without its scripts.
+- **DevITjobs US**`*` (Developer jobs in USA): Not confirmed: the terms page has no text that can be read without its scripts.
+- **EURAXESS**`*` (Research jobs in Europe; the newest 20): Not confirmed: Commission content may be reused, adverts belong to third parties.
+- **GermanTechJobs**`*` (Developer jobs in Germany): Not confirmed: the terms page has no text that can be read without its scripts.
+- **Golangprojects**`*` (Go jobs, many of them remote): Not confirmed: the terms do not mention the feed.
+- **Nature Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
+- **Python Job Board** (Python jobs worldwide; the newest 20): Posts are licensed to all users of the site to reproduce, distribute and display. Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates.
+- **Remote OK** (Remote jobs, mostly United States): The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage.
+- **Science Careers**`*` (Science jobs worldwide; 20 at a time): Not confirmed: no terms about reusing the feed were found.
+- **SwissDevJobs**`*` (Developer jobs in Switzerland): Not confirmed: the terms page has no text that can be read without its scripts.
+- **VueJobs**`*` (Developer jobs worldwide): Not confirmed: no terms about reusing the feed were found.
+- **We Work Remotely** (Remote jobs worldwide): Its two pages disagree: the feed page lets anyone use the feed with credit, the API terms forbid copying or storing its data.
+- **WordPress Jobs**`*` (WordPress jobs worldwide; employer in the text): Not confirmed: no terms about reusing the feed were found.
+- **Working Nomads**`*` (Remote jobs worldwide): Not confirmed: the page about the API could not be read.
+- **Hot Nigerian Jobs**`*` (Nigeria): It publishes a feed of about 280 jobs, but no terms page.
+- **Jobweb Ghana**`*` (Ghana): Not confirmed: no terms about reusing the feed were found.
+- **Jobweb Kenya**`*` (Kenya): Not confirmed: no terms about reusing the feed were found.
+- **MyJobMag**`*` (Nigeria, Kenya, Ghana, South Africa): It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'.
+- **The Ugandan Jobline**`*` (Uganda): Not confirmed: no terms about reusing the feed were found.
+- **Vacancy Mail**`*` (Zimbabwe; employer in the text only): Not confirmed: no terms about reusing the feed were found.
+- **Get on Board**`*` (Technology jobs in Latin America, mostly in Spanish): Not confirmed: a public API is offered; its terms could not be read.
+- **MyCareersFuture**`*` (Singapore): Not confirmed: the terms page has no text that can be read without its scripts.
+- **NHS Jobs**`*` (Health service jobs in England and Wales): Not confirmed: the terms page showed no text about reuse.
+- **Ashby** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Breezy HR** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Greenhouse** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Lever** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Personio** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Pinpoint** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Recruitee** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **SmartRecruiters** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Teamtailor** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+
+### 3. Awaiting permission (17)
+
+- **CryptoJobsList** (Crypto jobs worldwide): The RSS feed is marked all rights reserved and API access is by application. crypto.jobs now redirects here.
+- **Moledao** (Web3 jobs, mostly Asia): Terms forbid display, distribution or reproduction without prior written consent.
+- **Authentic Jobs** (Design and web jobs): Terms do not mention use of the feed.
+- **Reed** (United Kingdom): The published terms do not cover showing API results on another job board.
+- **Talent.com** (79 countries): Publishers need approval, and the API only answers live searches.
+- **NGO Jobs in Africa** (NGO jobs across Africa): Its terms only grant redistribution of the alerts it sends.
+- **DPSA vacancy circular** (South African public service): Vacancies are published as documents. Reuse terms are not stated.
+- **ReliefWeb** (Humanitarian jobs, strong in Africa): Needs an approved application name. The site terms allow personal, non-commercial use only.
+- **African Union** (African Union bodies, mostly in Addis Ababa, Nairobi and other seats): Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement.
+- **Wadifa Info** (Morocco: public-service recruitment): Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server.
+- **Workable** (Whatever each employer posts): Workable offers the feed to employers to share with a job board it has no integration with.
+- **BambooHR** (Whatever each employer posts): No documented public job feed.
+- **iCIMS** (Large employers): No open public feed. Only the employer can create one.
+- **Oracle Recruiting** (Large employers): No open public feed. Only the employer can create one.
+- **SAP SuccessFactors** (Large employers): No open public feed. Only the employer can create one.
+- **Workday** (Large employers): No open public feed. Only the employer can create one.
+- **Hacker News, Who is hiring** (Global): The API is open, but the site's terms forbid copying its content without permission.
+
+### 4. Requires paid access and therefore excluded (4)
+
+- **Adzuna** (Country by country; the list could not be verified): Matches, alerts and vacancy counts need a licence agreement.
+- **Arbeitnow** (Germany and Europe): Personal use only; commercial use is for a monthly fee.
+- **X** (Global): Scraping is forbidden, and reading posts is charged per post.
+- **Reddit** (Global): Terms forbid commercial use of the data API without written approval, and Reddit may charge for it.
+
+### 5. Technically or legally unsuitable (56)
+
+- **Cryptocurrency Jobs** (Crypto jobs worldwide): No commercial use, bulk republishing or scraping.
+- **Remote3** (Remote Web3 jobs): Personal, non-commercial use only; no republishing and no competing site.
+- **LaborX** (Crypto-paid freelance and full-time work): The terms page returned an error, and no feed was found.
+- **Blockchain Works** (Blockchain developer jobs): No feed or API terms were found.
+- **4 day week** (Reduced-hours jobs): The API licence forbids filling a competing job board.
+- **Careerjet** (Many countries): Publishers may not build a job database or index, and need a fixed IP address.
+- **Dice** (United States technology jobs): Terms forbid automated retrieval and indexing.
+- **Indeed** (Global): Personal, non-commercial use only; no job search API.
+- **Jobspresso** (Remote jobs): Non-commercial use only; no public display.
+- **Jora** (Australia and others): Personal, non-commercial use only; no republishing.
+- **Landing.Jobs** (Technology jobs in Europe): Terms forbid copying and republishing.
+- **Monster** (Mostly United States): Terms forbid robots and data extraction.
+- **NoDesk** (Remote jobs): Terms forbid republishing its information in bulk.
+- **Remotive** (Remote jobs): Jobs may not sit behind sign-up or be passed to third parties, which SCREED's matching and alerts would do.
+- **Welcome to the Jungle** (Europe and United States): Terms forbid copying or scraping any part.
+- **Wellfound** (Startups, global): Terms forbid collecting content or competing use.
+- **No Fluff Jobs** (Technology jobs in Central Europe): The answer is larger than a run may read, and no terms for it were found.
+- **CareerBuilder** (United States): The terms page was not found.
+- **FlexJobs** (Remote jobs, mostly United States): Paid membership for candidates; the terms page did not load.
+- **Glassdoor** (Global): The terms page refuses automated reading.
+- **Jobrapido** (58 countries): The terms page was not found.
+- **Jooble** (Many countries): The terms page refuses automated reading.
+- **SimplyHired** (United States): The terms page refuses automated reading.
+- **The Muse** (Mostly United States): The API terms page refuses automated reading.
+- **Totaljobs, CV-Library and StepStone** (United Kingdom and Europe): The terms page was not found.
+- **ZipRecruiter** (Mostly United States): The terms page refuses automated reading.
+- **BrighterMonday** (Kenya and Uganda): No scraping or republishing without written consent.
+- **Jobberman** (Nigeria and Ghana): Clause 22 forbids automated extraction without written approval. NgCareers now redirects here.
+- **NgCareers** (Nigeria): Same operator and rules as Jobberman.
+- **PNet** (South Africa): Terms forbid reproducing or distributing its data.
+- **Corporate Staffing Services** (Kenya): No terms on reuse were found.
+- **Joblist Nigeria** (Nigeria): The feed is out of date and there are no terms.
+- **Opportunities for Africans** (Africa): Mostly scholarships and grants, not jobs.
+- **Careers24** (South Africa): The site refuses automated reading.
+- **Fuzu** (Kenya, Uganda, Nigeria): The terms page refuses automated reading; a search excerpt says scraping is not allowed.
+- **JobMail** (South Africa): No terms page was found.
+- **Ethiojobs** (Ethiopia): No terms page was found.
+- **GreatZim Jobs** (Zimbabwe): The site did not answer.
+- **Jobs in Ghana** (Ghana): No terms page was found.
+- **Bundesagentur für Arbeit** (Germany): The site's terms forbid robots and similar technology, and the API is not offered to third parties.
+- **Job Bank Canada** (Canada): Open data, but the files are past months, not current vacancies. Not useful as a source.
+- **JobTech JobAd Links** (Sweden): Links to adverts on other Swedish sites, mostly those Platsbanken already holds. It gives no job text.
+- **NAV Arbeidsplassen** (Norway): Anyone may republish, but an advert must be removed or changed at once when NAV does so, and SCREED would have to inform the contact persons named in it. Imports every few hours cannot meet that, so there is no connector.
+- **State Employment Agency of Latvia** (Latvia, in Latvian): CC0, but the data names no employer (only its registration number) and holds no job text. Not useful as a source.
+- **UNjobnet** (United Nations and NGO jobs): Terms forbid collecting job listings in bulk.
+- **Czech Labour Office** (Czechia, in Czech): The whole country comes in one file, larger than a run may read.
+- **EU Careers (EPSO)** (European Union institutions): The feed holds news and competitions, not vacancies with an employer and a closing date.
+- **EURES** (European Union): No feed or reuse terms for vacancies were found.
+- **Impactpool, Devex and UN Jobs** (International organisations): The sites refuse automated reading.
+- **DevNetJobs** (Development jobs worldwide): No terms on reuse were found.
+- **France Travail** (France): The terms are shown after sign-up.
+- **LinkedIn** (Global): Terms forbid scraping, and no search feed is offered.
+- **Public Telegram channels** (Global): Terms forbid scraping.
+- **UN Careers** (United Nations jobs worldwide): The UN site terms allow personal, non-commercial use without redistribution. Its coverage makes it the first publisher to ask.
+- **Company announcements and community posts** (Global): Each needs checking that the vacancy is real before it counts as a job.
+- **UNjobs** (International organisations): The site blocks automated reading, which SCREED does not work around.
 
 ## Web3, crypto and AI
 
@@ -29,7 +169,7 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted; needs a free key |
 | Finding | The API documentation lets sites show the jobs if they link with the given apply_url, unchanged and followed. |
 | Coverage | Web3 jobs worldwide |
@@ -178,12 +318,107 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://developer.adzuna.com/docs/terms_of_service) |
 
+### [DevITjobs UK](https://devitjobs.uk)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
+| Coverage | Developer jobs in UK |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://devitjobs.uk/terms) |
+
+### [DevITjobs US](https://devitjobs.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
+| Coverage | Developer jobs in USA |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://devitjobs.com/terms) |
+
+### [EURAXESS](https://euraxess.ec.europa.eu)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: Commission content may be reused, adverts belong to third parties. |
+| Coverage | Research jobs in Europe; the newest 20 |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://euraxess.ec.europa.eu/job-feed) |
+
+### [GermanTechJobs](https://germantechjobs.de)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
+| Coverage | Developer jobs in Germany |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://germantechjobs.de/terms) |
+
+### [Golangprojects](https://www.golangprojects.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms do not mention the feed. |
+| Coverage | Go jobs, many of them remote |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.golangprojects.com/terms.html) |
+
 ### [Himalayas](https://himalayas.app)
 
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted |
 | Finding | Job boards may show the jobs without asking. They must not be passed on to other boards or Google Jobs. |
 | Coverage | Remote jobs worldwide; SCREED reads worldwide jobs and jobs open to Nigeria, Ghana, Kenya and South Africa |
@@ -216,12 +451,50 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://jobicy.com/jobs-rss-feed) |
 
+### [Nature Careers](https://www.nature.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Science jobs worldwide; 20 at a time |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.nature.com/naturecareers/jobsrss/) |
+
+### [Python Job Board](https://www.python.org)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Permitted |
+| Finding | Posts are licensed to all users of the site to reproduce, distribute and display. Held back: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates. |
+| Coverage | Python jobs worldwide; the newest 20 |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.python.org/about/legal/) |
+
 ### [Real Work From Anywhere](https://www.realworkfromanywhere.com)
 
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted |
 | Finding | 'Can I show the jobs on my own site or app? Yes, you don't need to ask first.' |
 | Coverage | Jobs open to people anywhere in the world |
@@ -240,7 +513,7 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted |
 | Finding | The API rules are written permission to show the jobs on a job board. No onward feeds and no Google Jobs markup. |
 | Coverage | Remote jobs worldwide, including African countries |
@@ -259,9 +532,9 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
-| Permission | Permitted |
-| Finding | The API's own notice asks for a followed link and a mention. The feed holds about 100 jobs. |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | The API's own notice asks for a followed link and a mention. It does not mention commercial use or storage. |
 | Coverage | Remote jobs, mostly United States |
 | Access | JSON API |
 | Cost | Free |
@@ -272,6 +545,63 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://remoteok.com/api) |
+
+### [Science Careers](https://jobs.sciencecareers.org)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Science jobs worldwide; 20 at a time |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobs.sciencecareers.org/jobsrss/) |
+
+### [SwissDevJobs](https://swissdevjobs.ch)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
+| Coverage | Developer jobs in Switzerland |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://swissdevjobs.ch/terms) |
+
+### [VueJobs](https://vuejobs.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Developer jobs worldwide |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://app.vuejobs.com/feed/posts) |
 
 ### [We Work Remotely](https://weworkremotely.com)
 
@@ -291,6 +621,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://weworkremotely.com/remote-job-rss-feed) |
+
+### [WordPress Jobs](https://jobs.wordpress.net)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | WordPress jobs worldwide; employer in the text |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobs.wordpress.net/faq/) |
+
+### [Working Nomads](https://www.workingnomads.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the page about the API could not be read. |
+| Coverage | Remote jobs worldwide |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.workingnomads.com/api/exposed_jobs/) |
 
 ### [4 day week](https://4dayweek.io)
 
@@ -501,25 +869,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://nodesk.co/legal/terms/) |
 
-### [Python Job Board](https://www.python.org/jobs/)
-
-| | |
-|---|---|
-| Status | 4. Access and permitted use assessed |
-| Enabled | Not enabled |
-| Permission | Publisher must confirm or agree |
-| Finding | The legal page does not mention reuse of job posts. |
-| Coverage | Python jobs |
-| Access | RSS |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24, [source](https://www.python.org/about/legal/) |
-
 ### [Reed](https://www.reed.co.uk)
 
 | | |
@@ -596,35 +945,16 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://wellfound.com/terms) |
 
-### [DevITjobs UK and GermanTechJobs](https://devitjobs.uk)
+### [No Fluff Jobs](https://nofluffjobs.com)
 
 | | |
 |---|---|
 | Status | 3. Public endpoint or feed verified |
 | Enabled | Not enabled |
 | Permission | Terms not found or not readable |
-| Finding | The terms page has no readable text without running its scripts. |
-| Coverage | Technology jobs in the United Kingdom and Germany |
-| Access | XML feeds (4.7 MB and 9.7 MB) |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24 |
-
-### [Working Nomads](https://www.workingnomads.com)
-
-| | |
-|---|---|
-| Status | 3. Public endpoint or feed verified |
-| Enabled | Not enabled |
-| Permission | Terms not found or not readable |
-| Finding | The endpoint answers, but no terms page exists. |
-| Coverage | Remote jobs |
-| Access | JSON endpoint |
+| Finding | The answer is larger than a run may read, and no terms for it were found. |
+| Coverage | Technology jobs in Central Europe |
+| Access | JSON answer of 125 MB |
 | Cost | Free |
 | Authentication | None |
 | Attribution | Not stated |
@@ -845,6 +1175,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.hotnigerianjobs.com/feed/rss.xml) |
 
+### [Jobweb Ghana](https://jobwebghana.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Ghana |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobwebghana.com/feed/?post_type=job_listing) |
+
+### [Jobweb Kenya](https://jobwebkenya.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Kenya |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobwebkenya.com/feed/?post_type=job_listing) |
+
 ### [MyJobMag](https://www.myjobmag.com)
 
 | | |
@@ -863,6 +1231,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.myjobmag.com/feeds/) |
+
+### [The Ugandan Jobline](https://theugandanjobline.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Uganda |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://theugandanjobline.com/feed) |
+
+### [Vacancy Mail](https://vacancymail.co.zw)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Zimbabwe; employer in the text only |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://vacancymail.co.zw/feed/) |
 
 ### [BrighterMonday](https://www.brightermonday.co.ke)
 
@@ -997,34 +1403,15 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
 
-### [Jobweb Kenya and Jobweb Ghana](https://jobwebghana.com)
+### [Opportunities for Africans](https://www.opportunitiesforafricans.com)
 
 | | |
 |---|---|
 | Status | 3. Public endpoint or feed verified |
 | Enabled | Not enabled |
 | Permission | Terms not found or not readable |
-| Finding | The terms do not mention the feed. |
-| Coverage | Kenya and Ghana |
-| Access | RSS |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24 |
-
-### [The Ugandan Jobline](https://www.theugandanjobline.com)
-
-| | |
-|---|---|
-| Status | 3. Public endpoint or feed verified |
-| Enabled | Not enabled |
-| Permission | Terms not found or not readable |
-| Finding | No terms on reuse were found. |
-| Coverage | Uganda |
+| Finding | Mostly scholarships and grants, not jobs. |
+| Coverage | Africa |
 | Access | RSS |
 | Cost | Free |
 | Authentication | None |
@@ -1170,12 +1557,50 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 
 ## Country and public-sector sources
 
+### [Get on Board](https://www.getonbrd.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: a public API is offered; its terms could not be read. |
+| Coverage | Technology jobs in Latin America, mostly in Spanish |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.getonbrd.com/api/v0/categories) |
+
+### [Jobs NYC (NYC Open Data)](https://cityjobs.nyc.gov)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; off |
+| Permission | Permitted |
+| Finding | Open data: city law allows no licence requirement or limits on use. |
+| Coverage | City government jobs in New York, open to the public |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://opendata.cityofnewyork.us/open-data-law/) |
+
 ### [jobs.ly](https://jobs.ly)
 
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted |
 | Finding | The feed is published for job-board aggregators. Applicants must never be charged. |
 | Coverage | Libya |
@@ -1189,12 +1614,50 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://jobs.ly) |
 
+### [MyCareersFuture](https://www.mycareersfuture.gov.sg)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
+| Coverage | Singapore |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.mycareersfuture.gov.sg/terms-of-use) |
+
+### [NHS Jobs](https://www.jobs.nhs.uk)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms page showed no text about reuse. |
+| Coverage | Health service jobs in England and Wales |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.jobs.nhs.uk/candidate/terms-and-conditions) |
+
 ### [Platsbanken](https://arbetsformedlingen.se/platsbanken)
 
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted |
 | Finding | 'Ads are licensed under CC0.' |
 | Coverage | Sweden |
@@ -1208,12 +1671,31 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://jobsearch.api.jobtechdev.se) |
 
+### [Teaching Vacancies (GOV.UK)](https://teaching-vacancies.service.gov.uk)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Approved; off |
+| Permission | Permitted |
+| Finding | Open Government Licence; no fee may be charged for contacting, interviewing or hiring. |
+| Coverage | Schools and colleges in England |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://teaching-vacancies.service.gov.uk/pages/terms-and-conditions) |
+
 ### [USAJOBS](https://www.usajobs.gov)
 
 | | |
 |---|---|
 | Status | 6. Tests passed |
-| Enabled | Approved; off until an operator switches it on |
+| Enabled | Approved; off |
 | Permission | Permitted; needs a free key |
 | Finding | Commercial redistribution is allowed without approval. No government seal and no implied affiliation. |
 | Coverage | United States federal jobs, mostly for US citizens |
@@ -1265,6 +1747,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
 
+### [JobTech JobAd Links](https://links.api.jobtechdev.se)
+
+| | |
+|---|---|
+| Status | 4. Access and permitted use assessed |
+| Enabled | Not enabled |
+| Permission | Permitted |
+| Finding | Links to adverts on other Swedish sites, mostly those Platsbanken already holds. It gives no job text. |
+| Coverage | Sweden |
+| Access | JSON API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24 |
+
 ### [NAV Arbeidsplassen](https://arbeidsplassen.nav.no)
 
 | | |
@@ -1303,6 +1804,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://reliefweb.int/terms-conditions) |
 
+### [State Employment Agency of Latvia](https://data.gov.lv/dati/lv/dataset/vakances)
+
+| | |
+|---|---|
+| Status | 4. Access and permitted use assessed |
+| Enabled | Not enabled |
+| Permission | Permitted |
+| Finding | CC0, but the data names no employer (only its registration number) and holds no job text. Not useful as a source. |
+| Coverage | Latvia, in Latvian |
+| Access | Open data, about 1,080 vacancies |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://data.gov.lv/dati/lv/dataset/vakances) |
+
 ### [UNjobnet](https://www.unjobnet.org)
 
 | | |
@@ -1322,16 +1842,16 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.unjobnet.org/terms) |
 
-### [MyCareersFuture](https://www.mycareersfuture.gov.sg)
+### [Czech Labour Office](https://data.mpsv.cz)
 
 | | |
 |---|---|
 | Status | 3. Public endpoint or feed verified |
 | Enabled | Not enabled |
 | Permission | Terms not found or not readable |
-| Finding | The terms page has no readable text without running its scripts. |
-| Coverage | Singapore |
-| Access | JSON endpoint |
+| Finding | The whole country comes in one file, larger than a run may read. |
+| Coverage | Czechia, in Czech |
+| Access | One file of 17 MB compressed |
 | Cost | Free |
 | Authentication | None |
 | Attribution | Not stated |
@@ -1340,6 +1860,44 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
+
+### [EU Careers (EPSO)](https://eu-careers.europa.eu)
+
+| | |
+|---|---|
+| Status | 3. Public endpoint or feed verified |
+| Enabled | Not enabled |
+| Permission | Terms not found or not readable |
+| Finding | The feed holds news and competitions, not vacancies with an employer and a closing date. |
+| Coverage | European Union institutions |
+| Access | RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24 |
+
+### [African Union](https://jobs.au.int)
+
+| | |
+|---|---|
+| Status | 2. Researched |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement. |
+| Coverage | African Union bodies, mostly in Addis Ababa, Nairobi and other seats |
+| Access | RSS |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://jobs.au.int/robots.txt) |
 
 ### [EURES](https://eures.europa.eu)
 
@@ -1379,6 +1937,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24 |
 
+### [Wadifa Info](https://www.wadifa-info.com)
+
+| | |
+|---|---|
+| Status | 2. Researched |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server. |
+| Coverage | Morocco: public-service recruitment |
+| Access | JSON API, no key |
+| Cost | Free |
+| Authentication | None |
+| Attribution | 'Source : Wadifa Info' with a link, by that description |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.wadifa-info.com/en/api) |
+
 ### [DevNetJobs](https://devnetjobs.org)
 
 | | |
@@ -1408,25 +1985,6 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Finding | The terms are shown after sign-up. |
 | Coverage | France |
 | Access | JSON API with an account |
-| Cost | Free |
-| Authentication | None |
-| Attribution | Not stated |
-| Application link | Applicants go to the source's own page for the job |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
-| Reviewed | 2026-12-24 |
-
-### [Get on Board](https://www.getonbrd.com)
-
-| | |
-|---|---|
-| Status | 1. Discovered |
-| Enabled | Not enabled |
-| Permission | Terms not found or not readable |
-| Finding | The API documentation could not be read. |
-| Coverage | Latin America |
-| Access | JSON API |
 | Cost | Free |
 | Authentication | None |
 | Attribution | Not stated |
@@ -1782,6 +2340,25 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://telegram.org/tos) |
 
+### [UN Careers](https://careers.un.org)
+
+| | |
+|---|---|
+| Status | 4. Access and permitted use assessed |
+| Enabled | Not enabled |
+| Permission | Terms forbid automated copying |
+| Finding | The UN site terms allow personal, non-commercial use without redistribution. Its coverage makes it the first publisher to ask. |
+| Coverage | United Nations jobs worldwide |
+| Access | RSS with about 510 jobs |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.un.org/en/about-us/terms-of-use) |
+
 ### [X](https://x.com)
 
 | | |
@@ -1838,3 +2415,22 @@ Status 7 is set by a deployment, not by this document. A source marked **Approve
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://redditinc.com/policies/data-api-terms) |
+
+### [UNjobs](https://unjobs.org)
+
+| | |
+|---|---|
+| Status | 2. Researched |
+| Enabled | Not enabled |
+| Permission | Terms not found or not readable |
+| Finding | The site blocks automated reading, which SCREED does not work around. |
+| Coverage | International organisations |
+| Access | Website only |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24 |

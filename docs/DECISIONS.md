@@ -433,23 +433,28 @@ A backup brings back revoked sessions, old passwords, alerts, sources and delete
 - What remains is listed in `SECURITY.md`, "Workflows and their dependencies".
 
 ### D-107 — Four more sources, each switched on by a person
-Himalayas, jobs.ly and Platsbanken allow SCREED's use in writing. Remote OK's API notice allows it with credit but does not mention commercial use, so the owner decides that before it is enabled ([SOURCES.md](SOURCES.md)). All four are approved in code. (D-102 to D-106 are used by open pull requests.)
+Himalayas, jobs.ly and Platsbanken allow SCREED's use in writing. Those three are approved in code. Remote OK's notice asks for credit and says nothing about storage or commercial use, so it is not approved ([SOURCES.md](SOURCES.md)). (D-102 to D-106 are used by open pull requests.)
 - **Merging or deploying starts nothing.** The worker runs `main` on a schedule, so a source that enabled itself would import minutes after a merge, before the website that shows its credit is deployed. An operator enables each source, one at a time. PR #35 proposes the opposite (D-103 there); this replaces it for these four.
 - **One source per job on screen.** Several publishers require their own link and credit with their text. Text, credit and Apply link always come from one source and move together.
 - **Near-certain copies merge without an operator** (extends D-009): different sources, same company and title, no conflicting fact, at least 90% of the words in common, published within 14 days, the same or no statement about who may apply, and only one such posting per source. Anything else waits for an operator. Trade-off: a wrong merge would hide a vacancy, so most copies are left for review.
 - **Imports stop at 900 MB.** A failed import is better than a database that refuses every write.
 - **A partial feed never closes a job for being absent** (`SourcePolicy.close_when_unseen=False`: Himalayas, Remote OK, Platsbanken). Such a job leaves the search as `possibly_stale` and closes only at its stated date. Jobicy keeps the rule it had. Trade-off: jobs without a closing date stay stored as `possibly_stale`.
-- **Contact details are removed from the text before it is stored:** e-mail addresses for all four sources, and phone numbers for Platsbanken. Database errors no longer print the values they were given, because worker logs are public.
+- **Built is not permitted.** `OPEN_PERMISSIONS` names a source whose publisher has not answered. It stays `pending_review`. The owner can still have it switched on, but only by stating so in the request, and every operator view keeps showing the open question. Trade-off: SCREED may then run a source it was not clearly allowed to use, by a decision that is on record.
+- **Remote OK is withheld** (owner's decision, 24 December 2026). `WITHHELD_SOURCES` names a built source that no request, acknowledgement, schedule, retry or command can start. Only written permission and a reviewed change that moves it to `APPROVED_SOURCES` do. Trade-off: its 100 or so jobs stay out until Remote OK answers.
+- **Personal contact details are removed for every source, Jobicy included, before anything is stored.** Shared mailboxes stay: about half of the addresses in Jobicy's adverts are how an applicant with a disability asks for help. Anything not clearly shared is removed. Database errors no longer print the values they were given, because worker logs are public.
 - **Search reads job titles as people write them.** A dash between spaces is punctuation, no longer "without the next word"; `-word` still excludes. Keywords also find an employer's jobs by its name, listed before jobs that only mention it. This changes search for Jobicy's jobs and saved searches too.
 
 ### D-110 — Further boards and employer feeds, built once and off
 The connectors from pull requests #35, #47 and #48 are rebuilt on the rules of D-107 and replace those pull requests.
 - **Nothing switches itself on.** The automatic step those pull requests proposed (D-103 there) is not used.
-- **Contact details are removed** from every description before it is stored, by one shared function (`advert_text`).
+- **Personal contact details are removed** from every source's text in one place, the pipeline, before anything is stored (`ingestion/contacts.py`).
 - **Absence closes a job only when the feed is complete**, which is true for an employer's own feed and for none of the general boards.
 - **An employer's agreement is recorded in code** (`EMPLOYER_AUTHORIZATIONS`), with its dates. It approves one board; after its last day the board no longer runs.
 - **A job that was posted before says so.** If the same employer closed a job with the same title and place in the last 180 days, the job page mentions it. The two are never merged.
 - No migration, no paid service, no new pipeline or table.
+
+### D-111 — Small boards share one connector, and an open question is not an approval
+Boards that offer a plain feed or API without a key are records in one connector (`feed_boards.py`), not a class each. All of them can be built and tested before the publisher has answered, because building shows nobody anything. Only a published licence, with data good enough to show, puts a key in `APPROVED_SOURCES`; the Python Job Board has the first and not the second, so it is not approved. The others stay in `OPEN_PERMISSIONS`, are not scheduled while off, and need the owner's stated acknowledgement to run. (2026-12-24)
 
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.

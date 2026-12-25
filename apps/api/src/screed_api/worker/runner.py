@@ -31,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -39,6 +40,7 @@ from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
 from screed_api.ingestion.pipeline import IngestionPipeline
 from screed_api.ingestion.registry import ConnectorRegistry, sync_registered_sources
+from screed_api.models import Source
 from screed_api.telegram.client import TelegramClient
 from screed_api.worker.scheduler import (
     ClaimedTask,
@@ -142,8 +144,11 @@ class Worker:
                 version=__version__,
                 starting=True,
             )
-            result = sync_schedules(session, plan_schedules(self.registry, self.settings), now)
-            result["registered_sources"] = sync_registered_sources(session, self.registry)
+            registered = sync_registered_sources(session, self.registry)
+            enabled = session.scalars(select(Source.source_key).where(Source.is_enabled))
+            specs = plan_schedules(self.registry, self.settings, enabled=frozenset(enabled))
+            result = sync_schedules(session, specs, now)
+            result["registered_sources"] = registered
         logger.info("worker started", extra={"worker_id": self.worker_id, **result})
         return result
 

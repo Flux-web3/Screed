@@ -7,6 +7,7 @@ from screed_api.ingestion.connectors.adzuna import adzuna_connectors
 from screed_api.ingestion.connectors.african_boards import african_board_connectors
 from screed_api.ingestion.connectors.employer_boards import employer_board_connectors
 from screed_api.ingestion.connectors.employer_feeds import employer_feed_connectors
+from screed_api.ingestion.connectors.feed_boards import feed_board_connectors
 from screed_api.ingestion.connectors.fixture import default_fixture_connectors
 from screed_api.ingestion.connectors.greenhouse import greenhouse_connectors
 from screed_api.ingestion.connectors.jobicy import jobicy_connectors
@@ -39,6 +40,7 @@ def build_default_registry(settings: Settings | None = None) -> ConnectorRegistr
         + weworkremotely_connectors(settings)
         + open_board_connectors(settings)
         + african_board_connectors(settings)
+        + feed_board_connectors(settings)
         + national_board_connectors(settings)
         + employer_board_connectors(settings)
         + employer_feed_connectors(settings)

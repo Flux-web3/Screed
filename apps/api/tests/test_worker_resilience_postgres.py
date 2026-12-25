@@ -218,9 +218,9 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    # Seven maintenance and notification tasks, two fixtures and the nine approved
+    # Seven maintenance and notification tasks, two fixtures and the ten approved
     # live sources, which are skipped because no operator has enabled them.
-    assert len(ran) == 18 and set(ran.values()) == {1}
+    assert len(ran) == 19 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
@@ -236,10 +236,11 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
                 "himalayas",
                 "jobicy",
                 "jobsly",
+                "nycjobs",
                 "platsbanken",
                 "realworkfromanywhere",
                 "remotefirstjobs",
-                "remoteok",
+                "teachingvacancies",
                 "usajobs",
                 "web3career",
             )
@@ -497,22 +498,43 @@ def test_admin_health_reports_leases_unclean_stops_sources_and_storage(
     assert health["worker"]["unclean_stops_7d"] == 2  # w-diag and w-vanished; not w-ancient
     # Unapproved live sources stay registered but disabled (APPROVED_SOURCES is empty).
     assert health["ingestion"]["disabled_sources"] == [
+        "devitjobs-ch",
+        "devitjobs-de",
+        "devitjobs-uk",
+        "devitjobs-us",
+        "euraxess",
         "fixture_board_b",
+        "getonboard",
+        "golangprojects",
         "himalayas",
         "hotnigerianjobs",
         "jobicy",
         "jobsly",
+        "jobweb-gh",
+        "jobweb-ke",
+        "mycareersfuture",
         "myjobmag-gh",
         "myjobmag-ke",
         "myjobmag-ng",
         "myjobmag-za",
+        "naturecareers",
+        "nhsjobs",
+        "nycjobs",
         "platsbanken",
+        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
         "remoteok",
+        "sciencecareers",
+        "teachingvacancies",
+        "ugandanjobline",
         "usajobs",
+        "vacancymail",
+        "vuejobs",
         "web3career",
         "weworkremotely",
+        "wordpressjobs",
+        "workingnomads",
     ]
     storage = health["storage"]
     assert storage["database_bytes"] > 0 and storage["source_runs"] == 0

@@ -28,6 +28,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.config import Settings
+from screed_api.ingestion.contacts import protect_contacts
 from screed_api.ingestion.contracts import (
     CandidateRejected,
     ConnectorDescriptor,
@@ -40,6 +41,7 @@ from screed_api.ingestion.contracts import (
     rejection_from_validation_error,
 )
 from screed_api.ingestion.http import requested_wait
+from screed_api.ingestion.pay import plausible_pay
 from screed_api.ingestion.persistence import (
     PreparedCandidate,
     Rejection,
@@ -247,7 +249,7 @@ class IngestionPipeline:
         for listing in page.listings:
             try:
                 try:
-                    candidate = connector.normalize(listing)
+                    candidate = plausible_pay(protect_contacts(connector.normalize(listing)))
                 except ValidationError as error:
                     raise rejection_from_validation_error(error) from None
                 if (

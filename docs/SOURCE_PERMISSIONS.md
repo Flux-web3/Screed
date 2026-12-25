@@ -4,7 +4,7 @@ What a job source must allow before SCREED may import from it, and how each kind
 
 ## Rules
 1. SCREED is free for candidates. No paid API, licence, proxy or scraping service is used.
-2. A source is imported only if its publisher's own terms, API documentation or feed page allow SCREED's use: storing jobs, matching them and showing them publicly.
+2. A source is imported automatically only if its publisher's own terms, API documentation or feed page allow SCREED's use: storing jobs, matching them and showing them publicly.
 3. A public page or an open endpoint is not permission. Neither is a `robots.txt` that allows crawling.
 4. SCREED never works around a login, paywall, CAPTCHA, bot check, rate limit or address block. If a site refuses a request, the answer is recorded and the site is left alone.
 5. When a feed page and the site's general terms disagree, the stricter one applies until the publisher answers.
@@ -13,15 +13,30 @@ What a job source must allow before SCREED may import from it, and how each kind
 ## Classes
 | Class (`Permission`) | Meaning | What SCREED does |
 |---|---|---|
-| Permitted | Published terms allow the use, free, without a key | Connector and approval in code; an operator switches it on |
-| Permitted with a free key | The same, but the publisher issues a free key or token | As above; it cannot run until the owner has added the key |
+| Permitted | Published terms allow the use, free, without a key | Connector and approval in code. It stays off until an operator switches it on |
+| Permitted with a free key | The same, but the publisher issues a free key or token | As above, and it cannot run before the owner has added the key |
 | Employer permission | The endpoint shows one employer's jobs; the employer must agree | Reusable connector; each employer is approved separately |
-| Permission needed | Terms are silent, unclear or contradictory, or ask for consent | Connector may be built and tested, but stays off until the publisher answers |
-| Terms not verified | Terms could not be found or read | No connector |
+| Permission needed | Terms are silent, unclear or contradictory, or ask for consent | Connector may be built and tested, but stays off. Some are listed in `OPEN_PERMISSIONS`: see below |
+| Terms not verified | Terms could not be found or read | As above if the feed is usable, otherwise no connector |
 | Paid licence | Only a paid plan allows the use | Not used |
 | Prohibited | Terms forbid automated copying or republishing | Never automated |
 
-For every class below "permitted", candidates can still add a vacancy themselves. That belongs to the career release, which is not in production yet.
+For every class below "permitted", candidates can still add a vacancy themselves. That is [draft PR #38](https://github.com/Flux-web3/Screed/pull/38), which is not in production.
+
+## Built while the permission is open
+A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, but its publisher has not confirmed SCREED's use. Such a source:
+
+- is off, is not scheduled, and shows as `permission_open` in every operator view;
+- can be switched on only with `"acknowledge_open_permission": true`, which records that the owner took the decision knowing this. It does not turn the open question into a permission;
+- keeps showing the open question while it runs.
+
+The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
+
+## Withheld until there is written permission
+A key in `WITHHELD_SOURCES` has a tested connector and never runs. That is `remoteok`, by the owner's decision of 24 December 2026. The switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either. To approve it, record Remote OK's written permission as described below. It has to cover commercial use, republication, attribution and application links. Then move the key to `APPROVED_SOURCES` in a reviewed change.
+
+## Permitted, but held back
+Permission is necessary, not sufficient. `pythonorg` may be shown, but part of its links lead nowhere, so its key is not in `APPROVED_SOURCES`. The switch refuses it like any source without approval (409), also with `acknowledge_open_permission`: there is no open permission to acknowledge. To approve it, check that its links work, then add the key in a reviewed change and remove `held_back` from its record in `feed_boards.py`.
 
 ## Recording a permission
 **A publisher or employer agrees in writing.** Record it in the pull request that adds the approval:
@@ -44,7 +59,7 @@ EMPLOYER_AUTHORIZATIONS = (
 )
 ```
 
-Merging that change is the owner's approval. It starts nothing: an operator then switches the source on. There is no way to approve a source from the console or the database.
+Merging that change is the owner's approval. There is no way to approve a source from the console or the database.
 
 **A publisher withdraws it.** Switch the source off at once (`POST /v1/admin/sources/{source_key}/status`, with the reason), then remove the key from `APPROVED_SOURCES`. Stored jobs stay until the owner decides whether to delete them. Saved jobs and applications are never deleted with a source.
 
@@ -59,3 +74,13 @@ SCREED does not write to a publisher without the owner's decision. The open ques
 | Moledao | An API or feed; none is documented |
 | We Work Remotely | Does "anyone can use the feed" include job boards, given that the API terms are narrower? |
 | CryptoJobsList | Access to its partner feed (application form) |
+| UN Careers | About 510 current jobs worldwide, but the site terms allow only non-commercial use. May a free job search show them with a link? |
+| Working Nomads, Get on Board, VueJobs, Golangprojects, WordPress Jobs | The feed or API is public and says nothing about job boards. May SCREED store and show the jobs, commercially, with credit and a link? |
+| DevITjobs (UK, US), GermanTechJobs, SwissDevJobs | The same question; one publisher runs all four |
+| Nature Careers, Science Careers, EURAXESS | The same question; the adverts belong to the institutions |
+| NHS Jobs, MyCareersFuture | Which licence covers the public vacancy data? |
+| Jobweb Kenya, Jobweb Ghana, The Ugandan Jobline, Vacancy Mail | The same question as for Hot Nigerian Jobs |
+
+A text for the owner to send, to be adapted to each publisher (see also [Remote OK](SOURCES.md#permission-request-remote-ok)):
+
+> Hello, SCREED helps people find jobs, on a website and in a Telegram Mini App. It is free for candidates. We would like to include the jobs from your public feed. May we (1) use it in a commercial service, (2) store the jobs and show the title, employer, description and location on our website, in the Mini App and in job alerts, (3) read it a few times a day? Every job would name you as its source and link to its page on your site, also for applying. We do not pass jobs on to other job boards. Are there conditions or fees? Thank you.

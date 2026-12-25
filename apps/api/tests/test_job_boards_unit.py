@@ -26,6 +26,7 @@ from screed_api.ingestion.contracts import (
     JobCandidate,
     RejectionReason,
     SourceConnector,
+    SourceKind,
     WorkMode,
 )
 from screed_api.ingestion.http import HttpJsonClient
@@ -461,6 +462,16 @@ def test_announcements_are_not_stored_as_vacancies(title: str) -> None:
 # --- all of them ----------------------------------------------------------------------
 
 OPEN = {"remotefirstjobs", "realworkfromanywhere", "web3career", "usajobs"}
+EMPLOYER_SYSTEMS = (
+    "ashby",
+    "breezy",
+    "greenhouse",
+    "personio",
+    "pinpoint",
+    "recruitee",
+    "smartrecruiters",
+    "teamtailor",
+)
 PENDING = {"hotnigerianjobs", *(f"myjobmag-{c.lower()}" for c in MYJOBMAG_SITES)}
 
 
@@ -497,9 +508,17 @@ def test_a_board_without_its_key_or_approval_cannot_run(monkeypatch: pytest.Monk
     assert runnable(usajobs_api_key="k", web3career_api_token=" ") == runnable()
 
 
-def test_none_of_these_feeds_closes_a_job_by_leaving_it_out() -> None:
-    """Each returns only the newest jobs or one search, so absence proves nothing."""
-    registry = build_default_registry(Settings(_env_file=None, environment="test"))
-    for key in OPEN | PENDING | {"weworkremotely"}:
-        descriptor = registry.descriptor(key)
-        assert not descriptor.full_snapshot and not descriptor.policy.close_when_unseen, key
+def test_only_complete_lists_may_close_a_job_for_being_absent() -> None:
+    settings = Settings(
+        _env_file=None,
+        adzuna_countries=["za"],
+        **{
+            f"ingestion_{s}_boards": [{"token": "acme", "company": "Acme"}]
+            for s in EMPLOYER_SYSTEMS
+        },
+    )
+    registry = build_default_registry(settings)
+    live = [d for d in map(registry.descriptor, registry.keys()) if d.kind is SourceKind.LIVE]
+    may_close = {d.source_key for d in live if d.policy.close_when_unseen and not d.full_snapshot}
+    # Both keep the rule they had before (D-107); Jobicy also has a closing date.
+    assert may_close == {"adzuna-za", "jobicy"}

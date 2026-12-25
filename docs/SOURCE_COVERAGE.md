@@ -3,7 +3,7 @@
 This document explains how SCREED measures what its job sources actually cover, how it reports what blocks each source, and how an owner should read those figures before approving a source.
 
 **Current state:**
-- Only `jobicy` is approved (D-068). Approval does not enable it; check `GET /v1/admin/sources` for the current state.
+- Approved sources are listed in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md); only `jobicy` has run in production. Check `GET /v1/admin/sources` for the current state.
 - Every coverage figure in a development or test database is therefore "not yet measurable", because only synthetic fixtures exist.
 - None of this is evidence about any market.
 
@@ -13,10 +13,11 @@ Everything here is read-only. Nothing in readiness or coverage approves, enables
 | Surface | What it shows | Protection |
 |---|---|---|
 | `GET /v1/admin/sources/readiness` | The readiness matrix (below). Filters: `state`, `family`, `kind`, `enabled`, `limit`, `offset`. | Admin bearer token (`ADMIN_API_TOKEN`) |
+| `GET /v1/admin/sources/catalogue` | Every researched source: permission, status, and for its imports the last success, last error and the fetched, inserted, updated, rejected and expired counts of the runs still kept. Filters: `category`, `permission`, `stage`. | Admin bearer token |
 | `GET /v1/admin/coverage` | Coverage of real stored listings. Filters: `source_key`, `include_closed`. | Admin bearer token |
 | `GET /v1/admin/coverage/quality` | Run outcomes, rejections and duplicates per source. Filters: `days` (1–365, default 30), `source_key`, `include_synthetic`. | Admin bearer token |
 | `GET /v1/admin/runs` | Recent runs. Filters: `status`, `source_key`, `limit`; `offset` added in Batch 9. | Admin bearer token |
-| Web operator console at `/admin` (sources, coverage, runs) | The same data, with filters and pagination. | See below |
+| Web operator console at `/admin` (sources, source catalogue, coverage, runs) | The same data, with filters and pagination. | See below |
 
 **The operator console:**
 - It is off unless `SCREED_ADMIN_UI_ENABLED=true`; otherwise every `/admin` URL is a 404.
@@ -59,7 +60,10 @@ See D-060 for the reasoning and the open question about per-operator identities.
 | `synthetic_fixture` | Development data. Never coverage. |
 | `not_registered` | A stored source that is no longer configured. |
 | `rejected` / `suspended` | Code-level decision against the source. |
-| `awaiting_approval` | Not in `APPROVED_SOURCES`. This is the state of every live source today. |
+| `awaiting_approval` | Not in `APPROVED_SOURCES`. The state of a source nobody has approved. |
+| `awaiting_approval`, reason `approval_withheld` | Built, and withheld by the owner (`WITHHELD_SOURCES`). Nothing can switch it on. |
+| `permission_open` | Built and off. The publisher has not clearly allowed the use (`OPEN_PERMISSIONS`). |
+| `enabled_permission_open` | The same, running by the owner's stated decision. |
 | `approved_blocked` | Approved, but an activation requirement or missing credentials remain. |
 | `approved_disabled` | Approved and complete, but the kill switch is off. Approval never enables a source; `sync_source` registers live sources disabled. |
 | `enabled` | Approved, complete, enabled and runnable. |

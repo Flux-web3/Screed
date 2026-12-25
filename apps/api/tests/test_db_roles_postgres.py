@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -16,7 +18,8 @@ from screed_api.main import create_app
 
 pytestmark = pytest.mark.postgres
 
-APP_ROLE = "screed_app_g4_test"
+#: Roles belong to the whole server, so another run on it must not use the same one.
+APP_ROLE = f"screed_app_g4_{os.getpid()}"
 PASSWORD = "correct horse battery staple"
 
 

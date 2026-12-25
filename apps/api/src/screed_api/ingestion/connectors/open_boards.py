@@ -27,10 +27,10 @@ from screed_api.config import Settings
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     Registration,
-    advert_text,
     amount,
     default_client_factory,
     employment_type,
+    html_to_text,
     own_page,
     parse_http_date,
     parse_timestamp,
@@ -97,6 +97,7 @@ RFJ = ConnectorDescriptor(
         rate_limit_notes="No limit published; jobs appear 24 hours late; at most 25 requests a run",
         review_reference="docs/SOURCES.md#remote-first-jobs",
         terms_reviewed_on="2026-12-24",
+        # Not a complete list, so absence never closes a job.
         close_when_unseen=False,
     ),
     base_url=RFJ_URL,
@@ -167,7 +168,7 @@ class RemoteFirstJobsConnector(SourceConnector):
             external_id=_external_id(listing),
             title=single_line(job.get("title")) or "",
             company_name=single_line(job.get("company_name"), 240),
-            description=advert_text(job.get("description")),
+            description=html_to_text(job.get("description")),
             location_text=", ".join(places)[:500] or None,
             country_code=single_country(scope),
             work_mode=WorkMode.REMOTE,
@@ -252,6 +253,7 @@ RWFA = ConnectorDescriptor(
         rate_limit_notes="No limit published; one request a run, at most every 6 hours",
         review_reference="docs/SOURCES.md#real-work-from-anywhere",
         terms_reviewed_on="2026-12-24",
+        # Not a complete list, so absence never closes a job.
         close_when_unseen=False,
     ),
     base_url=RWFA_URL,
@@ -280,7 +282,7 @@ class RealWorkFromAnywhereConnector(SourceConnector):
         title = single_line(item.get("title")) or ""
         if company:
             title = title.removesuffix(f" at {company}")
-        description = advert_text(item.get("description"))
+        description = html_to_text(item.get("description"))
         restricted = _RESIDENCE.search(description or "") is not None
         return JobCandidate(
             external_id=_external_id(listing),
@@ -334,6 +336,7 @@ WEB3 = ConnectorDescriptor(
         rate_limit_notes="Limit not published (429 when exceeded); 2 requests a run, every 3 hours",
         review_reference="docs/SOURCES.md#web3career",
         terms_reviewed_on="2026-12-24",
+        # Not a complete list, so absence never closes a job.
         close_when_unseen=False,
     ),
     base_url=WEB3_URL,
@@ -380,7 +383,7 @@ class Web3CareerConnector(SourceConnector):
             external_id=_external_id(listing),
             title=single_line(job.get("title")) or "",
             company_name=single_line(job.get("company"), 240),
-            description=advert_text(job.get("description")),
+            description=html_to_text(job.get("description")),
             location_text=place,
             country_code=country,
             work_mode=mode,
@@ -448,6 +451,7 @@ USAJOBS = ConnectorDescriptor(
         rate_limit_notes="At most 5 requests a run, every 12 hours",
         review_reference="docs/SOURCES.md#usajobs",
         terms_reviewed_on="2026-12-24",
+        # Not a complete list, so absence never closes a job.
         close_when_unseen=False,
         feed_window_days=60,
     ),
@@ -502,11 +506,16 @@ class UsaJobsConnector(SourceConnector):
             external_id=_external_id(listing),
             title=single_line(job.get("PositionTitle")) or "",
             company_name=single_line(job.get("OrganizationName"), 240),
-            description=advert_text(
-                _text(details.get("JobSummary")),
-                _text(details.get("MajorDuties")),
-                _text(job.get("QualificationSummary")),
-            ),
+            description="\n\n".join(
+                text
+                for text in (
+                    _joined(details.get("JobSummary")),
+                    _joined(details.get("MajorDuties")),
+                    _joined(job.get("QualificationSummary")),
+                )
+                if text
+            )
+            or None,
             location_text="Remote, United States",
             country_code="US",
             work_mode=WorkMode.REMOTE,
@@ -543,10 +552,10 @@ def _part(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _text(value: Any) -> str:
+def _joined(value: Any) -> str | None:
     """A text field that the API sends as one text or as a list of texts."""
     parts = value if isinstance(value, list) else [value]
-    return "<br>".join(p for p in parts if isinstance(p, str))
+    return "\n".join(filter(None, (html_to_text(p) for p in parts))) or None
 
 
 def open_board_connectors(

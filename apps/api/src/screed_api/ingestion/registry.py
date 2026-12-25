@@ -16,8 +16,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import may_run
 from screed_api.ingestion.contracts import (
-    AuthorizationStatus,
     ConnectorDescriptor,
     SourceConnector,
     SourceKind,
@@ -105,7 +105,7 @@ def ensure_runnable(source: Source, descriptor: ConnectorDescriptor, settings: S
                 "fixture_not_allowed",
                 "fixture sources are synthetic and are not allowed in this environment",
             )
-    elif descriptor.authorization_status is not AuthorizationStatus.APPROVED:
+    elif not may_run(descriptor.source_key, descriptor.authorization_status):
         raise SourceNotRunnable(
             "source_not_approved",
             f"source {source.source_key!r} is {descriptor.authorization_status.value}; "

@@ -235,23 +235,25 @@ def test_catalogue_joins_research_with_what_was_imported(
     assert client.get(url).status_code == 401
     network = Network(pg_session_factory)
     with pg_session_factory() as session, session.begin():
-        source = session.scalar(select(Source).where(Source.source_key == "remoteok"))
+        source = session.scalar(select(Source).where(Source.source_key == "himalayas"))
         write(
             session,
             SourceContext(source.id, True, False),
             NOW,
-            original_url="https://remoteok.com/1",
+            original_url="https://himalayas.app/companies/example/jobs/1",
         )
     before = {row["key"]: row for row in client.get(url, headers=HEADERS).json()["items"]}
-    assert before["remoteok"]["approved"] and before["remoteok"]["stage"] == 6  # still off
-    assert network.switch("remoteok", True) == 200
+    assert before["himalayas"]["approved"] and before["himalayas"]["stage"] == 6  # still off
+    assert network.switch("himalayas", True) == 200
 
     items = {row["key"]: row for row in client.get(url, headers=HEADERS).json()["items"]}
-    [remoteok] = items["remoteok"]["sources"]
-    assert remoteok["is_enabled"] and remoteok["last_success_at"]
-    assert {"fetched", "inserted", "updated", "rejected", "expired"} <= remoteok.keys()
+    [himalayas] = items["himalayas"]["sources"]
+    assert himalayas["is_enabled"] and himalayas["last_success_at"]
+    assert {"fetched", "inserted", "updated", "rejected", "expired"} <= himalayas.keys()
     # A test database proves nothing about production, so this is "enabled", not "verified".
-    assert items["remoteok"]["stage"] == 7
+    assert items["himalayas"]["stage"] == 7
+    # Built, but the publisher has not answered: never shown as approved.
+    assert items["remoteok"]["stage"] == 6 and not items["remoteok"]["approved"]
     assert items["moledao"]["sources"] == [] and not items["moledao"]["approved"]
 
     only = client.get(url, params={"permission": "prohibited"}, headers=HEADERS).json()
