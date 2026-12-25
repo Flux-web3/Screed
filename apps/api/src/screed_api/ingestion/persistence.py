@@ -129,6 +129,15 @@ def enrichment_input(candidate: JobCandidate, has_company: bool) -> EnrichmentIn
     )
 
 
+def first_published(stored: datetime | None, stated: datetime | None) -> datetime | None:
+    """The publication date of a job is the first one a source stated.
+
+    Many sources move the date of a listing whenever they refresh it. Following them would
+    show an old job as new and keep it for ever. The date a source states today is kept on
+    its listing (``job_sources.source_published_at``)."""
+    return min((date for date in (stored, stated) if date is not None), default=None)
+
+
 def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, Any]:
     """Canonical job columns: source values plus deterministic enrichment."""
     enrichment = enrich(enrichment_input(candidate, company_id is not None))
@@ -241,6 +250,7 @@ class _ExistingListing:
     job_primary_source_id: UUID | None
     #: The source whose content the job shows no longer lists it.
     primary_gone: bool
+    job_published_at: datetime | None
 
 
 def _load_existing(
@@ -261,6 +271,7 @@ def _load_existing(
             shown.source_id == Job.primary_source_id,
             shown.missing_since.is_(None),
         ),
+        Job.published_at,
     )
     by_ext: dict[str, _ExistingListing] = {}
     by_url: dict[str, _ExistingListing] = {}
@@ -414,6 +425,9 @@ def write_batch(
                     "canonical_url": candidate.canonical_url,
                     "primary_source_id": source.source_id,
                     **_job_content(candidate, company_for(candidate)),
+                    "published_at": first_published(
+                        existing.job_published_at, candidate.published_at
+                    ),
                 }
             )
         if changed:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -168,3 +168,41 @@ def test_an_import_keeps_only_a_search_result(
     assert page["description_is_extract"] is True
     assert page["apply_url"] == listing.original_url
     assert page["source_credit"]["name"] == descriptor.policy.attribution_text
+
+
+def test_a_later_import_never_moves_the_publication_date(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    link = "https://board.example/1"
+    first, older = NOW - timedelta(days=5), NOW - timedelta(days=9)
+    with pg_session_factory() as session, session.begin():
+        source = add_source(session, "board")
+        write(session, source, NOW, original_url=link, published_at=first)
+
+    def after(day: int, stated: datetime | None) -> tuple[datetime | None, ...]:
+        with pg_session_factory() as session, session.begin():
+            at = NOW + timedelta(days=day)
+            write(session, source, at, original_url=link, published_at=stated, title=f"Job {day}")
+        with pg_session_factory() as session:
+            job, listing = one(session, "board")
+            assert job.title == f"Job {day}"  # everything else still follows the source
+            return job.published_at, job.listed_at, listing.source_published_at
+
+    refreshed = NOW + timedelta(hours=12)
+    assert after(1, refreshed) == (first, first, refreshed)
+    assert after(2, None) == (first, first, None)  # no date is not a new date
+    assert after(3, older) == (older, older, older)  # a source may correct it backwards
+
+
+def test_a_job_without_a_date_takes_the_first_one_it_is_given(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    link = "https://board.example/1"
+    with pg_session_factory() as session, session.begin():
+        source = add_source(session, "board")
+        write(session, source, NOW, original_url=link)
+        at = NOW + timedelta(days=1)
+        write(session, source, at, original_url=link, published_at=NOW)
+    with pg_session_factory() as session:
+        job, _ = one(session, "board")
+        assert (job.published_at, job.listed_at) == (NOW, NOW)

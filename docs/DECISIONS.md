@@ -476,6 +476,9 @@ On 25 December 2026 the owner decided to list Nigerian vacancies without waiting
 
 The risk stays with the owner: a publisher may object, above all MyJobNigeria. (2026-12-25)
 
+### D-141 — The publication date of a job never moves later
+Many sources give a listing a new date whenever they refresh it, and an import took it over: an old job looked new, rose in the list and could never grow old. A job now keeps the first date a source stated. A source may still correct it to an earlier one, and the date it states today stays on its listing (`job_sources.source_published_at`). Dates that were overwritten before this change cannot be recovered. (2026-12-25)
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
