@@ -216,7 +216,9 @@ test("small phones: nothing is cut off and the X is a full touch target", async 
       await page.goto(path);
       const button = page.getByRole("button", { name: /^Not interested in/ }).first();
       const box = (await button.boundingBox())!;
-      expect(Math.min(box.width, box.height), `${path} at ${width}`).toBeGreaterThanOrEqual(44);
+      // Browsers report 43.99994 for 44 when the button starts at a fraction of a pixel.
+      const side = Math.round(Math.min(box.width, box.height) * 100) / 100;
+      expect(side, `${path} at ${width}`).toBeGreaterThanOrEqual(44);
       expect(await cutOff(page), `${path} at ${width}`).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }

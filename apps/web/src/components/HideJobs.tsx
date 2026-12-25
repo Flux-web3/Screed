@@ -95,6 +95,7 @@ export function HideJobs({ children }: { children: ReactNode }) {
   const undo = useCallback(() => {
     if (!notice || notice.error) return;
     const { job } = notice;
+    last.current = 0; // The next press is meant, however soon it comes.
     mark(job.id, false);
     setNotice(null);
     setHeld(false);
