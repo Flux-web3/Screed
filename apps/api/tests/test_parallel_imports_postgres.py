@@ -305,6 +305,75 @@ def test_two_workers_never_import_one_source_twice(world: Any) -> None:
     assert w.scalar(per_task) == 1
 
 
+def test_simultaneous_starts_retry_only_the_source_that_failed(world: Any) -> None:
+    """Vercel, GitHub and a person start the worker in the same second."""
+    w = world(worker_import_concurrency=4)
+    down = threading.Event()
+    down.set()
+
+    def flaky(_cursor: str | None) -> None:
+        if down.is_set():
+            raise ConnectorError("the provider is down")
+
+    for n in range(6):
+        w.add(f"s{n}", [record(f"s{n}", 1)], seconds=0.1, on_fetch=flaky if n == 3 else None)
+    w.worker("setup").start()
+
+    def starts(names: list[str]) -> dict[str, list[str]]:
+        results: list[Any] = []
+        threads = [
+            threading.Thread(target=lambda name=name: results.append(w.batch(name)))
+            for name in names
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        assert len(results) == len(names)
+        ran: dict[str, list[str]] = {}
+        for result in results:
+            for item in result.ran:
+                if item["task_key"].startswith("ingest:"):
+                    ran.setdefault(item["task_key"], []).append(item["status"])
+        return ran
+
+    assert starts(["vercel", "github", "person"]) == {
+        f"ingest:s{n}": ["failed" if n == 3 else "succeeded"] for n in range(6)
+    }
+    failed = select(ScheduledTask).where(ScheduledTask.task_key == "ingest:s3")
+    with w.factory() as session:
+        task = session.scalar(failed)
+        succeeded = session.scalar(
+            select(func.min(ScheduledTask.next_run_at)).where(
+                ScheduledTask.task_key.like("ingest:%"), ScheduledTask.task_key != "ingest:s3"
+            )
+        )
+        assert task.consecutive_failures == 1 and task.next_run_at < succeeded
+    # Two hours later, at the next start, it is tried again.
+    down.clear()
+    with w.factory() as session, session.begin():
+        session.execute(
+            update(ScheduledTask)
+            .where(ScheduledTask.task_key.like("ingest:%"))
+            .values(next_run_at=ScheduledTask.next_run_at - timedelta(hours=2))
+        )
+    assert starts(["vercel", "github"])["ingest:s3"] == ["succeeded"]
+    assert w.scalar(select(func.count()).select_from(Job)) == 6
+
+
+def test_a_run_with_nothing_due_costs_the_database_almost_nothing(world: Any) -> None:
+    w = world(worker_import_concurrency=4)
+    for n in range(20):
+        w.add(f"s{n}", [record(f"s{n}", 1)])
+    w.batch("first")
+    statements: list[str] = []
+    event.listen(w.engine, "before_cursor_execute", lambda *a: statements.append(a[2]))
+    result = w.batch("idle")
+    assert result.ran == [] and result.exit_code == 0
+    # The schedule of each source is confirmed; beyond that a few statements in all.
+    assert len(statements) <= 3 * 20 + 40, len(statements)
+
+
 def test_a_database_outage_stops_every_import_thread_and_is_reported(
     world: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
