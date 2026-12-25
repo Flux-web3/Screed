@@ -83,9 +83,9 @@ def test_restricted_role_runs_the_batch_to_completion(app_engine) -> None:  # no
 
 def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) -> None:
     clock = MutableClock(T0)
-    first = make_worker(pg_session_factory, clock, "w-deadline")
-    # Each monotonic read advances 40 s: one task fits before the 60 s deadline.
-    result = batch.run_batch(first, max_seconds=60, require_restricted=False, monotonic=Ticker(40))
+    first = make_worker(pg_session_factory, clock, "w-deadline", worker_import_concurrency=1)
+    # Each monotonic read advances 40 s: one import fits before the 60 s after which none starts.
+    result = batch.run_batch(first, max_seconds=120, require_restricted=False, monotonic=Ticker(40))
     assert result.outcome == "deadline_reached" and len(result.ran) == 1
     due = [t for t in schedules(pg_session_factory).values() if t.next_run_at <= T0]
     assert due, "unclaimed tasks stay due for the next run"
@@ -147,18 +147,22 @@ def test_jobs_imported_in_a_late_run_are_matched_and_alerted_in_that_run(
     result = late_batch(pg_session_factory)
     assert result.exit_code == batch.OK, result.summary()
     keys = [r["task_key"] for r in result.ran]
-    assert keys[:3] == ["notifications:deliver", "notifications:generate", "maintenance:matching"]
-    assert any(k.startswith("ingest:") for k in keys[3:-3])
-    # The follow-up: each once more, now that there is something to work on.
-    assert keys[-3:] == ["maintenance:matching", "notifications:generate", "notifications:deliver"]
-    assert all(keys.count(k) == 2 for k in keys[:3])
+    # Imports go first although the alert tasks were due before them ...
+    assert [k.startswith("ingest:") for k in keys] == [True] * 2 + [False] * (len(keys) - 2)
+    # ... so matching sees every new job in one pass. The alert tasks were due before it
+    # and run once more, now that there is something to work on.
+    due = ["notifications:deliver", "notifications:generate", "maintenance:matching"]
+    assert keys[2:5] == due
+    assert keys[-2:] == ["notifications:generate", "notifications:deliver"]
+    assert [keys.count(k) for k in due] == [2, 2, 1]
     with pg_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(JobMatch)) > 0
 
 
 def test_the_follow_up_starts_no_alert_task_while_alerts_are_off(pg_session_factory) -> None:
     keys = [r["task_key"] for r in late_batch(pg_session_factory, alerts=False).ran]
-    assert keys[-1] == "maintenance:matching" and keys.count("maintenance:matching") == 2
+    assert [k.startswith("ingest:") for k in keys[:3]] == [True, True, False]
+    assert keys[2] == "maintenance:matching" and keys.count("maintenance:matching") == 1
     assert not {"notifications:generate", "notifications:deliver"} & set(keys)
 
 
@@ -187,15 +191,17 @@ def test_the_follow_up_runs_only_what_new_work_made_outdated(pg_session_factory)
 
 
 def test_a_stop_signal_finishes_cleanly(pg_session_factory) -> None:
-    worker = make_worker(pg_session_factory, MutableClock(T0), "w-signal")
-    original = worker.run_due
+    worker = make_worker(
+        pg_session_factory, MutableClock(T0), "w-signal", worker_import_concurrency=1
+    )
+    original = worker._execute
 
-    def run_one_then_signal(max_tasks: int = 100):  # noqa: ANN202
-        tick = original(max_tasks=max_tasks)
+    def run_one_then_signal(task):  # noqa: ANN001, ANN202
+        outcome = original(task)
         worker.stop()  # as the SIGTERM handler does
-        return tick
+        return outcome
 
-    worker.run_due = run_one_then_signal  # type: ignore[method-assign]
+    worker._execute = run_one_then_signal  # type: ignore[method-assign]
     result = batch.run_batch(worker, max_seconds=600, require_restricted=False)
     assert result.outcome == "stopped" and result.stopped_by == "signal"
     assert len(result.ran) == 1 and result.exit_code == batch.OK

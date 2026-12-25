@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     #: descriptors may set a lower budget.
     ingestion_max_requests_per_run: int = Field(default=120, ge=1)
     ingestion_max_items_per_page: int = 500
+    #: One import makes no further request after this long. What it has stored stays.
+    ingestion_max_seconds_per_run: int = Field(default=300, ge=10)
     ingestion_stale_run_after_seconds: int = 1800
     ingestion_http_timeout_seconds: float = 20.0
     ingestion_http_max_response_bytes: int = 10_000_000
@@ -119,6 +121,9 @@ class Settings(BaseSettings):
     job_retention_days: int = Field(default=30, ge=7)
 
     # Background worker (Batch 2).
+    #: Sources imported side by side by ``screed-worker batch``. Each uses one database
+    #: connection; two sources of the same provider never run together.
+    worker_import_concurrency: int = Field(default=4, ge=1, le=5)
     worker_ingestion_interval_minutes: int = Field(default=60, ge=1)
     worker_lifecycle_interval_minutes: int = Field(default=60, ge=1)
     worker_reclassify_interval_minutes: int = Field(default=360, ge=1)

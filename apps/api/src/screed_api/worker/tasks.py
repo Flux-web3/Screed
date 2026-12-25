@@ -365,6 +365,22 @@ HANDLERS: dict[str, Handler] = {
 }
 
 
+#: Imports that go before the others when several are due: the Nigerian sources.
+IMPORT_FIRST = tuple(
+    f"ingest:{key}"
+    for key in (
+        "greenhouse-moniepoint",
+        "workable-kuda",
+        "bamboohr-flutterwavego",
+        "myjobmag-ng",
+        "nelex",
+        "hotnigerianjobs",
+        "jobzilla",
+        "myjobnigeria",
+    )
+)
+
+
 def plan_schedules(
     registry: ConnectorRegistry, settings: Settings, *, enabled: frozenset[str] = frozenset()
 ) -> list[TaskSpec]:

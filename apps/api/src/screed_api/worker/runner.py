@@ -44,13 +44,21 @@ from screed_api.models import Source
 from screed_api.telegram.client import TelegramClient
 from screed_api.worker.scheduler import (
     ClaimedTask,
+    bring_forward_switched_on,
     claim_next,
     complete,
     next_due_at,
     record_heartbeat,
     sync_schedules,
 )
-from screed_api.worker.tasks import HANDLERS, TaskContext, TaskFailed, TaskSkipped, plan_schedules
+from screed_api.worker.tasks import (
+    HANDLERS,
+    IMPORT_FIRST,
+    TaskContext,
+    TaskFailed,
+    TaskSkipped,
+    plan_schedules,
+)
 
 logger = logging.getLogger("screed.worker")
 
@@ -148,8 +156,11 @@ class Worker:
             enabled = session.scalars(select(Source.source_key).where(Source.is_enabled))
             specs = plan_schedules(self.registry, self.settings, enabled=frozenset(enabled))
             result = sync_schedules(session, specs, now)
+            switched_on = bring_forward_switched_on(session, now)
             result["registered_sources"] = registered
         logger.info("worker started", extra={"worker_id": self.worker_id, **result})
+        if switched_on:
+            logger.info("sources switched on are due now", extra={"task_keys": switched_on})
         return result
 
     def stop(self) -> None:
@@ -184,6 +195,76 @@ class Worker:
                 break
             tick.ran.append(self._execute(task))
         return tick
+
+    def run_imports(
+        self, ran: list[dict[str, Any]], *, may_start: Callable[[], bool] = lambda: True
+    ) -> None:
+        """Run every due import, several sources side by side, and append the outcomes.
+
+        Every import has its own lease, connector, limits and transactions, so one that
+        fails or hangs does not stop the others. Sources of one provider run one after
+        another: their limits are per provider. An outage of the database ends the
+        threads and is raised here once all of them have stopped."""
+        providers = {
+            f"ingest:{key}": self.registry.descriptor(key).provider_family
+            for key in self.registry.keys()
+        }
+        running: dict[str, str] = {}  # task -> provider being read now
+        outages: list[Exception] = []
+        changed = threading.Condition()
+        lease = timedelta(seconds=self.settings.worker_lease_seconds)
+
+        def work() -> None:
+            while True:
+                with changed:
+                    if outages or self.stop_event.is_set() or not may_start():
+                        return
+                    skip = [t for t, provider in providers.items() if provider in running.values()]
+                    with self.session_factory() as session, session.begin():
+                        task = claim_next(
+                            session,
+                            worker_id=self.worker_id,
+                            now=self.now(),
+                            lease=lease,
+                            task_type="ingest",
+                            first=IMPORT_FIRST,
+                            skip=skip,
+                        )
+                    if task is None:
+                        if set(skip) <= running.keys():
+                            return
+                        # What is left may belong to a provider being read: look again
+                        # when an import ends.
+                        changed.wait()
+                        continue
+                    running[task.task_key] = providers.get(task.task_key, task.task_key)
+                try:
+                    outcome = self._execute(task)
+                    with changed:
+                        ran.append(outcome)
+                finally:
+                    with changed:
+                        del running[task.task_key]
+                        changed.notify_all()
+
+        def guarded() -> None:
+            try:
+                work()
+            except Exception as error:  # noqa: BLE001 - raised below, in the caller's thread
+                with changed:
+                    outages.append(error)
+                    changed.notify_all()
+
+        threads = [
+            threading.Thread(target=guarded, name=f"import-{n}")
+            for n in range(self.settings.worker_import_concurrency)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        if outages:
+            raise outages[0]
 
     def _execute(self, task: ClaimedTask) -> dict[str, Any]:
         started = self.now()

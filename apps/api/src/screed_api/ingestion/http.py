@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.entities import name2codepoint
@@ -82,6 +83,7 @@ class HttpJsonClient:
         *,
         timeout_seconds: float = 20.0,
         max_response_bytes: int = 10_000_000,
+        max_download_seconds: float = 120.0,
         transport: httpx.BaseTransport | None = None,
         headers: dict[str, str] | None = None,
         allowed_hosts: frozenset[str] | None = None,
@@ -90,6 +92,9 @@ class HttpJsonClient:
         provider's documented API hosts (SSRF protection). Live connectors should
         always set it."""
         self.max_response_bytes = max_response_bytes
+        # ``timeout_seconds`` is per read: a server that sends a byte now and then never
+        # reaches it.
+        self.max_download_seconds = max_download_seconds
         self.allowed_hosts = (
             frozenset(host.lower() for host in allowed_hosts) if allowed_hosts else None
         )
@@ -165,11 +170,16 @@ class HttpJsonClient:
                         "response_too_large", f"{safe_url} exceeds size limit", retryable=False
                     )
                 body = bytearray()
+                deadline = time.monotonic() + self.max_download_seconds
                 for chunk in response.iter_bytes():
                     body.extend(chunk)
                     if len(body) > self.max_response_bytes:
                         raise ConnectorError(
                             "response_too_large", f"{safe_url} exceeds size limit", retryable=False
+                        )
+                    if time.monotonic() > deadline:
+                        raise ConnectorError(
+                            "timeout", f"{safe_url} took too long to download", retryable=True
                         )
         except httpx.TimeoutException:
             raise ConnectorError(

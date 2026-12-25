@@ -345,6 +345,7 @@ class IngestionPipeline:
         error_code: str | None = None
         error_summary: str | None = None
 
+        deadline = self.clock.monotonic() + self.settings.ingestion_max_seconds_per_run
         try:
             while True:
                 if report.pages >= self.settings.ingestion_max_pages_per_run:
@@ -376,6 +377,13 @@ class IngestionPipeline:
                     return page
 
                 def before_attempt() -> None:
+                    if self.clock.monotonic() >= deadline:
+                        raise ConnectorError(
+                            "time_limit_reached",
+                            f"stopped after {self.settings.ingestion_max_seconds_per_run} s and "
+                            f"{report.pages} pages; more pages may remain at the source",
+                            retryable=False,
+                        )
                     if report.requests >= request_budget:
                         raise ConnectorError(
                             "request_budget_exhausted",

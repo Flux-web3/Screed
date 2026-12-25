@@ -58,15 +58,18 @@ def build_engine(url: str, **overrides: Any) -> Engine:
     return create_engine(normalized_url, **options)
 
 
-def get_engine() -> Engine:
-    """Create the runtime engine only when a database-dependent operation occurs."""
+def get_engine(*, connections: int | None = None) -> Engine:
+    """Create the runtime engine only when a database-dependent operation occurs.
+
+    ``connections`` sets the pool size when this call creates the engine."""
     global _engine, _session_factory
 
     if _engine is None:
         with _engine_lock:
             if _engine is None:
                 settings = get_settings()
-                _engine = build_engine(settings.runtime_database_url)
+                pool = {"pool_size": connections} if connections else {}
+                _engine = build_engine(settings.runtime_database_url, **pool)
                 _session_factory = sessionmaker(
                     bind=_engine,
                     class_=Session,

@@ -409,6 +409,19 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 - Heartbeats written before this release carry no mark and count as continuous. Expect `worker_not_running` until the first batch of the new release has run.
 - Set the mode by hand only if both kinds run against one database.
 
+**Imports in a batch.** A batch starts with the imports that are due and runs up to
+`WORKER_IMPORT_CONCURRENCY` (default 4, at most 5) of them side by side; everything else follows, one
+after another (D-149).
+
+- The Nigerian sources go first (`IMPORT_FIRST` in `worker/tasks.py`), then the longest overdue.
+- Two sources of the same provider (`provider_family`, for example the four MyJobMag sites) never run together, so its rate limit holds.
+- An import makes no further request after `INGESTION_MAX_SECONDS_PER_RUN` (default 300) and ends as
+  `partial` with `time_limit_reached`. What it stored stays.
+- Imports start only while a slow one could still end before the deadline. The rest stay due.
+- A source that was switched on since its task last ran is due at the next worker start. Its own
+  minimum interval still applies.
+- The batch uses one database connection per import and one more.
+
 At the end of a batch, matching and the alert tasks run once more if jobs were imported after they
 ran (D-092), so the same task can appear twice in one run's summary.
 
