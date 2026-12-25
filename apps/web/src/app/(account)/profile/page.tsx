@@ -64,7 +64,7 @@ export default async function ProfilePage() {
                       </span>
                       <span className="small muted">{s.detail}</span>
                     </div>
-                    <span className="small muted num">{s.weight} points</span>
+                    <span className="small muted num phone-hide">{s.weight} points</span>
                   </div>
                 </li>
               ))}
@@ -76,7 +76,7 @@ export default async function ProfilePage() {
             <h2 id="intro-title">Headline and summary</h2>
             <ProfileIntroForm profile={profile} />
           </section>
-          <Panel title="In your profile" id="counts-title">
+          <Panel title="In your profile" id="counts-title" fold>
             <dl className="counts">
               {facts.map(([name, value]) => (
                 <div key={name}>

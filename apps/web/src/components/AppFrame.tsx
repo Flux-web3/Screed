@@ -2,9 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { AREAS, areaFor, isWorkspace, sectionFor, type Area } from "@/lib/account-nav";
+import {
+  AREAS,
+  areaFor,
+  isWorkspace,
+  sectionFor,
+  type Area,
+  type Section,
+} from "@/lib/account-nav";
 import { haptic } from "@/lib/telegram";
 import type { Theme } from "@/lib/theme";
 
@@ -115,28 +122,52 @@ function Sidebar({ area, theme }: { area: Area | null; theme: Theme }) {
   );
 }
 
-/** The current area's sections: one row, never nested. */
+/**
+ * The current area's sections: one row, never nested. A phone has no room for a
+ * long row, and one that scrolls sideways hides what is in it: there the first
+ * ones stay in view and the rest open from a menu that names the current one.
+ */
 function SectionNav({ area, pathname }: { area: Area; pathname: string }) {
   const current = sectionFor(area, pathname);
-  const list = useRef<HTMLUListElement>(null);
-  // On a phone the row scrolls sideways: bring the current section into view.
-  useEffect(() => {
-    const row = list.current;
-    const active = row?.querySelector<HTMLElement>("[aria-current]");
-    if (row && active)
-      row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
-  }, [pathname]);
+  const shown = area.sections.length > (area.phoneTabs ?? 2) + 1 ? (area.phoneTabs ?? 2) : 3;
+  const rest = area.sections.slice(shown);
+  const inRest = current !== null && rest.includes(current);
+  const link = (section: Section) => (
+    <Link
+      key={section.href}
+      href={section.href}
+      aria-current={section === current ? "page" : undefined}
+    >
+      {section.label}
+    </Link>
+  );
   return (
     <nav className="section-nav" aria-label={`${area.label} sections`}>
-      <ul ref={list}>
-        {area.sections.map((section) => (
-          <li key={section.href}>
-            <Link href={section.href} aria-current={section === current ? "page" : undefined}>
-              {section.label}
-            </Link>
+      <ul data-in-rest={inRest}>
+        {area.sections.map((section, index) => (
+          <li key={section.href} className={index >= shown ? "section-nav__rest" : undefined}>
+            {link(section)}
           </li>
         ))}
       </ul>
+      {rest.length ? (
+        <Pop
+          key={pathname}
+          className="pop--end section-nav__more"
+          panelClassName="menu"
+          active={inRest}
+          label={
+            <span>
+              {inRest ? current.label : "More"}
+              <span className="visually-hidden">
+                {inRest ? " (current section), more sections" : " sections"}
+              </span>
+            </span>
+          }
+        >
+          {area.sections.slice(1).map(link)}
+        </Pop>
+      ) : null}
     </nav>
   );
 }

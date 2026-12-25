@@ -5,6 +5,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 /**
  * A control that opens a small panel. It is a plain <details>, so it works
  * without JavaScript; with it, Escape, a click elsewhere or tabbing out closes it.
+ * A panel that covers nothing (the filters on a phone) stays open: closing it would
+ * move the button being pressed away from the finger.
  */
 export function Pop({
   label,
@@ -23,7 +25,8 @@ export function Pop({
   useEffect(() => {
     const away = (event: Event) => {
       const details = box.current;
-      if (details?.open && !details.contains(event.target as Node)) details.open = false;
+      if (!details?.open || details.contains(event.target as Node)) return;
+      if (getComputedStyle(details.lastElementChild!).position !== "static") details.open = false;
     };
     const escape = (event: KeyboardEvent) => {
       const details = box.current;

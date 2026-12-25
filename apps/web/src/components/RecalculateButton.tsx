@@ -8,15 +8,17 @@ import { api, errorMessage } from "@/lib/client";
 export function RecalculateButton({
   preferenceId,
   label = "Recalculate matches",
+  className = "",
 }: {
   preferenceId: string;
   label?: string;
+  className?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <span className="row">
+    <span className={`row ${className}`.trim()}>
       <button
         type="button"
         className="button button--secondary button--small"

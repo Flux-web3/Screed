@@ -548,3 +548,13 @@ The X on a job card, and "Not interested" on the job page, remove the job from t
 - "Show again" on any copy brings all of them back.
 
 The numbers D-148 and D-149 are left free for work in progress elsewhere. (2026-12-25)
+
+### D-151 — A phone shows one thing at a time
+On screens up to 599px, in a browser and in the Mini App:
+
+- Secondary sections of a page are closed under their heading and open with a press (`Fold`). The heading says what is inside. A link to a closed section, or a field in it that needs correcting, opens it. A new letter or a section that needs attention starts open.
+- The search filters are behind one button that counts the active ones. An open group of filters pushes the rest down instead of covering it, so it closes only when pressed again.
+- A section row never scrolls sideways: the first sections are tabs and the rest are in a menu that names the current one.
+- A whole job card opens the job. Its buttons are at least 44px in size and keep their own work.
+
+Nothing is removed: a wide screen shows everything open, and without JavaScript so does a phone. (2026-12-25)

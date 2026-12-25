@@ -17,6 +17,7 @@ import {
 } from "@/lib/documents";
 import { useMiniApp } from "@/lib/use-miniapp";
 
+import { Fold } from "./Fold";
 import { DocPreview } from "./DocPreview";
 import { PageHead } from "./ui";
 
@@ -268,203 +269,207 @@ export function DocumentEditor({
 
       <div className="split split--doc">
         <section className="stack" aria-labelledby="h-content">
-          <div>
-            <h2 id="h-content">{letter ? "Letter" : "Resume"} content</h2>
+          <Fold
+            id="h-content"
+            title={letter ? "Letter content" : "Resume content"}
+            hint={readOnly ? undefined : "Edit"}
+            startOpen={letter}
+          >
             <p className="small muted">{doc.generator_note}</p>
-          </div>
-          <fieldset className="doc-section" disabled={readOnly || busy}>
-            <legend>Header</legend>
-            <label className="field">
-              <span>Name</span>
-              <input
-                value={content.header.name ?? ""}
-                maxLength={120}
-                onChange={(e) => update((d) => void (d.header.name = e.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>Headline</span>
-              <input
-                value={content.header.headline ?? ""}
-                maxLength={200}
-                onChange={(e) => update((d) => void (d.header.headline = e.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>Links (one per line, up to four)</span>
-              <textarea
-                rows={2}
-                value={(content.header.links ?? []).join("\n")}
-                onChange={(e) =>
-                  update((d) => void (d.header.links = e.target.value.split("\n").slice(0, 4)))
-                }
-              />
-            </label>
-          </fieldset>
+            <fieldset className="doc-section" disabled={readOnly || busy}>
+              <legend>Header</legend>
+              <label className="field">
+                <span>Name</span>
+                <input
+                  value={content.header.name ?? ""}
+                  maxLength={120}
+                  onChange={(e) => update((d) => void (d.header.name = e.target.value))}
+                />
+              </label>
+              <label className="field">
+                <span>Headline</span>
+                <input
+                  value={content.header.headline ?? ""}
+                  maxLength={200}
+                  onChange={(e) => update((d) => void (d.header.headline = e.target.value))}
+                />
+              </label>
+              <label className="field">
+                <span>Links (one per line, up to four)</span>
+                <textarea
+                  rows={2}
+                  value={(content.header.links ?? []).join("\n")}
+                  onChange={(e) =>
+                    update((d) => void (d.header.links = e.target.value.split("\n").slice(0, 4)))
+                  }
+                />
+              </label>
+            </fieldset>
 
-          {content.sections.map((section, si) => (
-            <fieldset
-              key={section.key + si}
-              className="doc-section"
-              data-hidden={section.included === false}
-              disabled={readOnly || busy}
-            >
-              <legend>
-                {section.title}
-                {section.included === false ? " (hidden)" : ""}
-              </legend>
-              <div className="row doc-section__bar">
-                <label className="check grow">
-                  <input
-                    type="checkbox"
-                    checked={section.included !== false}
-                    onChange={(e) =>
-                      update((d) => void (d.sections[si]!.included = e.target.checked))
-                    }
-                  />
-                  Include {section.title}
-                </label>
-                {!letter && (
-                  <>
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      aria-label={`Move ${section.title} up`}
-                      disabled={si === 0}
-                      onClick={() => update((d) => void (d.sections = move(d.sections, si, -1)))}
-                    >
-                      Up
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      aria-label={`Move ${section.title} down`}
-                      disabled={si === content.sections.length - 1}
-                      onClick={() => update((d) => void (d.sections = move(d.sections, si, 1)))}
-                    >
-                      Down
-                    </button>
-                  </>
-                )}
-              </div>
-              {(section.entries ?? []).length === 0 && (
-                <p className="small muted">
-                  Nothing in your profile for this section yet.{" "}
-                  <Link href="/profile">Add it to your profile</Link> and rebuild.
-                </p>
-              )}
-              {(section.entries ?? []).map((entryItem, ei) => (
-                <div key={entryItem.id} className="doc-entry">
-                  {(entryItem.heading || entryItem.source) && (
-                    <div className="row">
-                      <label className="check">
-                        <input
-                          type="checkbox"
-                          checked={entryItem.included !== false}
-                          onChange={(e) =>
-                            update(
-                              (d) =>
-                                void (d.sections[si]!.entries![ei]!.included = e.target.checked),
-                            )
-                          }
-                        />
-                        <span>
-                          <span className="visually-hidden">Include </span>
-                          <strong>{entryItem.heading}</strong>
-                        </span>
-                      </label>
-                      {entryItem.meta && <span className="small muted">{entryItem.meta}</span>}
-                    </div>
-                  )}
-                  <ul className="list-plain stack stack--tight">
-                    {(entryItem.lines ?? []).map((ln: DocLine, li) => {
-                      const origin = lineOrigin(ln);
-                      const flags = claimsByLine.get(ln.id) ?? [];
-                      const label = `${section.title}${entryItem.heading ? `, ${entryItem.heading}` : ""}, line ${li + 1}`;
-                      return (
-                        <li key={ln.id} className="doc-line">
-                          <div className="doc-line__edit">
-                            <input
-                              type="checkbox"
-                              aria-label={`Include ${label}`}
-                              checked={ln.included !== false}
-                              onChange={(e) =>
-                                update(
-                                  (d) =>
-                                    void (d.sections[si]!.entries![ei]!.lines![li]!.included =
-                                      e.target.checked),
-                                )
-                              }
-                            />
-                            <textarea
-                              aria-label={label}
-                              rows={Math.min(4, Math.max(1, Math.ceil(ln.text.length / 90)))}
-                              maxLength={600}
-                              value={ln.text}
-                              readOnly={readOnly}
-                              onChange={(e) =>
-                                update(
-                                  (d) =>
-                                    void (d.sections[si]!.entries![ei]!.lines![li]!.text =
-                                      e.target.value),
-                                )
-                              }
-                            />
-                            {!readOnly && (
-                              <button
-                                type="button"
-                                className="button button--ghost button--small"
-                                aria-label={`Remove ${label}`}
-                                onClick={() =>
-                                  update((d) => {
-                                    d.sections[si]!.entries![ei]!.lines!.splice(li, 1);
-                                  })
-                                }
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          <span className="doc-line__origin" data-origin={origin.tone}>
-                            {origin.label}
-                            {origin.tone === "edited" && ln.original ? (
-                              <> · original: “{ln.original}”</>
-                            ) : null}
-                          </span>
-                          {flags.map((f, fi) => (
-                            <span key={fi} className="notice notice--warning doc-line__flag">
-                              {f}
-                            </span>
-                          ))}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      className="button button--ghost button--small tag--fit"
-                      onClick={() =>
-                        update((d) => {
-                          d.sections[si]!.entries![ei]!.lines!.push({
-                            id: newId(),
-                            text: "",
-                            included: true,
-                            source: null,
-                            original: null,
-                            placeholder: false,
-                          });
-                        })
+            {content.sections.map((section, si) => (
+              <fieldset
+                key={section.key + si}
+                className="doc-section"
+                data-hidden={section.included === false}
+                disabled={readOnly || busy}
+              >
+                <legend>
+                  {section.title}
+                  {section.included === false ? " (hidden)" : ""}
+                </legend>
+                <div className="row doc-section__bar">
+                  <label className="check grow">
+                    <input
+                      type="checkbox"
+                      checked={section.included !== false}
+                      onChange={(e) =>
+                        update((d) => void (d.sections[si]!.included = e.target.checked))
                       }
-                    >
-                      Add a line
-                      {entryItem.heading ? ` to ${entryItem.heading}` : ` to ${section.title}`}
-                    </button>
+                    />
+                    Include {section.title}
+                  </label>
+                  {!letter && (
+                    <>
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        aria-label={`Move ${section.title} up`}
+                        disabled={si === 0}
+                        onClick={() => update((d) => void (d.sections = move(d.sections, si, -1)))}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        aria-label={`Move ${section.title} down`}
+                        disabled={si === content.sections.length - 1}
+                        onClick={() => update((d) => void (d.sections = move(d.sections, si, 1)))}
+                      >
+                        Down
+                      </button>
+                    </>
                   )}
                 </div>
-              ))}
-            </fieldset>
-          ))}
+                {(section.entries ?? []).length === 0 && (
+                  <p className="small muted">
+                    Nothing in your profile for this section yet.{" "}
+                    <Link href="/profile">Add it to your profile</Link> and rebuild.
+                  </p>
+                )}
+                {(section.entries ?? []).map((entryItem, ei) => (
+                  <div key={entryItem.id} className="doc-entry">
+                    {(entryItem.heading || entryItem.source) && (
+                      <div className="row">
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={entryItem.included !== false}
+                            onChange={(e) =>
+                              update(
+                                (d) =>
+                                  void (d.sections[si]!.entries![ei]!.included = e.target.checked),
+                              )
+                            }
+                          />
+                          <span>
+                            <span className="visually-hidden">Include </span>
+                            <strong>{entryItem.heading}</strong>
+                          </span>
+                        </label>
+                        {entryItem.meta && <span className="small muted">{entryItem.meta}</span>}
+                      </div>
+                    )}
+                    <ul className="list-plain stack stack--tight">
+                      {(entryItem.lines ?? []).map((ln: DocLine, li) => {
+                        const origin = lineOrigin(ln);
+                        const flags = claimsByLine.get(ln.id) ?? [];
+                        const label = `${section.title}${entryItem.heading ? `, ${entryItem.heading}` : ""}, line ${li + 1}`;
+                        return (
+                          <li key={ln.id} className="doc-line">
+                            <div className="doc-line__edit">
+                              <input
+                                type="checkbox"
+                                aria-label={`Include ${label}`}
+                                checked={ln.included !== false}
+                                onChange={(e) =>
+                                  update(
+                                    (d) =>
+                                      void (d.sections[si]!.entries![ei]!.lines![li]!.included =
+                                        e.target.checked),
+                                  )
+                                }
+                              />
+                              <textarea
+                                aria-label={label}
+                                rows={Math.min(4, Math.max(1, Math.ceil(ln.text.length / 90)))}
+                                maxLength={600}
+                                value={ln.text}
+                                readOnly={readOnly}
+                                onChange={(e) =>
+                                  update(
+                                    (d) =>
+                                      void (d.sections[si]!.entries![ei]!.lines![li]!.text =
+                                        e.target.value),
+                                  )
+                                }
+                              />
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  className="button button--ghost button--small"
+                                  aria-label={`Remove ${label}`}
+                                  onClick={() =>
+                                    update((d) => {
+                                      d.sections[si]!.entries![ei]!.lines!.splice(li, 1);
+                                    })
+                                  }
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                            <span className="doc-line__origin" data-origin={origin.tone}>
+                              {origin.label}
+                              {origin.tone === "edited" && ln.original ? (
+                                <> · original: “{ln.original}”</>
+                              ) : null}
+                            </span>
+                            {flags.map((f, fi) => (
+                              <span key={fi} className="notice notice--warning doc-line__flag">
+                                {f}
+                              </span>
+                            ))}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="button button--ghost button--small tag--fit"
+                        onClick={() =>
+                          update((d) => {
+                            d.sections[si]!.entries![ei]!.lines!.push({
+                              id: newId(),
+                              text: "",
+                              included: true,
+                              source: null,
+                              original: null,
+                              placeholder: false,
+                            });
+                          })
+                        }
+                      >
+                        Add a line
+                        {entryItem.heading ? ` to ${entryItem.heading}` : ` to ${section.title}`}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </fieldset>
+            ))}
+          </Fold>{" "}
         </section>
 
         <div className="stack stack--loose">
@@ -474,15 +479,16 @@ export function DocumentEditor({
           </details>
           {doc.suggestions.length > 0 && (
             <section className="panel" aria-labelledby="h-suggest">
-              <h2 id="h-suggest">Suggestions</h2>
-              <p className="small muted">
-                From fixed rules, not AI. They point at changes and never add facts.
-              </p>
-              <ul className="small" aria-label="Suggestions">
-                {doc.suggestions.map((s, i) => (
-                  <li key={i}>{s.message}</li>
-                ))}
-              </ul>
+              <Fold id="h-suggest" title="Suggestions" hint={doc.suggestions.length}>
+                <p className="small muted">
+                  From fixed rules, not AI. They point at changes and never add facts.
+                </p>
+                <ul className="small" aria-label="Suggestions">
+                  {doc.suggestions.map((s, i) => (
+                    <li key={i}>{s.message}</li>
+                  ))}
+                </ul>
+              </Fold>
             </section>
           )}
 
@@ -564,59 +570,61 @@ export function DocumentEditor({
           )}
 
           <section className="panel" aria-labelledby="h-compare">
-            <h2 id="h-compare">Changes from your profile</h2>
-            {doc.comparison.edited.length +
-              doc.comparison.added.length +
-              doc.comparison.excluded.length +
-              doc.comparison.removed.length +
-              doc.comparison.hidden_sections.length ===
-            0 ? (
-              <p className="small muted">This version uses your profile wording unchanged.</p>
-            ) : (
-              <ul className="small" aria-label="Changes from your profile">
-                {doc.comparison.edited.length > 0 && (
-                  <li>{doc.comparison.edited.length} line(s) reworded by you</li>
-                )}
-                {doc.comparison.added.length > 0 && (
-                  <li>{doc.comparison.added.length} line(s) added by you</li>
-                )}
-                {doc.comparison.excluded.length > 0 && (
-                  <li>{doc.comparison.excluded.length} line(s) left out</li>
-                )}
-                {doc.comparison.removed.length > 0 && (
-                  <li>{doc.comparison.removed.length} line(s) removed</li>
-                )}
-                {doc.comparison.hidden_sections.length > 0 && (
-                  <li>Hidden sections: {doc.comparison.hidden_sections.join(", ")}</li>
-                )}
-              </ul>
-            )}
+            <Fold id="h-compare" title="Changes from your profile">
+              {doc.comparison.edited.length +
+                doc.comparison.added.length +
+                doc.comparison.excluded.length +
+                doc.comparison.removed.length +
+                doc.comparison.hidden_sections.length ===
+              0 ? (
+                <p className="small muted">This version uses your profile wording unchanged.</p>
+              ) : (
+                <ul className="small" aria-label="Changes from your profile">
+                  {doc.comparison.edited.length > 0 && (
+                    <li>{doc.comparison.edited.length} line(s) reworded by you</li>
+                  )}
+                  {doc.comparison.added.length > 0 && (
+                    <li>{doc.comparison.added.length} line(s) added by you</li>
+                  )}
+                  {doc.comparison.excluded.length > 0 && (
+                    <li>{doc.comparison.excluded.length} line(s) left out</li>
+                  )}
+                  {doc.comparison.removed.length > 0 && (
+                    <li>{doc.comparison.removed.length} line(s) removed</li>
+                  )}
+                  {doc.comparison.hidden_sections.length > 0 && (
+                    <li>Hidden sections: {doc.comparison.hidden_sections.join(", ")}</li>
+                  )}
+                </ul>
+              )}
+            </Fold>
           </section>
 
           <section className="panel" aria-labelledby="h-versions">
-            <h2 id="h-versions">Version history</h2>
-            <ol aria-label="Versions" className="timeline">
-              {doc.versions.map((v) => (
-                <li key={v.id}>
-                  <Link
-                    href={`/documents/${doc.id}/versions/${v.id}`}
-                    aria-current={v.id === doc.current.id ? "true" : undefined}
-                  >
-                    Version {v.number}
-                  </Link>
-                  <div className="muted">
-                    {[
-                      v.origin === "generated" ? "Built from profile" : "Edited",
-                      v.note ? `“${v.note}”` : null,
-                      v.submitted ? "submitted" : null,
-                      v.id === doc.current.id ? "shown now" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <Fold id="h-versions" title="Version history" hint={doc.versions.length}>
+              <ol aria-label="Versions" className="timeline">
+                {doc.versions.map((v) => (
+                  <li key={v.id}>
+                    <Link
+                      href={`/documents/${doc.id}/versions/${v.id}`}
+                      aria-current={v.id === doc.current.id ? "true" : undefined}
+                    >
+                      Version {v.number}
+                    </Link>
+                    <div className="muted">
+                      {[
+                        v.origin === "generated" ? "Built from profile" : "Edited",
+                        v.note ? `“${v.note}”` : null,
+                        v.submitted ? "submitted" : null,
+                        v.id === doc.current.id ? "shown now" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Fold>
           </section>
 
           {!readOnly && (
@@ -650,7 +658,7 @@ export function DocumentEditor({
             </label>
             <button
               type="button"
-              className="button"
+              className="button save-bar__save"
               disabled={busy || !dirty}
               onClick={() => void save()}
             >

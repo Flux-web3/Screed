@@ -80,20 +80,29 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
       <PageHead
         title="Matches"
         lede={
-          state.status === "current"
-            ? "Open jobs ranked against your preferences, best first."
-            : state.status === "stale"
-              ? "Your matches are out of date."
-              : state.status === "inactive"
-                ? "This profile is inactive."
-                : "Matches have not been calculated yet."
+          state.status === "current" ? (
+            <span className="phone-hide">
+              Open jobs ranked against your preferences, best first.
+            </span>
+          ) : state.status === "stale" ? (
+            "Your matches are out of date."
+          ) : state.status === "inactive" ? (
+            "This profile is inactive."
+          ) : (
+            "Matches have not been calculated yet."
+          )
         }
         actions={
-          state.status !== "inactive" ? <RecalculateButton preferenceId={selected.id} /> : null
+          state.status !== "inactive" ? (
+            <RecalculateButton
+              preferenceId={selected.id}
+              className={state.status === "current" ? "phone-hide" : undefined}
+            />
+          ) : null
         }
       />
       <form method="get" action="/matches" className="toolbar-line" aria-label="Filter matches">
-        <div className="field field--inline">
+        <div className={`field field--inline ${preferences.length > 1 ? "" : "phone-hide"}`.trim()}>
           <label htmlFor="preference_id">Ranked for</label>
           <select id="preference_id" name="preference_id" defaultValue={selected.id}>
             {preferences.map((p) => (
@@ -145,6 +154,10 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
           <button className="button button--small" type="submit">
             Apply filters
           </button>
+          {/* Matches are up to date, so on a phone this is not one of the first things to see. */}
+          {state.status === "current" ? (
+            <RecalculateButton preferenceId={selected.id} className="phone-only" />
+          ) : null}
         </Pop>
         {preferences.length > 1 ? (
           <button className="button button--secondary button--small" type="submit">

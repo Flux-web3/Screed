@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { alert, expectAccessible, jobId, mock, signIn, open } from "./helpers";
+import { alert, expectAccessible, jobId, mock, signIn, open, unfold } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -20,6 +20,7 @@ test("prepare from a job: grounded questions, checklist, STAR answer, practice @
   await page.getByRole("button", { name: "Prepare for interview" }).click();
   await expect(page).toHaveURL(/\/prep\/[0-9a-f-]{36}$/);
 
+  await unfold(page, "Questions to prepare", "The role and your evidence");
   // Transparent, rule-based generation with reasons and evidence.
   await expect(page.getByText(/not by AI/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Key responsibilities" })).toBeVisible();

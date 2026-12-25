@@ -4304,6 +4304,211 @@ figure {
 
 /* 11 --- motion ---------------------------------------------------------------------------- */
 
+/* Phones: one thing at a time. What a wide screen shows side by side waits here
+   under its own heading, and lists keep only what is needed to choose. */
+.fold__button,
+.phone-only,
+.filter-fold__button,
+.search__apply-all,
+.section-nav__more {
+  display: none;
+}
+.fold__body {
+  display: contents;
+}
+@media (max-width: 899px) and (scripting: enabled) {
+  .section-nav__rest,
+  .section-nav ul[data-in-rest="true"] > :not(:first-child) {
+    display: none;
+  }
+  .section-nav {
+    display: flex;
+    gap: 2px;
+  }
+  .section-nav ul {
+    flex: none;
+    overflow: visible;
+  }
+  .section-nav__more {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-self: center;
+  }
+  .section-nav__more > summary {
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+  }
+  .section-nav__more > summary > span {
+    position: relative; /* keeps its hidden words inside what it cuts off */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .section-nav__more[data-active="true"] > summary {
+    border-color: transparent;
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+@media (max-width: 359px) {
+  .section-nav a,
+  .section-nav__more > summary {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 599px) {
+  .phone-hide,
+  .job-card .tags,
+  .job-card__why {
+    display: none;
+  }
+  .phone-only {
+    display: flex;
+  }
+  /* Nothing to save yet: only the way to start again is shown. */
+  .save-bar[data-dirty="false"] :is(.field, .save-bar__save) {
+    display: none;
+  }
+
+  /* A whole card opens the job; its own buttons and links stay separate. */
+  .job-card {
+    position: relative;
+  }
+  .job-card__title a {
+    display: inline-block;
+    padding-top: 10px;
+    margin-top: -10px;
+  }
+  .job-card__title a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .job-card :is(.job-card__company a, .job-card__aside, details) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Links and switches as tall as a fingertip, without moving what is around them. */
+  :is(.section-head > a, .crumbs a, .item__title, .job-hero p > a, .rows a, .panel p > a) {
+    display: inline-block;
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+  #main summary {
+    min-height: 44px;
+  }
+  .button--small,
+  .chips a,
+  .setup a,
+  .prep-stages a,
+  .site-footer a {
+    min-height: 44px;
+  }
+}
+@media (max-width: 599px) and (scripting: enabled) {
+  .fold__text {
+    display: none;
+  }
+  .fold__head {
+    flex: 1 1 100%;
+  }
+  .fold__button {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .fold__button > :first-child {
+    flex: 1;
+  }
+  .fold__hint {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 400;
+  }
+  .fold__button .icon {
+    transform: rotate(90deg);
+    transition: transform var(--normal) var(--ease);
+  }
+  .fold__button[aria-expanded="true"] .icon {
+    transform: rotate(-90deg);
+  }
+  .fold__body[data-open="false"],
+  .section-head:has(+ .fold__body[data-open="false"]) > :not(.fold__head) {
+    display: none;
+  }
+  :is(.panel, .career-map, .section-gap):has(> .fold__body[data-open="false"]) {
+    gap: 0;
+    margin: 0;
+    padding-block: var(--s1);
+  }
+
+  .filter-fold__button {
+    display: inline-flex;
+    justify-content: center;
+    width: 100%;
+  }
+  .filter-fold__body[data-open="false"] {
+    display: none;
+  }
+  .filter-fold__body {
+    display: grid;
+    gap: 0;
+  }
+  .filter-fold__body .pop > summary {
+    width: 100%;
+    min-height: 48px;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  .filter-fold__body .pop > summary::before {
+    margin-left: auto;
+  }
+  .filter-fold__body .pop > .pop__panel {
+    position: static;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .filter-fold__body .checks label {
+    min-height: 44px;
+  }
+  .filter-fold__body .search__sort {
+    padding-block: var(--s3);
+  }
+  .filter-fold__body .search__sort label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .filter-fold__body .search__sort select {
+    flex: 1;
+    min-height: 44px;
+  }
+  .search__apply {
+    display: none;
+  }
+  .search__apply-all {
+    display: inline-flex;
+    justify-content: center;
+  }
+}
+
 /* No fade: text must be readable from its first frame. */
 @keyframes rise {
   from {

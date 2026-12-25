@@ -39,7 +39,16 @@ export async function signIn(
 export const open = (page: Page, label: string | RegExp) =>
   page.locator("details.pop > summary").filter({ hasText: label, visible: true }).click();
 
-/** WCAG 2.x A/AA checks (axe-core) on the current page. */
+/** Open a section that a phone shows closed under its heading. It is always open on a wide screen. */
+export async function unfold(page: Page, ...titles: string[]) {
+  for (const title of titles) {
+    const button = page.locator(".fold__button").filter({ hasText: title });
+    await button.waitFor({ state: "attached" });
+    if ((await button.isVisible()) && (await button.getAttribute("aria-expanded")) === "false")
+      await button.click();
+  }
+}
+
 /**
  * No axe violation anywhere on the page. The window is made as tall as the page first:
  * axe measures the part of a control that a fixed bar leaves uncovered, so otherwise the

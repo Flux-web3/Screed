@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { CareerArea } from "@/lib/career-map";
 
+import { Fold } from "./Fold";
 import { Tick } from "./ui";
 
 // The sides of the hexagon, clockwise from the top, each stopping short of the corners.
@@ -64,33 +65,32 @@ export function CareerMap({ areas }: { areas: CareerArea[] }) {
   const done = areas.filter((area) => area.done).length;
   return (
     <section className="career-map" aria-labelledby="map-title">
-      <div className="career-map__head">
-        <CareerHexagon areas={areas} />
-        <div>
-          <h2 id="map-title">Career map</h2>
+      <Fold id="map-title" title="Career map" hint={`${done} of ${areas.length}`}>
+        <div className="career-map__head">
+          <CareerHexagon areas={areas} />
           <p className="small muted">
             {done === areas.length
               ? "All six areas are in place."
               : `${done} of ${areas.length} areas in place. A side lights up once there is something in it.`}
           </p>
         </div>
-      </div>
-      <ul className="career-map__key">
-        {areas.map((area) => (
-          <li key={area.key}>
-            <Link href={area.href}>
-              <Tick status={area.done ? "done" : "missing"} />
-              <span>
-                {area.label}
-                <span className="visually-hidden">
-                  {area.done ? " (in place)" : " (not yet)"}:{" "}
+        <ul className="career-map__key">
+          {areas.map((area) => (
+            <li key={area.key}>
+              <Link href={area.href}>
+                <Tick status={area.done ? "done" : "missing"} />
+                <span>
+                  {area.label}
+                  <span className="visually-hidden">
+                    {area.done ? " (in place)" : " (not yet)"}:{" "}
+                  </span>
                 </span>
-              </span>
-              <span className="muted">{area.detail}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+                <span className="muted">{area.detail}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Fold>
     </section>
   );
 }

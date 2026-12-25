@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 import type { AlertSettingsOut } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
+import { Fold } from "./Fold";
 import { When } from "./When";
 
 import { Status } from "./States";
@@ -186,58 +187,59 @@ export function AlertSettingsForm({
         </form>
 
         <section className="panel" aria-labelledby="pause-title">
-          <h2 id="pause-title">Pause</h2>
-          {paused ? (
-            <>
-              <p className="notice notice--warning">
-                Alerts are paused until <When mid iso={settings.paused_until} />.
-              </p>
-              <button
-                type="button"
-                className="button"
-                disabled={busy}
-                onClick={() =>
-                  run(() => api("me/notifications/resume", { method: "POST" }), "Alerts resumed.")
-                }
-              >
-                Resume alerts now
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="small muted">Going away? Nothing is sent until the pause ends.</p>
-              <div className="row">
-                {[
-                  ["1 day", 1],
-                  ["1 week", 7],
-                  ["30 days", 30],
-                ].map(([text, days]) => (
-                  <button
-                    key={text as string}
-                    type="button"
-                    className="button button--secondary button--small"
-                    disabled={busy}
-                    onClick={() =>
-                      run(
-                        () =>
-                          api("me/notifications/pause", {
-                            method: "POST",
-                            body: {
-                              until: new Date(
-                                Date.now() + (days as number) * 86_400_000,
-                              ).toISOString(),
-                            },
-                          }),
-                        `Alerts paused for ${text}.`,
-                      )
-                    }
-                  >
-                    Pause for {text}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+          <Fold id="pause-title" title="Pause">
+            {paused ? (
+              <>
+                <p className="notice notice--warning">
+                  Alerts are paused until <When mid iso={settings.paused_until} />.
+                </p>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(() => api("me/notifications/resume", { method: "POST" }), "Alerts resumed.")
+                  }
+                >
+                  Resume alerts now
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="small muted">Going away? Nothing is sent until the pause ends.</p>
+                <div className="row">
+                  {[
+                    ["1 day", 1],
+                    ["1 week", 7],
+                    ["30 days", 30],
+                  ].map(([text, days]) => (
+                    <button
+                      key={text as string}
+                      type="button"
+                      className="button button--secondary button--small"
+                      disabled={busy}
+                      onClick={() =>
+                        run(
+                          () =>
+                            api("me/notifications/pause", {
+                              method: "POST",
+                              body: {
+                                until: new Date(
+                                  Date.now() + (days as number) * 86_400_000,
+                                ).toISOString(),
+                              },
+                            }),
+                          `Alerts paused for ${text}.`,
+                        )
+                      }
+                    >
+                      Pause for {text}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </Fold>
         </section>
       </div>
     </div>

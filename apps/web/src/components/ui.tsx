@@ -4,6 +4,8 @@ import { useId, type ReactNode } from "react";
 
 import { statusLabel } from "@/lib/applications";
 
+import { Fold } from "./Fold";
+
 export function PageHead({
   title,
   lede,
@@ -47,6 +49,7 @@ export function Panel({
   children,
   className = "",
   flush = false,
+  fold = false,
 }: {
   title: ReactNode;
   id: string;
@@ -54,17 +57,27 @@ export function Panel({
   children: ReactNode;
   className?: string;
   flush?: boolean;
+  /** Closed under its heading on a phone; `fold` may be a short fact to show there. */
+  fold?: boolean | string;
 }) {
   return (
     <section
       className={`panel ${flush ? "panel--flush" : ""} ${className}`.trim()}
       aria-labelledby={id}
     >
-      <div className="section-head">
-        <h2 id={id}>{title}</h2>
-        {action}
-      </div>
-      {children}
+      {fold ? (
+        <Fold id={id} title={title} action={action} hint={fold === true ? undefined : fold}>
+          {children}
+        </Fold>
+      ) : (
+        <>
+          <div className="section-head">
+            <h2 id={id}>{title}</h2>
+            {action}
+          </div>
+          {children}
+        </>
+      )}
     </section>
   );
 }

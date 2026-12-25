@@ -10,6 +10,8 @@ export type Area = {
   href: string;
   hint: string;
   match: string[];
+  /** How many sections a phone shows as tabs before the menu with the rest. */
+  phoneTabs?: number;
   sections: Section[];
 };
 
@@ -73,6 +75,7 @@ export const AREAS: Area[] = [
     href: "/profile",
     hint: "Experience, skills and job targets",
     match: ["/profile", "/preferences"],
+    phoneTabs: 1,
     sections: [
       { href: "/profile", label: "Profile overview", hint: "What is complete and what is missing" },
       { href: "/profile/resume", label: "Resume import", hint: "Fill your profile from a file" },

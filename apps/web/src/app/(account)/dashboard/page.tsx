@@ -89,7 +89,7 @@ export default async function DashboardPage({
             <Link className="button button--secondary wide-only" href="/jobs">
               Search jobs
             </Link>
-            <Link className="button button--secondary" href="/applications/new">
+            <Link className="button button--secondary wide-only" href="/applications/new">
               Add application
             </Link>
           </>
@@ -240,6 +240,7 @@ export default async function DashboardPage({
             <Panel
               title="Saved jobs"
               id="saved-title"
+              fold
               action={<Link href="/saved">All saved</Link>}
             >
               <ul className="rows small">
@@ -260,7 +261,7 @@ export default async function DashboardPage({
           ) : null}
 
           {applications?.recently_updated.length ? (
-            <Panel title="Recent activity" id="recent-title">
+            <Panel title="Recent activity" id="recent-title" fold>
               <ul className="rows small">
                 {applications.recently_updated.slice(0, 4).map((app) => (
                   <li key={app.id} className="item">
