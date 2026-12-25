@@ -63,7 +63,14 @@ test("a short pull, a scroll and a swipe from the edge of the screen do nothing"
   await swipe(page, 1, 50, 0, 500);
   await swipe(page, 1, -60, 260);
   await swipe(page, 1, 250, 0, 240, 8);
-  await page.waitForTimeout(300);
+  // A press while the page still glides only stops it, in every browser.
+  await page.waitForFunction(
+    () =>
+      new Promise((done) => {
+        const y = window.scrollY;
+        setTimeout(() => done(window.scrollY === y), 300);
+      }),
+  );
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(undo(page)).toHaveCount(0);
   expect(await titles(page)).toEqual(before);
