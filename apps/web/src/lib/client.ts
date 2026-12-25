@@ -5,7 +5,7 @@
  * carry the CSRF header the BFF requires.
  */
 import { ApiError, errorFromBody } from "./api/errors";
-import { forgetViewed } from "./viewed";
+import { forgetLabels } from "./viewed";
 
 type Init = { method?: string; body?: unknown; keepalive?: boolean };
 
@@ -68,7 +68,7 @@ export async function authAction<T>(action: string, body?: unknown): Promise<T> 
     parsed = null;
   }
   if (!response.ok) throw errorFromBody(response.status, parsed);
-  forgetViewed(); // Someone else may be on this tab now.
+  forgetLabels(); // Someone else may be on this tab now.
   return parsed as T;
 }
 

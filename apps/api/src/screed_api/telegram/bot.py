@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from screed_api.api.search import SearchParams, build_search
 from screed_api.auth.service import has_password
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.viewed import view, viewed_ids
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -596,6 +597,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
     job_ids = [row.job_id for row in rows]
     cards = load_cards(ctx.session, job_ids)
     opened = viewed_ids(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
+    unwanted = NOT_INTERESTED.among(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
     lines = [f"<b>{title}</b>"]
     buttons = []
     for index, row in enumerate(rows, start=1):
@@ -603,6 +605,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
         mark = " · Viewed" if row.job_id in opened else ""
+        mark += " · Not interested" if row.job_id in unwanted else ""
         lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}{mark}")
         facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
         if facts:

@@ -54,6 +54,7 @@ test("the sections beside the current one open from a menu, without sideways scr
   for (const width of [320, 360, 412, 700])
     for (const path of [
       "/hidden",
+      "/not-interested",
       "/profile/experience",
       "/prep/answers",
       "/applications",

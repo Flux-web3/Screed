@@ -8,7 +8,7 @@ import { haptic } from "@/lib/telegram";
 
 import { Icon } from "./Icon";
 
-/** "Not interested" on the job's own page, and the way back. */
+/** "Hide" on the job's own page, and the way back. */
 export function HideJobToggle({
   jobId,
   hidden,
@@ -42,7 +42,7 @@ export function HideJobToggle({
         }}
       >
         {hidden ? null : <Icon name="close" small />}
-        {hidden ? "Show again" : "Not interested"}
+        {hidden ? "Show again" : "Hide"}
       </button>
       {error ? (
         <span className="error-text small" role="alert">

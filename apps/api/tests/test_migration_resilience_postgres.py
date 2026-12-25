@@ -61,6 +61,7 @@ REVISIONS = (
     "0016e_remote_areas",
     "0016f_viewed_jobs",
     "0016g_copy_index",
+    "0016h_not_interested_jobs",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -189,6 +190,48 @@ def test_downgrade_and_reupgrade_of_additive_migrations(head_schema: dict[str, A
         assert seeded_rows(url) == before
         # The downgrade dropped 0007's column, so its values are gone (documented).
         assert scalar(url, "SELECT disabled_reason FROM sources") is None
+
+
+MARK = (
+    "(user_id, job_id, title, title_key, company_name, company_key, location_text, country_code,"
+    " city, work_mode, employment_type, source_ids, {at}) VALUES "
+    "('00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-00000000000{n}', "
+    "'Probe {n}', 'probe {n}', 'Probe Co (synthetic)', 'probe co', 'Lagos', 'NG', 'Lagos', "
+    "'hybrid', 'full_time', '[\"x\"]', '2026-01-0{n} 10:00+00')"
+)
+
+
+def test_hidden_and_viewed_rows_are_not_touched_by_the_not_interested_table(
+    head_schema: dict[str, Any],
+) -> None:
+    """0016h copies nothing: what was hidden stays hidden, and nothing else. Its downgrade
+    drops only its own table."""
+
+    def rows(url: str) -> list[Any]:
+        return [
+            scalar(url, f"SELECT json_agg(t ORDER BY t.id)::text FROM {table} t")
+            for table in ("hidden_jobs", "viewed_jobs")
+        ]
+
+    with scratch_database("screed_marks") as url:
+        alembic(url, "upgrade", "0016g_copy_index")
+        seed_at(url, "0016g_copy_index")
+        for n in (3, 5, 6):  # the seeded job, and two the catalogue no longer has
+            execute(url, "INSERT INTO hidden_jobs " + MARK.format(at="hidden_at", n=n))
+        for n in (3, 7):
+            execute(url, "INSERT INTO viewed_jobs " + MARK.format(at="viewed_at", n=n))
+        before = rows(url)
+        assert "Probe 5" in before[0] and "Probe 7" in before[1]
+        alembic(url, "upgrade", "head")
+        assert rows(url) == before
+        assert scalar(url, "SELECT count(*) FROM not_interested_jobs") == 0
+        execute(url, "INSERT INTO not_interested_jobs " + MARK.format(at="not_interested_at", n=3))
+        alembic(url, "downgrade", "0016g_copy_index")
+        assert scalar(url, "SELECT to_regclass('not_interested_jobs')") is None
+        assert rows(url) == before
+        alembic(url, "upgrade", "head")
+        assert schema(url) == head_schema
+        assert rows(url) == before
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

@@ -39,6 +39,7 @@ function user(email) {
       saved: new Map(),
       hidden: new Map(),
       viewed: new Map(),
+      not_interested: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -73,18 +74,36 @@ async function readBody(req) {
 }
 
 /**
- * Jobs the signed-in caller did not hide, each saying whether they opened it. Copies of a
- * hidden job count as in the API (same title and company).
+ * Jobs the signed-in caller did not hide, each saying whether they opened it or are not
+ * interested in it. Copies of a job count as in the API (same title and company).
  */
 function shownTo(req, jobs) {
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
   const u = state.users.get(state.tokens.get(token));
   if (!u) return jobs;
-  const names = new Set([...u.hidden.values()].map(({ job }) => `${job.title}|${job.company?.id}`));
-  return jobs
-    .filter((j) => !names.has(`${j.title}|${j.company?.id}`))
-    .map((j) => ({ ...j, viewed: u.viewed.has(j.id) }));
+  return jobs.filter((j) => !marked(u, "hidden", j)).map((j) => labelled(u, j));
 }
+const marked = (u, mark, job) =>
+  [...u[mark].values()].some(
+    (m) => m.job.title === job.title && m.job.company?.id === job.company?.id,
+  );
+const labelled = (u, job) => ({
+  ...job,
+  viewed: u.viewed.has(job.id),
+  not_interested: marked(u, "not_interested", job),
+});
+/** An entry on one of the three pages, with the other two marks. */
+const listedMark = (u, job, at) => ({
+  job_id: job.id,
+  title: job.title,
+  company_name: job.company?.name ?? null,
+  location_text: job.location_text,
+  [at]: F.NOW,
+  available: true,
+  viewed: u.viewed.has(job.id),
+  hidden: marked(u, "hidden", job),
+  not_interested: marked(u, "not_interested", job),
+});
 
 function page(items, url, limit) {
   const offset = Number((url.searchParams.get("cursor") || "o:0").slice(2)) || 0;
@@ -619,7 +638,7 @@ const server = createServer(async (req, res) => {
   if (method === "GET" && path === "/v1/me/saved-jobs") {
     const items = [...u.saved.values()].map((saved) => ({
       ...saved,
-      job: { ...saved.job, viewed: u.viewed.has(saved.job.id) },
+      job: labelled(u, saved.job),
     }));
     return send(res, 200, { items, next_cursor: null, limit: 100 });
   }
@@ -637,14 +656,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/v1/me/viewed-jobs") {
     if (method === "DELETE") return (u.viewed.clear(), send(res, 204));
-    const all = [...u.viewed.values()].reverse().map(({ job }) => ({
-      job_id: job.id,
-      title: job.title,
-      company_name: job.company?.name ?? null,
-      location_text: job.location_text,
-      viewed_at: F.NOW,
-      available: true,
-    }));
+    const all = [...u.viewed.values()].reverse().map(({ job }) => listedMark(u, job, "viewed_at"));
     const limit = Number(url.searchParams.get("limit") || 20);
     const { slice, next } = page(all, url, limit);
     return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
@@ -659,14 +671,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/v1/me/hidden-jobs") {
     if (method === "DELETE") return (u.hidden.clear(), send(res, 204));
-    const all = [...u.hidden.values()].reverse().map(({ job }) => ({
-      job_id: job.id,
-      title: job.title,
-      company_name: job.company?.name ?? null,
-      location_text: job.location_text,
-      hidden_at: F.NOW,
-      available: true,
-    }));
+    const all = [...u.hidden.values()].reverse().map(({ job }) => listedMark(u, job, "hidden_at"));
     const limit = Number(url.searchParams.get("limit") || 20);
     const { slice, next } = page(all, url, limit);
     return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
@@ -678,6 +683,23 @@ const server = createServer(async (req, res) => {
     if (!found) return error(res, 404, "Job not found");
     if (method === "PUT") u.hidden.set(found.id, { job: found });
     return send(res, 200, { hidden: u.hidden.has(found.id) });
+  }
+  if (path === "/v1/me/not-interested-jobs") {
+    if (method === "DELETE") return (u.not_interested.clear(), send(res, 204));
+    const all = [...u.not_interested.values()]
+      .reverse()
+      .map(({ job }) => listedMark(u, job, "not_interested_at"));
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(all, url, limit);
+    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
+  }
+  if ((m = path.match(/^\/v1\/me\/not-interested-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
+    if (method === "DELETE") return (u.not_interested.delete(m[1]), send(res, 204));
+    if (!found) return error(res, 404, "Job not found");
+    if (method === "PUT") u.not_interested.set(found.id, { job: found });
+    return send(res, 200, { not_interested: u.not_interested.has(found.id) });
   }
   if ((m = path.match(/^\/v1\/me\/matches\/([0-9a-f-]{36})$/))) {
     const found = F.JOBS.find((j) => j.id === m[1]);

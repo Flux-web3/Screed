@@ -7,7 +7,12 @@ import { useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 import { formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
-import { markAllUnviewed, markViewed } from "@/lib/viewed";
+import {
+  markAllUnviewed,
+  markNoneNotInterested,
+  markNotInterested,
+  markViewed,
+} from "@/lib/viewed";
 
 export type PutAside = {
   job_id: string;
@@ -15,12 +20,20 @@ export type PutAside = {
   company_name: string | null;
   location_text: string | null;
   available: boolean;
-  /** When it was hidden or last opened. */
+  /** When it was marked, or last opened. */
   at: string;
+  viewed: boolean;
+  hidden: boolean;
+  not_interested: boolean;
 };
+
+/** The marks are independent: each page says which others a job has. */
+const LABELS = { viewed: "Viewed", not_interested: "Not interested", hidden: "Hidden" };
+const MARKS = Object.keys(LABELS) as (keyof typeof LABELS)[];
 
 const WORDS = {
   hidden: {
+    when: "hidden",
     path: "me/hidden-jobs",
     one: "Show again",
     all: "Show all again",
@@ -29,6 +42,7 @@ const WORDS = {
     allDone: "All your hidden jobs can appear in your lists again.",
   },
   viewed: {
+    when: "viewed",
     path: "me/viewed-jobs",
     one: "Mark as unviewed",
     all: "Mark all as unviewed",
@@ -36,9 +50,18 @@ const WORDS = {
     done: (title: string) => `“${title}” is marked as unviewed.`,
     allDone: "All your viewed jobs are marked as unviewed.",
   },
+  not_interested: {
+    when: "marked",
+    path: "me/not-interested-jobs",
+    one: "Remove “Not interested”",
+    all: "Remove all",
+    ask: (total: number) => `Remove “Not interested” from all ${total} jobs?`,
+    done: (title: string) => `“${title}” can bring you alerts again.`,
+    allDone: "All these jobs can bring you alerts again.",
+  },
 };
 
-/** The jobs a user hid, or the jobs they opened, each with a button to undo it, and one for all. */
+/** The jobs a user hid, opened or is not interested in, each with a button to undo it, and one for all. */
 export function PutAsideList({
   kind,
   items,
@@ -63,6 +86,10 @@ export function PutAsideList({
       if (kind === "viewed") {
         if (key === "all") markAllUnviewed(ids);
         else markViewed(key, false);
+      }
+      if (kind === "not_interested") {
+        if (key === "all") markNoneNotInterested(ids);
+        else markNotInterested(key, false);
       }
       setGone((before) => new Set([...before, ...ids]));
       setMessage({ text: done });
@@ -104,12 +131,21 @@ export function PutAsideList({
                     {[
                       item.company_name,
                       item.location_text,
-                      `${kind} ${formatDate(item.at)}`,
+                      `${words.when} ${formatDate(item.at)}`,
                       item.available ? null : "no longer listed",
                     ]
                       .filter(Boolean)
                       .join(", ")}
                   </span>
+                  {MARKS.some((mark) => mark !== kind && item[mark]) ? (
+                    <span className="row">
+                      {MARKS.filter((mark) => mark !== kind && item[mark]).map((mark) => (
+                        <span key={mark} className="badge badge--mark">
+                          {LABELS[mark]}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </div>
                 <button
                   type="button"

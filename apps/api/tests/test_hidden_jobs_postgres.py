@@ -1,4 +1,4 @@
-"""Hidden jobs ("Not interested"): who no longer sees what, everywhere a job is listed."""
+"""Hidden jobs: who no longer sees what, everywhere a job is listed."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from test_saved_searches_postgres import backdate, linked_user
 from test_search_api_postgres import ingest
 
 from screed_api.catalogue import duplicates as dup
-from screed_api.catalogue import hidden
+from screed_api.catalogue import marks
 from screed_api.catalogue.hidden import HIDDEN_JOBS
 from screed_api.models import (
     HiddenJob,
@@ -494,7 +494,7 @@ def test_the_title_key_is_the_one_duplicate_review_uses(env: NotifyEnv) -> None:
     ]
     with env.factory() as session:
         for title in titles:
-            key = session.scalar(text(f"SELECT {hidden._title_key(':t')}"), {"t": title})
+            key = session.scalar(text(f"SELECT {marks._title_key(':t')}"), {"t": title})
             assert key == dup.title_key(title), title
 
 
