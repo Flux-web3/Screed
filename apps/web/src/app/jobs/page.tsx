@@ -14,15 +14,25 @@ import { me, searchJobs, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobPage } from "@/lib/api/types";
 import type { FitCounts } from "@/lib/profile";
-import { hasFilters, jobQuery, pageHref, savedSearchQuery, type RawParams } from "@/lib/search";
+import {
+  fitQuery,
+  hasFilters,
+  jobQuery,
+  pageHref,
+  savedSearchQuery,
+  type RawParams,
+} from "@/lib/search";
 
 type Props = { searchParams: Promise<RawParams> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const query = jobQuery(await searchParams);
-  const q = query.get("q");
+  const { query } = fitQuery(jobQuery(await searchParams));
+  const q = query
+    .getAll("q")
+    .map((role) => `“${role}”`)
+    .join(" or ");
   return {
-    title: q ? `Jobs matching “${q}”` : "Find jobs",
+    title: q ? `Jobs matching ${q}` : "Find jobs",
     alternates: { canonical: "/jobs" },
     // Filtered and paginated result pages are not indexed separately.
     robots: hasFilters(query) || query.has("cursor") ? { index: false, follow: true } : undefined,
@@ -50,14 +60,16 @@ function FitLine({ counts }: { counts?: FitCounts[string] }) {
 }
 
 export default async function JobsPage({ searchParams }: Props) {
-  const query = jobQuery(await searchParams);
+  // More roles or places than one search takes wait in their box, and the page says so.
+  const asked = jobQuery(await searchParams);
+  const { query } = fitQuery(asked);
   const countries = query.getAll("country");
   return (
     <>
       <PageHead title="Find jobs" />
       <div className="stack">
-        <SearchFilters key={`filters-${query}`} query={query} />
-        <ActiveFilters query={query} />
+        <SearchFilters key={`filters-${asked}`} query={asked} />
+        <ActiveFilters query={asked} />
         <section aria-labelledby="results-title" className="stack">
           <h2 id="results-title" className="visually-hidden">
             Results
@@ -175,7 +187,7 @@ async function Results({ query }: { query: URLSearchParams }) {
           <h3>Get told about new jobs like these</h3>
           <SaveSearchButton
             query={savedSearchQuery(query)}
-            suggestedName={query.get("q") || "My search"}
+            suggestedName={query.getAll("q").join(", ") || "My search"}
           />
         </div>
       ) : null}

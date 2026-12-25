@@ -15,6 +15,7 @@ import base64
 import binascii
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -26,6 +27,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
 from screed_api.catalogue.eligibility import open_to
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.places import in_place, written
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.models import Company, Job
 
@@ -33,15 +35,34 @@ MAX_OFFSET = 1000
 SortName = Literal["relevance", "recent", "salary"]
 
 
+#: Roles, and places, in one search.
+MAX_TERMS = 5
+
+
 class InvalidCursor(ValueError):
     pass
 
 
+def distinct(values: Iterable[str]) -> list[str]:
+    """Without blanks and repetitions ("Lagos", "lagos"), in the order given."""
+    found: dict[str, str] = {}
+    for value in values:
+        if value := value.strip():
+            found.setdefault(" ".join(value.split()).casefold(), value)
+    return list(found.values())
+
+
 @dataclass(frozen=True)
 class SearchParams:
+    #: What to look for: a job matches when it matches any of these.
     q: str | None = None
+    roles: tuple[str, ...] = ()
     countries: tuple[str, ...] = ()
+    #: Where: a job matches when it is in any of these. ``location`` and ``locations`` are
+    #: looked for as written; ``places`` are understood (``catalogue.places``).
     location: str | None = None
+    locations: tuple[str, ...] = ()
+    places: tuple[str, ...] = ()
     work_modes: tuple[str, ...] = ()
     seniorities: tuple[str, ...] = ()
     employment_types: tuple[str, ...] = ()
@@ -61,10 +82,14 @@ class SearchParams:
     cursor: str | None = None
 
     @property
+    def queries(self) -> list[str]:
+        return distinct([self.q or "", *self.roles])
+
+    @property
     def effective_sort(self) -> SortName:
         if self.sort is not None:
             return self.sort
-        return "relevance" if self.q else "recent"
+        return "relevance" if self.queries else "recent"
 
 
 @dataclass
@@ -89,11 +114,6 @@ def decode_cursor(cursor: str, sort: SortName) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("s") != sort:
         raise InvalidCursor("cursor does not match this sort order")
     return payload
-
-
-def _like_pattern(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 LIST_COLUMNS = (
@@ -133,6 +153,27 @@ _SPACED_DASH = re.compile(r"(?<!\S)-+(?!\S)")
 _EXCLUSION = re.compile(r"(?<!\S)-\S")
 
 
+def _matches(q: str, *, one_of_many: bool) -> tuple[Any, Any]:
+    """The jobs one query finds, and how well each fits it."""
+    words = _SPACED_DASH.sub(" ", q)
+    query = func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), words)
+    in_text = JOBS_SEARCH_VECTOR.op("@@")(query)
+    rank = func.ts_rank_cd(JOBS_SEARCH_VECTOR, query)
+    if _EXCLUSION.search(words):
+        # An employer's name cannot show that the job text lacks the excluded word.
+        return in_text, rank
+    name = func.to_tsvector(cast(literal(SEARCH_CONFIG), REGCONFIG), Company.name)
+    found = select(Company.id).where(name.op("@@")(query))
+    if one_of_many:
+        # Looked up once for each role, however often the statement needs the answer.
+        found = select(found.cte().prefix_with("MATERIALIZED").c.id)
+    employers = found.scalar_subquery()
+    # An array, not IN: PostgreSQL can then combine both indexes.
+    by_employer = Job.company_id == any_(func.array(employers))
+    # An employer's own jobs come before jobs that only mention it.
+    return or_(in_text, by_employer), rank + case((by_employer, 1.0), else_=0.0)
+
+
 def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], SortName, int]:
     """Return (statement fetching limit+1 rows, sort, offset)."""
     sort = params.effective_sort
@@ -145,14 +186,10 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     if params.countries:
         # In the country, or remote and stated to be open to candidates there.
         conditions.append(or_(Job.country_code.in_(params.countries), open_to(params.countries)))
-    if params.location:
-        pattern = _like_pattern(params.location)
-        conditions.append(
-            or_(
-                Job.location_text.ilike(pattern, escape="\\"),
-                func.lower(Job.city) == params.location.lower(),
-            )
-        )
+    where = [written(text) for text in distinct([params.location or "", *params.locations])]
+    where += [in_place(text) for text in distinct(params.places)]
+    if where:
+        conditions.append(or_(*where))
     if params.work_modes:
         conditions.append(Job.work_mode.in_(params.work_modes))
     if params.seniorities:
@@ -180,22 +217,21 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
         conditions.append(Job.listed_at >= now - timedelta(days=params.posted_within_days))
 
     rank = None
-    if params.q:
-        words = _SPACED_DASH.sub(" ", params.q)
-        query = func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), words)
-        in_text = JOBS_SEARCH_VECTOR.op("@@")(query)
-        rank = func.ts_rank_cd(JOBS_SEARCH_VECTOR, query)
-        if _EXCLUSION.search(words):
-            # An employer's name cannot show that the job text lacks the excluded word.
-            conditions.append(in_text)
+    if queries := params.queries:
+        several = len(queries) > 1
+        found = [_matches(query, one_of_many=several) for query in queries]
+        matches, ranks = zip(*found, strict=True)
+        conditions.append(or_(*matches))
+        if not several:
+            rank = ranks[0]
         else:
-            name = func.to_tsvector(cast(literal(SEARCH_CONFIG), REGCONFIG), Company.name)
-            employers = select(Company.id).where(name.op("@@")(query)).scalar_subquery()
-            # An array, not IN: PostgreSQL can then combine both indexes.
-            by_employer = Job.company_id == any_(func.array(employers))
-            conditions.append(or_(in_text, by_employer))
-            # An employer's own jobs come before jobs that only mention it.
-            rank = rank + case((by_employer, 1.0), else_=0.0)
+            # The role that fits best counts, not how many fit.
+            rank = func.greatest(
+                *(
+                    case((match, rank), else_=0.0)
+                    for match, rank in zip(matches, ranks, strict=True)
+                )
+            )
     elif sort == "relevance":
         sort = "recent"  # relevance without a query is meaningless
 

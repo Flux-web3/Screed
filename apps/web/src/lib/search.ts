@@ -10,6 +10,7 @@ import {
   WORK_MODE_LABELS,
   label,
 } from "./format";
+import { MAX_TERMS, distinct, splitPlaces } from "./search-terms";
 
 export const WORK_MODES = ["remote", "hybrid", "on_site"] as const;
 export const SENIORITIES = [
@@ -67,10 +68,14 @@ function values(raw: RawParams, key: string): string[] {
  */
 export function jobQuery(raw: RawParams, pageSize = 20): URLSearchParams {
   const query = new URLSearchParams();
-  const q = values(raw, "q")[0];
-  if (q) query.set("q", q.slice(0, 200));
-  const location = values(raw, "location")[0];
-  if (location) query.set("location", location.slice(0, 100));
+  // Never cut to the allowed number: the page says when there are too many.
+  for (const q of distinct(values(raw, "q"))) query.append("q", q.slice(0, 200));
+  // `location` is looked for as written (older links and saved searches); `place` is what the
+  // page sends, where a country or region also finds the remote jobs open there.
+  for (const text of distinct(values(raw, "location")))
+    query.append("location", text.slice(0, 100));
+  for (const place of splitPlaces(values(raw, "place").join(";")))
+    query.append("place", place.slice(0, 100));
   for (const country of values(raw, "country").slice(0, 10)) {
     if (/^[A-Za-z]{2}$/.test(country)) query.append("country", country.toUpperCase());
   }
@@ -111,14 +116,36 @@ export function hasFilters(query: URLSearchParams): boolean {
   return [...query.keys()].some((k) => k !== "limit" && k !== "cursor" && k !== "sort");
 }
 
+export type Fitted = { query: URLSearchParams; extra: { q: string[]; place: string[] } };
+
+/** The part of a query that one search can take, and the roles and places beyond it. */
+export function fitQuery(query: URLSearchParams): Fitted {
+  const fitted = new URLSearchParams();
+  const extra: Fitted["extra"] = { q: [], place: [] };
+  let roles = 0;
+  let places = 0;
+  for (const [key, value] of query) {
+    if (key === "q" && ++roles > MAX_TERMS) extra.q.push(value);
+    else if ((key === "place" || key === "location") && ++places > MAX_TERMS)
+      extra.place.push(value);
+    else fitted.append(key, value);
+  }
+  return { query: fitted, extra };
+}
+
 /** The URL filters of /jobs as a saved-search query (`POST /v1/me/saved-searches`). */
 export function savedSearchQuery(query: URLSearchParams): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const q = query.get("q");
-  if (q) out.q = q;
-  const location = query.get("location");
-  if (location) out.location = location;
+  for (const [param, field] of [
+    ["q", "roles"],
+    ["location", "locations"],
+  ] as const) {
+    const items = query.getAll(param);
+    if (items.length === 1) out[param] = items[0];
+    else if (items.length) out[field] = items;
+  }
   const lists: Record<string, string> = {
+    place: "places",
     country: "countries",
     work_mode: "work_modes",
     seniority: "seniorities",
@@ -143,6 +170,9 @@ export function savedSearchQuery(query: URLSearchParams): Record<string, unknown
 export function searchHref(saved: Record<string, unknown>): string {
   const params = new URLSearchParams();
   const lists: Record<string, string> = {
+    roles: "q",
+    locations: "location",
+    places: "place",
     countries: "country",
     work_modes: "work_mode",
     seniorities: "seniority",
@@ -168,6 +198,7 @@ export function describeSearch(saved: Record<string, unknown>): string {
     if (key === "salary_min")
       return [`from ${String(saved.currency ?? "")} ${String(value)}`.trim()];
     if (key === "q") return [`“${String(value)}”`];
+    if (key === "roles" && Array.isArray(value)) return value.map((role) => `“${String(role)}”`);
     return (Array.isArray(value) ? value : [value]).map((v) => String(v).replace(/_/g, " "));
   });
   return words.join(", ") || "All open jobs";

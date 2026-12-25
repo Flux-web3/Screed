@@ -177,6 +177,30 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   expect((await proxy(page, "me")).status).toBe(401);
 });
 
+test("several roles and locations find what each of them finds", async ({ page }) => {
+  const ids = async (query: string) => {
+    await page.goto(`/jobs?${query}`);
+    await expect(page.locator(".job-list > li, .empty-state").first()).toBeVisible();
+    const links = page.locator(".job-list > li .job-card__title a, .job-list a.job-card__title");
+    return links.evaluateAll((all) => all.map((link) => link.getAttribute("href")!));
+  };
+  await page.goto("/jobs");
+  await page.getByLabel("Keywords").fill("platform engineer, designer");
+  await page.getByLabel("Location").fill("Nigeria, EMEA");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/q=platform\+engineer&q=designer&place=Nigeria&place=EMEA/);
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+  const both = await ids("q=platform+engineer&q=designer&place=Nigeria&place=EMEA");
+  expect(both.length).toBeGreaterThan(0);
+  expect(new Set(both).size).toBe(both.length);
+  const each = new Set<string>();
+  for (const q of ["platform+engineer", "designer"])
+    for (const place of ["Nigeria", "EMEA"])
+      for (const id of await ids(`q=${q}&place=${place}`)) each.add(id);
+  for (const id of both) expect(each).toContain(id);
+  if (both.length < 20) expect(both.length).toBe(each.size);
+});
+
 test("search lists real API results, filters, paginates and opens details", async ({ page }) => {
   await page.goto("/jobs");
   await expect(page.getByText("Showing 20 jobs.")).toBeVisible();

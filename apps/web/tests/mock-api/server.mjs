@@ -229,8 +229,14 @@ const server = createServer(async (req, res) => {
     if (state.mode === "empty")
       return send(res, 200, { items: [], next_cursor: null, limit: 20, sort: "recent" });
     let jobs = shownTo(req, F.JOBS).filter((j) => j.status !== "closed");
-    const q = url.searchParams.get("q")?.toLowerCase();
-    if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
+    const any = (names, text) => {
+      const terms = names.flatMap((n) => url.searchParams.getAll(n)).map((v) => v.toLowerCase());
+      if (terms.length) jobs = jobs.filter((j) => terms.some((t) => text(j).includes(t)));
+      return terms.length <= 5;
+    };
+    if (!any(["q"], (j) => j.title.toLowerCase())) return error(res, 422, "too many");
+    const place = (j) => (j.location_text ?? "").toLowerCase();
+    if (!any(["location", "place"], place)) return error(res, 422, "too many");
     const modes = url.searchParams.getAll("work_mode");
     if (modes.length) jobs = jobs.filter((j) => modes.includes(j.work_mode));
     const company = url.searchParams.get("company_id");

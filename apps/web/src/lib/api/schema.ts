@@ -5450,8 +5450,14 @@ export interface components {
             job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
             /** Location */
             location?: string | null;
+            /** Locations */
+            locations?: string[];
+            /** Places */
+            places?: string[];
             /** Q */
             q?: string | null;
+            /** Roles */
+            roles?: string[];
             /** Salary Min */
             salary_min?: number | string | null;
             /** Seniorities */
@@ -7515,10 +7521,14 @@ export interface operations {
     search_jobs_v1_jobs_get: {
         parameters: {
             query?: {
-                q?: string | null;
+                /** @description Words to look for; repeatable. A job matches any of them. */
+                q?: string[] | null;
                 /** @description ISO 3166-1 alpha-2 code; repeatable */
                 country?: string[] | null;
-                location?: string | null;
+                /** @description Text in the job's location, as written; repeatable. */
+                location?: string[] | null;
+                /** @description A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location. */
+                place?: string[] | null;
                 work_mode?: ("remote" | "hybrid" | "on_site")[] | null;
                 seniority?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[] | null;
                 employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[] | null;

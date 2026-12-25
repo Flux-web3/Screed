@@ -2709,6 +2709,9 @@ tbody tr:last-child > * {
 .chips a:hover {
   text-decoration: line-through;
 }
+.chips a {
+  overflow-wrap: anywhere;
+}
 .fit-line {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);

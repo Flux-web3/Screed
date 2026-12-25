@@ -104,3 +104,49 @@ export const cutOff = (page: Page) =>
       })
       .map((el) => el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
   });
+
+/** The search as the owner described it: each search adds to the list below the boxes. */
+export async function buildSearch(page: Page) {
+  const words = page.getByLabel("Keywords");
+  const where = page.getByLabel("Location");
+  const list = page.getByRole("list", { name: "Active filters" }).getByRole("listitem");
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  const shows = async (address: string, chips: RegExp[]) => {
+    await expect(page).toHaveURL((url) => url.pathname + url.search === address);
+    await expect(list).toHaveText(chips);
+    await expect(words).toHaveValue("");
+    await expect(where).toHaveValue("");
+    const wide = () => document.documentElement.scrollWidth - window.innerWidth;
+    expect(await page.evaluate(wide)).toBeLessThanOrEqual(0);
+  };
+  await page.goto("/jobs");
+  await words.fill("Product manager");
+  await where.fill("EMEA");
+  await search.click();
+  await shows("/jobs?q=Product+manager&place=EMEA", [/Product manager/, /EMEA/]);
+  await where.fill("Nigeria");
+  await search.click();
+  await shows("/jobs?q=Product+manager&place=EMEA&place=Nigeria", [
+    /Product manager/,
+    /EMEA/,
+    /Nigeria/,
+  ]);
+  await words.fill("Data analyst");
+  await search.click();
+  await shows("/jobs?q=Product+manager&q=Data+analyst&place=EMEA&place=Nigeria", [
+    /Product manager/,
+    /Data analyst/,
+    /EMEA/,
+    /Nigeria/,
+  ]);
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Remove filter: EMEA" }).click();
+  await shows("/jobs?q=Product+manager&q=Data+analyst&place=Nigeria", [
+    /Product manager/,
+    /Data analyst/,
+    /Nigeria/,
+  ]);
+  await page.getByRole("link", { name: "Clear all", exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(list).toHaveCount(0);
+}

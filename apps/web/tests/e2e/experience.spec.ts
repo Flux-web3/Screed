@@ -159,7 +159,7 @@ test("active filters are listed and can be removed one at a time", async ({ page
   await chips.getByRole("link", { name: /Remote/ }).click();
   await expect(page).toHaveURL(/q=engineer/);
   await expect(page).not.toHaveURL(/work_mode/);
-  await expect(page.getByLabel("Keywords")).toHaveValue("engineer");
+  await expect(chips.getByRole("listitem")).toHaveText(/engineer/);
 });
 
 test("a search can be saved, muted, opened again and deleted", async ({ page }) => {

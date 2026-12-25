@@ -21,9 +21,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from screed_api import geo
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
-from screed_api.api.jobs import EmploymentType, JobFunction, Seniority, WorkMode
-from screed_api.api.search import SearchParams
+from screed_api.api.jobs import EmploymentType, JobFunction, PlaceText, Role, Seniority, WorkMode
+from screed_api.api.search import MAX_TERMS, SearchParams, distinct
 from screed_api.models import Job, JobReport, SavedSearch
 from screed_api.models.personal import JOB_REPORT_REASONS, SAVED_SEARCH_LIMIT
 
@@ -37,9 +38,14 @@ class SearchQuery(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    #: One role is kept in ``q`` and one text location in ``location``, as they always were,
+    #: so an earlier release can still run every search that does not need several.
     q: str | None = Field(default=None, max_length=200)
+    roles: list[Role] = Field(default_factory=list, max_length=MAX_TERMS)
     countries: list[str] = Field(default_factory=list, max_length=_MAX_VALUES)
     location: str | None = Field(default=None, max_length=100)
+    locations: list[PlaceText] = Field(default_factory=list, max_length=MAX_TERMS)
+    places: list[PlaceText] = Field(default_factory=list, max_length=MAX_TERMS)
     work_modes: list[WorkMode] = Field(default_factory=list, max_length=_MAX_VALUES)
     seniorities: list[Seniority] = Field(default_factory=list, max_length=_MAX_VALUES)
     employment_types: list[EmploymentType] = Field(default_factory=list, max_length=_MAX_VALUES)
@@ -75,9 +81,27 @@ class SearchQuery(BaseModel):
             self.currency = self.currency.upper()
         if self.q is not None:
             self.q = self.q.strip() or None
+        if self.roles:
+            roles = distinct([self.q or "", *self.roles])
+            if len(roles) > MAX_TERMS:
+                raise ValueError(f"at most {MAX_TERMS} roles")
+            self.q, self.roles = (roles[0] if len(roles) == 1 else None), roles[1:] and roles
+        if self.locations:
+            texts = distinct([self.location or "", *self.locations])
+            self.location, self.locations = (
+                texts[0] if len(texts) == 1 else None,
+                texts[1:] and texts,
+            )
+        self.places = distinct(p for text in self.places for p in geo.split_places(text))
+        written = len(self.locations) or bool(self.location)
+        if written + len(self.places) > MAX_TERMS:
+            raise ValueError(f"at most {MAX_TERMS} places")
         if not any(
             (
                 self.q,
+                self.roles,
+                self.locations,
+                self.places,
                 self.countries,
                 self.location,
                 self.work_modes,
@@ -96,8 +120,11 @@ def to_params(query: dict[str, Any], *, limit: int, include_synthetic: bool) -> 
     parsed = SearchQuery.model_validate(query)
     return SearchParams(
         q=parsed.q,
+        roles=tuple(parsed.roles),
         countries=tuple(parsed.countries),
         location=parsed.location,
+        locations=tuple(parsed.locations),
+        places=tuple(parsed.places),
         work_modes=tuple(parsed.work_modes),
         seniorities=tuple(parsed.seniorities),
         employment_types=tuple(parsed.employment_types),

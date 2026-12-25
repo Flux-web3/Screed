@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,7 +25,14 @@ from screed_api.api.schemas import (
     Salary,
     SourceCredit,
 )
-from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
+from screed_api.api.search import (
+    MAX_TERMS,
+    InvalidCursor,
+    SearchParams,
+    build_search,
+    distinct,
+    next_cursor,
+)
 from screed_api.catalogue.duplicates import earlier_posting
 from screed_api.catalogue.links import shown_listings
 from screed_api.catalogue.not_interested import NOT_INTERESTED
@@ -57,6 +65,8 @@ JobFunction = Literal[
 assert set(JobFunction.__args__) == set(taxonomy.JOB_FUNCTIONS)  # type: ignore[attr-defined]
 
 MAX_LIST_VALUES = 20
+Role = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+PlaceText = Annotated[str, StringConstraints(min_length=1, max_length=100)]
 
 
 def _salary(row: Any) -> Salary | None:
@@ -149,11 +159,24 @@ def search_jobs(
     db: DbDep,
     settings: SettingsDep,
     viewer: ViewerDep,
-    q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    q: Annotated[
+        list[Role] | None,
+        Query(description="Words to look for; repeatable. A job matches any of them."),
+    ] = None,
     country: Annotated[
         list[str] | None, Query(description="ISO 3166-1 alpha-2 code; repeatable")
     ] = None,
-    location: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    location: Annotated[
+        list[PlaceText] | None,
+        Query(description="Text in the job's location, as written; repeatable."),
+    ] = None,
+    place: Annotated[
+        list[PlaceText] | None,
+        Query(
+            description="A country, region, town or other place; repeatable. A country or "
+            "region includes remote jobs open there. A job matches any place or location."
+        ),
+    ] = None,
     work_mode: Annotated[list[WorkMode] | None, Query()] = None,
     seniority: Annotated[list[Seniority] | None, Query()] = None,
     employment_type: Annotated[list[EmploymentType] | None, Query()] = None,
@@ -182,10 +205,18 @@ def search_jobs(
         taxonomy.SKILL_ALIAS_INDEX.get(s.strip().casefold(), s.strip().casefold())
         for s in _bounded(skill, "skill")
     )
+    roles = distinct(q or ())
+    locations = distinct(location or ())
+    places = distinct(p for text in place or () for p in geo.split_places(text))
+    if len(roles) > MAX_TERMS:
+        raise HTTPException(_UNPROCESSABLE, f"at most {MAX_TERMS} values for q")
+    if len(locations) + len(places) > MAX_TERMS:
+        raise HTTPException(_UNPROCESSABLE, f"at most {MAX_TERMS} places and locations")
     params = SearchParams(
-        q=q.strip() if q else None,
+        roles=tuple(roles),
         countries=tuple(dict.fromkeys(c.upper() for c in countries)),
-        location=location.strip() if location else None,
+        locations=tuple(locations),
+        places=tuple(places),
         work_modes=_bounded(work_mode, "work_mode"),
         seniorities=_bounded(seniority, "seniority"),
         employment_types=_bounded(employment_type, "employment_type"),
