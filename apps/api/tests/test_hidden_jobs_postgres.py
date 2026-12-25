@@ -498,11 +498,27 @@ def test_the_title_key_is_the_one_duplicate_review_uses(env: NotifyEnv) -> None:
             assert key == dup.title_key(title), title
 
 
+def fill_catalogue(session: Session, like: str) -> None:
+    """Two thousand more jobs, counted: for a dozen, reading them all is the better plan, and
+    whether PostgreSQL knows how few there are depends on when it last looked."""
+    session.execute(
+        text(
+            "INSERT INTO jobs (company_id, title, canonical_url) SELECT company_id, "
+            "'Filler ' || n, 'https://filler.example/' || n "
+            "FROM jobs, generate_series(1, 2000) n WHERE id = :like"
+        ),
+        {"like": like},
+    )
+    session.execute(text("ANALYZE jobs"))
+
+
 def test_copies_are_looked_up_through_the_index(env: NotifyEnv) -> None:
     """Otherwise PostgreSQL works out the title of every job there is, on every list."""
     ada = env.user("ada@example.com")
-    hide(env, ada, search(env)[0])
+    target = search(env)[0]
+    hide(env, ada, target)
     with env.factory() as session:
+        fill_catalogue(session, target)
         user_id = session.scalar(select(HiddenJob.user_id))
         plan = session.scalars(text("EXPLAIN " + HIDDEN_JOBS).bindparams(user_ids=[user_id])).all()
     assert "Index Scan using ix_jobs_company_title_key on jobs" in "\n".join(plan)

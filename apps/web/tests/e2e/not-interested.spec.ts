@@ -97,17 +97,12 @@ test("keyboard: both actions are reached and pressed, each keeps the focus and i
 
 test("job page: marked and taken back there; the list says so on Back @mobile", async ({
   page,
-  isMobile,
 }) => {
   await signIn(page, "ada@example.com", "/jobs");
   const before = await titles(page);
   const link = (title: string) => page.getByRole("link", { name: title, exact: true }).first();
-  const menu = () =>
-    isMobile ? page.locator(".job-bar summary").click() : Promise.resolve(undefined);
   await link(before[0]).click();
   await expect(page.getByRole("heading", { level: 1, name: before[0] })).toBeVisible();
-  await menu();
-  await expect(page.getByRole("button", { name: "Hide", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Not interested", exact: true }).click();
   await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
   await expect(page.getByText("You hid this job.")).toHaveCount(0);
@@ -118,7 +113,6 @@ test("job page: marked and taken back there; the list says so on Back @mobile", 
   // A second one, so that "Back" to the first reading of the list has two to put right.
   await link(before[2]).click();
   await expect(page.getByRole("heading", { level: 1, name: before[2] })).toBeVisible();
-  await menu();
   await page.getByRole("button", { name: "Not interested", exact: true }).click();
   await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
   await page.goBack();
@@ -127,7 +121,6 @@ test("job page: marked and taken back there; the list says so on Back @mobile", 
 
   await link(before[0]).click();
   await expect(page.getByRole("heading", { level: 1, name: before[0] })).toBeVisible();
-  await menu();
   await page.getByRole("button", { name: "Remove “Not interested”", exact: true }).click();
   await expect(page.getByText("You marked this job “Not interested”.")).toHaveCount(0);
   await page.goBack();
@@ -244,7 +237,6 @@ test("small phones: nothing is cut off, before or after, and the button is a ful
     await page.setViewportSize({ width, height: 700 });
     for (const path of ["/jobs", "/matches", "/dashboard", `/jobs/${jobId(1)}`]) {
       await page.goto(path);
-      if (path.startsWith("/jobs/")) await page.locator(".job-bar summary").tap();
       const buttons = page.locator("#main").getByRole("button", { name: /^Remove “Not/ });
       for (const [name, after] of [
         [/^Not interested/, 1],
@@ -265,4 +257,29 @@ test("small phones: nothing is cut off, before or after, and the button is a ful
     }
   }
   await context.close();
+});
+
+test("job page: the menu of the action bar stays in reach at every width and in every state", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
+  const report = page.locator("#main").getByRole("button", { name: "Report a problem" });
+  const usable = async (state: string) => {
+    for (const width of [800, 900, 1024, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator(".job-bar summary").click();
+      // Fails when something lies over the menu, such as the side menu.
+      await report.click({ trial: true, timeout: 3000 }).catch(() => {
+        throw new Error(`the menu is covered at ${width}, ${state}`);
+      });
+      await page.locator(".job-bar summary").click();
+    }
+  };
+  await usable("no state");
+  await page.getByRole("button", { name: "Not interested", exact: true }).click();
+  await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
+  await usable("not interested");
+  await page.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(page.getByText("You hid this job.")).toBeVisible();
+  await usable("hidden too");
 });

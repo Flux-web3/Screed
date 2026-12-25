@@ -138,6 +138,11 @@ export default async function JobPage({ params }: Props) {
             </p>
             <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
+            {signedIn ? (
+              <p className="row">
+                <NotInterestedButton jobId={job.id} marked={unwanted} className="job-card__mark" />
+              </p>
+            ) : null}
             {signedIn ? <RecordView jobId={job.id} /> : null}
           </div>
         </div>
@@ -201,11 +206,6 @@ export default async function JobPage({ params }: Props) {
                 application ? { application_id: application.application_id } : { job_id: job.id }
               }
             />
-            <NotInterestedButton
-              jobId={job.id}
-              marked={unwanted}
-              className="button button--secondary wide-only"
-            />
             <HideJobToggle
               jobId={job.id}
               hidden={hidden}
@@ -227,11 +227,6 @@ export default async function JobPage({ params }: Props) {
                 target={
                   application ? { application_id: application.application_id } : { job_id: job.id }
                 }
-              />
-              <NotInterestedButton
-                jobId={job.id}
-                marked={unwanted}
-                className="button button--ghost button--small narrow-only"
               />
               <HideJobToggle
                 jobId={job.id}

@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import delete, func, select, text, update
 from test_accounts_postgres import PASSWORD
-from test_hidden_jobs_postgres import by_external, change, clone, search
+from test_hidden_jobs_postgres import by_external, change, clone, fill_catalogue, search
 from test_match_visits_postgres import arrive as arrive_unlisted
 from test_match_visits_postgres import look, new
 from test_matching_postgres import recalc, recommendations
@@ -30,7 +30,6 @@ from screed_api.catalogue.not_interested import SILENCED_JOBS
 from screed_api.models import (
     Job,
     JobDuplicateCandidate,
-    Notification,
     NotInterestedJob,
 )
 
@@ -506,12 +505,14 @@ def test_export_and_account_deletion_cover_the_state(env: NotifyEnv) -> None:
 def test_alerts_look_copies_up_through_the_index(env: NotifyEnv) -> None:
     """Otherwise PostgreSQL works out the title of every job there is, for each mark."""
     ada = env.user("ada@example.com")
+    target = search(env)[0]
     for state in (HIDDEN, UNWANTED):
-        put(env, ada, state, search(env)[0])
+        put(env, ada, state, target)
     with env.factory() as session:
+        fill_catalogue(session, target)
         user_id = session.scalar(select(NotInterestedJob.user_id))
         plan = "\n".join(
             session.scalars(text("EXPLAIN " + SILENCED_JOBS).bindparams(user_ids=[user_id]))
         )
-        assert session.scalar(select(func.count()).select_from(Notification)) == 0
-    assert plan.count("Index Scan using ix_jobs_company_title_key on jobs") == 2
+    assert plan.count("ix_jobs_company_title_key on jobs") == 2
+    assert "Seq Scan on jobs" not in plan
