@@ -28,7 +28,7 @@ Where these meet, conflicts are additions in the same place: keep both sides. **
 
 ## Before anything
 1. 🔒 **Rotate any credential that has been seen outside its store** (RECOVERY.md section 7, "Rotating several at once").
-2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. So the switch was on until then, and the token is stored. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself, and a missing switch means off.
+2. 🔒 **Confirm that alerts are off** (Release A, step B). In the log of the next worker run, `TELEGRAM_BOT_TOKEN:` must be empty. It was in the run of 24 December, 08:27 UTC, so that run could not send. **It was not empty in the next run, 15:51 UTC:** the token was there again and both alert tasks ran. They sent nothing, because nobody has alerts on. Read the log of a run that started after the last change of the switch. The runs of 23 December, 21:08 and 24 December, 01:43 did have the token and ran the alert tasks; nobody had turned alerts on, so nothing was sent. An empty line cannot tell "off" from "token missing"; from Release A on, the log names the switch itself, and a missing switch means off.
 3. 🔒 **Have a restore point that holds the current accounts.** The restore has been rehearsed once, but the snapshot of 09:47 UTC is older than most accounts. Make a new one just before Release A (next section), and again before Release B.
 
 ## A restore point that works
@@ -171,7 +171,7 @@ Four different things. Usually only the first is needed.
 Merging and deploying start no import. That is one step, and switching on each source is another.
 1. 🔒 Merge, then deploy the API and website with the same commit.
 2. Check that every new source is listed and off, and that Jobicy still imports.
-3. 🔒 Switch on one source. Look at its first run before the next: records read, refused, stored, last error, one job opened on the website with the right credit and link. For S1 the order and the checks are in `GLOBAL_DISCOVERY.md` of that pull request.
+3. 🔒 Switch on one source. Look at its first run before the next: records read, refused, stored, last error, one job opened on the website with the right credit and link. For S1 the order and the checks are in the global discovery document that #53 adds to `docs/`. Remote OK is not one of the approved sources: its publisher has not confirmed this use, and switching it on needs an extra, explicit acknowledgement.
 4. Watch the database size: about 22 KB for each job, and Neon Free ends at 1 GB.
 
 **To go back:** switch the source off with a reason. The code can be rolled back too; stored jobs stay valid.
@@ -195,7 +195,7 @@ Merging and deploying start no import. That is one step, and switching on each s
 | Deployed and used | **Fix forward.** Do not roll the API back and do not downgrade |
 
 Fixing forward:
-1. **Contain.** Roll back only the website if the fault is there; the new API serves the old website. For a fault in the worker, turn it off. For a fault that damages data, pause the API project in Vercel.
+1. **Contain.** Roll back only the website if the fault is there; the new API serves the old website, including its former contact fields, which become contacts. For a fault in the worker, turn it off. For a fault that damages data, pause the API project in Vercel.
 2. **Fix** on a branch from the released commit, with a test that shows the fault, and through the same five checks. Never edit a migration that has run; add the next one.
 3. **Deploy** with the normal workflow.
 4. **If only the old API will do**, the unsent applications must first be exported and converted, person by person. That changes users' records and needs the owner's decision. It has not been scripted, because no wrong conversion could be undone.

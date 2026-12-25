@@ -15,8 +15,10 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.applications import links
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
+from screed_api.captures.service import prune_drafts
 from screed_api.catalogue import duplicates, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
@@ -171,8 +173,8 @@ def recover_runs(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
-    """Apply the documented retention policy to operational history and, when
-    enabled, to closed jobs no user ever touched."""
+    """Apply the documented retention policy to operational history, to opened
+    application links and, when enabled, to closed jobs no user ever touched."""
     now = ctx.now()
     keep = timedelta(days=ctx.settings.worker_history_retention_days)
     with ctx.session_factory() as session, session.begin():
@@ -195,14 +197,28 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         )
     with ctx.session_factory() as session, session.begin():
         counters = prune_rate_limits(session, now=now)
+        drafts = prune_drafts(session, now=now)
     return {
         "job_retention": _retain_jobs(ctx, now),
         "task_runs_deleted": task_runs,
         "worker_heartbeats_deleted": heartbeats,
         "rejections_deleted": rejections,
         "rate_limit_counters_deleted": counters,
+        "capture_drafts_deleted": drafts,
+        "application_links_deleted": _prune_links(ctx, now),
         **auth,
     }
+
+
+def _prune_links(ctx: TaskContext, now: datetime, max_batches: int = 20) -> int:
+    total = 0
+    for _ in range(max_batches):
+        with ctx.session_factory() as session, session.begin():
+            deleted = links.prune(session, now=now)
+        total += deleted
+        if deleted == 0:
+            break
+    return total
 
 
 def _retain_jobs(ctx: TaskContext, now: datetime, max_batches: int = 20) -> dict[str, Any]:

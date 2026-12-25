@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import type { ApplicationOut } from "@/lib/api/types";
-import { JOB_STATE_LABELS, STATUSES, statusLabel } from "@/lib/applications";
+import { JOB_STATE_LABELS, STATUSES, isUnsent, statusLabel } from "@/lib/applications";
 import { api, errorMessage } from "@/lib/client";
 import { daysSince, formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
@@ -52,7 +52,7 @@ function Card({
         <p>{app.company_name}</p>
         {row ? (
           <p className="small muted">
-            Applied {formatDate(app.applied_on)}
+            {app.applied_on ? `Applied ${formatDate(app.applied_on)}` : "Not sent"}
             {app.location ? `, ${app.location}` : ""}
             {app.source ? `, via ${app.source}` : ""}
           </p>
@@ -69,7 +69,13 @@ function Card({
         ) : null}
         {app.next_follow_up_at ? (
           <p className={overdue ? "app-card__due due" : "app-card__due"}>
-            {overdue ? "Follow-up overdue: " : "Follow up "}
+            {isUnsent(app.status)
+              ? overdue
+                ? "Overdue, planned for "
+                : "Planned for "
+              : overdue
+                ? "Follow-up overdue: "
+                : "Follow up "}
             <When mid iso={app.next_follow_up_at} />
           </p>
         ) : null}
@@ -81,6 +87,8 @@ function Card({
         <select
           id={`status-${app.id}`}
           value={app.status}
+          // An archived application is read-only until it is restored.
+          disabled={app.archived_at !== null}
           // Not `disabled`: that would drop keyboard focus in the middle of a move.
           aria-busy={busy}
           onChange={(event) => void move(app, event.target.value)}
@@ -183,7 +191,7 @@ export function ApplicationPipeline({
   }
   return (
     <>
-      <div className="board" role="list" aria-label="Applications by status">
+      <div className="board board--full" role="list" aria-label="Applications by status">
         {STATUSES.map((status) => {
           const column = apps.filter((app) => app.status === status);
           return (

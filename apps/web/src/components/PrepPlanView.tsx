@@ -7,8 +7,10 @@ import { useState, type FormEvent } from "react";
 import type { PracticeSessionDetail, PrepPlanDetail, StarAnswer } from "@/lib/api/types";
 import { api, errorMessage } from "@/lib/client";
 import { formatDate } from "@/lib/format";
-import { CATEGORIES, EVIDENCE_LABELS, SKILL_STATUS, progressText } from "@/lib/prep";
+import { CATEGORIES, EVIDENCE_LABELS, PRIORITY_LABELS, progressText } from "@/lib/prep";
 
+import { ListingState, PrepFit } from "./PrepFit";
+import { PrepNotes } from "./PrepNotes";
 import { PracticeOptions } from "./PracticeStart";
 import { PageHead, Tick, Track } from "./ui";
 import { When } from "./When";
@@ -40,18 +42,17 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
   const base = `me/prep/plans/${plan.id}`;
   const req = plan.requirements as {
     responsibilities?: string[];
-    required?: string[];
-    preferred?: string[];
     captured_at?: string;
   };
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const label = String(new FormData(form).get("label") ?? "").trim();
+    const data = new FormData(form);
+    const label = String(data.get("label") ?? "").trim();
     if (!label) return setError("Write the task first.");
-    if (await call(`${base}/tasks`, { method: "POST", body: { label } }, "Task added."))
-      form.reset();
+    const body = { label, priority: data.get("first") ? "high" : "normal" };
+    if (await call(`${base}/tasks`, { method: "POST", body }, "Task added.")) form.reset();
   }
 
   async function addQuestion(event: FormEvent<HTMLFormElement>) {
@@ -208,6 +209,12 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
                     <span>
                       <span className="task__label">{t.label}</span>
                       {t.source === "suggested" && <span className="small muted"> suggested</span>}
+                      {!t.done && PRIORITY_LABELS[t.priority] ? " " : null}
+                      {!t.done && PRIORITY_LABELS[t.priority] ? (
+                        <span className={`badge ${t.priority === "high" ? "badge--warn" : ""}`}>
+                          {PRIORITY_LABELS[t.priority]}
+                        </span>
+                      ) : null}
                     </span>
                   </label>
                   <button
@@ -233,6 +240,10 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
                 maxLength={300}
                 placeholder="Add a task"
               />
+              <label className="check">
+                <input type="checkbox" name="first" />
+                <span>Do first</span>
+              </label>
               <button className="button button--secondary" disabled={busy}>
                 Add task
               </button>
@@ -376,57 +387,13 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
         <div className="stack">
           <section className="panel" aria-labelledby="h-role">
             <h2 id="h-role">The role and your evidence</h2>
-            {!plan.job_id && (
-              <p className="small muted">
-                This plan is for an application without a SCREED listing, so there are no listed
-                requirements. Add your own questions and tasks.
-              </p>
-            )}
-            {plan.skills.length > 0 && (
-              <div className="stack stack--tight">
-                <h3>Skills in the listing</h3>
-                <ul className="explain" aria-label="Skills in the listing">
-                  {plan.skills.map((s) => (
-                    <li key={s.skill} className="with-tick small">
-                      <Tick status={s.status === "missing" ? "todo" : s.status}>
-                        {s.status === "confirmed" ? "✓" : s.status === "unconfirmed" ? "?" : ""}
-                      </Tick>
-                      <div>
-                        <strong>{s.skill}</strong>
-                        <p className="muted">
-                          {SKILL_STATUS[s.status]}
-                          {s.evidence.length > 0
-                            ? `: ${s.evidence
-                                .slice(0, 2)
-                                .map((e) => String((e as { label?: string }).label ?? ""))
-                                .join("; ")}`
-                            : ""}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <p className="small muted">
-                  “Not in your profile” means your profile does not show it yet. It is not an
-                  assessment of whether you are qualified.
-                </p>
-              </div>
-            )}
+            <ListingState plan={plan} call={call} busy={busy} />
+            <PrepFit plan={plan} />
             {(req.responsibilities?.length ?? 0) > 0 && (
               <div className="stack stack--tight">
                 <h3>Key responsibilities</h3>
                 <ul className="small">
                   {req.responsibilities!.slice(0, 8).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {(req.required?.length ?? 0) > 0 && (
-              <div className="stack stack--tight">
-                <h3>Required</h3>
-                <ul className="small">
-                  {req.required!.slice(0, 8).map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>
@@ -457,6 +424,8 @@ export function PrepPlanView({ plan, answers }: { plan: PrepPlanDetail; answers:
               Private to you.
             </p>
           </section>
+
+          <PrepNotes plan={plan} call={call} busy={busy} />
 
           <form
             className="panel form"

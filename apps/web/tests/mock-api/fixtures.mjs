@@ -93,6 +93,15 @@ const FILLER = Array.from({ length: 21 }, (_, i) =>
 );
 export const JOBS = [...BASE, ...FILLER];
 
+export function applicationLink(summary) {
+  return {
+    job: summary,
+    opened_at: NOW,
+    expires_at: "2026-12-22T09:00:00Z",
+    apply_url: detail(summary).apply_url,
+  };
+}
+
 export function detail(summary) {
   return {
     ...summary,

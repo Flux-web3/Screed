@@ -45,7 +45,7 @@ Website ──► "Continue with Telegram" ┘        (UserIdentity provider=tel
 ## 3. Interfaces
 
 **Bot**
-- Commands: `/start` (creates the account and shows the menu), `/menu`, `/jobs <keywords>` (also `/search`, and any plain text), plus the existing commands for matches, saved jobs, applications, interviews, prep, documents, alerts and settings.
+- Commands: `/start` (creates the account and shows the menu), `/menu`, `/jobs <keywords>` (also `/search`, and any plain text), plus the existing commands for matches, saved jobs, applications, calendar, adding a job (`/add`, or just send a link or its text), interviews, prep, documents, alerts and settings.
 - An inline main menu covers every area and opens the Mini App with `start=home`.
 - Resumes, cover letters and profile contents are never sent in Telegram messages.
 

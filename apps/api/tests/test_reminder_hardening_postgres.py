@@ -27,6 +27,7 @@ from test_delivery_safety_postgres import (
     _move_chat_to_bob,
     catalogue,
     context,
+    one_each,
     reminder,
 )
 from test_notifications_postgres import BLOCKED, RETRYABLE, TOKEN, FakeTelegram, tg_error
@@ -59,7 +60,7 @@ from screed_api.worker.runner import Worker
 from screed_api.worker.tasks import HANDLERS
 
 pytestmark = pytest.mark.postgres
-__all__ = ["catalogue"]
+__all__ = ["catalogue", "one_each"]
 
 REPEAT = reminders.MAYBE_REPEATED
 ADMIN = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
@@ -226,9 +227,11 @@ def test_a_crashed_worker_cannot_send_the_old_time(env: HardEnv, kind: str) -> N
     env.lease_runs_out()
     assert env.run_reminders(worker="w1").claimed == 0
     assert env.send(held).sent == 0 and env.telegram.sent == []
-    assert env.states() == [("cancelled", "rescheduled"), ("pending", None)]
+    # An interview this far ahead also gets one to prepare for it.
+    waiting = 1 if kind == "follow_up" else 2
+    assert env.states() == [("cancelled", "rescheduled"), *[("pending", None)] * waiting]
     env.clock.value = due
-    assert env.run_reminders(worker="w1").sent == 1
+    assert env.run_reminders(worker="w1").sent == waiting
     assert len(env.telegram.sent) == 1
 
 
@@ -367,6 +370,7 @@ def test_simultaneous_additions_do_not_collide(env: HardEnv) -> None:
     assert len(env.reminder_rows(kind="interview")) == 2  # two interviews, one each
 
 
+@pytest.mark.usefixtures("one_each")
 def test_edits_switches_and_workers_all_at_once(env: HardEnv) -> None:
     """No order of events may deadlock, send one reminder twice or leave two active."""
     ada = env.linked_user()
@@ -715,6 +719,7 @@ def test_a_reminder_set_before_opting_in(env: HardEnv) -> None:
 
 
 @pytest.mark.parametrize("why", [BLOCKED, INVALID_CHAT])
+@pytest.mark.usefixtures("one_each")
 def test_reminders_missed_while_telegram_was_blocked(env: HardEnv, why: str) -> None:
     ada = env.linked_user()
     first = env.follow_up(ada, "FirstCorp")["id"]
@@ -891,6 +896,7 @@ def _queue(env: HardEnv, what: str, count: int) -> None:
 TASKS = {"alerts": "notifications_deliver", "reminders": "application_reminders"}
 
 
+@pytest.mark.usefixtures("one_each")
 @pytest.mark.parametrize("size", [1, 2, 50])
 @pytest.mark.parametrize("what", ["alerts", "reminders"])
 def test_an_outage_costs_three_messages_whatever_the_batch(
@@ -931,6 +937,7 @@ def test_an_outage_costs_three_messages_whatever_the_batch(
         assert all(marks in ([False], [False, True]) for marks in copies.values())
 
 
+@pytest.mark.usefixtures("one_each")
 @pytest.mark.parametrize("size", [1, 2, 50])
 def test_batches_deliver_everything_once(
     catalogue: sessionmaker[Session],  # noqa: F811
@@ -943,6 +950,7 @@ def test_batches_deliver_everything_once(
     assert len(set(env.telegram.texts())) == 50 and env.run_reminders().claimed == 0
 
 
+@pytest.mark.usefixtures("one_each")
 def test_alerts_and_reminders_share_the_breaker(env: HardEnv) -> None:
     ada = env.subscriber(min_score=85)
     env.alerts(ada, reminders_enabled=True)
@@ -1041,6 +1049,7 @@ def test_only_an_answer_from_telegram_resets_the_breaker() -> None:
 # --- 7. what operators see ----------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("one_each")
 def test_operators_see_reminders_without_personal_data(env: HardEnv) -> None:
     assert env.health()["by_status"] == {} and env.health()["due_backlog_oldest_seconds"] == 0
     ada = env.linked_user()
@@ -1206,6 +1215,7 @@ def test_a_switch_that_older_code_turned_on_is_no_choice(env: HardEnv) -> None:
     assert env.run_reminders().sent == 1
 
 
+@pytest.mark.usefixtures("one_each")
 def test_an_edit_by_older_code_during_a_delivery_is_healed(env: HardEnv) -> None:
     """Older code leaves a claimed reminder alone and creates none for the new time."""
     ada = env.linked_user()

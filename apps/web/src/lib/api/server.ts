@@ -13,6 +13,7 @@ import { SESSION_COOKIE } from "../session";
 import { ApiError, errorFromBody } from "./errors";
 import type {
   AccountOut,
+  ActivityPage,
   ApplicationAnalytics,
   ApplicationDetail,
   ApplicationOverview,
@@ -23,6 +24,7 @@ import type {
   JobDetail,
   JobPage,
   MatchDetail,
+  OfferItem,
   NotificationPage,
   PreferenceOut,
   ProfileOut,
@@ -42,6 +44,7 @@ import type {
   TelegramStatus,
   SavedSearchOut,
   ApplicationDocument,
+  CaptureOut,
   CareerDocument,
   CareerDocumentDetail,
 } from "./types";
@@ -190,6 +193,11 @@ export const me = {
   application: (id: string) =>
     authed<ApplicationDetail>(`/v1/me/applications/${encodeURIComponent(id)}`),
   applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
+  offers: () => authed<OfferItem[]>("/v1/me/applications/offers"),
+  applicationActivity: (query: URLSearchParams) =>
+    authed<ActivityPage>(`/v1/me/applications/activity?${query.toString()}`),
+  captures: () => authed<CaptureOut[]>("/v1/me/captures"),
+  capture: (id: string) => authed<CaptureOut>(`/v1/me/captures/${encodeURIComponent(id)}`),
   applicationAnalytics: (query: URLSearchParams) =>
     authed<ApplicationAnalytics>(`/v1/me/applications/analytics?${query.toString()}`),
   profileOverview: () => authed<ProfileOverview>("/v1/me/profile/overview"),

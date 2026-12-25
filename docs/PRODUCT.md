@@ -35,7 +35,7 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 - Included and excluded keywords.
 - Location, work mode, employment type, seniority and salary preferences.
 - Saved jobs.
-- Basic user-managed application tracker is planned; final release placement remains open.
+- Private application tracker with stages from interested to offer, repeat attempts, archive, interviews, follow-ups, reminders, preparation and documents. What exists and what is next: `docs/CAREER_MANAGEMENT.md`.
 
 Implemented so far (Batch 3, API only, no UI): email + password accounts with sessions, password reset and email verification (delivery provider not yet chosen), profile, up to five named preference profiles (titles, functions, industries, excluded keywords, countries/cities, work arrangement, relocation, employment types, seniority, required/preferred/excluded skills, salary in one currency), stored notification settings (not yet delivered), saved jobs, and explainable recommendations with match categories (strong, partial, weak, insufficient information, ineligible), self-service data export and account deletion. Saved searches as alert rules arrive with notifications.
 

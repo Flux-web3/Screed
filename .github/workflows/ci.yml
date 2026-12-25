@@ -182,6 +182,14 @@ jobs:
           migrations/versions/0015_telegram_login.py src/screed_api/telegram/identity.py tests/test_telegram_identity_postgres.py
           migrations/versions/0016_remote_eligibility.py src/screed_api/geo.py src/screed_api/catalogue
           tests/test_remote_eligibility_unit.py tests/test_job_operations_postgres.py
+          migrations/versions/0017_application_stages.py tests/test_career_workflow_postgres.py
+          tests/test_application_stages_postgres.py
+          migrations/versions/0018_capture_and_activity.py src/screed_api/captures src/screed_api/api/captures.py
+          tests/test_activity_postgres.py tests/test_capture_postgres.py tests/test_capture_extract_unit.py
+          migrations/versions/0019_career_lifecycle.py src/screed_api/applications src/screed_api/prep
+          tests/test_career_lifecycle_postgres.py tests/test_combined_reminders_postgres.py tests/test_prep_lifecycle_postgres.py tests/test_follow_up_unit.py
+          migrations/versions/0020_application_link_visits.py src/screed_api/applications/links.py
+          src/screed_api/api/application_links.py tests/test_application_links_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

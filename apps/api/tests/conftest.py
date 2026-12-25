@@ -69,6 +69,7 @@ CATALOGUE_TABLES = (
     "telegram_updates",
     "job_matches",
     "saved_jobs",
+    "application_link_visits",
     "preference_profiles",
     "user_profiles",
     "security_audit_events",

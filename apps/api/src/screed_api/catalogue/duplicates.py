@@ -32,11 +32,21 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
-from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob
+from screed_api.models import (
+    Application,
+    ApplicationLinkVisit,
+    CareerDocument,
+    Job,
+    JobDuplicateCandidate,
+    JobSource,
+    PrepPlan,
+    SavedJob,
+)
+from screed_api.models.application import CLOSED_STATUSES
 
 DETECTOR_VERSION = "dup-v1"
 MIN_CONFIDENCE = 60
@@ -376,14 +386,49 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
         .where(SavedJob.job_id == duplicate_id, SavedJob.user_id.not_in(already_saved))
         .values(job_id=canonical_id)
     )
-    # Applications follow the vacancy too, unless the user already tracks the
-    # canonical job (then the application stays linked to the closed duplicate).
-    already_applied = select(Application.user_id).where(Application.job_id == canonical_id)
+    already_opened = select(ApplicationLinkVisit.user_id).where(
+        ApplicationLinkVisit.job_id == canonical_id
+    )
     session.execute(
-        update(Application)
-        .where(Application.job_id == duplicate_id, Application.user_id.not_in(already_applied))
+        update(ApplicationLinkVisit)
+        .where(
+            ApplicationLinkVisit.job_id == duplicate_id,
+            ApplicationLinkVisit.user_id.not_in(already_opened),
+        )
         .values(job_id=canonical_id)
     )
+    # Someone who once unsaved the canonical job but still saves this one keeps the save.
+    still_saved = aliased(SavedJob)
+    session.execute(
+        update(SavedJob)
+        .where(
+            SavedJob.job_id == canonical_id,
+            SavedJob.unsaved_at.is_not(None),
+            still_saved.user_id == SavedJob.user_id,
+            still_saved.job_id == duplicate_id,
+            still_saved.unsaved_at.is_(None),
+        )
+        .values(saved_at=still_saved.saved_at, unsaved_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    # Applications follow the vacancy too. Only one attempt per user can be open on a
+    # job, so when both are, this one stays linked to the closed duplicate.
+    is_open = and_(Application.archived_at.is_(None), Application.status.not_in(CLOSED_STATUSES))
+    open_there = select(Application.user_id).where(Application.job_id == canonical_id, is_open)
+    session.execute(
+        update(Application)
+        .where(
+            Application.job_id == duplicate_id,
+            or_(not_(is_open), Application.user_id.not_in(open_there)),
+        )
+        .values(job_id=canonical_id)
+        .execution_options(synchronize_session=False)
+    )
+    # Preparation and documents were made for this vacancy, wherever it is listed.
+    for model in (PrepPlan, CareerDocument):
+        session.execute(
+            update(model).where(model.job_id == duplicate_id).values(job_id=canonical_id)
+        )
     if canonical.first_seen_at > duplicate.first_seen_at:
         canonical.first_seen_at = duplicate.first_seen_at
     canonical.last_seen_at = max(canonical.last_seen_at, duplicate.last_seen_at)

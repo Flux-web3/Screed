@@ -26,6 +26,7 @@ describe("Mini App start parameters for preparation", () => {
   it("routes plans, the overview and practice", () => {
     expect(routeForStartParam(`prep_${id}`)).toBe(`/prep/${id}`);
     expect(routeForStartParam("prep")).toBe("/prep");
+    expect(routeForStartParam("offers")).toBe("/applications/offers");
     expect(routeForStartParam("practice")).toBe("/prep/practice");
   });
   it("ignores malformed plan ids", () => {

@@ -3,7 +3,7 @@
 // state and simulate empty or failing catalogues.
 import { createServer } from "node:http";
 
-import { handleApplications } from "./applications.mjs";
+import { handleApplications, handleCaptures } from "./applications.mjs";
 import { handleCandidate } from "./candidate.mjs";
 import { handleDocuments } from "./documents.mjs";
 import { handlePrep } from "./prep.mjs";
@@ -34,6 +34,7 @@ function user(email) {
     state.users.set(email, {
       preferences: [],
       saved: new Map(),
+      opened: [], // job ids whose application link was opened, one per request
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -107,6 +108,7 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/link-ttl") return ((state.linkTtlMs = body.ms), send(res, 204));
   if (path === "/__mock/sign-in-too-old")
     return ((state.signInTooOld = body.value), send(res, 204));
+  if (path === "/__mock/opened-links") return send(res, 200, user(body.email).opened);
   if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
   if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
@@ -439,6 +441,18 @@ const server = createServer(async (req, res) => {
   )
     return;
   if (
+    handleCaptures(
+      u,
+      method,
+      path,
+      body,
+      req.headers,
+      (status, payload) => send(res, status, payload),
+      (status, detail) => error(res, status, detail),
+    )
+  )
+    return;
+  if (
     handleApplications(
       u,
       method,
@@ -475,6 +489,12 @@ const server = createServer(async (req, res) => {
       u.searches = u.searches.filter((s) => s !== found);
       return send(res, 204);
     }
+  }
+  if (method === "PUT" && (m = path.match(/^\/v1\/me\/application-links\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (!found) return error(res, 404, "Job not found");
+    u.opened.push(found.id);
+    return send(res, 200, F.applicationLink(found));
   }
   if (method === "GET" && path === "/v1/me/saved-jobs") {
     const items = [...u.saved.values()];

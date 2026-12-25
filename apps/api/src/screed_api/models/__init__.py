@@ -12,9 +12,12 @@ from screed_api.models.account import (
 )
 from screed_api.models.application import (
     Application,
+    ApplicationContact,
     ApplicationEvent,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
+    CapturedVacancy,
 )
 from screed_api.models.candidate import (
     CandidateSkill,
@@ -45,6 +48,7 @@ from screed_api.models.notification import (
     UserNotificationSettings,
 )
 from screed_api.models.personal import (
+    ApplicationLinkVisit,
     JobMatch,
     JobReport,
     PreferenceProfile,
@@ -55,6 +59,7 @@ from screed_api.models.prep import (
     PracticeResponse,
     PracticeSession,
     PrepEvent,
+    PrepNote,
     PrepPlan,
     PrepQuestion,
     PrepTask,
@@ -74,9 +79,12 @@ __all__ = [
     "ProfileChangeEvent",
     "ProfileCertification",
     "Application",
+    "ApplicationContact",
     "ApplicationEvent",
     "ApplicationInterview",
+    "ApplicationOffer",
     "ApplicationReminder",
+    "CapturedVacancy",
     "AuthSession",
     "CandidateSkill",
     "AuthToken",
@@ -93,6 +101,7 @@ __all__ = [
     "PracticeSession",
     "PreferenceProfile",
     "PrepEvent",
+    "PrepNote",
     "ApplicationDocument",
     "CareerDocument",
     "DocumentEvent",
@@ -102,6 +111,7 @@ __all__ = [
     "PrepTask",
     "StarAnswer",
     "RateLimitCounter",
+    "ApplicationLinkVisit",
     "SavedJob",
     "SavedSearch",
     "JobReport",

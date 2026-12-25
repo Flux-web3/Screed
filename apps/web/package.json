@@ -7,7 +7,10 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "ocr:files": "node scripts/copy-ocr.mjs",
+    "predev": "npm run ocr:files",
     "dev": "next dev",
+    "prebuild": "npm run ocr:files",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -21,10 +24,12 @@
     "test:integration": "playwright test -c playwright.integration.config.ts"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

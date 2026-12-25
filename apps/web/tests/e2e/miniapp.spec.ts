@@ -156,6 +156,23 @@ test("an expired Mini App session is cleared by the first refused request", asyn
   expect(await sessions(context)).toEqual([]);
 });
 
+for (const path of ["/api/resume", "/api/capture"]) {
+  test(`an upload to ${path} from an expired Mini App session clears it too`, async ({
+    page,
+    context,
+  }) => {
+    await openInTelegram(page, LINKED, "dashboard");
+    await page.waitForURL("**/dashboard");
+    await mock("revoke-sessions");
+    const status = await page.evaluate(async (url) => {
+      const headers = { "Content-Type": "application/pdf", "X-Screed-CSRF": "1" };
+      return (await fetch(url, { method: "POST", headers, body: "%PDF-1.4" })).status;
+    }, path);
+    expect(status).toBe(401);
+    expect(await sessions(context)).toEqual([]);
+  });
+}
+
 test("an account without a password is deleted by typing DELETE @mobile", async ({
   page,
   context,
@@ -386,6 +403,8 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   const href = await page.locator("#job-apply").getAttribute("href");
   await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.MainButton.press());
   expect(await calls()).toContain(`open:${href}`);
+  // Telegram opened it, not the link, and SCREED still remembers that it was opened.
+  await expect.poll(() => mock("opened-links", { email: "ada@example.com" })).toEqual([jobId(1)]);
 
   // Back works on the first page too, although Telegram's script came late.
   expect(await calls()).toContain("back:show");
@@ -399,6 +418,21 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.BackButton.press());
   await page.waitForURL(`**/jobs/${jobId(1)}`);
 });
+
+for (const [param, path] of [
+  ["calendar", "/applications/calendar"],
+  ["capture", "/applications/new"],
+  ["offers", "/applications/offers"],
+] as const)
+  test(`the bot's ${param} link opens its page signed in @mobile`, async ({ page }) => {
+    const raw =
+      "query_id=AAA&user=%7B%22id%22%3A42%7D&auth_date=1766134800&signed=linked&hash=" +
+      "a".repeat(64);
+    await openInTelegram(page, raw, param);
+    await page.waitForURL(`**${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectAccessible(page);
+  });
 
 test("a page tapped while the connection is lost opens once it returns @mobile", async ({
   page,

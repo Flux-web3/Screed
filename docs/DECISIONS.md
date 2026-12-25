@@ -344,6 +344,40 @@ A second design pass (`docs/DESIGN_AUDIT.md`) audited the D-077 build and compar
 ### D-079 — A Vercel schedule starts the GitHub worker; GitHub's schedule stays as fallback
 GitHub started its half-hourly schedule 4–10 hours apart. A Vercel Schedule (not a legacy Cron Job, which Hobby limits to once a day) now calls a private function every two hours, and that function starts the existing `worker.yml`. Vercel holds no ingestion code and no database access. A trigger counts as successful only when GitHub names the run it created. It fires at minute 10 because Jobicy asks for passes away from minute 00; imports follow about every 3.5 hours, within Jobicy's advice of a few passes a day. The function lives in the website project because the FastAPI build emits no second function and Vercel's Python schedules are still experimental. Origin, times and run ID are stored in the existing `task_runs.details` and `worker_id`, so no migration was needed. GitHub access is a GitHub App through Vercel Connect (owner decision, replacing a stored personal token): each trigger gets a token that lasts at most an hour, limited to this repository and `Actions: write`, and no GitHub credential is stored in the project. It uses the documented REST call rather than the SDK, which would add 19 packages. Off until the owner authorises the connector and sets `SCREED_WORKER_TRIGGER_ENABLED=true`. Runbook: `docs/WORKER_SCHEDULING.md`.
 
+### D-080 — Applications can be worked from the chat, and a reminder is sent once
+From the CM-01 audit (`docs/CAREER_MANAGEMENT.md`). (D-079 is used by an open pull request.)
+- **One reminder per time.** A follow-up or interview time that was reminded, or whose reminder the user cancelled, is not reminded again by an unrelated edit. Choosing a new time is what makes a new reminder.
+- **A follow-up ends as sent or not needed**, with an optional channel, in the append-only history. It reuses the `follow_up_cleared` event, so no migration. SCREED records what the user did and never contacts an employer.
+- **The bot acts on applications**: track a job, open one, change its status, record or move a follow-up. It uses the same service as the website, finds an application only together with its owner, and never shows notes or contacts in chat.
+- **Workspace buttons open the Mini App**, where the user is signed in, not the website in a browser.
+- **History names the surface** (website, Mini App or bot) from the session, not from anything the client sends.
+
+### D-081 — An application begins before it is sent, and can be made again
+Batch 2 of `docs/CAREER_MANAGEMENT.md`, migration 0017.
+- **Interested and Preparing are not applied.** They have no applied date, and the database refuses a sent application without one. Analytics count only sent applications.
+- **Tracking a job starts at Preparing.** Before, opening a job and choosing Track application recorded it as applied today, which was often untrue.
+- **One open attempt per job, any number of closed ones.** Apply again creates a new record instead of reopening the old one, so the first attempt's dates and outcome survive.
+- **Archive is reversible and read-only.** Deleting stays separate and permanent.
+- **"Today" is the user's own day**, from the time zone in their alert settings.
+- **The downgrade refuses** while rows use the new options. Losing a user's history silently is worse than a blocked rollback.
+
+### D-082 — A vacancy from elsewhere is read, reviewed, then saved
+Batch 3 of `docs/CAREER_MANAGEMENT.md`.
+- **Nothing is an application until the user confirms it.** What was read is a draft, deleted after a week. Each value shows how sure the reading is and the words it came from. What was not found stays empty.
+- **Fixed rules read the text, not an AI service.** The same text always gives the same answer, nothing leaves SCREED, and it costs nothing. The price is that unusual layouts give fewer values.
+- **SCREED does not open a pasted link.** It is stored, compared with SCREED's own listings and with the user's applications, and the user adds the text. Fetching pages needs the owner's decision: sources differ in what they permit, and it adds a server-side request risk.
+- **A picture is read on the user's device**, by an open-source recogniser this site serves itself. The picture is never uploaded. A PDF or Word file is read on the server and not kept.
+- **The server decides where a value came from.** A client cannot claim that a value was read when the user typed it.
+- **A captured vacancy is private.** It never becomes a public job. If SCREED lists the same link, the user may choose to link the two.
+
+### D-083 — History is what happened, corrected in the open
+Batch 3, migration 0018.
+- **The user can record what happened elsewhere** (email, message, call, meeting, assessment, offer, note) with the day it happened. History is ordered by that day.
+- **A correction is a new entry that points at the old one.** The history shows the corrected text and keeps the first version readable. "It did not happen" takes an entry back the same way. A status change can get another date or note, but is undone only by another status change.
+- **Every entry says who recorded it and from where.** No employer reports to SCREED, and the page says that nothing in it is confirmed by one.
+- **Contacts can be deleted for good.** History names only their role, so it holds no personal details after that.
+- **The calendar and the timeline are read from existing records.** Neither has a table of its own, so they cannot disagree with the application.
+
 ### D-084 — Deleting, signing out and exporting work for Telegram accounts
 Three production defects found in the release-readiness check, fixed together. No migration. (D-079 to D-083 belong to open branches.)
 - **Deletion without a password.** Accounts created from Telegram have no password, so `DELETE /v1/me` always refused them. They now send `confirm: "DELETE"` from a session opened in the last 15 minutes; an older one gets 403 `reauthentication_required`. Without a password every session was opened by a sign-in Telegram verified, so a recent session is the proof a password would be. Accounts with a password still need it, even in the Mini App. `GET /v1/me` has a new `has_password` field.
@@ -352,6 +386,25 @@ Three production defects found in the release-readiness check, fixed together. N
 - **Two session cookies.** The website cookie and the Mini App's partitioned cookie share a name but are separate in the browser, and sign-out cleared only the first. Clearing now covers both, signing in one way clears the other, and sign-out ends every session token the browser sent. `/login` checks that a session is alive before skipping the form, because a browser signed out from another device was sent in circles.
 - **Export follows the model.** `account_export.py` lists where each user table appears and why any column is left out. A test compares it with the database models, so a new table or column fails CI until someone decides. This added saved searches, job reports, identities, sign-in records, bot message records, alert history and match explanations. The response is streamed, because Vercel limits other responses to 4.5 MB.
 - **Release order: API, then website.** The website reads `has_password`, which an older API does not send, so it would ask everyone to type DELETE and the older API would refuse. The deploy workflow already releases the API first. See `PRODUCTION_LAUNCH.md` sections 3 and 9.
+
+### D-086 — A follow-up date is a suggestion with its reasons
+Batch 4 of `docs/CAREER_MANAGEMENT.md`, migration 0019.
+- **The employer's word comes first.** "Do not contact us" stops suggestions. A date they gave to answer by is waited out. Then comes the user's own date, and only then general guidance.
+- **The general guidance is 10 days after applying and 7 days after contact or an interview**, set by `FOLLOW_UP_AFTER_APPLICATION_DAYS` and `FOLLOW_UP_AFTER_CONTACT_DAYS`. After two follow-ups without an answer (`FOLLOW_UP_MAX_UNANSWERED`), SCREED stops suggesting. In a [2017 Robert Half survey in Canada](https://press.roberthalf.ca/2017-09-19-The-Art-of-Following-Up?asPDF=1), 43% of managers named one to under two weeks after applying and 19% less than a week. Such surveys are old and small, and [another](https://www.novoresume.com/career-blog/follow-up-on-job-application) found that 41% of hiring managers want no follow-up at all, so the page calls it a recommendation.
+- **Every suggestion shows its evidence**: what the user recorded, what the posting says (quoted), a date in the history, or general guidance.
+- **Nothing is scheduled until the user accepts.** A dismissed suggestion returns only when something new happened.
+- **SCREED writes a message to copy and never sends it.** It uses only recorded facts and lists what is missing. "Sent" is what the user says they did.
+
+### D-087 — Preparation shows evidence, and says when it has none
+- **Each requirement is compared with confirmed profile entries and with the resume chosen for that application.** The result is supported, in the profile but not in that resume, partly shown, or not found. What fixed rules cannot judge is left to the user.
+- **No description, no requirements.** The plan asks for the description, and says when it changed, closed or is over 30 days old.
+- **Research needs a source and a day.** Suggested points and questions come from recorded facts and are kept only when the user chooses them.
+
+### D-088 — Interviews keep their time zone, and offers are not ranked
+- **An interview time is stored in UTC with the time zone of the invitation**, and shown in both when they differ. Moving or cancelling one records the old time and the reason.
+- **Reminders due together go out as one message**, still without a daily limit. A failed one stays visible and is sent again only when the user asks. Each reminder in a message keeps its own state under D-097.
+- **Offers are shown side by side in the user's own figures.** SCREED converts no currency, estimates no yearly pay from hourly or daily pay, and names no best offer.
+- **Pay, notes and reviews stay out of chat and out of logs.** The bot says that an offer needs an answer, not what it is worth.
 
 ### D-089 — Alerts are opt-in, edited in the chat, and never a backlog
 Owner decisions: new matches of 50% and above are sent in the bot, alerts can be edited there, and they start only when the user turns them on. This confirms D-029's opt-in; connecting the bot changes nothing.
@@ -442,6 +495,9 @@ Owner decision. Two faults were found while alert delivery was still off; produc
 - **One time, one reminder.** An edit changes the reminder in place, and one that was stopped is put back, not replaced. So switching reminders off and on, notes, pauses, closing and reopening, restarts and other errors do not earn a second repeat, and a sent reminder is not sent again. A new time makes a new reminder, and so does moving an interview. The older API still replaces reminders on every edit, so the worker reads what became of the earlier ones for the same time.
 - **An edit wins over a worker.** Edits and the last check before sending lock the application first. A changed time, a closed application or a withdrawn consent takes the reminder away from the worker that holds it, also from one that crashed. The message is written from what is true at that check.
 - **A reminder comes back when the reason has passed.** Reminders stopped because they were off, Telegram was blocked or disconnected, or the account was disabled are queued again when that is over, custom ones too, if they are at most 48 hours late. Older ones stay visible as they ended. What the user cancelled comes back only when the user adds it again. Time spent in a pause does not count as lateness.
+- **One message, several reminders.** Each is checked by itself right before sending: one that was moved, archived or switched off is taken out and the others go. If the answer is lost, each is repeated once, marked. What does not fit waits for the next message and is not taken for sent.
+- **Preparation, closing dates and offers follow the same rules.** A closing date or a day to answer that moves is a new reminder. The same morning in another time zone is not.
+- **The user can send a failed reminder again by hand.** It needs reminders to be on, starts a new limited count of attempts, and keeps the mark of an unknown outcome: the message says it may be a repeat, and another lost answer ends it.
 - **After a restore from a backup** (D-099), reminders that were due are not put back, and a choice made after the backup is carried over with its record.
 - **What cannot be stopped:** a change saved after the last check, while the request to Telegram is on its way.
 - **The price:** an alert whose answer was lost may never have reached Telegram, and one reminder may arrive twice.
@@ -492,6 +548,30 @@ On 24 December a run had alert delivery off and still ended as a success. The wo
 - **It ends with evidence about the same cause.** A run with nothing to send does not prove that a rejected token works again; a delivery to that user does. A message refused for its content stays reported for 24 hours.
 - **`alerts_rejected` and `alerts_delayed` replace `notifications_failed_24h`,** which stayed for 24 hours even after everything had recovered. The counts behind it are still in the response.
 - **Nothing is sent differently.** Retries, deduplication, limits, preferences and the schedule are unchanged. No migration.
+
+### D-105 — Posts from communities are leads, checked by fixed rules
+SCREED does not read Telegram, Reddit, X or LinkedIn itself: their terms or costs rule it out. A user brings the post, and SCREED says what kind of place it comes from and which of its words deserve care.
+- **Fixed rules, not a score.** Each warning quotes the words it is about, so the user can judge it. A score or a "verified" badge would promise something that nobody checked.
+- **Nothing is blocked.** Small employers do use free email addresses and WhatsApp, above all where career pages are rare.
+- **Nothing is stored or shared.** Warnings are worked out when a draft is shown, so better rules apply to old drafts at once. A user's post never becomes a public job. (2026-12-24)
+
+### D-108 — Analytics replay the history
+CM-08 of `docs/CAREER_MANAGEMENT.md`. No migration and nothing stored.
+- **The history as it now reads decides,** with corrected dates, not the present status. An offer that was declined was still an offer.
+- **Moving back is a correction.** Nobody returns from Interview to Applied, so doing that takes the later stages out. Going from Interview to Assessment does happen, and keeps both.
+- **Unknown stays unknown.** An application added when it was already further along has no response time, instead of a wrong one.
+- **Medians for time in a stage,** because one forgotten application would pull a mean up. Unfinished stays are shown apart, as the longest wait now.
+- **Groups are compared, not explained.** Each source or channel shows its counts, and a percentage only from 5 applications. The page says that a higher rate is a hint, and that an answer after a follow-up is not proof that it helped. (2026-12-24)
+
+### D-109 — An opened application link is remembered for 72 hours, and is not an application
+People who followed "Apply" had no way back to the job unless they had saved it.
+- **Opening is not applying.** SCREED cannot see what happens on another site, so a click never creates or changes an application.
+- **One row per user and job,** renewed by a later click. It points at the job and copies nothing. Signed-out visitors leave no record.
+- **Hidden on time, deleted daily.** The list leaves out what has expired; the existing prune task deletes it. No new task or service.
+- **The link never waits.** Recording runs beside it, and its failure is not shown.
+- **Not covered:** links in Telegram chat messages open without SCREED knowing.
+
+Behaviour, API and what the design must settle: `docs/APPLICATION_LINKS.md`.
 
 ## Proposed, not yet accepted
 

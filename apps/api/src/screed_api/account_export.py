@@ -9,6 +9,7 @@ column is in neither place, so an export cannot silently fall behind.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -39,6 +40,7 @@ SECTIONS: dict[str, str] = {
     "user_profiles": "profile",
     "preference_profiles": "preference_profiles",
     "saved_jobs": "saved_jobs",
+    "application_link_visits": "opened_application_links",
     "saved_searches": "saved_searches",
     "job_matches": "matches",
     "job_reports": "job_reports",
@@ -48,8 +50,12 @@ SECTIONS: dict[str, str] = {
     "notification_transitions": "notifications[].history",
     "applications": "applications",
     "application_events": "applications[].events",
+    "application_contacts": "applications[].contacts",
     "application_interviews": "applications[].interviews",
     "application_reminders": "applications[].reminders",
+    "application_offers": "applications[].offer",
+    # Without an ``application_id`` it is a draft that waits for the user's review.
+    "captured_vacancies": "captured_vacancies",
     "profile_experiences": "candidate_profile.experience",
     "profile_education": "candidate_profile.education",
     "profile_certifications": "candidate_profile.certifications",
@@ -60,6 +66,7 @@ SECTIONS: dict[str, str] = {
     "resume_extractions": "candidate_profile.resumes[].pending_items",
     "profile_change_events": "candidate_profile.change_log",
     "prep_plans": "interview_preparation.plans",
+    "prep_notes": "interview_preparation.notes",
     "prep_tasks": "interview_preparation.tasks",
     "prep_questions": "interview_preparation.questions",
     "star_answers": "interview_preparation.answers",
@@ -130,7 +137,7 @@ def record(row: Any) -> dict[str, Any]:
 
 
 def _plain(value: Any) -> Any:
-    if isinstance(value, UUID):
+    if isinstance(value, (UUID, Decimal)):
         return str(value)
     return value.isoformat() if hasattr(value, "isoformat") else value
 
@@ -168,6 +175,12 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
     )
     nested(
         applications,
+        "contacts",
+        rows(m.ApplicationContact, m.ApplicationContact.created_at),
+        "application_id",
+    )
+    nested(
+        applications,
         "interviews",
         rows(m.ApplicationInterview, m.ApplicationInterview.scheduled_at),
         "application_id",
@@ -178,6 +191,10 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         rows(m.ApplicationReminder, m.ApplicationReminder.remind_at),
         "application_id",
     )
+
+    offers = {o["application_id"]: o for o in rows(m.ApplicationOffer, m.ApplicationOffer.id)}
+    for application in applications:  # at most one each
+        application["offer"] = offers.get(application["id"])
 
     notifications = rows(m.Notification, m.Notification.created_at)
     transitions = db.scalars(
@@ -228,6 +245,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "profile": one(m.UserProfile),
         "preference_profiles": rows(m.PreferenceProfile, m.PreferenceProfile.created_at),
         "saved_jobs": rows(m.SavedJob, m.SavedJob.saved_at),
+        "opened_application_links": rows(m.ApplicationLinkVisit, m.ApplicationLinkVisit.opened_at),
         "saved_searches": rows(m.SavedSearch, m.SavedSearch.created_at),
         "matches": rows(m.JobMatch, m.JobMatch.computed_at),
         "job_reports": rows(m.JobReport, m.JobReport.created_at),
@@ -235,6 +253,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "notification_channels": rows(m.NotificationChannel, m.NotificationChannel.created_at),
         "notifications": notifications,
         "applications": applications,
+        "captured_vacancies": rows(m.CapturedVacancy, m.CapturedVacancy.created_at),
         "candidate_profile": {
             "experience": rows(m.ProfileExperience, m.ProfileExperience.created_at),
             "education": rows(m.ProfileEducation, m.ProfileEducation.created_at),
@@ -247,6 +266,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         },
         "interview_preparation": {
             "plans": rows(m.PrepPlan, m.PrepPlan.created_at),
+            "notes": rows(m.PrepNote, m.PrepNote.created_at),
             "tasks": rows(m.PrepTask, m.PrepTask.position),
             "questions": rows(m.PrepQuestion, m.PrepQuestion.position),
             "answers": rows(m.StarAnswer, m.StarAnswer.created_at),

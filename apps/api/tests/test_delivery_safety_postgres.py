@@ -137,6 +137,13 @@ def env(catalogue: sessionmaker[Session]) -> SafetyEnv:
     return SafetyEnv(catalogue)
 
 
+@pytest.fixture()
+def one_each(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One reminder per message, for tests that follow several at once by counting
+    messages. What goes out together is tested in test_combined_reminders_postgres.py."""
+    monkeypatch.setattr(reminders, "MAX_PER_MESSAGE", 1)
+
+
 class FlakyDatabase:
     """A session factory whose commits fail while ``down`` is positive. ``after_send``
     makes it fail only once Telegram has accepted something."""
@@ -542,6 +549,7 @@ def test_a_late_confirmation_corrects_an_unknown_outcome(env: SafetyEnv) -> None
 # --- B. rate limits, exhaustion, configuration ------------------------------------------------------
 
 
+@pytest.mark.usefixtures("one_each")
 def test_reminders_honour_a_rate_limit_and_keep_their_attempts(env: SafetyEnv) -> None:
     ada = env.linked_user()
     for company in ("Acme", "Globex", "Initech"):

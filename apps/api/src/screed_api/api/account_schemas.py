@@ -302,6 +302,23 @@ class SavedJobPage(BaseModel):
     limit: int
 
 
+class ApplicationLinkOut(BaseModel):
+    """The user opened this job's application link. It does not mean they applied."""
+
+    job: JobSummary
+    opened_at: datetime
+    expires_at: datetime
+    #: None when the job is closed or its listing is gone.
+    apply_url: str | None
+
+
+class ApplicationLinkPage(BaseModel):
+    items: list[ApplicationLinkOut]
+    next_cursor: str | None
+    limit: int
+    retention_hours: int
+
+
 # --- matches ------------------------------------------------------------------------
 
 

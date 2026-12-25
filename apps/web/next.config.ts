@@ -53,6 +53,10 @@ const nextConfig: NextConfig = {
           ...(HSTS ? [{ key: "Strict-Transport-Security", value: HSTS }] : []),
         ],
       },
+      {
+        source: "/ocr/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
       // Personal pages and the BFF must never be stored by shared caches or CDNs.
       ...PRIVATE_PATHS.map((source) => ({
         source,

@@ -768,6 +768,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/application-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Opened application links, newest first */
+        get: operations["list_application_links_v1_me_application_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/application-links/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record that the user opened a job's application link */
+        put: operations["record_application_link_v1_me_application_links__job_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications": {
         parameters: {
             query?: never;
@@ -780,6 +814,23 @@ export interface paths {
         put?: never;
         /** Track an application (linked to a job, from a saved job, or manual) */
         post: operations["create_application_v1_me_applications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The timeline of all applications, latest first */
+        get: operations["get_activity_v1_me_applications_activity_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -812,6 +863,40 @@ export interface paths {
         };
         /** Application status for the given jobs (for job cards) */
         get: operations["by_job_v1_me_applications_by_job_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Interviews, assessments, follow-ups, reminders and last days to apply or answer */
+        get: operations["get_calendar_v1_me_applications_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All offers, to compare side by side */
+        get: operations["list_offers_v1_me_applications_offers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -856,6 +941,167 @@ export interface paths {
         patch: operations["update_application_v1_me_applications__application_id__patch"];
         trace?: never;
     };
+    "/v1/me/applications/{application_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record something that happened outside SCREED
+         * @description The user's own report. SCREED does not contact the employer or confirm it.
+         */
+        post: operations["log_activity_v1_me_applications__application_id__activity_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set an application aside, keeping its history */
+        post: operations["archive_application_v1_me_applications__application_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a contact */
+        post: operations["add_contact_v1_me_applications__application_id__contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a contact and their details */
+        delete: operations["remove_contact_v1_me_applications__application_id__contacts__contact_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change a contact */
+        patch: operations["update_contact_v1_me_applications__application_id__contacts__contact_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/events/{event_id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct a history entry, keeping what it said before */
+        post: operations["correct_event_v1_me_applications__application_id__events__event_id__correct_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that a follow-up was sent, or that the due one is dismissed
+         * @description SCREED sends nothing to the employer; this records what the user did.
+         */
+        post: operations["finish_follow_up_v1_me_applications__application_id__follow_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/follow-up/dismiss-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the suggested follow-up away until something new happens */
+        post: operations["dismiss_suggestion_v1_me_applications__application_id__follow_up_dismiss_suggestion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/follow-up/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep the user's own version of the message */
+        put: operations["save_draft_v1_me_applications__application_id__follow_up_draft_put"];
+        post?: never;
+        /** Throw the saved message away */
+        delete: operations["delete_draft_v1_me_applications__application_id__follow_up_draft_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/follow-up/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A follow-up message from the recorded facts, to change and copy */
+        get: operations["compose_message_v1_me_applications__application_id__follow_up_message_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}/interviews": {
         parameters: {
             query?: never;
@@ -890,6 +1136,23 @@ export interface paths {
         patch: operations["update_interview_v1_me_applications__application_id__interviews__interview_id__patch"];
         trace?: never;
     };
+    "/v1/me/applications/{application_id}/interviews/{interview_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Look back at an interview that is over */
+        put: operations["review_interview_v1_me_applications__application_id__interviews__interview_id__review_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}/materials": {
         parameters: {
             query?: never;
@@ -902,6 +1165,24 @@ export interface paths {
         put: operations["set_materials_v1_me_applications__application_id__materials_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add the offer, or change it */
+        put: operations["save_offer_v1_me_applications__application_id__offer_put"];
+        post?: never;
+        /** Delete the offer's details */
+        delete: operations["delete_offer_v1_me_applications__application_id__offer_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -936,6 +1217,133 @@ export interface paths {
         post?: never;
         /** Cancel a pending reminder */
         delete: operations["cancel_reminder_v1_me_applications__application_id__reminders__reminder_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/reminders/{reminder_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a reminder that did not arrive once more */
+        post: operations["retry_reminder_v1_me_applications__application_id__reminders__reminder_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived application back */
+        post: operations["restore_application_v1_me_applications__application_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/vacancy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the vacancy kept with this application */
+        patch: operations["edit_vacancy_v1_me_applications__application_id__vacancy_patch"];
+        trace?: never;
+    };
+    "/v1/me/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Captures waiting for review */
+        get: operations["list_captures_v1_me_captures_get"];
+        put?: never;
+        /** Read a vacancy from a link or its text, for review */
+        post: operations["create_capture_v1_me_captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/captures/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a vacancy from a PDF or Word file (raw request body), for review
+         * @description The file is read on the server and discarded; only its text is kept.
+         */
+        post: operations["create_capture_from_file_v1_me_captures_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/captures/{capture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One capture */
+        get: operations["get_capture_v1_me_captures__capture_id__get"];
+        put?: never;
+        post?: never;
+        /** Discard a capture that was not confirmed */
+        delete: operations["discard_capture_v1_me_captures__capture_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/captures/{capture_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save the reviewed vacancy as an application
+         * @description The status is what the user reports. SCREED does not submit or verify anything.
+         */
+        post: operations["confirm_capture_v1_me_captures__capture_id__confirm_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1579,6 +1987,58 @@ export interface paths {
         patch: operations["update_plan_v1_me_prep_plans__plan_id__patch"];
         trace?: never;
     };
+    "/v1/me/prep/plans/{plan_id}/confirm-listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that the saved job description is still right */
+        post: operations["confirm_listing_v1_me_prep_plans__plan_id__confirm_listing_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep research (with its source), a talking point or a question to ask */
+        post: operations["add_note_v1_me_prep_plans__plan_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prep/plans/{plan_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a note */
+        delete: operations["delete_note_v1_me_prep_plans__plan_id__notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change a note */
+        patch: operations["update_note_v1_me_prep_plans__plan_id__notes__note_id__patch"];
+        trace?: never;
+    };
     "/v1/me/prep/plans/{plan_id}/questions": {
         parameters: {
             query?: never;
@@ -1605,7 +2065,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rebuild suggested questions from your current profile */
+        /** Rebuild suggested questions from the listing and your profile as they are now */
         post: operations["refresh_plan_v1_me_prep_plans__plan_id__refresh_post"];
         delete?: never;
         options?: never;
@@ -2246,6 +2706,104 @@ export interface components {
              */
             status: "active" | "disabled";
         };
+        /** ActivityIn */
+        ActivityIn: {
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Direction */
+            direction?: ("sent" | "received") | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Interview Id */
+            interview_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "email" | "message" | "call" | "meeting" | "assessment_received" | "assessment_started" | "assessment_completed" | "offer_received" | "offer_negotiated" | "offer_accepted" | "offer_declined" | "note";
+            /** Note */
+            note?: string | null;
+            /**
+             * Occurred At
+             * @description When it happened, if that was before now.
+             */
+            occurred_at?: string | null;
+            /**
+             * Reply By
+             * @description The day they said they would answer by, if they did.
+             */
+            reply_by?: string | null;
+            /**
+             * Status
+             * @description Also move the application to this status, in the same step.
+             */
+            status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+        };
+        /** ActivityItem */
+        ActivityItem: {
+            /**
+             * Actor
+             * @enum {string}
+             */
+            actor: "you" | "system";
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Company Name */
+            company_name: string;
+            /** Contact Id */
+            contact_id: string | null;
+            /** Correctable */
+            correctable: boolean;
+            /** Corrections */
+            corrections: components["schemas"]["CorrectionOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /** From Status */
+            from_status: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Title */
+            job_title: string;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Original Note */
+            original_note: string | null;
+            /** Original Occurred At */
+            original_occurred_at: string | null;
+            /** Retracted */
+            retracted: boolean;
+            /** To Status */
+            to_status: string | null;
+            /** Via */
+            via: string;
+        };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Items */
+            items: components["schemas"]["ActivityItem"][];
+            /** Total */
+            total: number;
+        };
         /** AlertSettingsOut */
         AlertSettingsOut: {
             /** Defaults */
@@ -2297,6 +2855,10 @@ export interface components {
         Analytics: {
             /** Average Days To Response */
             average_days_to_response: number | null;
+            /** By Channel */
+            by_channel: components["schemas"]["Breakdown"][];
+            /** By Source */
+            by_source: components["schemas"]["Breakdown"][];
             /** By Status */
             by_status: {
                 [key: string]: number;
@@ -2305,8 +2867,11 @@ export interface components {
             definitions: {
                 [key: string]: string;
             };
+            follow_ups: components["schemas"]["FollowUpResults"];
             interview_rate: components["schemas"]["Rate"];
             offer_rate: components["schemas"]["Rate"];
+            /** Other Sources */
+            other_sources: number;
             /** Outstanding Follow Ups */
             outstanding_follow_ups: number;
             /** Over Time */
@@ -2320,6 +2885,8 @@ export interface components {
             response_rate: components["schemas"]["Rate"];
             /** Responses Measured */
             responses_measured: number;
+            /** Time In Stage */
+            time_in_stage: components["schemas"]["StageTime"][];
             /** Total */
             total: number;
             /** Upcoming Interviews */
@@ -2351,22 +2918,28 @@ export interface components {
         ApplicationCreate: {
             /** Application Url */
             application_url?: string | null;
-            /** Applied On */
+            /**
+             * Applied On
+             * @description The day you applied. Today when a status needs one and it is empty.
+             */
             applied_on?: string | null;
             /** Company Name */
             company_name?: string | null;
             /**
              * Confirm Distinct
-             * @description Create a manual application even though a similar one exists (a different application to the same company and title).
+             * @description Create it even though there is a similar manual application, or an earlier attempt at this job that is closed or archived, or one with the same link.
              * @default false
              */
             confirm_distinct: boolean;
-            /** Contact Email */
-            contact_email?: string | null;
-            /** Contact Name */
-            contact_name?: string | null;
-            /** Contact Phone */
-            contact_phone?: string | null;
+            /** Confirmation Reference */
+            confirmation_reference?: string | null;
+            /** Contacts */
+            contacts?: components["schemas"]["ContactIn"][];
+            /**
+             * Deadline On
+             * @description The last day to apply.
+             */
+            deadline_on?: string | null;
             /** Follow Up Note */
             follow_up_note?: string | null;
             /**
@@ -2385,8 +2958,6 @@ export interface components {
             next_follow_up_at?: string | null;
             /** Notes */
             notes?: string | null;
-            /** Recruiter Name */
-            recruiter_name?: string | null;
             /** Source */
             source?: string | null;
             /**
@@ -2394,34 +2965,41 @@ export interface components {
              * @default applied
              * @enum {string}
              */
-            status: "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            status: "interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            /**
+             * Submission Channel
+             * @description How you applied. SCREED does not submit or verify applications.
+             */
+            submission_channel?: ("company_site" | "job_board" | "email" | "recruiter" | "referral" | "in_person" | "other") | null;
         };
         /** ApplicationDetail */
         ApplicationDetail: {
             /** Application Url */
             application_url: string | null;
-            /**
-             * Applied On
-             * Format: date
-             */
-            applied_on: string;
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
             /** Company Name */
             company_name: string;
-            /** Contact Email */
-            contact_email: string | null;
-            /** Contact Name */
-            contact_name: string | null;
-            /** Contact Phone */
-            contact_phone: string | null;
+            /** Confirmation Reference */
+            confirmation_reference: string | null;
+            /** Contacts */
+            contacts: components["schemas"]["ContactOut"][];
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Deadline On */
+            deadline_on: string | null;
+            /** Employer Reply By */
+            employer_reply_by: string | null;
             /** Events */
             events: components["schemas"]["EventOut"][];
             /** First Response At */
             first_response_at: string | null;
+            follow_up: components["schemas"]["FollowUpOut"];
             /** Follow Up Note */
             follow_up_note: string | null;
             /**
@@ -2442,12 +3020,15 @@ export interface components {
             next_follow_up_at: string | null;
             /** Next Interview At */
             next_interview_at?: string | null;
+            /** No Follow Up */
+            no_follow_up: boolean | null;
             /** Notes */
             notes: string | null;
+            offer: components["schemas"]["OfferOut"] | null;
+            /** Other Attempts */
+            other_attempts: components["schemas"]["Attempt"][];
             /** Profile Version */
             profile_version?: number | null;
-            /** Recruiter Name */
-            recruiter_name: string | null;
             /** Reminders */
             reminders: components["schemas"]["ReminderOut"][];
             /** Reminders Active */
@@ -2465,11 +3046,14 @@ export interface components {
              * Format: date-time
              */
             status_changed_at: string;
+            /** Submission Channel */
+            submission_channel: string | null;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
+            vacancy: components["schemas"]["VacancyOut"] | null;
         };
         /** ApplicationDocumentIn */
         ApplicationDocumentIn: {
@@ -2508,28 +3092,57 @@ export interface components {
             /** Version Number */
             version_number: number;
         };
+        /**
+         * ApplicationLinkOut
+         * @description The user opened this job's application link. It does not mean they applied.
+         */
+        ApplicationLinkOut: {
+            /** Apply Url */
+            apply_url: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            job: components["schemas"]["JobSummary"];
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+        };
+        /** ApplicationLinkPage */
+        ApplicationLinkPage: {
+            /** Items */
+            items: components["schemas"]["ApplicationLinkOut"][];
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Retention Hours */
+            retention_hours: number;
+        };
         /** ApplicationOut */
         ApplicationOut: {
             /** Application Url */
             application_url: string | null;
-            /**
-             * Applied On
-             * Format: date
-             */
-            applied_on: string;
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
             /** Company Name */
             company_name: string;
-            /** Contact Email */
-            contact_email: string | null;
-            /** Contact Name */
-            contact_name: string | null;
-            /** Contact Phone */
-            contact_phone: string | null;
+            /** Confirmation Reference */
+            confirmation_reference: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Deadline On */
+            deadline_on: string | null;
+            /** Employer Reply By */
+            employer_reply_by: string | null;
             /** First Response At */
             first_response_at: string | null;
             /** Follow Up Note */
@@ -2550,12 +3163,12 @@ export interface components {
             next_follow_up_at: string | null;
             /** Next Interview At */
             next_interview_at?: string | null;
+            /** No Follow Up */
+            no_follow_up: boolean | null;
             /** Notes */
             notes: string | null;
             /** Profile Version */
             profile_version?: number | null;
-            /** Recruiter Name */
-            recruiter_name: string | null;
             /** Resume Document Id */
             resume_document_id?: string | null;
             /** Resume Name */
@@ -2569,6 +3182,8 @@ export interface components {
              * Format: date-time
              */
             status_changed_at: string;
+            /** Submission Channel */
+            submission_channel: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -2590,18 +3205,165 @@ export interface components {
         ApplicationUpdate: {
             /** Application Url */
             application_url?: string | null;
+            /**
+             * Applied On
+             * @description The day you applied. Today when a status needs one and it is empty.
+             */
+            applied_on?: string | null;
+            /** Company Name */
+            company_name?: string | null;
+            /** Confirmation Reference */
+            confirmation_reference?: string | null;
+            /**
+             * Deadline On
+             * @description The last day to apply.
+             */
+            deadline_on?: string | null;
+            /**
+             * Employer Reply By
+             * @description The day the employer said they would answer by.
+             */
+            employer_reply_by?: string | null;
+            /** Follow Up Note */
+            follow_up_note?: string | null;
+            /**
+             * Follow Up Reason
+             * @description Why the follow-up date changed.
+             */
+            follow_up_reason?: string | null;
+            /** Job Title */
+            job_title?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Next Follow Up At */
+            next_follow_up_at?: string | null;
+            /**
+             * No Follow Up
+             * @description true: they asked not to be contacted. false: contact is fine, whatever the posting says. null: nothing was said.
+             */
+            no_follow_up?: boolean | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Occurred At
+             * @description When the status changed, if that was before now.
+             */
+            occurred_at?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Status */
+            status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            /**
+             * Status Note
+             * @description A note kept with this status change.
+             */
+            status_note?: string | null;
+            /**
+             * Submission Channel
+             * @description How you applied. SCREED does not submit or verify applications.
+             */
+            submission_channel?: ("company_site" | "job_board" | "email" | "recruiter" | "referral" | "in_person" | "other") | null;
+        };
+        /** Attempt */
+        Attempt: {
+            /** Applied On */
+            applied_on: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+        };
+        /** Breakdown */
+        Breakdown: {
+            interview_rate: components["schemas"]["Rate"];
+            /** Name */
+            name: string | null;
+            offer_rate: components["schemas"]["Rate"];
+            response_rate: components["schemas"]["Rate"];
+            /** Total */
+            total: number;
+        };
+        /** Calendar */
+        Calendar: {
+            /** Items */
+            items: components["schemas"]["CalendarItem"][];
+        };
+        /** CalendarItem */
+        CalendarItem: {
+            /** Application Id */
+            application_id: string | null;
+            /** Application Status */
+            application_status?: string | null;
+            /** At */
+            at?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "interview" | "assessment" | "follow_up" | "reminder" | "deadline" | "offer_deadline" | "saved_deadline";
+            /** Note */
+            note?: string | null;
+            /** On */
+            on?: string | null;
+        };
+        /**
+         * CaptureConfirm
+         * @description Everything as the user reviewed it. An empty field is saved as unknown.
+         */
+        CaptureConfirm: {
+            /** Application Url */
+            application_url?: string | null;
             /** Applied On */
             applied_on?: string | null;
             /** Company Name */
             company_name?: string | null;
-            /** Contact Email */
-            contact_email?: string | null;
-            /** Contact Name */
-            contact_name?: string | null;
-            /** Contact Phone */
-            contact_phone?: string | null;
+            /**
+             * Confirm Distinct
+             * @default false
+             */
+            confirm_distinct: boolean;
+            /** Confirmation Reference */
+            confirmation_reference?: string | null;
+            /** Contacts */
+            contacts?: components["schemas"]["ContactIn"][];
+            /** Deadline On */
+            deadline_on?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Employment Type */
+            employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance") | null;
             /** Follow Up Note */
             follow_up_note?: string | null;
+            /**
+             * Job Id
+             * @description Track the job SCREED lists under this link instead.
+             */
+            job_id?: string | null;
             /** Job Title */
             job_title?: string | null;
             /** Location */
@@ -2610,12 +3372,76 @@ export interface components {
             next_follow_up_at?: string | null;
             /** Notes */
             notes?: string | null;
-            /** Recruiter Name */
-            recruiter_name?: string | null;
+            /** Preferred */
+            preferred?: string[] | null;
+            /** Requirements */
+            requirements?: string[] | null;
+            /** Responsibilities */
+            responsibilities?: string[] | null;
+            /** Salary Currency */
+            salary_currency?: string | null;
+            /** Salary Max */
+            salary_max?: number | string | null;
+            /** Salary Min */
+            salary_min?: number | string | null;
+            /** Salary Period */
+            salary_period?: ("year" | "month" | "week" | "day" | "hour") | null;
+            /** Salary Text */
+            salary_text?: string | null;
+            /** Skills */
+            skills?: string[] | null;
             /** Source */
             source?: string | null;
-            /** Status */
-            status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            /**
+             * Status
+             * @default preparing
+             * @enum {string}
+             */
+            status: "interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            /** Submission Channel */
+            submission_channel?: ("company_site" | "job_board" | "email" | "recruiter" | "referral" | "in_person" | "other") | null;
+            /** Work Mode */
+            work_mode?: ("remote" | "hybrid" | "on_site") | null;
+        };
+        /** CaptureIn */
+        CaptureIn: {
+            /** Method */
+            method?: ("url" | "text" | "image") | null;
+            /** Text */
+            text?: string | null;
+            /** Url */
+            url?: string | null;
+        };
+        /** CaptureOut */
+        CaptureOut: {
+            /** Already Tracked */
+            already_tracked: components["schemas"]["TrackedApplication"][];
+            /** Application Id */
+            application_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            matched_job: components["schemas"]["MatchedJob"] | null;
+            /** Method */
+            method: string;
+            origin: components["schemas"]["OriginOut"] | null;
+            /** Proposals */
+            proposals: {
+                [key: string]: components["schemas"]["ProposalOut"];
+            };
+            /** Source Url */
+            source_url: string | null;
+            /** Warnings */
+            warnings: components["schemas"]["FindingOut"][];
         };
         /** CareerDocumentDetailOut */
         CareerDocumentDetailOut: {
@@ -2783,6 +3609,128 @@ export interface components {
             website_url: string | null;
         };
         /**
+         * ComposedMessage
+         * @description A starting point for the user to change and copy. SCREED does not send it.
+         */
+        ComposedMessage: {
+            /** Based On */
+            based_on: string[];
+            /** Body */
+            body: string;
+            /** Contact Email */
+            contact_email: string | null;
+            /** Contact Id */
+            contact_id: string | null;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Missing */
+            missing: string[];
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "application" | "interview" | "thank_you" | "assessment" | "again";
+            /** Subject */
+            subject: string;
+        };
+        /** ContactIn */
+        ContactIn: {
+            /** Email */
+            email?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /**
+             * Role
+             * @default other
+             * @enum {string}
+             */
+            role: "recruiter" | "hiring_manager" | "interviewer" | "referrer" | "other";
+        };
+        /** ContactOut */
+        ContactOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Note */
+            note: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Role */
+            role: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ContactPatch */
+        ContactPatch: {
+            /** Email */
+            email?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Role */
+            role?: ("recruiter" | "hiring_manager" | "interviewer" | "referrer" | "other") | null;
+        };
+        /**
+         * CorrectionIn
+         * @description What the entry should say. Only the given fields change.
+         */
+        CorrectionIn: {
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Occurred At */
+            occurred_at?: string | null;
+            /**
+             * Retracted
+             * @description true takes the entry back, false brings it back.
+             */
+            retracted?: boolean | null;
+        };
+        /**
+         * CorrectionOut
+         * @description One correction, with what the entry said afterwards.
+         */
+        CorrectionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Retracted */
+            retracted: boolean;
+            /** Via */
+            via: string;
+        };
+        /**
          * Criteria
          * @description What the user is looking for. Empty lists mean "no preference".
          */
@@ -2842,6 +3790,11 @@ export interface components {
             edits?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** DismissIn */
+        DismissIn: {
+            /** Reason */
+            reason?: string | null;
         };
         /** DocAnalysisOut */
         DocAnalysisOut: {
@@ -3134,6 +4087,28 @@ export interface components {
             /** Submitted */
             submitted: boolean;
         };
+        /** DraftIn */
+        DraftIn: {
+            /** Body */
+            body: string;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+        };
+        /** DraftOut */
+        DraftOut: {
+            /** Body */
+            body: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** DuplicateDecision */
         DuplicateDecision: {
             /** Canonical Job Id */
@@ -3153,13 +4128,23 @@ export interface components {
             /** Email */
             email: string;
         };
-        /** EventOut */
+        /**
+         * EventOut
+         * @description One entry of the history as it now reads. ``original_*`` and ``corrections``
+         *     keep what it said before.
+         */
         EventOut: {
             /**
              * Actor
              * @enum {string}
              */
             actor: "you" | "system";
+            /** Contact Id */
+            contact_id: string | null;
+            /** Correctable */
+            correctable: boolean;
+            /** Corrections */
+            corrections: components["schemas"]["CorrectionOut"][];
             /**
              * Created At
              * Format: date-time
@@ -3178,6 +4163,19 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Original Note */
+            original_note: string | null;
+            /** Original Occurred At */
+            original_occurred_at: string | null;
+            /** Retracted */
+            retracted: boolean;
             /** To Status */
             to_status: string | null;
             /** Via */
@@ -3237,6 +4235,113 @@ export interface components {
             /** Source Excerpt */
             source_excerpt: string | null;
         };
+        /** FindingOut */
+        FindingOut: {
+            /** Code */
+            code: string;
+            /** Excerpt */
+            excerpt: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "high" | "caution" | "info";
+            /** Message */
+            message: string;
+        };
+        /** FollowUpDone */
+        FollowUpDone: {
+            /** Channel */
+            channel?: ("email" | "phone" | "message" | "in_person" | "other") | null;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Follow Up Note */
+            follow_up_note?: string | null;
+            /** Next Follow Up At */
+            next_follow_up_at?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "sent" | "dismissed";
+            /**
+             * Reason
+             * @description Why it was dismissed, or a note about it.
+             */
+            reason?: string | null;
+            /**
+             * Sent At
+             * @description When, if that was before now.
+             */
+            sent_at?: string | null;
+            /**
+             * Unplanned
+             * @description Record one that was sent though no date was set for it.
+             * @default false
+             */
+            unplanned: boolean;
+        };
+        /** FollowUpEvidence */
+        FollowUpEvidence: {
+            /** Label */
+            label: string;
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "you" | "posting" | "history" | "guidance";
+        };
+        /** FollowUpOut */
+        FollowUpOut: {
+            draft: components["schemas"]["DraftOut"] | null;
+            /** Message */
+            message: string;
+            /** Posting Answer Time */
+            posting_answer_time: string | null;
+            /** Posting No Contact */
+            posting_no_contact: string | null;
+            /** Sent */
+            sent: components["schemas"]["SentFollowUp"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "over" | "not_sent" | "blocked" | "planned" | "answer_offer" | "waiting" | "enough" | "dismissed" | "suggested";
+            suggestion: components["schemas"]["FollowUpSuggestion"] | null;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** FollowUpResults */
+        FollowUpResults: {
+            answered: components["schemas"]["Rate"];
+            /** Applications */
+            applications: number;
+        };
+        /** FollowUpSuggestion */
+        FollowUpSuggestion: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Due */
+            due: boolean;
+            /** Evidence */
+            evidence: components["schemas"]["FollowUpEvidence"][];
+            /** General */
+            general: boolean;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Reason */
+            reason: string;
+            /** Rule */
+            rule: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3258,8 +4363,12 @@ export interface components {
         };
         /** InterviewIn */
         InterviewIn: {
+            /** Contact Id */
+            contact_id?: string | null;
             /** Duration Minutes */
             duration_minutes?: number | null;
+            /** Instructions */
+            instructions?: string | null;
             /** Interviewer */
             interviewer?: string | null;
             /**
@@ -3268,17 +4377,26 @@ export interface components {
              * @enum {string}
              */
             kind: "phone" | "video" | "onsite" | "technical" | "assessment" | "other";
+            /** Label */
+            label?: string | null;
             /** Location */
             location?: string | null;
             /** Notes */
             notes?: string | null;
             /** Preparation */
             preparation?: string | null;
+            /** Round */
+            round?: number | null;
             /**
              * Scheduled At
              * Format: date-time
              */
             scheduled_at: string;
+            /**
+             * Timezone
+             * @description The time zone the employer gave. The moment itself is ``scheduled_at``.
+             */
+            timezone?: string | null;
         };
         /** InterviewOut */
         InterviewOut: {
@@ -3287,6 +4405,8 @@ export interface components {
              * Format: uuid
              */
             application_id: string;
+            /** Contact Id */
+            contact_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3299,16 +4419,23 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Instructions */
+            instructions: string | null;
             /** Interviewer */
             interviewer: string | null;
             /** Kind */
             kind: string;
+            /** Label */
+            label: string | null;
             /** Location */
             location: string | null;
             /** Notes */
             notes: string | null;
             /** Preparation */
             preparation: string | null;
+            review: components["schemas"]["InterviewReviewOut"] | null;
+            /** Round */
+            round: number | null;
             /**
              * Scheduled At
              * Format: date-time
@@ -3316,6 +4443,8 @@ export interface components {
             scheduled_at: string;
             /** Status */
             status: string;
+            /** Timezone */
+            timezone: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3324,22 +4453,73 @@ export interface components {
         };
         /** InterviewPatch */
         InterviewPatch: {
+            /** Contact Id */
+            contact_id?: string | null;
             /** Duration Minutes */
             duration_minutes?: number | null;
+            /** Instructions */
+            instructions?: string | null;
             /** Interviewer */
             interviewer?: string | null;
             /** Kind */
             kind?: ("phone" | "video" | "onsite" | "technical" | "assessment" | "other") | null;
+            /** Label */
+            label?: string | null;
             /** Location */
             location?: string | null;
             /** Notes */
             notes?: string | null;
             /** Preparation */
             preparation?: string | null;
+            /**
+             * Reason
+             * @description Why it moved or was cancelled.
+             */
+            reason?: string | null;
+            /** Round */
+            round?: number | null;
             /** Scheduled At */
             scheduled_at?: string | null;
             /** Status */
             status?: ("scheduled" | "completed" | "cancelled") | null;
+            /**
+             * Timezone
+             * @description The time zone the employer gave. The moment itself is ``scheduled_at``.
+             */
+            timezone?: string | null;
+        };
+        /**
+         * InterviewReviewIn
+         * @description The user's own look back. Private to them.
+         */
+        InterviewReviewIn: {
+            /**
+             * Questions
+             * @description What they asked, for the next round.
+             */
+            questions?: string | null;
+            /** Rating */
+            rating?: number | null;
+            /** To Improve */
+            to_improve?: string | null;
+            /** Went Well */
+            went_well?: string | null;
+        };
+        /** InterviewReviewOut */
+        InterviewReviewOut: {
+            /** Questions */
+            questions?: string | null;
+            /** Rating */
+            rating?: number | null;
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+            /** To Improve */
+            to_improve?: string | null;
+            /** Went Well */
+            went_well?: string | null;
         };
         /** JobApplicationStatus */
         JobApplicationStatus: {
@@ -3348,6 +4528,8 @@ export interface components {
              * Format: uuid
              */
             application_id: string;
+            /** Archived */
+            archived: boolean;
             /**
              * Job Id
              * Format: uuid
@@ -3610,6 +4792,20 @@ export interface components {
             /** Unmatched */
             unmatched: string[];
         };
+        /** MatchedJob */
+        MatchedJob: {
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
         /** MatchingState */
         MatchingState: {
             /** Computed At */
@@ -3789,20 +4985,178 @@ export interface components {
             /** Min Score */
             min_score?: number | null;
         };
+        /**
+         * OfferIn
+         * @description Only the given fields change. Everything is what the user was told.
+         */
+        OfferIn: {
+            /** Amount */
+            amount?: number | string | null;
+            /** Benefits */
+            benefits?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Employment Type */
+            employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance") | null;
+            /** Extra Pay */
+            extra_pay?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Pay Period */
+            pay_period?: ("year" | "month" | "week" | "day" | "hour") | null;
+            /**
+             * Received On
+             * @description Today, when first added.
+             */
+            received_on?: string | null;
+            /** Respond By */
+            respond_by?: string | null;
+            /** Start On */
+            start_on?: string | null;
+            /**
+             * Status
+             * @default open
+             * @enum {string}
+             */
+            status: "open" | "negotiating" | "accepted" | "declined" | "withdrawn";
+            /** Work Mode */
+            work_mode?: ("remote" | "hybrid" | "on_site") | null;
+        };
+        /** OfferItem */
+        OfferItem: {
+            /** Amount */
+            amount: string | null;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /** Archived */
+            archived: boolean;
+            /** Benefits */
+            benefits: string | null;
+            /** Company Name */
+            company_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string | null;
+            /** Employment Type */
+            employment_type: string | null;
+            /** Extra Pay */
+            extra_pay: string | null;
+            /** Job Title */
+            job_title: string;
+            /** Location */
+            location: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Pay Period */
+            pay_period: string | null;
+            /** Received On */
+            received_on: string | null;
+            /** Respond By */
+            respond_by: string | null;
+            /** Start On */
+            start_on: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Work Mode */
+            work_mode: string | null;
+            /** Yearly */
+            yearly?: string | null;
+        };
+        /** OfferOut */
+        OfferOut: {
+            /** Amount */
+            amount: string | null;
+            /** Benefits */
+            benefits: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string | null;
+            /** Employment Type */
+            employment_type: string | null;
+            /** Extra Pay */
+            extra_pay: string | null;
+            /** Location */
+            location: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Pay Period */
+            pay_period: string | null;
+            /** Received On */
+            received_on: string | null;
+            /** Respond By */
+            respond_by: string | null;
+            /** Start On */
+            start_on: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Work Mode */
+            work_mode: string | null;
+            /** Yearly */
+            yearly?: string | null;
+        };
+        /** OriginOut */
+        OriginOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "employer_system" | "community" | "short_link" | "form" | "website";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+        };
         /** Overview */
         Overview: {
+            /** Archived */
+            archived: number;
             /** By Status */
             by_status: {
                 [key: string]: number;
             };
+            /** Deadlines */
+            deadlines: components["schemas"]["ApplicationOut"][];
             /** Follow Ups Due Soon */
             follow_ups_due_soon: components["schemas"]["ApplicationOut"][];
+            /** Interviews To Review */
+            interviews_to_review: components["schemas"]["UpcomingInterview"][];
+            /** Offers To Answer */
+            offers_to_answer: components["schemas"]["OfferItem"][];
             /** Overdue Follow Ups */
             overdue_follow_ups: components["schemas"]["ApplicationOut"][];
             /** Recently Updated */
             recently_updated: components["schemas"]["ApplicationOut"][];
+            /** Suggested Follow Ups */
+            suggested_follow_ups: components["schemas"]["SuggestedFollowUp"][];
             /** Total */
             total: number;
+            /** Undelivered Reminders */
+            undelivered_reminders: components["schemas"]["UndeliveredReminder"][];
             /** Upcoming Interviews */
             upcoming_interviews: components["schemas"]["UpcomingInterview"][];
         };
@@ -4036,6 +5390,56 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** PrepFitDocument */
+        PrepFitDocument: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+        };
+        /** PrepFitItem */
+        PrepFitItem: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "supported" | "not_shown" | "partial" | "not_found" | "undetermined";
+            /** Detail */
+            detail: string | null;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "skills" | "experience" | "qualifications" | "other";
+            /**
+             * Importance
+             * @enum {string}
+             */
+            importance: "listed" | "required" | "preferred";
+            /** Text */
+            text: string;
+        };
+        /** PrepFitOut */
+        PrepFitOut: {
+            document: components["schemas"]["PrepFitDocument"] | null;
+            /** Gaps */
+            gaps: number;
+            /** Items */
+            items: components["schemas"]["PrepFitItem"][];
+            /** Note */
+            note: string;
+            /** Strengths */
+            strengths: number;
+        };
         /** PrepInterviewRef */
         PrepInterviewRef: {
             /**
@@ -4052,6 +5456,92 @@ export interface components {
             scheduled_at: string;
             /** Status */
             status: string;
+        };
+        /**
+         * PrepListingOut
+         * @description Whether the job description behind the plan can still be relied on.
+         */
+        PrepListingOut: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Message */
+            message: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "current" | "missing" | "changed" | "closed" | "old";
+        };
+        /** PrepNoteIn */
+        PrepNoteIn: {
+            /**
+             * Found On
+             * @description Today, if you leave it out.
+             */
+            found_on?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "research" | "talking_point" | "ask";
+            /** Source Name */
+            source_name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** PrepNoteOut */
+        PrepNoteOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Evidence */
+            evidence: components["schemas"]["PrepEvidenceOut"][];
+            /** Found On */
+            found_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "research" | "talking_point" | "ask";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "rules" | "user";
+            /** Source Name */
+            source_name: string | null;
+            /** Source Url */
+            source_url: string | null;
+            /** Text */
+            text: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PrepNoteUpdate */
+        PrepNoteUpdate: {
+            /** Found On */
+            found_on?: string | null;
+            /** Source Name */
+            source_name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Text */
+            text?: string | null;
         };
         /** PrepOverviewOut */
         PrepOverviewOut: {
@@ -4075,6 +5565,9 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Entries */
+            entries: components["schemas"]["PrepNoteOut"][];
+            fit: components["schemas"]["PrepFitOut"];
             /** Generator */
             generator: string;
             /** Generator Note */
@@ -4089,6 +5582,7 @@ export interface components {
             job_id: string | null;
             /** Job Title */
             job_title: string;
+            listing: components["schemas"]["PrepListingOut"];
             /** Notes */
             notes: string | null;
             /** Profile Version */
@@ -4113,6 +5607,8 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "archived";
+            /** Suggestions */
+            suggestions: components["schemas"]["PrepSuggestionOut"][];
             /** Tasks */
             tasks: components["schemas"]["PrepTaskOut"][];
             /** Title */
@@ -4253,10 +5749,28 @@ export interface components {
              */
             status: "confirmed" | "unconfirmed" | "missing";
         };
+        /** PrepSuggestionOut */
+        PrepSuggestionOut: {
+            /** Evidence */
+            evidence: components["schemas"]["PrepEvidenceOut"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "research" | "talking_point" | "ask";
+            /** Text */
+            text: string;
+        };
         /** PrepTaskIn */
         PrepTaskIn: {
             /** Label */
             label: string;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "high" | "normal" | "low";
         };
         /** PrepTaskOut */
         PrepTaskOut: {
@@ -4270,6 +5784,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "high" | "normal" | "low";
+            /**
              * Source
              * @enum {string}
              */
@@ -4281,6 +5800,8 @@ export interface components {
             done?: boolean | null;
             /** Label */
             label?: string | null;
+            /** Priority */
+            priority?: ("high" | "normal" | "low") | null;
         };
         /** PrepUpcomingOut */
         PrepUpcomingOut: {
@@ -4382,6 +5903,20 @@ export interface components {
             work_authorization_countries?: string[] | null;
             /** Years Experience */
             years_experience?: number | null;
+        };
+        /** ProposalOut */
+        ProposalOut: {
+            /** Confidence */
+            confidence: number;
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt: string;
+            /** Rule */
+            rule: string;
+            /** Value */
+            value: unknown;
         };
         /** PublicSource */
         PublicSource: {
@@ -4535,6 +6070,11 @@ export interface components {
             status: string;
             /** Status Reason */
             status_reason: string | null;
+            /**
+             * Undelivered
+             * @default false
+             */
+            undelivered: boolean;
         };
         /**
          * RemoteEligibility
@@ -4789,6 +6329,27 @@ export interface components {
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
         };
+        /** SentFollowUp */
+        SentFollowUp: {
+            /** Answered At */
+            answered_at: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /** Channel */
+            channel: string | null;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+        };
         /** SessionOut */
         SessionOut: {
             /** Client Label */
@@ -4930,6 +6491,19 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** StageTime */
+        StageTime: {
+            /** Longest Now Days */
+            longest_now_days: number | null;
+            /** Measured */
+            measured: number;
+            /** Median Days */
+            median_days: number | null;
+            /** Stage */
+            stage: string;
+            /** There Now */
+            there_now: number;
+        };
         /** StarAnswerIn */
         StarAnswerIn: {
             /** Action */
@@ -5031,6 +6605,38 @@ export interface components {
             /** Score Changed At */
             score_changed_at: string | null;
         };
+        /** SuggestedFollowUp */
+        SuggestedFollowUp: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Company Name */
+            company_name: string;
+            /** Due */
+            due: boolean;
+            /** Evidence */
+            evidence: components["schemas"]["FollowUpEvidence"][];
+            /** General */
+            general: boolean;
+            /** Job Title */
+            job_title: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Reason */
+            reason: string;
+            /** Rule */
+            rule: string;
+        };
         /** TelegramLink */
         TelegramLink: {
             /**
@@ -5096,6 +6702,22 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** TrackedApplication */
+        TrackedApplication: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Company Name */
+            company_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Title */
+            job_title: string;
+            /** Status */
+            status: string;
+        };
         /** TransitionOut */
         TransitionOut: {
             /**
@@ -5112,6 +6734,50 @@ export interface components {
             /** To Status */
             to_status: string;
         };
+        /** UndeliveredReminder */
+        UndeliveredReminder: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Company Name */
+            company_name: string;
+            /**
+             * Deliver At
+             * Format: date-time
+             */
+            deliver_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Interview Id */
+            interview_id: string | null;
+            /** Job Title */
+            job_title: string;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Remind At
+             * Format: date-time
+             */
+            remind_at: string;
+            /** Sent At */
+            sent_at: string | null;
+            /** Status */
+            status: string;
+            /** Status Reason */
+            status_reason: string | null;
+            /**
+             * Undelivered
+             * @default false
+             */
+            undelivered: boolean;
+        };
         /** UpcomingInterview */
         UpcomingInterview: {
             /**
@@ -5121,6 +6787,8 @@ export interface components {
             application_id: string;
             /** Company Name */
             company_name: string;
+            /** Contact Id */
+            contact_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5133,18 +6801,25 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Instructions */
+            instructions: string | null;
             /** Interviewer */
             interviewer: string | null;
             /** Job Title */
             job_title: string;
             /** Kind */
             kind: string;
+            /** Label */
+            label: string | null;
             /** Location */
             location: string | null;
             /** Notes */
             notes: string | null;
             /** Preparation */
             preparation: string | null;
+            review: components["schemas"]["InterviewReviewOut"] | null;
+            /** Round */
+            round: number | null;
             /**
              * Scheduled At
              * Format: date-time
@@ -5152,11 +6827,92 @@ export interface components {
             scheduled_at: string;
             /** Status */
             status: string;
+            /** Timezone */
+            timezone: string | null;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * VacancyFields
+         * @description The vacancy as the user reviewed it. Private to their application.
+         */
+        VacancyFields: {
+            /** Description */
+            description?: string | null;
+            /** Employment Type */
+            employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance") | null;
+            /** Preferred */
+            preferred?: string[] | null;
+            /** Requirements */
+            requirements?: string[] | null;
+            /** Responsibilities */
+            responsibilities?: string[] | null;
+            /** Salary Currency */
+            salary_currency?: string | null;
+            /** Salary Max */
+            salary_max?: number | string | null;
+            /** Salary Min */
+            salary_min?: number | string | null;
+            /** Salary Period */
+            salary_period?: ("year" | "month" | "week" | "day" | "hour") | null;
+            /** Salary Text */
+            salary_text?: string | null;
+            /** Skills */
+            skills?: string[] | null;
+            /** Work Mode */
+            work_mode?: ("remote" | "hybrid" | "on_site") | null;
+        };
+        /** VacancyOut */
+        VacancyOut: {
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Description */
+            description: string | null;
+            /** Employment Type */
+            employment_type: string | null;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "url" | "text" | "file" | "image" | "manual";
+            /** Preferred */
+            preferred: string[];
+            /** Provenance */
+            provenance: {
+                [key: string]: unknown;
+            };
+            /** Requirements */
+            requirements: string[];
+            /** Responsibilities */
+            responsibilities: string[];
+            /** Salary Currency */
+            salary_currency: string | null;
+            /** Salary Max */
+            salary_max: string | null;
+            /** Salary Min */
+            salary_min: string | null;
+            /** Salary Period */
+            salary_period: string | null;
+            /** Salary Text */
+            salary_text: string | null;
+            /** Skills */
+            skills: string[];
+            /** Source Url */
+            source_url: string | null;
+            /** Suggestions */
+            suggestions?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Work Mode */
+            work_mode: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -6683,18 +8439,87 @@ export interface operations {
             };
         };
     };
+    list_application_links_v1_me_application_links_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationLinkPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_application_link_v1_me_application_links__job_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_applications_v1_me_applications_get: {
         parameters: {
             query?: {
+                status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
+                sort?: "updated" | "applied" | "company" | "follow_up";
+                limit?: number;
+                offset?: number;
                 q?: string | null;
-                status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
                 applied_from?: string | null;
                 applied_to?: string | null;
                 location?: string | null;
                 source?: string | null;
-                sort?: "updated" | "applied" | "company" | "follow_up";
-                limit?: number;
-                offset?: number;
+                /** @description Only archived applications, instead of the pipeline. */
+                archived?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -6766,6 +8591,51 @@ export interface operations {
             };
         };
     };
+    get_activity_v1_me_applications_activity_get: {
+        parameters: {
+            query?: {
+                status?: ("interested" | "preparing" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
+                kind?: string[] | null;
+                since?: string | null;
+                until?: string | null;
+                limit?: number;
+                offset?: number;
+                q?: string | null;
+                applied_from?: string | null;
+                applied_to?: string | null;
+                location?: string | null;
+                source?: string | null;
+                /** @description Only archived applications, instead of the pipeline. */
+                archived?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_analytics_v1_me_applications_analytics_get: {
         parameters: {
             query?: {
@@ -6820,6 +8690,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobApplicationStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calendar_v1_me_applications_calendar_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_offers_v1_me_applications_offers_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferItem"][];
                 };
             };
             /** @description Validation Error */
@@ -6965,6 +8900,431 @@ export interface operations {
             };
         };
     };
+    log_activity_v1_me_applications__application_id__activity_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_application_v1_me_applications__application_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_contact_v1_me_applications__application_id__contacts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Archived, or too many contacts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_contact_v1_me_applications__application_id__contacts__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_contact_v1_me_applications__application_id__contacts__contact_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_event_v1_me_applications__application_id__events__event_id__correct_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description This entry cannot be corrected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_follow_up_v1_me_applications__application_id__follow_up_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpDone"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description No follow-up is set, or it was just recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_suggestion_v1_me_applications__application_id__follow_up_dismiss_suggestion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description There is no suggestion */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_v1_me_applications__application_id__follow_up_draft_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_draft_v1_me_applications__application_id__follow_up_draft_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compose_message_v1_me_applications__application_id__follow_up_message_get: {
+        parameters: {
+            query?: {
+                purpose?: ("application" | "interview" | "thank_you" | "assessment" | "again") | null;
+                contact_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposedMessage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_interview_v1_me_applications__application_id__interviews_post: {
         parameters: {
             query?: never;
@@ -7040,6 +9400,51 @@ export interface operations {
             };
         };
     };
+    review_interview_v1_me_applications__application_id__interviews__interview_id__review_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                interview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description It has not taken place */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_materials_v1_me_applications__application_id__materials_put: {
         parameters: {
             query?: never;
@@ -7056,6 +9461,83 @@ export interface operations {
                 "application/json": components["schemas"]["MaterialsIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_offer_v1_me_applications__application_id__offer_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description The application is closed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_offer_v1_me_applications__application_id__offer_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -7136,6 +9618,337 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApplicationDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_reminder_v1_me_applications__application_id__reminders__reminder_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description It did not fail, or Telegram cannot reach the user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_application_v1_me_applications__application_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Another application for the same job is open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_vacancy_v1_me_applications__application_id__vacancy_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VacancyFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_captures_v1_me_captures_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_capture_v1_me_captures_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_capture_from_file_v1_me_captures_file_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-source-url"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOut"];
+                };
+            };
+            /** @description Too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_capture_v1_me_captures__capture_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_capture_v1_me_captures__capture_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_capture_v1_me_captures__capture_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Already tracked, or a similar application exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8828,6 +11641,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_listing_v1_me_prep_plans__plan_id__confirm_listing_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepPlanDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_note_v1_me_prep_plans__plan_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepNoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_note_v1_me_prep_plans__plan_id__notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_note_v1_me_prep_plans__plan_id__notes__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                plan_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepNoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepNoteOut"];
                 };
             };
             /** @description Validation Error */
