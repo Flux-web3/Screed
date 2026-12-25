@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from screed_api.models import Job, JobSource
@@ -24,6 +24,16 @@ from screed_api.models.personal import JobReport
 #: ``job_sources.source_fingerprint`` of a listing that was taken down. No import can
 #: produce it: real ones are hexadecimal hashes.
 TAKEN_DOWN = "taken-down"
+
+
+def not_taken_down() -> ColumnElement[bool]:
+    """Listings whose link may be given out. One that merely left its feed keeps its
+    fingerprint; one that was taken down lost it, or carries the mark."""
+    return or_(
+        JobSource.missing_since.is_(None),
+        JobSource.source_fingerprint.is_distinct_from(TAKEN_DOWN)
+        & JobSource.source_fingerprint.is_not(None),
+    )
 
 
 def _take_down(session: Session, listings: Sequence[UUID], *, keep: bool, now: datetime) -> int:
@@ -117,4 +127,4 @@ def take_down_job(session: Session, job_id: UUID, *, now: datetime) -> bool:
     return True
 
 
-__all__ = ["TAKEN_DOWN", "take_down_job", "take_down_source"]
+__all__ = ["TAKEN_DOWN", "not_taken_down", "take_down_job", "take_down_source"]

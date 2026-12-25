@@ -27,6 +27,7 @@ from screed_api.api.schemas import (
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
 from screed_api.catalogue.duplicates import earlier_posting
 from screed_api.catalogue.links import shown_listings
+from screed_api.catalogue.takedown import not_taken_down
 from screed_api.intelligence import taxonomy
 from screed_api.models import Company, Job, JobSource, Source
 
@@ -211,7 +212,7 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
     listing_rows = db.execute(
         select(JobSource, Source.source_key, Source.display_name, Source.policy)
         .join(Source, Source.id == JobSource.source_id)
-        .where(JobSource.job_id == job.id)
+        .where(JobSource.job_id == job.id, not_taken_down())
         # The primary (content-owning) listing first, then in discovery order.
         .order_by(
             (JobSource.source_id != job.primary_source_id), JobSource.first_seen_at, JobSource.id

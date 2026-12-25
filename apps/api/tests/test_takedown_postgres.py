@@ -90,6 +90,9 @@ def test_a_job_another_board_lists_stays_with_that_boards_link(
     assert (answer["listings_taken_down"], answer["jobs_closed"]) == (1, 0)
     with pg_session_factory() as session:
         assert shown(session, job_id) == ("https://second.example/1", "Second board", None)
+    page = make_client(pg_session_factory).get(f"/v1/jobs/{job_id}")
+    assert [item["source_key"] for item in page.json()["listings"]] == [names[1]]
+    assert "https://first.example" not in page.text
     with pg_session_factory() as session, session.begin():
         write(
             session, second, NOW + timedelta(hours=1), original_url="https://second.example/1",
@@ -123,6 +126,9 @@ def test_one_listing_stays_down_whatever_the_source_sends(
         assert (job.id, job.status, job.description) == (job_id, "closed", None)
         assert listing.missing_since is not None
     assert client.get("/v1/jobs").json()["items"] == []
+    page = client.get(f"/v1/jobs/{job_id}")
+    assert page.status_code == 200 and page.json()["listings"] == []
+    assert link not in page.text
 
 
 @pytest.mark.parametrize(("key", "kept"), [("myjobnigeria", False), ("jobzilla", True)])
