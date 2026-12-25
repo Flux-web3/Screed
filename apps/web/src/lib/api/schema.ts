@@ -272,6 +272,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounts with the owner's role */
+        get: operations["list_owners_v1_admin_owners_get"];
+        put?: never;
+        /** Give an existing account the owner's role */
+        post: operations["add_owner_v1_admin_owners_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/owners/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take the owner's role away */
+        delete: operations["remove_owner_v1_admin_owners__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -756,6 +791,23 @@ export interface paths {
         get: operations["get_job_v1_jobs__job_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/clicks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count a press on a link to the original advert */
+        post: operations["count_click_v1_jobs__job_id__clicks_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2236,6 +2288,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/owner/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Users and application clicks
+         * @description Whole days in the owner's own time zone (from their alert settings).
+         */
+        get: operations["dashboard_v1_owner_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sources": {
         parameters: {
             query?: never;
@@ -2306,6 +2378,11 @@ export interface components {
             identities: components["schemas"]["IdentityOut"][];
             /** Last Login At */
             last_login_at: string | null;
+            /**
+             * Roles
+             * @default []
+             */
+            roles: string[];
             /** Status */
             status: string;
         };
@@ -2827,6 +2904,37 @@ export interface components {
          * @enum {string}
          */
         Category: "web3_ai" | "global_remote" | "africa" | "country_public" | "employer_systems" | "social_community";
+        /** ClickIn */
+        ClickIn: {
+            /** Source Key */
+            source_key: string;
+        };
+        /** ClickNumbers */
+        ClickNumbers: {
+            /** By Job */
+            by_job: components["schemas"]["JobClicks"][];
+            /** By Source */
+            by_source: components["schemas"]["SourceClicks"][];
+            /**
+             * Counted Since
+             * @description The first press counted, if any
+             */
+            counted_since: string | null;
+            /** Jobs */
+            jobs: number;
+            /** Total */
+            total: number;
+            /**
+             * Total Previous
+             * @description Null while counting has not covered the whole earlier period
+             */
+            total_previous: number | null;
+            /**
+             * Visitors
+             * @description Different visitors of each day, added up
+             */
+            visitors: number;
+        };
         /** CompanyPage */
         CompanyPage: {
             /** Items */
@@ -2901,6 +3009,20 @@ export interface components {
             willing_to_relocate: boolean;
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
+        };
+        /** DayNumbers */
+        DayNumbers: {
+            /** Clicks */
+            clicks: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Registered */
+            registered: number;
+            /** Visitors */
+            visitors: number;
         };
         /** Decision */
         Decision: {
@@ -3469,6 +3591,22 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** JobClicks */
+        JobClicks: {
+            /** Clicks */
+            clicks: number;
+            /** Company */
+            company: string | null;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Title */
+            title: string;
+            /** Visitors */
+            visitors: number;
+        };
         /** JobDetail */
         JobDetail: {
             /** Apply Url */
@@ -3944,6 +4082,61 @@ export interface components {
             profile_version: number;
             /** Resumes Pending Review */
             resumes_pending_review: number;
+        };
+        /** OwnerDashboard */
+        OwnerDashboard: {
+            clicks: components["schemas"]["ClickNumbers"];
+            /** Days */
+            days: components["schemas"]["DayNumbers"][];
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            users: components["schemas"]["UserNumbers"];
+        };
+        /** OwnerGrant */
+        OwnerGrant: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "email" | "telegram";
+            /**
+             * Subject
+             * @description A confirmed e-mail address or a Telegram id
+             */
+            subject: string;
+        };
+        /** OwnerRow */
+        OwnerRow: {
+            /**
+             * Granted At
+             * Format: date-time
+             */
+            granted_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /** PasswordChange */
         PasswordChange: {
@@ -5044,6 +5237,17 @@ export interface components {
             /** Years Experience */
             years_experience?: number | null;
         };
+        /** SourceClicks */
+        SourceClicks: {
+            /** Clicks */
+            clicks: number;
+            /** Name */
+            name: string;
+            /** Source Key */
+            source_key: string;
+            /** Visitors */
+            visitors: number;
+        };
         /**
          * SourceCredit
          * @description Who supplied a job, for providers whose terms require a visible credit.
@@ -5298,6 +5502,20 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** UserNumbers */
+        UserNumbers: {
+            /** Registered */
+            registered: number;
+            /** Registered Previous */
+            registered_previous: number;
+            /**
+             * Total
+             * @description Accounts at the end of the period; deleted ones are gone
+             */
+            total: number;
+            /** Total Before */
+            total_before: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -5802,6 +6020,103 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_owners_v1_admin_owners_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_owner_v1_admin_owners_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerGrant"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_owner_v1_admin_owners__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -6798,6 +7113,41 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    count_click_v1_jobs__job_id__clicks_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClickIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10872,6 +11222,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelegramLink"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_v1_owner_dashboard_get: {
+        parameters: {
+            query?: {
+                /** @description Ending today */
+                days?: "1" | "7" | "30" | "90";
+                /** @description With last_day, instead of days */
+                first_day?: string | null;
+                last_day?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerDashboard"];
                 };
             };
             /** @description Validation Error */

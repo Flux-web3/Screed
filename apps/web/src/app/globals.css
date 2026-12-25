@@ -3170,6 +3170,83 @@ tbody tr:last-child > * {
   transform-origin: left;
   animation: grow 600ms var(--ease) backwards;
 }
+/* The owner's dashboard */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s3);
+}
+.figures > .panel:first-child {
+  margin-top: 0;
+  padding-top: var(--s5);
+  border-top: 1px solid var(--line);
+}
+.periods [aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.period-form > summary {
+  width: fit-content;
+  padding: var(--s2) 0;
+  cursor: pointer;
+  color: var(--link);
+}
+.bar-chart {
+  margin: 0;
+}
+.bar-chart__readout {
+  margin: 0 0 var(--s2);
+}
+.bar-chart__plot {
+  position: relative;
+  display: flex;
+  height: 140px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-strong);
+  touch-action: pan-y;
+}
+.bar-chart__top {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bar-chart__slot {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+}
+.bar-chart__slot[data-active="true"] {
+  background: var(--surface-2);
+}
+.bar-chart__slot > span {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.bar-chart__ends {
+  display: flex;
+  justify-content: space-between;
+  margin: var(--s1) 0 0;
+}
+.ranking th[scope="row"] {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ranking__bar {
+  display: block;
+  height: 6px;
+  margin-top: var(--s1);
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
 .figure {
   font-size: 1.75rem;
   font-weight: 600;

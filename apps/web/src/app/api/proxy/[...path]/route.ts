@@ -25,6 +25,7 @@ async function handle(request: Request, context: Context): Promise<NextResponse>
     if (!token)
       return json({ detail: "Please sign in to continue.", code: "not_authenticated" }, 401);
   }
+  if (decision.session === "optional") token = (await cookies()).get(SESSION_COOKIE)?.value ?? null;
   let body: unknown;
   if (request.method !== "GET" && request.method !== "DELETE") {
     const text = await request.text();

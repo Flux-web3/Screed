@@ -183,6 +183,8 @@ jobs:
           migrations/versions/0016_remote_eligibility.py src/screed_api/geo.py src/screed_api/catalogue
           tests/test_remote_eligibility_unit.py tests/test_job_operations_postgres.py
           migrations/versions/0016a_hidden_jobs.py tests/test_hidden_jobs_postgres.py
+          migrations/versions/0016b_owner_dashboard.py src/screed_api/owner src/screed_api/api/owner.py
+          src/screed_api/models/owner.py tests/test_owner_postgres.py
           tests/test_source_expansion_unit.py tests/test_source_approvals_postgres.py
 
       - name: Check the committed OpenAPI document is current

@@ -25,6 +25,8 @@ function reset() {
     linkTtlMs: 10 * 60_000,
     signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
     seq: 0,
+    clicks: [], // presses on links to original adverts: {job, source, email}
+    ownerPresses: true, // false: the owner's dashboard before the first press
   };
 }
 reset();
@@ -233,6 +235,9 @@ const server = createServer(async (req, res) => {
       telegram_bot_username: "screed_test_bot",
     });
   }
+  if (path === "/__mock/clicks") return send(res, 200, state.clicks);
+  if (path === "/__mock/fail-clicks") return ((state.failClicks = body.fail), send(res, 204));
+  if (path === "/__mock/owner-presses") return ((state.ownerPresses = body.any), send(res, 204));
   if (path === "/__mock/fail-hide") return ((state.failHide = body.fail), send(res, 204));
   if (path === "/__mock/email-delivery")
     return ((state.emailDelivery = body.email_delivery), send(res, 204));
@@ -299,6 +304,7 @@ const server = createServer(async (req, res) => {
   const email = state.tokens.get(token);
   if (
     path.startsWith("/v1/me") ||
+    path.startsWith("/v1/owner") ||
     path === "/v1/auth/logout" ||
     path === "/v1/auth/email-verification/request"
   ) {
@@ -306,6 +312,22 @@ const server = createServer(async (req, res) => {
   }
   const u = email ? user(email) : null;
 
+  if (method === "POST" && (m = path.match(/^\/v1\/jobs\/([0-9a-f-]{36})\/clicks$/))) {
+    if (state.failClicks) return error(res, 503, "SCREED is busy. Please try again.");
+    state.clicks.push({ job: m[1], source: body.source_key, email: email ?? null });
+    return send(res, 204);
+  }
+  if (path.startsWith("/v1/owner") && email !== F.OWNER_ACCOUNT)
+    return error(res, 404, "Not Found");
+  if (path === "/v1/owner/dashboard") {
+    const [from, to] = ["first_day", "last_day"].map((k) => url.searchParams.get(k));
+    if (from && from > to) return error(res, 422, "The first day must not be after the last day");
+    const count = from
+      ? (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
+      : Number(url.searchParams.get("days") || 30);
+    const last = to || F.NOW.slice(0, 10);
+    return send(res, 200, F.ownerDashboard(count, last, state.ownerPresses));
+  }
   if (method === "POST" && path === "/v1/auth/logout")
     return (state.tokens.delete(token), send(res, 204));
   if (method === "POST" && path === "/v1/auth/email-verification/request") {

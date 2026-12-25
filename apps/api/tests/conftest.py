@@ -90,6 +90,8 @@ CATALOGUE_TABLES = (
     "job_matches",
     "saved_jobs",
     "hidden_jobs",
+    "apply_clicks",
+    "user_roles",
     "preference_profiles",
     "user_profiles",
     "security_audit_events",

@@ -405,6 +405,8 @@ test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page })
   const href = await page.locator("#job-apply").getAttribute("href");
   await page.evaluate(() => (window as unknown as Stub).Telegram.WebApp.MainButton.press());
   expect(await calls()).toContain(`open:${href}`);
+  // It is counted like a press on the page, although no link was clicked.
+  await expect.poll(async () => (await mock("clicks")).length).toBe(1);
 
   // Back works on the first page too, although Telegram's script came late.
   expect(await calls()).toContain("back:show");

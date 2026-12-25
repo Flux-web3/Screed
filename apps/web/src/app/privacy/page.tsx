@@ -115,7 +115,9 @@ export default function PrivacyPage() {
         <p>
           Job listings come from third-party sources and link to the original posting. SCREED does
           not send your personal data to job sources. When you click “Apply” you leave SCREED for
-          the employer’s or source’s site, whose own policies apply.
+          the employer’s or source’s site, whose own policies apply. SCREED counts how often each
+          job’s link is opened. The count holds no name, account or address, only a keyed hash that
+          changes every day, so that visits on different days cannot be linked.
         </p>
       </section>
 

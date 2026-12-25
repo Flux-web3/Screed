@@ -26,10 +26,13 @@ const AUTHENTICATED_WRITE = [
   /^auth\/logout-all$/,
   /^jobs\/[0-9a-f-]{36}\/report$/,
 ];
+/** Work for visitors too, but the API is told who a signed-in user is. */
+const OPTIONAL_WRITE = [/^jobs\/[0-9a-f-]{36}\/clicks$/];
 const PRIVATE = /^me(\/[A-Za-z0-9_-]+)*$/;
 
 export type ProxyDecision =
-  { allowed: true; authenticated: boolean } | { allowed: false; status: 404 | 405 };
+  | { allowed: true; authenticated: boolean; session?: "optional" }
+  | { allowed: false; status: 404 | 405 };
 
 export function proxyDecision(segments: string[], method: string): ProxyDecision {
   if (segments.some((s) => !s || s === "." || s === ".." || s.includes("%"))) {
@@ -45,6 +48,9 @@ export function proxyDecision(segments: string[], method: string): ProxyDecision
   }
   if (method === "POST" && PUBLIC_WRITE.some((r) => r.test(path))) {
     return { allowed: true, authenticated: false };
+  }
+  if (method === "POST" && OPTIONAL_WRITE.some((r) => r.test(path))) {
+    return { allowed: true, authenticated: false, session: "optional" };
   }
   return { allowed: false, status: PUBLIC_READ.some((r) => r.test(path)) ? 405 : 404 };
 }

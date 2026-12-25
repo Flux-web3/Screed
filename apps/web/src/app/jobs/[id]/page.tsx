@@ -7,6 +7,7 @@ import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
+import { CountApplyClicks } from "@/components/CountApplyClicks";
 import { HideJobToggle } from "@/components/HideJobToggle";
 import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
@@ -95,9 +96,8 @@ export default async function JobPage({ params }: Props) {
     (listing) => listing.original_url === job.apply_url && listing.follow_links,
   );
   const applyRel = `noopener noreferrer${followApply ? "" : " nofollow"}`;
-  const advertAt =
-    presentListings.find((listing) => listing.original_url === job.apply_url)?.source_name ??
-    "the original site";
+  const advert = presentListings.find((listing) => listing.original_url === job.apply_url);
+  const advertAt = advert?.source_name ?? "the original site";
   return (
     <article aria-labelledby="job-title">
       {jsonLd ? (
@@ -106,6 +106,7 @@ export default async function JobPage({ params }: Props) {
           dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
         />
       ) : null}
+      <CountApplyClicks jobId={job.id} />
       <header className="job-hero">
         <p className="crumbs">
           <Link href="/jobs">All jobs</Link>
@@ -153,7 +154,14 @@ export default async function JobPage({ params }: Props) {
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
         {job.apply_url && job.status !== "closed" ? (
-          <a id="job-apply" className="button" href={job.apply_url} target="_blank" rel={applyRel}>
+          <a
+            id="job-apply"
+            className="button"
+            href={job.apply_url}
+            target="_blank"
+            rel={applyRel}
+            data-advert-source={advert?.source_key}
+          >
             <span>
               Apply<span className="job-bar__long"> on the original posting</span>
               <span className="visually-hidden"> (opens in a new tab)</span>
@@ -225,7 +233,12 @@ export default async function JobPage({ params }: Props) {
               {job.description_is_extract && job.apply_url ? (
                 <p className="muted">
                   This is only the start.{" "}
-                  <a href={job.apply_url} target="_blank" rel={applyRel}>
+                  <a
+                    href={job.apply_url}
+                    target="_blank"
+                    rel={applyRel}
+                    data-advert-source={advert?.source_key}
+                  >
                     Read the full advert on {advertAt}
                   </a>
                 </p>
@@ -233,7 +246,12 @@ export default async function JobPage({ params }: Props) {
             </section>
           ) : job.apply_url && job.status !== "closed" ? (
             <p>
-              <a href={job.apply_url} target="_blank" rel={applyRel}>
+              <a
+                href={job.apply_url}
+                target="_blank"
+                rel={applyRel}
+                data-advert-source={advert?.source_key}
+              >
                 Read the full advert on {advertAt}
               </a>
             </p>
@@ -296,6 +314,7 @@ export default async function JobPage({ params }: Props) {
                     <a
                       href={listing.original_url}
                       target="_blank"
+                      data-advert-source={listing.source_key}
                       // Some providers require followed links as a condition of use.
                       rel={`noopener noreferrer${listing.follow_links ? "" : " nofollow"}`}
                     >
