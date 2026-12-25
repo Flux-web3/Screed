@@ -144,21 +144,28 @@ SELECT started_at, task_key, status,
 FROM task_runs WHERE task_key LIKE 'ingest:%' ORDER BY started_at DESC LIMIT 20;
 ```
 
-**Late and missed GitHub starts.** GitHub names the cron line that started a run. The run name shows it, and `scheduled_at` holds the start that was meant. Runs started by hand have none, so they never count. A slot of the last two days without a row is either still waiting or lost; call it missed after 24 hours. Starts from before this was recorded show as missed, so read it from two days after the deployment:
+**Late and missed GitHub starts.** GitHub names the cron line that started a run. The run name shows it, and `scheduled_at` holds the start that was meant. Runs started by hand, and scheduled runs that someone re-ran, have none, so they never count. Put the time of the deployment that brought this into the first line; a slot before it was not recorded:
 
 ```sql
-WITH slots AS (
-  SELECT generate_series(date_trunc('day', now() AT TIME ZONE 'UTC') - interval '47 hours' + interval '34 minutes',
-                         now() AT TIME ZONE 'UTC', interval '2 hours') AT TIME ZONE 'UTC' AS slot
+WITH since AS (SELECT timestamptz '2026-12-27 00:00+00' AS at),
+slots AS (
+  SELECT slot FROM since, generate_series(
+    date_trunc('day', at, 'UTC') + interval '94 minutes', now(), interval '2 hours') AS slot
+  WHERE slot >= at
 ), runs AS (
-  SELECT (details->'trigger'->>'scheduled_at')::timestamptz AS slot, min(started_at) AS started
+  SELECT (details->'trigger'->>'scheduled_at')::timestamptz AS slot, min(started_at) AS started,
+         count(DISTINCT details->'trigger'->>'github_run_id') AS runs
   FROM task_runs WHERE details->'trigger'->>'origin' = 'github_schedule' GROUP BY 1
 )
-SELECT slot, started, started - slot AS late,
-       CASE WHEN started IS NOT NULL THEN 'started'
+SELECT slot, started, started - slot AS late, coalesce(runs, 0) AS runs,
+       CASE WHEN runs > 1 THEN 'started twice' WHEN runs = 1 THEN 'started'
             WHEN slot < now() - interval '24 hours' THEN 'missed' ELSE 'waiting' END AS state
 FROM slots LEFT JOIN runs USING (slot) ORDER BY slot;
 ```
+
+- Judge only slots more than 24 hours old, and at least two days of them (24 slots) before concluding anything.
+- "Started twice" is harmless, but it can also mean that one start came more than 24 hours late and was counted for the next day. The run names and times on the Actions page tell which.
+- A run that never reached the database, or in which no task was due, is absent here and shown on the Actions page. Look there before calling a slot missed.
 
 A run with nothing due leaves no task run; its GitHub summary and its row in `worker_heartbeats` are the record.
 

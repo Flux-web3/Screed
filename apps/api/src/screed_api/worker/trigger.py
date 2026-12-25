@@ -89,7 +89,9 @@ def trigger_from_env(env: Mapping[str, str], now: datetime | None = None) -> Tri
         "github_run_attempt": attempt if RUN_ID.fullmatch(attempt) else "1",
     }
     if event == "schedule":
-        slot = _slot(env.get("TRIGGER_GITHUB_CRON"), now or datetime.now(UTC))
+        # Someone re-running an old scheduled run is not the schedule keeping a later slot.
+        first = run["github_run_attempt"] == "1"
+        slot = _slot(env.get("TRIGGER_GITHUB_CRON"), now or datetime.now(UTC)) if first else None
         return TriggerContext(origin=GITHUB_SCHEDULE, scheduled_at=slot, **run)
     execution_id = env.get("TRIGGER_EXECUTION_ID", "")
     if event == "workflow_dispatch" and EXECUTION_ID.fullmatch(execution_id):

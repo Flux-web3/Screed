@@ -53,12 +53,18 @@ def test_github_schedule_is_never_mistaken_for_the_vercel_schedule() -> None:
 )
 def test_a_github_start_records_the_slot_it_was_meant_for(cron: str, slot: str | None) -> None:
     now = datetime(2026, 12, 25, 21, 34, tzinfo=UTC)
-    env = {**ACTIONS, "GITHUB_EVENT_NAME": "schedule", "TRIGGER_GITHUB_CRON": cron}
+    env = {
+        **ACTIONS,
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_EVENT_NAME": "schedule",
+        "TRIGGER_GITHUB_CRON": cron,
+    }
     trigger = trigger_from_env(env, now)
     assert trigger is not None and trigger.scheduled_at == slot
-    # A run started by hand is never counted as a slot.
-    by_hand = trigger_from_env({**env, "GITHUB_EVENT_NAME": "workflow_dispatch"}, now)
-    assert by_hand is not None and by_hand.scheduled_at is None
+    # What someone started by hand never counts as a slot, nor does re-running a scheduled run.
+    for by_hand in ({"GITHUB_EVENT_NAME": "workflow_dispatch"}, {"GITHUB_RUN_ATTEMPT": "2"}):
+        trigger = trigger_from_env({**env, **by_hand}, now)
+        assert trigger is not None and trigger.scheduled_at is None
 
 
 def test_vercel_dispatch_keeps_its_execution_and_times() -> None:
