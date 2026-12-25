@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, signIn, open } from "./helpers";
+import { expectAccessible, jobId, mock, signIn, open, unfold } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -23,6 +23,7 @@ test("track a job, change status, schedule an interview and see the history @mob
   await expect(page.getByText("Listing active")).toBeVisible();
   await expect(page.getByRole("link", { name: "Job on SCREED" })).toBeVisible();
 
+  await unfold(page, "History", "Details and notes");
   await page.getByLabel("Current status").selectOption("assessment");
   const history = page.getByRole("list", { name: "Application history" });
   await expect(history).toContainText("Applied → Assessment");

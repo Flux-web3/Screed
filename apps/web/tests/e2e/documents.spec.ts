@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectAccessible, jobId, mock, signIn } from "./helpers";
+import { expectAccessible, jobId, mock, signIn, unfold } from "./helpers";
 
 test.beforeEach(() => mock("reset"));
 
@@ -48,6 +48,7 @@ test("tailored resume for an application: sources, edits, checks, versions, subm
   await page.getByRole("button", { name: "Create tailored resume" }).click();
   await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/);
 
+  await unfold(page, "Resume content", "Changes from your profile", "Version history");
   await expect(page.getByText(/not by AI/)).toBeVisible();
   const first = page.getByRole("textbox", {
     name: /Experience, Software Engineer — Example Ltd, line 1/,
@@ -102,6 +103,7 @@ test("tailored resume for an application: sources, edits, checks, versions, subm
   // Earlier versions are read-only.
   await versions.getByRole("link", { name: "Version 1" }).click();
   await expect(page.getByText("This is an earlier version and cannot be changed.")).toBeVisible();
+  await unfold(page, "Resume content");
   await expect(
     page.getByRole("textbox", { name: /Software Engineer — Example Ltd, line 1/ }),
   ).toHaveValue("Built the billing API");

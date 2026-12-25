@@ -18,6 +18,7 @@ import {
 import { api, errorMessage } from "@/lib/client";
 import { formatDate, humanize } from "@/lib/format";
 
+import { Fold } from "./Fold";
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
 import { DateLeaf, When } from "./When";
@@ -48,11 +49,30 @@ function useSend(id: string): [Send, boolean, string | null, string | null] {
   return [send, busy, error, done];
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  hint,
+  children,
+  open = false,
+}: {
+  title: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  /** Always in view, also on a phone. */
+  open?: boolean;
+}) {
   return (
     <section className="panel" aria-label={title}>
-      <h2>{title}</h2>
-      {children}
+      {open ? (
+        <>
+          <h2>{title}</h2>
+          {children}
+        </>
+      ) : (
+        <Fold title={title} hint={hint}>
+          {children}
+        </Fold>
+      )}
     </section>
   );
 }
@@ -247,7 +267,7 @@ export function ApplicationDetailView({
       <div className="split">
         <div className="stack stack--loose">
           <NextUp app={app} closed={closed} />
-          <Section title="Interviews">
+          <Section title="Interviews" open>
             {app.interviews.length === 0 ? <p className="small muted">No interviews yet.</p> : null}
             <ul className="rows">
               {app.interviews.map((i) => (
@@ -325,7 +345,10 @@ export function ApplicationDetailView({
             </details>
           </Section>
 
-          <Section title="Follow-up">
+          <Section
+            title="Follow-up"
+            hint={app.next_follow_up_at ? <When mid iso={app.next_follow_up_at} /> : "None set"}
+          >
             <form
               className="row row--end"
               onSubmit={(e: FormEvent<HTMLFormElement>) => {
@@ -382,7 +405,7 @@ export function ApplicationDetailView({
             </p>
           </Section>
 
-          <Section title="Reminders">
+          <Section title="Reminders" hint={app.reminders.length || "None"}>
             {app.reminders.length === 0 ? <p className="small muted">No reminders.</p> : null}
             <ul className="rows small">
               {app.reminders.map((r) => (

@@ -18,6 +18,7 @@ import {
   label,
 } from "@/lib/format";
 
+import { FilterFold } from "./FilterFold";
 import { Pop } from "./Pop";
 
 /** What is narrowing the results, each removable with one tap. */
@@ -53,7 +54,7 @@ export function ActiveFilters({ query }: { query: URLSearchParams }) {
 export function SearchFilters({ query }: { query: URLSearchParams }) {
   const all = (key: string) => query.getAll(key);
   const show = (
-    <button className="button button--small" type="submit">
+    <button className="button button--small search__apply" type="submit">
       Show results
     </button>
   );
@@ -93,6 +94,9 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
   const more = ["country", "skill", "salary_min", "posted_within_days"].filter((key) =>
     query.has(key),
   ).length;
+  const narrowed =
+    activeFilters(query).filter(({ key }) => key !== "q" && key !== "location").length +
+    (query.has("sort") ? 1 : 0);
   return (
     <form method="get" action="/jobs" role="search" aria-label="Job search" className="search">
       <div className="search__main">
@@ -126,7 +130,7 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
           Search
         </button>
       </div>
-      <div className="search__filters">
+      <FilterFold active={narrowed}>
         {group("work_mode", "Work arrangement", WORK_MODES, WORK_MODE_LABELS, "Arrangement")}
         {group("seniority", "Seniority", SENIORITIES, SENIORITY_LABELS)}
         {group(
@@ -226,7 +230,10 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
             ))}
           </select>
         </div>
-      </div>
+        <button className="button search__apply-all" type="submit">
+          Show results
+        </button>
+      </FilterFold>
     </form>
   );
 }
