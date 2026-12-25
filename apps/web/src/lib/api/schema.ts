@@ -2373,8 +2373,8 @@ export interface paths {
         get: operations["list_viewed_jobs_v1_me_viewed_jobs_get"];
         put?: never;
         post?: never;
-        /** Put every viewed job back in the lists */
-        delete: operations["put_all_jobs_back_v1_me_viewed_jobs_delete"];
+        /** Mark every job as unviewed */
+        delete: operations["unview_all_jobs_v1_me_viewed_jobs_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2391,8 +2391,8 @@ export interface paths {
         /** Record that a job was opened */
         put: operations["view_job_v1_me_viewed_jobs__job_id__put"];
         post?: never;
-        /** Put a job and its copies back in the lists (idempotent) */
-        delete: operations["put_job_back_v1_me_viewed_jobs__job_id__delete"];
+        /** Mark a job as unviewed (idempotent) */
+        delete: operations["unview_job_v1_me_viewed_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3871,6 +3871,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Viewed
+             * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
+             */
+            viewed?: boolean | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -3956,6 +3961,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Viewed
+             * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
+             */
+            viewed?: boolean | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -11769,7 +11779,7 @@ export interface operations {
             };
         };
     };
-    put_all_jobs_back_v1_me_viewed_jobs_delete: {
+    unview_all_jobs_v1_me_viewed_jobs_delete: {
         parameters: {
             query?: never;
             header?: {
@@ -11829,7 +11839,7 @@ export interface operations {
             };
         };
     };
-    put_job_back_v1_me_viewed_jobs__job_id__delete: {
+    unview_job_v1_me_viewed_jobs__job_id__delete: {
         parameters: {
             query?: never;
             header?: {

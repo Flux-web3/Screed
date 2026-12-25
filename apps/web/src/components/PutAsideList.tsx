@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 import { formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
-import { markPutBack } from "@/lib/viewed";
+import { markAllUnviewed, markViewed } from "@/lib/viewed";
 
 export type PutAside = {
   job_id: string;
@@ -25,18 +25,20 @@ const WORDS = {
     one: "Show again",
     all: "Show all again",
     ask: (total: number) => `Show all ${total} hidden jobs again?`,
+    done: (title: string) => `“${title}” can appear in your lists again.`,
     allDone: "All your hidden jobs can appear in your lists again.",
   },
   viewed: {
     path: "me/viewed-jobs",
-    one: "Put back",
-    all: "Put all back",
-    ask: (total: number) => `Put all ${total} viewed jobs back in your lists?`,
-    allDone: "All the jobs you viewed can appear in your lists again.",
+    one: "Mark as unviewed",
+    all: "Mark all as unviewed",
+    ask: (total: number) => `Mark all ${total} viewed jobs as unviewed?`,
+    done: (title: string) => `“${title}” is marked as unviewed.`,
+    allDone: "All your viewed jobs are marked as unviewed.",
   },
 };
 
-/** Jobs that left the user's lists, each with a button to bring it back, and one for all. */
+/** The jobs a user hid, or the jobs they opened, each with a button to undo it, and one for all. */
 export function PutAsideList({
   kind,
   items,
@@ -58,7 +60,10 @@ export function PutAsideList({
     setMessage(null);
     try {
       await api(path, { method: "DELETE" });
-      if (kind === "viewed") markPutBack(ids);
+      if (kind === "viewed") {
+        if (key === "all") markAllUnviewed(ids);
+        else markViewed(key, false);
+      }
       setGone((before) => new Set([...before, ...ids]));
       setMessage({ text: done });
       haptic("success");
@@ -111,12 +116,9 @@ export function PutAsideList({
                   className="button button--small button--secondary"
                   disabled={busy !== null}
                   onClick={() =>
-                    show(
+                    show(item.job_id, `${words.path}/${item.job_id}`, words.done(item.title), [
                       item.job_id,
-                      `${words.path}/${item.job_id}`,
-                      `“${item.title}” can appear in your lists again.`,
-                      [item.job_id],
-                    )
+                    ])
                   }
                 >
                   {words.one}

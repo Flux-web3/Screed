@@ -1,4 +1,4 @@
-"""Find the copies of hidden and viewed jobs through an index.
+"""Find the copies of hidden jobs through an index.
 
 Adds one index and touches nothing else, so the previous release keeps working against
 this schema. The expression is the one in ``screed_api.catalogue.hidden``; a change there

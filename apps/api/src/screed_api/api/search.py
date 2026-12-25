@@ -25,7 +25,7 @@ from sqlalchemy import Select, and_, any_, case, cast, func, literal, or_, selec
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
 from screed_api.catalogue.eligibility import open_to
-from screed_api.catalogue.viewed import still_to_see
+from screed_api.catalogue.hidden import not_hidden
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.models import Company, Job
 
@@ -141,7 +141,7 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     if not params.include_synthetic:
         conditions.append(Job.is_synthetic.is_(False))
     if params.viewer_id is not None:
-        conditions.append(still_to_see(params.viewer_id))
+        conditions.append(not_hidden(params.viewer_id))
     if params.countries:
         # In the country, or remote and stated to be open to candidates there.
         conditions.append(or_(Job.country_code.in_(params.countries), open_to(params.countries)))
