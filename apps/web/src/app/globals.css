@@ -2151,9 +2151,57 @@ tbody tr:last-child > * {
   padding-block: var(--s3);
 }
 @media (hover: hover) {
-  .job-list > li:hover > .job-card {
+  .job-list > li:hover .job-card {
     background: var(--surface-2);
   }
+}
+/* Under a card that is being swiped: what letting go will do. */
+.swipe {
+  position: relative;
+  overflow: clip;
+}
+@media (pointer: coarse) {
+  .swipe {
+    touch-action: pan-y;
+  }
+}
+.swipe__card {
+  position: relative;
+}
+.swipe[data-swipe] > .swipe__card {
+  background: var(--surface);
+}
+.swipe__under {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--s4);
+  font-weight: 600;
+}
+.swipe__under > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.swipe[data-swipe] > .swipe__under {
+  display: flex;
+}
+.swipe[data-swipe="left"] > .swipe__under {
+  background: var(--surface-2);
+}
+.swipe[data-swipe="right"] > .swipe__under {
+  background: var(--accent-soft);
+}
+.swipe[data-swipe="left"] > .swipe__under > :first-child,
+.swipe[data-swipe="right"] > .swipe__under > :last-child {
+  visibility: hidden;
+}
+.undo__tip {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .monogram {
   display: grid;

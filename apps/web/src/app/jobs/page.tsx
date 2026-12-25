@@ -129,7 +129,7 @@ async function Results({ query }: { query: URLSearchParams }) {
           </p>
           <ul className="list-plain job-list">
             {page.items.map((job) => (
-              <HideableJob key={job.id} id={job.id}>
+              <HideableJob key={job.id} job={job}>
                 <JobCard
                   job={job}
                   now={now}

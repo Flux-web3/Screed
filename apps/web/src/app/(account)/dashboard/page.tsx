@@ -171,7 +171,7 @@ export default async function DashboardPage({
               ) : matches.items.length ? (
                 <ul className="list-plain job-list">
                   {matches.items.map((match) => (
-                    <HideableJob key={match.job.id} id={match.job.id}>
+                    <HideableJob key={match.job.id} job={match.job}>
                       <JobCard
                         job={match.job}
                         now={now}

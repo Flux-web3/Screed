@@ -18,7 +18,7 @@ export function MatchList({
   return (
     <ul className="list-plain job-list">
       {items.map((match) => (
-        <HideableJob key={match.job.id} id={match.job.id}>
+        <HideableJob key={match.job.id} job={match.job}>
           <JobCard
             job={match.job}
             now={now}

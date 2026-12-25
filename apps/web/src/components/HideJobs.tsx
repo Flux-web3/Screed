@@ -15,13 +15,17 @@ import { api, errorMessage } from "@/lib/client";
 import { haptic } from "@/lib/telegram";
 
 import { Icon } from "./Icon";
+import { SwipeCard } from "./SwipeCard";
 
 type Job = { id: string; title: string };
-type Notice = { job: Job; error?: string };
+type Notice = { job: Job; error?: string; tip?: boolean };
 
-const HideContext = createContext<{ gone: ReadonlySet<string>; hide: (job: Job) => void }>({
+const HideContext = createContext<{
+  gone: ReadonlySet<string>;
+  hide: (job: Job, swiped?: boolean) => boolean;
+}>({
   gone: new Set(),
-  hide: () => {},
+  hide: () => false,
 });
 
 /** How long "Undo" stays. Hovering or focusing it stops the clock. */
@@ -74,20 +78,22 @@ export function HideJobs({ children }: { children: ReactNode }) {
   );
 
   const hide = useCallback(
-    (job: Job) => {
+    (job: Job, swiped = false) => {
       const now = Date.now();
-      if (now - last.current < DOUBLE_TAP_MS) return;
+      if (now - last.current < DOUBLE_TAP_MS) return false;
       last.current = now;
       wanted.current = null;
       const all = cards();
       const index = all.findIndex((card) => card.dataset.hideable === job.id);
       const next = all[index + 1] ?? all[index - 1];
       mark(job.id, true);
-      setNotice({ job });
+      // Nothing on the screen shows that a card can be swiped, so the X says it.
+      setNotice({ job, tip: !swiped && matchMedia("(pointer: coarse)").matches });
       haptic("select");
       if (next) focusCard(next);
       else requestAnimationFrame(() => document.getElementById("undo-hide")?.focus());
       send(job, true);
+      return true;
     },
     [send],
   );
@@ -152,6 +158,9 @@ export function HideJobs({ children }: { children: ReactNode }) {
               <>
                 <p>
                   <span className="visually-hidden">{notice.job.title}: </span>Job hidden
+                  {notice.tip ? (
+                    <span className="undo__tip">Swipe left to hide, right to open.</span>
+                  ) : null}
                 </p>
                 <button
                   id="undo-hide"
@@ -171,10 +180,22 @@ export function HideJobs({ children }: { children: ReactNode }) {
   );
 }
 
-/** One entry of a list inside `HideJobs`. */
-export function HideableJob({ id, children }: { id: string; children: ReactNode }) {
-  const { gone } = useContext(HideContext);
-  return gone.has(id) ? null : <li data-hideable={id}>{children}</li>;
+/** One entry of a list inside `HideJobs`. On a touch screen it can be swiped as well. */
+export function HideableJob({ job, children }: { job: Job; children: ReactNode }) {
+  const { gone, hide } = useContext(HideContext);
+  const item = useRef<HTMLLIElement>(null);
+  if (gone.has(job.id)) return null;
+  return (
+    <li ref={item} data-hideable={job.id}>
+      <SwipeCard
+        canClear={() => Boolean(item.current?.querySelector("[data-hide]"))}
+        onLeft={() => hide({ id: job.id, title: job.title }, true)}
+        onRight={() => item.current?.querySelector<HTMLElement>(".job-card__title a")?.click()}
+      >
+        {children}
+      </SwipeCard>
+    </li>
+  );
 }
 
 /** The X on a card: this job, and copies of it, leave this user's lists. */
