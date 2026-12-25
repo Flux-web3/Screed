@@ -209,6 +209,7 @@ class PinpointFeed(EmployerFeed):
         mode = self._MODES.get(str(job.get("workplace_type")))
         location = _dict(job.get("location"))
         name, city = location.get("name"), single_line(location.get("city"), 160)
+        named_country = geo.country_code(single_line(name, 160) or "")
         try:
             closes_at = parse_timestamp(job.get("deadline_at"), field_name="deadline_at")
         except CandidateRejected:  # its format is not documented; the text is kept below
@@ -223,7 +224,13 @@ class PinpointFeed(EmployerFeed):
                 job.get("skills_knowledge_expertise"),
                 job.get("benefits"),
             ),
-            location_text=_place(name) if mode is WorkMode.REMOTE else _place(name, city),
+            # Some employers name the location after the country: "Arusha, Tanzania".
+            location_text=_place(name)
+            if mode is WorkMode.REMOTE
+            else _place(city, name)
+            if named_country
+            else _place(name, city),
+            country_code=named_country or geo.country_of_place(single_line(name, 160)),
             city=city,
             employment_type=employment_type(job.get("employment_type")),
             closes_at=closes_at,
@@ -617,6 +624,10 @@ class BambooHRFeed(EmployerFeed):
     def normalize(self, listing: RawListing) -> JobCandidate:
         job = listing.payload
         office = _dict(job.get("location"))
+        if not any(office.get(k) for k in ("city", "state", "addressCountry")):
+            # Remote jobs without an office state their country here.
+            hiring = _dict(job.get("atsLocation"))
+            office = hiring | {"addressCountry": hiring.get("country")}
         # "1" is remote on their careers page, "2" hybrid; "0" says nothing certain.
         mode = {"1": WorkMode.REMOTE, "2": WorkMode.HYBRID}.get(str(job.get("locationType")))
         state = single_line(office.get("state"), 160)
@@ -641,7 +652,7 @@ class BambooHRFeed(EmployerFeed):
                 "title": "jobOpeningName",
                 "description": "description",
                 "location_text": "location",
-                "country_code": "location.addressCountry",
+                "country_code": "location.addressCountry, else atsLocation.country",
                 "work_mode": "locationType, when remote or hybrid",
                 "employment_type": "employmentStatusLabel",
                 "published_at": "datePosted",

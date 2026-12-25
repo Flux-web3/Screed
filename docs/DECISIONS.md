@@ -465,6 +465,17 @@ Replaces one part of D-069: until now such a job stayed listed, capped, with "ch
 ### D-139 — A town decides the country before an abbreviation does
 Boards shorten states: read as country codes, "Lagos, LA" was in Laos, "Asaba, DE" in Germany, "Jos, PL" in Poland and "Minna, Niger" in Niger. `geo.country_of_place` knows the larger towns of Nigeria and 15 other African countries and lets them win over a two-letter code; a country that is written out still counts ("Lagos, Portugal"). Names with several meanings give no country. Greenhouse boards, which only have a location text, get a country this way for the first time: without one, their jobs in Nigeria would be missing from a search for Nigeria. (2026-12-25)
 
+### D-157 — The held-back boards, more career pages and four more boards
+On 25 December 2026 the owner approved the three boards that were built and refused, the employer career pages, and the sources without a connector. This records the owner's decision; **no publisher or employer has agreed**, and the earlier decision to withhold Remote OK is replaced. Everything stays off until an operator switches it on.
+
+- **Remote OK, We Work Remotely, Authentic Jobs and CryptoJobsList** join `OWNER_DECISIONS`. We Work Remotely's API terms forbid storing its data and CryptoJobsList reserves all rights, so of these two only facts and the link are kept, no text.
+- **Python Job Board** is approved: its licence always allowed it, and what was wrong with its data is solved. The connector now reads each job's page, takes the date from there and leaves out jobs whose page is gone.
+- **37 more employers** are in `OWNER_BOARDS`, each checked by hand to be that employer's own board: African ones such as Sun King, M-KOPA, Jumia, One Acre Fund, Chowdeck and Cowrywise, and international ones that hire remotely or in many countries. Boards whose newest advert was years old (Vendease, PalmPay, Prospa) were left out.
+- **DjangoJobs and Elixir Jobs** are new and wait in `OPEN_PERMISSIONS`: nobody has decided on them yet.
+- **Greenhouse labels are read as employers write them.** "Home based - EMEA", "Remote Sweden" and "Canada (Remote)" now say who may apply; before, a home-based job open to Nigeria was not even shown as remote. If a label only says "Hybrid", the job's offices say where.
+- An advert in a feed that never says when a job ends is left out after 90 days.
+- **Jobgurus** (Nigeria) has a good feed, and its terms forbid this use. It is recorded, not built. So is **Jobs in Kenya**: it checks for automated visitors before it answers, and SCREED does not work around that. (2026-12-25)
+
 ### D-140 — Eight Nigerian sources are listed on the owner's decision, as search results only
 On 25 December 2026 the owner decided to list Nigerian vacancies without waiting for the publishers' answers: people read the advert and apply on the publisher's site. `approvals.OWNER_DECISIONS` holds the eight sources, what each publisher has or has not said, and how much text may be kept. **It records a decision, not a permission.**
 

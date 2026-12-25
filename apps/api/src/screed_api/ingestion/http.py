@@ -134,12 +134,17 @@ class HttpJsonClient:
             ) from None
 
     def get_xml(
-        self, url: str, params: dict[str, Any] | None = None, *, repair_ampersands: bool = False
+        self,
+        url: str,
+        params: dict[str, Any] | None = None,
+        *,
+        repair_ampersands: bool = False,
+        accept: str = "application/rss+xml, application/xml, text/xml",
     ) -> ElementTree.Element:
         """Parsed RSS/XML. Documents that declare a DTD are refused, so no entity
         can be defined (expansion attacks) and nothing external is loaded.
         ``repair_ampersands`` accepts a feed that writes a bare ``&`` in its URLs."""
-        body = self._get(url, params, accept="application/rss+xml, application/xml, text/xml")
+        body = self._get(url, params, accept=accept)
         try:
             if b"<!DOCTYPE" in body or b"<!ENTITY" in body or b"\x00" in body:
                 raise ValueError("DTDs are not accepted")

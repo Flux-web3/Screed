@@ -30,9 +30,9 @@ from screed_api.ingestion.contracts import (
 KEYS = [board.key for board in BOARDS]
 PERMITTED = {"nycjobs", "pythonorg", "teachingvacancies"}
 #: Permitted, but not approved because of its data.
-HELD_BACK = {"pythonorg"}
+HELD_BACK: set[str] = set()
 #: Listed without the publisher's agreement, as a search result only.
-DECIDED = {"jobzilla", "myjobnigeria", "nelex"}
+DECIDED = {"authenticjobs", "cryptojobslist", "jobzilla", "myjobnigeria", "nelex"}
 
 
 class Server:
@@ -224,6 +224,90 @@ def test_python_board_splits_title_employer_and_place() -> None:
     unnamed = rss("Developer", link, "Paris, France <p>x</p>")
     with pytest.raises(CandidateRejected):
         only("pythonorg", unnamed)
+
+
+def test_python_board_dates_jobs_and_leaves_out_those_whose_page_is_gone() -> None:
+    """Seen on 2026-12-25: 3 of 20 pages were missing, and only the pages state a date."""
+    links = [f"https://www.python.org/jobs/{n}/" for n in (8239, 8139)]
+    entries = "".join(
+        f"<item><title>Dev, Example</title><link>{link}</link><guid>{link}</guid>"
+        "<description>Paris, France</description></item>"
+        for link in links
+    )
+    seen: list[str] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path == "/jobs/feed/rss/":
+            return httpx.Response(200, text=f"<rss><channel>{entries}</channel></rss>")
+        if request.url.path == "/jobs/8139/":
+            return httpx.Response(404)
+        page = 'Posted <time datetime="2026-11-30T05:52:57.989522+00:00">30 November</time>'
+        return httpx.Response(200, text=page)
+
+    settings = Settings(_env_file=None, environment="test")
+    pairs = feed_board_connectors(settings, transport=httpx.MockTransport(reply))
+    [(descriptor, make)] = [p for p in pairs if p[0].source_key == "pythonorg"]
+    source = make()
+    [listing] = source.fetch_page(None, FetchContext("pythonorg")).listings
+    job = source.normalize(listing)
+    assert job.original_url == links[0]
+    assert job.published_at == datetime(2026, 11, 30, 5, 52, 57, 989522, tzinfo=UTC)
+    assert seen == ["/jobs/feed/rss/", "/jobs/8239/", "/jobs/8139/"]
+    assert descriptor.max_requests_per_run >= 21
+
+
+def test_authentic_jobs_names_the_employer_after_the_last_at() -> None:
+    job = only("authenticjobs")
+    assert (job.title, job.company_name) == ("Designer, Look at Me", "Example Studio")
+    assert job.location_text is None and job.source_metadata["summary_only"] is True
+    with pytest.raises(CandidateRejected):
+        only("authenticjobs", rss("Designer", "https://authenticjobs.com/job/2/x/", "Text"))
+
+
+@pytest.mark.parametrize("key", ["authenticjobs", "djangojobs", "elixirjobs"])
+def test_feeds_that_never_say_when_a_job_ends_do_not_bring_old_ones(key: str) -> None:
+    old = answer(key).replace("Wed, 23 Dec 2026 18:54:48", "Fri, 21 Nov 2025 16:05:35")
+    with pytest.raises(CandidateRejected) as refused:
+        only(key, old)
+    assert "old advert" in str(refused.value.detail)
+
+
+def test_django_jobs_reads_the_feeds_own_fields() -> None:
+    job = only("djangojobs")
+    assert (job.title, job.company_name) == ("Data Engineer", "Example Energy")
+    assert (job.city, job.country_code, job.work_mode) == ("Lagos", "NG", WorkMode.HYBRID)
+    assert job.employment_type == "full_time"
+    for place, scope, countries in (
+        ("Remote (Germany)", "countries", ("DE",)),
+        ("Remote - Worldwide", "worldwide", ()),
+        ("Remote", "unspecified", ()),
+    ):
+        reply = answer("djangojobs").replace("Lagos, Nigeria", place).replace("hybrid", "remote")
+        remote = only("djangojobs", reply)
+        assert (remote.work_mode, remote.remote_scope) == (WorkMode.REMOTE, scope)
+        assert remote.eligible_countries == countries
+
+
+def test_elixir_jobs_reads_the_facts_above_the_text() -> None:
+    source, server = board("elixirjobs")
+    [listing] = source.fetch_page(None, FetchContext("elixirjobs")).listings
+    job = source.normalize(listing)
+    assert (job.work_mode, job.eligible_regions) == (WorkMode.REMOTE, ("europe",))
+    assert (job.employment_type, job.company_name) == ("full_time", None)
+    assert job.description == "Build things."
+    # Its server answers 500 when it is asked for XML types only.
+    assert server.requests[0].headers["Accept"] == "*/*"
+
+
+def test_crypto_jobs_list_places() -> None:
+    job = only("cryptojobslist")
+    assert (job.title, job.company_name) == ("Rust Engineer", "Example Labs")
+    assert (job.city, job.country_code, job.published_at) == ("Lagos", "NG", None)
+    several = answer("cryptojobslist").replace("Lagos, Nigeria", "Brazil, Peru, South Africa")
+    assert only("cryptojobslist", several).country_code is None
+    remote = only("cryptojobslist", answer("cryptojobslist").replace("Lagos, Nigeria", "Remote"))
+    assert (remote.work_mode, remote.remote_scope) == (WorkMode.REMOTE, "unspecified")
 
 
 def test_working_nomads_eligibility() -> None:

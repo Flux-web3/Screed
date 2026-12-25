@@ -34,9 +34,9 @@ from screed_api.applications.service import _job_facts
 from screed_api.catalogue import capacity
 from screed_api.catalogue.links import shown_listings
 from screed_api.config import Settings
-from screed_api.ingestion import approvals, cli
+from screed_api.ingestion import approvals, cli, readiness
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.connectors.feed_boards import feed_board_connectors
+from screed_api.ingestion.connectors.feed_boards import BOARDS, feed_board_connectors
 from screed_api.ingestion.connectors.national_boards import national_board_connectors
 from screed_api.ingestion.connectors.remote_boards import remote_board_connectors
 from screed_api.ingestion.contracts import AuthorizationStatus, JobCandidate
@@ -80,7 +80,7 @@ def sources(factory: sessionmaker[Session]) -> dict[str, Source]:
 
 # --- switching sources on, and one source failing -----------------------------------------
 
-NEW_SOURCES = ("himalayas", "jobsly", "platsbanken")
+NEW_SOURCES = ("himalayas", "jobsly", "platsbanken", "remoteok")
 NEW = set(NEW_SOURCES)
 
 
@@ -174,9 +174,14 @@ class Network:
 
 
 @pytest.fixture
-def remoteok_approved(shipped: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """As if its written permission had been recorded, to keep the connector tested."""
-    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS | {"remoteok"})
+def withheld(shipped: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three built sources as they were until 2026-12-25: one the owner withheld, one held
+    back because of its data, one without approval."""
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS - set(WITHHELD))
+    monkeypatch.setitem(approvals.WITHHELD_SOURCES, "remoteok", "Nothing was given in writing.")
+    [board] = [b for b in BOARDS if b.key == "pythonorg"]
+    held = dataclasses.replace(board, held_back="Held back: some jobs led to missing pages")
+    monkeypatch.setitem(readiness.PROVIDERS, "pythonorg", readiness._feed_board(held))
 
 
 @pytest.fixture
@@ -282,7 +287,7 @@ def test_each_source_has_its_own_switch(network: Network) -> None:
 
 @pytest.mark.parametrize("key", ["pythonorg", "remoteok", "weworkremotely"])
 def test_an_unapproved_source_is_refused_by_the_switch_and_never_asked(
-    shipped: None,
+    withheld: None,
     pg_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     key: str,
@@ -451,7 +456,7 @@ WITHHELD = ("pythonorg", "remoteok", "weworkremotely")
 
 @pytest.mark.parametrize("key", WITHHELD)
 def test_a_withheld_source_cannot_be_started_by_anything(
-    shipped: None,
+    withheld: None,
     pg_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -530,18 +535,18 @@ def test_one_source_failing_never_stops_the_others(network: Network) -> None:
     network.providers.broken = {"himalayas.app"}
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded") | {"himalayas": "failed"}
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 3
+        assert session.scalar(select(func.count()).select_from(Job)) == 4
     # It recovers by itself at its next run, and nothing is imported twice.
     network.providers.broken = set()
     network.now += timedelta(hours=7)
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded")
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 4
-        assert session.scalar(select(func.count()).select_from(JobSource)) == 4
+        assert session.scalar(select(func.count()).select_from(Job)) == 5
+        assert session.scalar(select(func.count()).select_from(JobSource)) == 5
 
 
 def test_a_second_import_changes_nothing_and_bad_records_are_refused(
-    remoteok_approved: None, network: Network
+    network: Network,
 ) -> None:
     for key in ("jobsly", "platsbanken", "remoteok"):
         network.switch(key, True)
@@ -557,7 +562,6 @@ def test_a_second_import_changes_nothing_and_bad_records_are_refused(
 
 
 def test_contact_details_reach_no_table_answer_or_log(
-    remoteok_approved: None,
     network: Network,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,

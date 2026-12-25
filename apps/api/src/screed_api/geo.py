@@ -140,7 +140,8 @@ _ISO_NAMES = (
 )
 _ISO = {item[:2]: item[3:] for item in _ISO_NAMES.split("|")}
 _ISO_ALIASES = {
-    "brunei": "BN", "cape verde": "CV", "czech republic": "CZ", "east timor": "TL",
+    "benin republic": "BJ", "brunei": "BN", "cape verde": "CV", "cote d'ivoire": "CI",
+    "hong kong sar": "HK", "republic of ireland": "IE", "czech republic": "CZ", "east timor": "TL",
     "democratic republic of the congo": "CD", "dr congo": "CD", "ivory coast": "CI",
     "congo (democratic republic of the)": "CD", "iran (islamic republic of)": "IR",
     "korea (democratic people's republic of)": "KP", "korea (republic of)": "KR",

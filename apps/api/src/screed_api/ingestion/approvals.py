@@ -15,13 +15,11 @@ approval.
 ``remotefirstjobs``, ``usajobs``, ``web3career``: published terms permit showing
 the jobs with a linked credit (reviewed 2026-12-24, docs/SOURCES.md). The last two
 also need a free key. ``nycjobs`` and ``teachingvacancies`` are published for anyone to
-reuse. So is ``pythonorg``, but it is **not approved** because of its data: 3 of the 20
-jobs in its feed led to missing pages (2026-12-24), and it gives no dates. Its connector
-stays, and the switch refuses it like every unapproved source. Merging a key starts nothing: each source stays off until an
+reuse. So is ``pythonorg``, approved since its connector reads each job's page: the feed
+gives no dates and keeps jobs whose page is gone. Merging a key starts nothing: each source stays off until an
 operator enables it. Greenhouse, Lever, the other employer feeds and Adzuna stay
-unapproved: no employer's or licensor's permission is held. ``weworkremotely`` is
-built but cannot run: its feed page allows use with credit, its API terms forbid
-storing the data, and the publisher has to say which one applies.
+unapproved unless an entry below names the employer: no employer's or licensor's
+permission is held.
 
 :data:`OPEN_PERMISSIONS` holds sources that are built and tested, but whose
 publisher has not clearly allowed SCREED's use. They stay ``pending_review``: a
@@ -84,16 +82,80 @@ OWNER_DECISIONS: dict[str, OwnerDecision] = {
     "nelex": OwnerDecision(
         "The labour ministry's exchange. It has no terms page; robots.txt allows everything.", 0
     ),
-    "greenhouse-moniepoint": OwnerDecision(_EMPLOYER, 200),
-    "bamboohr-flutterwavego": OwnerDecision(_EMPLOYER, 200),
-    "workable-kuda": OwnerDecision(_EMPLOYER, 200),
+    "remoteok": OwnerDecision(
+        "Its API notice asks for a followed link and a mention. It does not say whether a "
+        "commercial service may store and show the jobs.",
+        200,
+    ),
+    "weworkremotely": OwnerDecision(
+        "Its feed page lets anyone use the feed with credit; its API terms forbid copying or "
+        "storing its data. Only facts and the link are kept, no sentence of its text.",
+        0,
+    ),
+    "authenticjobs": OwnerDecision("Its terms do not mention the feed.", 200),
+    "cryptojobslist": OwnerDecision(
+        "Its public feed is marked all rights reserved, and API access is by application. Only "
+        "facts and the link are kept, no sentence of its text.",
+        0,
+    ),
 }
 
-#: Recruiting system -> employers whose board the owner lists (:data:`OWNER_DECISIONS`).
+#: Recruiting system -> employers whose board the owner lists, each checked by hand to be
+#: that employer's own. Every one is an :data:`OWNER_DECISIONS` entry too.
 OWNER_BOARDS: dict[str, tuple[EmployerBoard, ...]] = {
-    "greenhouse": (EmployerBoard(token="moniepoint", company="Moniepoint"),),
-    "bamboohr": (EmployerBoard(token="flutterwavego", company="Flutterwave"),),
+    "greenhouse": (
+        EmployerBoard(token="moniepoint", company="Moniepoint"),
+        EmployerBoard(token="jumia", company="Jumia"),
+        EmployerBoard(token="oneacrefund", company="One Acre Fund"),
+        EmployerBoard(token="beaconpowerservices", company="Beacon Power Services"),
+        EmployerBoard(token="teachforall", company="Teach For All"),
+        EmployerBoard(token="givedirectly", company="GiveDirectly"),
+        EmployerBoard(token="luno", company="Luno"),
+        EmployerBoard(token="canonical", company="Canonical"),
+        EmployerBoard(token="gitlab", company="GitLab"),
+        EmployerBoard(token="elastic", company="Elastic"),
+        EmployerBoard(token="grafanalabs", company="Grafana Labs"),
+        EmployerBoard(token="mozilla", company="Mozilla"),
+        EmployerBoard(token="wikimedia", company="Wikimedia Foundation"),
+        EmployerBoard(token="binance", company="Binance"),
+        EmployerBoard(token="okx", company="OKX"),
+        EmployerBoard(token="consensys", company="Consensys"),
+        EmployerBoard(token="ripple", company="Ripple"),
+        EmployerBoard(token="payoneer", company="Payoneer"),
+        EmployerBoard(token="cloudflare", company="Cloudflare"),
+        EmployerBoard(token="mongodb", company="MongoDB"),
+        EmployerBoard(token="datadog", company="Datadog"),
+        EmployerBoard(token="stripe", company="Stripe"),
+        EmployerBoard(token="monzo", company="Monzo"),
+    ),
+    "ashby": (
+        EmployerBoard(token="m-kopa", company="M-KOPA"),
+        EmployerBoard(token="lemfi", company="LemFi"),
+        EmployerBoard(token="idinsight", company="IDinsight"),
+        EmployerBoard(token="taptapsend", company="Taptap Send"),
+    ),
+    "pinpoint": (EmployerBoard(token="sunking", company="Sun King"),),
+    "smartrecruiters": (EmployerBoard(token="huskpowersystems", company="Husk Power Systems"),),
+    "breezy": (
+        EmployerBoard(token="busha", company="Busha"),
+        EmployerBoard(token="cowrywise", company="Cowrywise"),
+    ),
+    "bamboohr": (
+        EmployerBoard(token="flutterwavego", company="Flutterwave"),
+        EmployerBoard(token="chowdeck", company="Chowdeck"),
+        EmployerBoard(token="duplo", company="Duplo"),
+        EmployerBoard(token="cellulant", company="Cellulant"),
+        EmployerBoard(token="busara", company="Busara"),
+        EmployerBoard(token="yellowcard", company="Yellow Card"),
+        EmployerBoard(token="raenest", company="Raenest"),
+        EmployerBoard(token="africapractice", company="africapractice"),
+    ),
     "workable": (EmployerBoard(token="kuda", company="Kuda"),),
+}
+OWNER_DECISIONS |= {
+    f"{family}-{board.token}": OwnerDecision(_EMPLOYER, 200)
+    for family, listed in OWNER_BOARDS.items()
+    for board in listed
 }
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
@@ -104,6 +166,7 @@ APPROVED_SOURCES: frozenset[str] = frozenset(OWNER_DECISIONS) | frozenset(
         "jobsly",
         "nycjobs",
         "platsbanken",
+        "pythonorg",
         "realworkfromanywhere",
         "remotefirstjobs",
         "teachingvacancies",
@@ -122,6 +185,8 @@ OPEN_PERMISSIONS: dict[str, str] = {
     },
     **dict.fromkeys(
         (
+            "djangojobs",
+            "elixirjobs",
             "euraxess",
             "getonboard",
             "golangprojects",
@@ -148,12 +213,7 @@ OPEN_PERMISSIONS: dict[str, str] = {
 #: Source key -> why the owner withholds approval. Built and tested, and refused on every
 #: path like any unapproved source, whatever the request states. The way to approve one is
 #: a reviewed change: move its key to :data:`APPROVED_SOURCES`, citing the evidence.
-WITHHELD_SOURCES: dict[str, str] = {
-    "remoteok": (
-        "Remote OK has not given permission in writing. Its API notice asks for a followed link "
-        "and a mention, and does not say whether a commercial service may store and show the jobs."
-    ),
-}
+WITHHELD_SOURCES: dict[str, str] = {}
 
 
 @dataclass(frozen=True)

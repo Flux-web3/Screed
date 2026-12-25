@@ -5,7 +5,7 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Eight Nigerian sources are approved on the owner's decision alone, as search results** (D-140, [Nigeria](#nigeria)); also off. **Built and off, permission open:** 21 source keys (`myjobmag-gh`, `-ke`, `-za` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. **`remoteok` is built and withheld:** nothing can switch it on before Remote OK has given written permission. **Built, permitted and not approved:** `pythonorg`, held back because of its data; it cannot run either. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Eight Nigerian sources are approved on the owner's decision alone, as search results** (D-140, [Nigeria](#nigeria)); also off. **Built and off, permission open:** 21 source keys (`myjobmag-gh`, `-ke`, `-za` and most boards read through [one connector](#boards-read-through-one-connector)), and, new on 25 December, `djangojobs` and `elixirjobs`. **`remoteok`, `weworkremotely`, `authenticjobs`, `cryptojobslist` and 37 more employer boards** were added on the owner's decision, and `pythonorg` was approved (D-157); all off. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 - CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and every employer board (Greenhouse, Lever, Ashby and the others) are `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
@@ -145,12 +145,12 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. The allowance without a key is shared with every other caller, so a refusal (429) is possible; the run then stops and continues next time. |
 | Completeness | **Partial**: each run sees a part. A job stays open until its stated expiry, at most 35 days after it was last seen, and is never closed for being absent. |
 
-### Remote OK API — approval withheld · built, off
+### Remote OK API — owner's decision, publisher has not agreed · built, off
 | Item | Finding (notice inside the API response, read 2026-12-24) |
 |---|---|
 | Access | `GET https://remoteok.com/api`, the newest 100 or so jobs, no key. One request, at most every 2 hours. |
 | Conditions | "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source." The logo may not be used. `attribution_follow=True` makes the job page leave out `nofollow`. |
-| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). A public API is not a permission, so the source is not approved in code (`WITHHELD_SOURCES`) and no request can switch it on. The request to Remote OK is [below](#permission-request-remote-ok). |
+| Not stated | Commercial use and storage. The notice does not restrict them, but it does not grant them either, and the page https://remoteok.com/legal could not be read (it redirects in a loop). A public API is not a permission: the source is listed on the owner's decision, as a search result only (`OWNER_DECISIONS`, D-157). The request to Remote OK is [below](#permission-request-remote-ok). |
 | Data notes | Descriptions carry a note that encodes the reader's IP address; it is removed. About 1 in 4 adverts contain e-mail addresses; see "Contact details" below. Salaries have no currency or period, so they are never shown as pay. |
 | Completeness | **Partial**: the newest 100 only, and no closing dates. A job not seen for 72 hours leaves the search as possibly stale; it is not closed for being absent. |
 | Coverage | Mostly for the United States. |
@@ -177,7 +177,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Item | Finding |
 |---|---|
 | Access | `https://weworkremotely.com/remote-jobs.rss`, the newest 100 jobs. |
-| Permission | The feed page says anyone can use the feed if links are attributed to We Work Remotely. The page refuses automated requests, so this wording comes from search results, and other sites say job boards may not republish it. **Stays `pending_review`** until the owner reads https://weworkremotely.com/remote-job-rss-feed or We Work Remotely confirms. |
+| Permission | The feed page says anyone can use the feed if links are attributed to We Work Remotely. The page refuses automated requests, so this wording comes from search results, and other sites say job boards may not republish it. Its API terms forbid storing its data. Listed on the owner's decision (D-157): facts and the link only, no text. |
 | Data notes | A listed set of countries overrides "Anywhere in the World" when both are present. |
 
 ### Remote First Jobs
@@ -266,16 +266,16 @@ Each needs that employer's permission, like Greenhouse, or the owner's decision 
 Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
 
 ### Boards read through one connector
-`connectors/feed_boards.py` holds one record for each of 24 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it and its jobs are sound, its key in `APPROVED_SOURCES`.
+`connectors/feed_boards.py` holds one record for each of 28 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it and its jobs are sound, its key in `APPROVED_SOURCES`.
 
-Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). The first two are approved. The Python Job Board is not: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates. For the other 18 the publisher has not confirmed the use. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
+Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). All three are approved. The Python Job Board's feed gives no dates and keeps jobs whose page is gone, so the connector reads each job's page too (up to 20 requests). For the others the publisher has not confirmed the use; five of them are listed on the owner's decision. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
 Rules they all share:
 
 - None is known to return its complete list, so a job is never closed for being absent. When a feed does not say whether more pages follow, the run ends as `partial`, not as a success.
 - A link must lead to the board's own page; any other link is refused. Tracking parameters are removed.
 - The name of the person who posted a job is never read.
-- Facts are kept only when stated plainly. A board that gives no employer (WordPress Jobs, Vacancy Mail) shows none; the DevITjobs feeds hold no job text; pay that is not a plain range is left out.
+- Facts are kept only when stated plainly. A board that gives no employer (WordPress Jobs, Vacancy Mail, Elixir Jobs) shows none; the DevITjobs feeds hold no job text; pay that is not a plain range is left out.
 - `mycareersfuture`: an employer or salary that the advert hides stays hidden.
 
 ### Permission request: Remote OK

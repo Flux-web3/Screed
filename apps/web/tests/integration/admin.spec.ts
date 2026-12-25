@@ -24,11 +24,14 @@ test("operator console reads real readiness and coverage; fixtures are not cover
 
   await signInOperator(page, TOKEN);
   await page.waitForURL("**/admin/sources");
+  // The list is paged; the provider filter brings a source up wherever it stands.
+  await page.goto("/admin/sources?family=jobicy");
   const jobicy = page.locator('[data-source="jobicy"]');
   // Approved in code (D-068), but off until an operator enables it.
   await expect(jobicy).toContainText("approved disabled");
   await expect(jobicy).toContainText("not runnable");
   await expect(jobicy).toContainText("source_disabled");
+  await page.goto("/admin/sources?family=fixture");
   await expect(page.locator('[data-source="fixture_board_a"]')).toContainText("synthetic fixture");
 
   await page.goto("/admin/catalogue?category=africa");

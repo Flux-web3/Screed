@@ -50,10 +50,10 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `nhsjobs` | England and Wales | 300 / 299 | Yes | Yes | No | The publisher's agreement |
 | `nycjobs` | New York City | 1,479 / 1,472 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `platsbanken` | Sweden | 750 / 750 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
-| `pythonorg` | Worldwide, Python | 20 / 20 | Yes | No | No | 3 of 20 links led to missing pages. Cannot be switched on |
+| `pythonorg` | Worldwide, Python | 20 / 17 | Yes | Yes | Yes | Release, then a separate approval to switch it on. Three jobs without a page are left out |
 | `realworkfromanywhere` | Remote, anywhere | 140 / 140 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `remotefirstjobs` | Remote, worldwide | 400 / 329 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
-| `remoteok` | Remote, mostly US | 100 / 100 | Yes | Yes | No | Written permission. Cannot be switched on |
+| `remoteok` | Remote, mostly US | 100 / 100 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `sciencecareers` | Worldwide, science | 20 / 20 | Yes | Yes | No | The publisher's agreement |
 | `teachingvacancies` | England | 500 / 500 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `ugandanjobline` | Uganda | 30 / 29 | Yes | Yes | No | The publisher's agreement |
@@ -61,17 +61,17 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `vacancymail` | Zimbabwe | 30 / 30 | Yes | Yes | No | The publisher's agreement |
 | `vuejobs` | Worldwide, Vue | 891 / 891 | Yes | Yes | No | The publisher's agreement |
 | `web3career` | Worldwide, web3 | Never read | No | No | Yes | The owner's free key; then a first real read |
-| `weworkremotely` | Remote, worldwide | Never read | No | No | No | Terms contradict each other on storing. Cannot be switched on |
+| `weworkremotely` | Remote, worldwide | 100 / 100 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `wordpressjobs` | Remote, WordPress | 8 / 8 | Yes | Yes | No | The publisher's agreement |
 | `workable-kuda` | Nigeria | 2 / 2 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `workingnomads` | Remote, worldwide | 37 / 37 | Yes | Yes | No | The publisher's agreement |
 
-39 are real-data tested, 38 technically ready, 10 approved after a review of the terms and 8 on the owner's decision alone (D-140). All ready sources except `jobicy` wait for the release. The eight Nigerian sources were read on 25 December.
+The boards and employers of D-157 are in the table below. Of the 39 sources above, 11 are approved after a review of the terms and 10 on the owner's decision alone (D-140, D-157). All ready sources except `jobicy` wait for the release. The eight Nigerian sources were read on 25 December.
 
 **What stops a source that is not approved**
 | Sources | Switch, without the acknowledgement | With it | Schedule, retry, "run now", command line, a row switched on in the data |
 |---|---|---|---|
-| `remoteok`, `pythonorg`, `weworkremotely` | Refused | Refused | Refused |
+| None at present; a source in `WITHHELD_SOURCES`, one that is held back, or one nobody has approved | Refused | Refused | Refused |
 | The other 21 | Refused | Possible. It records a decision of the owner; it is not a permission | Refused while the source is off. One that is on in the data, for example after a restore, would run, and the health check lists it under `enabled_with_open_permission` |
 
 Each refused request is logged with the source and the reason, not with a person: there is one admin token. No setting or environment variable can approve a source.
@@ -79,7 +79,7 @@ Each refused request is logged with the source and the reason, not with a person
 ## What is still needed
 - **`usajobs`:** a free API key and the e-mail address it was issued to, requested by the owner at developer.usajobs.gov. Then `USAJOBS_API_KEY` and `USAJOBS_EMAIL` as secrets of the GitHub environment `production-worker`.
 - **`web3career`:** a free API token from an account at web3.career, as `WEB3CAREER_API_TOKEN` in the same place.
-- **We Work Remotely:** ask which of its two pages holds. Until then, `jobicy`, `himalayas`, `realworkfromanywhere` and `remotefirstjobs` cover the same kind of job with permission.
+- **We Work Remotely:** ask which of its two pages holds. It is listed on the owner's decision meanwhile, without its text (D-157).
 - **LinkedIn:** its job API lets approved partners publish jobs and does not search them, and LinkedIn says it takes no new partners for it. **X:** reading posts is charged by use, and there is no feed of jobs. Neither is planned.
 
 ### Africa

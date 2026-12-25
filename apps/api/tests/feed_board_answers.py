@@ -217,6 +217,35 @@ def answer(key: str, text: str = "Build things.") -> Any:
             "https://theugandanjobline.com/2026/12/store-incharge.html",
             f"<p>Duty Station: Kampala, Uganda</p><p>{text}</p>",
         ),
+        "djangojobs": lambda: rss(
+            "Data Engineer at Example Energy",
+            "https://djangojobs.net/jobs/data-engineer",
+            f"<p>{text}</p>",
+            company="Example Energy",
+            location="Lagos, Nigeria",
+            work_mode="hybrid",
+            employment_type="Full-time",
+            category="Data",
+        ),
+        "elixirjobs": lambda: rss(
+            "Elixir Engineer",
+            "https://elixirjobs.net/offers/elixir-engineer",
+            "<font>Job place: Remote</font><br /><font>Job type: Full time</font><br />"
+            f"<font>Job location: Remote, Europe</font><br /><p>{text}</p>",
+        ),
+        "authenticjobs": lambda: rss(
+            "Designer, Look at Me at Example Studio",
+            "https://authenticjobs.com/job/1/example-designer/",
+            text,
+        ),
+        "cryptojobslist": lambda: rss(
+            "Rust Engineer",
+            "https://cryptojobslist.com/jobs/rust-engineer-at-example",
+            f"<p>{text}</p>",
+            pubDate="",
+            location="Lagos, Nigeria",
+            **{"dc:creator": "Example Labs"},
+        ),
         "jobzilla": lambda: rss(
             "Social Media Manager at Example Ltd",
             "https://www.jobzilla.ng/jobs/social-media-manager-369182",
