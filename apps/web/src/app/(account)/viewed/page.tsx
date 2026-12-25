@@ -20,7 +20,7 @@ export default async function ViewedPage({ searchParams }: { searchParams: Promi
     <>
       <PageHead
         title="Viewed jobs"
-        lede="Jobs you have opened, the latest first. They no longer appear in your search and matches."
+        lede="Jobs you have opened, the latest first. They also stay in your search and matches, with the label “Viewed”."
       />
       {/* Stays mounted when the list empties, so its last message can be read. */}
       <PutAsideList
@@ -30,7 +30,7 @@ export default async function ViewedPage({ searchParams }: { searchParams: Promi
       />
       {page.items.length === 0 ? (
         <EmptyState title={page.total ? "Nothing more on this page" : "No viewed jobs"}>
-          <p>A job you open moves here, so your lists only show what you have not looked at yet.</p>
+          <p>Every job you open is listed here, so you can find it again.</p>
           <Link className="button" href={page.total ? "/viewed" : "/jobs"}>
             {page.total ? "See your viewed jobs" : "Find jobs"}
           </Link>

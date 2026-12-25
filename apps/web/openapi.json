@@ -4241,6 +4241,18 @@
             "title": "Title",
             "type": "string"
           },
+          "viewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
+            "title": "Viewed"
+          },
           "work_mode": {
             "anyOf": [
               {
@@ -4597,6 +4609,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "viewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
+            "title": "Viewed"
           },
           "work_mode": {
             "anyOf": [
@@ -21349,7 +21373,7 @@
     },
     "/v1/me/viewed-jobs": {
       "delete": {
-        "operationId": "put_all_jobs_back_v1_me_viewed_jobs_delete",
+        "operationId": "unview_all_jobs_v1_me_viewed_jobs_delete",
         "parameters": [
           {
             "in": "header",
@@ -21383,7 +21407,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Put every viewed job back in the lists",
+        "summary": "Mark every job as unviewed",
         "tags": [
           "viewed jobs"
         ]
@@ -21467,7 +21491,7 @@
     },
     "/v1/me/viewed-jobs/{job_id}": {
       "delete": {
-        "operationId": "put_job_back_v1_me_viewed_jobs__job_id__delete",
+        "operationId": "unview_job_v1_me_viewed_jobs__job_id__delete",
         "parameters": [
           {
             "in": "path",
@@ -21511,7 +21535,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Put a job and its copies back in the lists (idempotent)",
+        "summary": "Mark a job as unviewed (idempotent)",
         "tags": [
           "viewed jobs"
         ]

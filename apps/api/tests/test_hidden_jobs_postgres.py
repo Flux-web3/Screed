@@ -18,6 +18,7 @@ from test_search_api_postgres import ingest
 
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import hidden
+from screed_api.catalogue.hidden import HIDDEN_JOBS
 from screed_api.models import (
     HiddenJob,
     Job,
@@ -495,3 +496,13 @@ def test_the_title_key_is_the_one_duplicate_review_uses(env: NotifyEnv) -> None:
         for title in titles:
             key = session.scalar(text(f"SELECT {hidden._title_key(':t')}"), {"t": title})
             assert key == dup.title_key(title), title
+
+
+def test_copies_are_looked_up_through_the_index(env: NotifyEnv) -> None:
+    """Otherwise PostgreSQL works out the title of every job there is, on every list."""
+    ada = env.user("ada@example.com")
+    hide(env, ada, search(env)[0])
+    with env.factory() as session:
+        user_id = session.scalar(select(HiddenJob.user_id))
+        plan = session.scalars(text("EXPLAIN " + HIDDEN_JOBS).bindparams(user_ids=[user_id])).all()
+    assert "Index Scan using ix_jobs_company_title_key on jobs" in "\n".join(plan)

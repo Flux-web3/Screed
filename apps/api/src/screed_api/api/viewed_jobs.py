@@ -1,7 +1,8 @@
 """/v1/me/viewed-jobs — jobs the authenticated user has opened.
 
 The job page reports it (``PUT``) once it is on the screen: reading a job through the API
-does not count, so a page loaded ahead of time stays unread. Affects this user only.
+does not count, so a page loaded ahead of time stays unviewed. Opening a job only marks it:
+it stays in every list, and hiding it is a separate choice. Affects this user only.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.api.saved_jobs import _visible_job
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue import viewed
-from screed_api.catalogue.hidden import not_hidden_id
 from screed_api.models import Job, ViewedJob
 
 router = APIRouter(prefix="/v1/me/viewed-jobs", tags=["viewed jobs"])
@@ -34,11 +34,7 @@ def list_viewed_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> ViewedJobPage:
-    # One that was hidden after it was opened is on the page of hidden jobs only.
-    mine = and_(
-        ViewedJob.user_id == principal.user_id,
-        not_hidden_id(principal.user_id, ViewedJob.job_id),
-    )
+    mine = ViewedJob.user_id == principal.user_id
     statement = (
         select(ViewedJob, Job.id.is_not(None).label("available"))
         .outerjoin(Job, Job.id == ViewedJob.job_id)
@@ -100,20 +96,16 @@ def view_job(
 @router.delete(
     "/{job_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Put a job and its copies back in the lists (idempotent)",
+    summary="Mark a job as unviewed (idempotent)",
 )
-def put_job_back(
-    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep
-) -> Response:
-    viewed.put_back(db, user_id=principal.user_id, job_id=job_id)
+def unview_job(job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep) -> Response:
+    viewed.unview(db, user_id=principal.user_id, job_id=job_id)
     commit(db, settings)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.delete(
-    "", status_code=status.HTTP_204_NO_CONTENT, summary="Put every viewed job back in the lists"
-)
-def put_all_jobs_back(principal: PrincipalDep, db: DbDep, settings: SettingsDep) -> Response:
-    viewed.put_all_back(db, user_id=principal.user_id)
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Mark every job as unviewed")
+def unview_all_jobs(principal: PrincipalDep, db: DbDep, settings: SettingsDep) -> Response:
+    viewed.unview_all(db, user_id=principal.user_id)
     commit(db, settings)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

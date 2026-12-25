@@ -1016,7 +1016,7 @@ test("a support contact the owner adds is public until it is switched off", asyn
   await visitor.context().close();
 });
 
-test("an opened job moves from the lists to Viewed jobs, for that user only", async ({
+test("an opened job stays in the lists with a label, for that user only", async ({
   page,
   browser,
 }) => {
@@ -1025,26 +1025,31 @@ test("an opened job moves from the lists to Viewed jobs, for that user only", as
   const first = page.locator(".job-card__title a").first();
   const title = await first.innerText();
   const id = (await first.getAttribute("href"))!.split("/").pop()!;
+  const card = (on: typeof page) =>
+    on.locator(".job-card", { has: on.locator(`.job-card__title a[href="/jobs/${id}"]`) });
+  const label = (on: typeof page) => card(on).getByText("Viewed", { exact: true });
   const recorded = page.waitForResponse(
     (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
   );
   await first.click();
   expect((await recorded).status()).toBe(204);
   await page.goBack();
-  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(0);
+  await expect(label(page)).toBeVisible();
   await page.reload();
-  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(0);
+  await expect(label(page)).toBeVisible();
 
   const other = await browser.newPage();
   await newAccount(other, "seeker");
   await other.goto("/jobs");
-  await expect(other.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(1);
+  await expect(card(other)).toHaveCount(1);
+  await expect(label(other)).toHaveCount(0);
   await other.close();
 
   await page.goto("/viewed");
   await expect(page.locator(".rows .item__title")).toHaveText([title]);
-  await page.getByRole("button", { name: `Put back ${title}` }).click();
+  await page.getByRole("button", { name: `Mark as unviewed ${title}` }).click();
   await expect(page.getByRole("heading", { name: "No viewed jobs" })).toBeVisible();
   await page.goto("/jobs");
-  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(1);
+  await expect(card(page)).toHaveCount(1);
+  await expect(label(page)).toHaveCount(0);
 });

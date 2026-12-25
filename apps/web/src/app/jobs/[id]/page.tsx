@@ -108,7 +108,6 @@ export default async function JobPage({ params }: Props) {
         />
       ) : null}
       <CountApplyClicks jobId={job.id} />
-      {signedIn ? <RecordView jobId={job.id} /> : null}
       <header className="job-hero">
         <p className="crumbs">
           <Link href="/jobs">All jobs</Link>
@@ -127,6 +126,7 @@ export default async function JobPage({ params }: Props) {
             </p>
             <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
+            {signedIn ? <RecordView jobId={job.id} /> : null}
           </div>
         </div>
         {job.status !== "open" ? (

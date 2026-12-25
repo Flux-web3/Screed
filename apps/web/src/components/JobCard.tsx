@@ -7,6 +7,7 @@ import { freshness } from "@/lib/format";
 import { JobFacts } from "./JobFacts";
 import { SourceCredit } from "./SourceCredit";
 import { SyntheticBadge } from "./SyntheticBadge";
+import { ViewedLabel } from "./ViewedLabel";
 
 export function monogram(name: string | undefined): string {
   const letters = (name ?? "")
@@ -53,6 +54,7 @@ export function JobCard({
           {job.company ? (
             <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
           ) : null}
+          <ViewedLabel jobId={job.id} viewed={job.viewed ?? null} />
           {posted ? <span>{posted}</span> : null}
           {job.source_credit ? (
             <span>

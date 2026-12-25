@@ -42,23 +42,19 @@ def _no_conflict(name: str) -> str:
     )
 
 
-def put_aside(table: str, at: str) -> str:
-    """``(hidden_id, user_id, job_id)``: the jobs in ``table`` and their copies.
-
-    For the users ``:user_ids``; ``at`` is the column with the time the row was written.
-    ``OFFSET 0`` makes PostgreSQL look up the index ``ix_jobs_company_title_key`` for each
-    row. It thinks working out a title costs nothing, and would rather do so for every job.
-    """
-    return f"""
+#: ``(hidden_id, user_id, job_id)`` for every job the users ``:user_ids`` do not want to see.
+#: ``OFFSET 0`` makes PostgreSQL look up the index ``ix_jobs_company_title_key`` for each row.
+#: It thinks working out a title costs nothing, and would rather do so for every job.
+HIDDEN_JOBS = f"""
     SELECT h.id AS hidden_id, h.user_id, h.job_id
-    FROM {table} h WHERE h.user_id = ANY(:user_ids)
+    FROM hidden_jobs h WHERE h.user_id = ANY(:user_ids)
     UNION ALL
     SELECT h.id, h.user_id, merged.duplicate_of_job_id
-    FROM {table} h JOIN jobs merged ON merged.id = h.job_id
+    FROM hidden_jobs h JOIN jobs merged ON merged.id = h.job_id
     WHERE h.user_id = ANY(:user_ids) AND merged.duplicate_of_job_id IS NOT NULL
     UNION ALL
     SELECT h.id, h.user_id, j.id
-    FROM {table} h
+    FROM hidden_jobs h
     JOIN companies c ON c.normalized_name = h.company_key
     CROSS JOIN LATERAL (
         SELECT id, country_code, city, work_mode, employment_type, first_seen_at FROM jobs
@@ -77,7 +73,7 @@ def put_aside(table: str, at: str) -> str:
               WHERE js.job_id = j.id AND jsonb_exists(h.source_ids, CAST(js.source_id AS text))
           )
           OR (
-              j.first_seen_at > h.{at}
+              j.first_seen_at > h.hidden_at
               AND NOT EXISTS (
                   SELECT 1 FROM jobs original
                   WHERE original.id = h.job_id AND original.status = 'open'
@@ -90,10 +86,6 @@ def put_aside(table: str, at: str) -> str:
             AND d.job_a_id IN (h.job_id, j.id) AND d.job_b_id IN (h.job_id, j.id)
       )
 """
-
-
-#: Every job the users ``:user_ids`` do not want to see.
-HIDDEN_JOBS = put_aside("hidden_jobs", "hidden_at")
 
 
 def remember(table: str, at: str, *, again: str) -> TextClause:
@@ -121,26 +113,18 @@ def remember(table: str, at: str, *, again: str) -> TextClause:
 _HIDE = remember("hidden_jobs", "hidden_at", again="DO NOTHING")
 
 
-def pairs_of(sql: str, user_ids: Collection[UUID]):  # noqa: ANN201
+def _pairs(user_ids: Collection[UUID]):  # noqa: ANN202
     return (
-        text(sql)
+        text(HIDDEN_JOBS)
         .bindparams(user_ids=list(user_ids))
         .columns(column("hidden_id", Uuid()), column("user_id", Uuid()), column("job_id", Uuid()))
         .subquery("hidden")
     )
 
 
-def _pairs(user_ids: Collection[UUID]):  # noqa: ANN202
-    return pairs_of(HIDDEN_JOBS, user_ids)
-
-
 def not_hidden(user_id: UUID) -> ColumnElement[bool]:
     """SQL condition on ``Job``: this user has not hidden it, nor a copy of it."""
-    return not_hidden_id(user_id, Job.id)
-
-
-def not_hidden_id(user_id: UUID, job_id: ColumnElement[UUID]) -> ColumnElement[bool]:
-    return job_id.not_in(select(_pairs([user_id]).c.job_id))
+    return Job.id.not_in(select(_pairs([user_id]).c.job_id))
 
 
 def hidden_pairs(session: Session, user_ids: Collection[UUID]) -> set[tuple[UUID, UUID]]:

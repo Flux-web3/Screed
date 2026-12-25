@@ -130,8 +130,8 @@ class SavedJob(Base):
     )
 
 
-class _PutAside:
-    """What describes a vacancy that a user's lists leave out (``catalogue.hidden``).
+class _JobMark:
+    """What describes a vacancy that a user hid (``catalogue.hidden``) or opened.
 
     ``job_id`` is deliberately not a foreign key, and the row carries what describes the
     vacancy: it must neither keep the job in the catalogue nor be forgotten when the
@@ -164,7 +164,7 @@ class _PutAside:
     source_ids: Mapped[list[str]] = mapped_column(JSONDocument, nullable=False)
 
 
-class HiddenJob(_PutAside, Base):
+class HiddenJob(_JobMark, Base):
     """A job this user does not want to see again."""
 
     __tablename__ = "hidden_jobs"
@@ -176,7 +176,7 @@ class HiddenJob(_PutAside, Base):
     hidden_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-class ViewedJob(_PutAside, Base):
+class ViewedJob(_JobMark, Base):
     """A job whose page this user has opened, last at ``viewed_at`` (``catalogue.viewed``)."""
 
     __tablename__ = "viewed_jobs"

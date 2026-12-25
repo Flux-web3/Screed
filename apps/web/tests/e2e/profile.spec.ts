@@ -139,15 +139,14 @@ test("job page and search results show profile evidence; insights explain gaps",
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("python");
 
-  // Before the job is opened: then it moves from the search to "Viewed jobs".
-  await page.goto("/jobs");
-  await expect(page.getByText("Your profile shows 1 of 2 listed skills").first()).toBeVisible();
-
   await page.goto(`/jobs/${jobId(1)}`);
   const fit = page.getByRole("region", { name: "Your profile and this job" });
   await expect(fit).toContainText("Your profile shows 1 of the 2 skills");
   await expect(fit).toContainText("Not in your profile");
   await expect(fit).toContainText("not an assessment of whether you are qualified");
+
+  await page.goto("/jobs");
+  await expect(page.getByText("Your profile shows 1 of 2 listed skills").first()).toBeVisible();
 
   await page.goto("/profile/insights");
   await expect(page.getByText("Add target job titles")).toBeVisible();

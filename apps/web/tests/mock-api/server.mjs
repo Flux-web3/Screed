@@ -72,17 +72,18 @@ async function readBody(req) {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** Jobs the signed-in caller neither hid nor opened; copies count as in the API (same title and company). */
+/**
+ * Jobs the signed-in caller did not hide, each saying whether they opened it. Copies of a
+ * hidden job count as in the API (same title and company).
+ */
 function shownTo(req, jobs) {
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
   const u = state.users.get(state.tokens.get(token));
-  if (!u?.hidden.size && !u?.viewed.size) return jobs;
-  const names = new Set(
-    [...u.hidden.values(), ...u.viewed.values()].map(
-      ({ job }) => `${job.title}|${job.company?.id}`,
-    ),
-  );
-  return jobs.filter((j) => !names.has(`${j.title}|${j.company?.id}`));
+  if (!u) return jobs;
+  const names = new Set([...u.hidden.values()].map(({ job }) => `${job.title}|${job.company?.id}`));
+  return jobs
+    .filter((j) => !names.has(`${j.title}|${j.company?.id}`))
+    .map((j) => ({ ...j, viewed: u.viewed.has(j.id) }));
 }
 
 function page(items, url, limit) {
@@ -616,7 +617,10 @@ const server = createServer(async (req, res) => {
     }
   }
   if (method === "GET" && path === "/v1/me/saved-jobs") {
-    const items = [...u.saved.values()];
+    const items = [...u.saved.values()].map((saved) => ({
+      ...saved,
+      job: { ...saved.job, viewed: u.viewed.has(saved.job.id) },
+    }));
     return send(res, 200, { items, next_cursor: null, limit: 100 });
   }
   if ((m = path.match(/^\/v1\/me\/saved-jobs\/([0-9a-f-]{36})$/))) {
@@ -633,17 +637,14 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/v1/me/viewed-jobs") {
     if (method === "DELETE") return (u.viewed.clear(), send(res, 204));
-    const all = [...u.viewed.values()]
-      .reverse()
-      .filter(({ job }) => !u.hidden.has(job.id))
-      .map(({ job }) => ({
-        job_id: job.id,
-        title: job.title,
-        company_name: job.company?.name ?? null,
-        location_text: job.location_text,
-        viewed_at: F.NOW,
-        available: true,
-      }));
+    const all = [...u.viewed.values()].reverse().map(({ job }) => ({
+      job_id: job.id,
+      title: job.title,
+      company_name: job.company?.name ?? null,
+      location_text: job.location_text,
+      viewed_at: F.NOW,
+      available: true,
+    }));
     const limit = Number(url.searchParams.get("limit") || 20);
     const { slice, next } = page(all, url, limit);
     return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });

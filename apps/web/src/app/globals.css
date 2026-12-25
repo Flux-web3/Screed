@@ -1668,6 +1668,18 @@ a.item__title:hover {
   background: var(--surface-2);
   color: var(--muted);
 }
+/* Outlined: a card under the pointer has the background of the other badges. */
+.badge--viewed {
+  align-self: center;
+  min-height: 20px;
+  padding-block: 0;
+  border: 1px solid var(--line-strong);
+  background: none;
+}
+/* Its place is kept, so nothing moves when the browser has reported the opening. */
+.viewed-note {
+  min-height: 24px;
+}
 .badge--synthetic,
 .badge--warn {
   background: var(--warn-soft);

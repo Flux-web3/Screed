@@ -600,12 +600,13 @@ On a touch screen, a swipe to the left hides a job and a swipe to the right open
 - Nothing on the screen shows that a card can be swiped, so on a touch screen the message after pressing the X says it.
 - A visitor who is not signed in can swipe to open, and has no list to clear. (2026-12-25)
 
-### D-162 — An opened job moves to "Viewed jobs"
-A job whose page a signed-in user opens leaves that user's search results, matches, dashboard, open-job counts and bot lists, and is on the page "Viewed jobs" (Discover), the latest first. "Put back" returns one job to the lists and "Put all back" returns all of them.
+### D-162 — An opened job is marked "Viewed" and stays where it is
+A job whose page a signed-in user opens is recorded as viewed. It stays in that user's search results, matches and every other list, in the same place and with the same score, with the label "Viewed". The page "Viewed jobs" (Discover) lists the opened jobs, the latest first. "Mark as unviewed", there and on the job's own page, removes the mark; "Mark all as unviewed" removes all.
 
-- **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, the job stays in the lists.
-- **Copies** go and come back with it, by the rule of D-150: otherwise the same advert from another board would stand in its place. They are found through an index on the employer and the title, because users open far more jobs than they hide.
-- **"Back"** shows a list from the browser's memory, so the opened job is taken out there too and the next job fills the place. The first time, a message says where opened jobs go.
-- **Not filtered:** saved jobs, applications and the job's own page, as for hidden jobs, and also alerts: a new salary or a closing date matters for a job the user has looked at.
-- **Hidden wins.** A job hidden after it was opened is listed under "Hidden jobs" only.
-- **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching. (2026-12-25)
+- **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, there is no label.
+- **Separate from hiding.** "Not interested" (D-150) is what hides a job. Viewing never hides one. A viewed job that is hidden stays on both pages and has its label again after "Show again"; marking it as unviewed does not bring a hidden job back.
+- **Copies.** The label is on the job that was opened, and on the job it was merged into. A copy on another board that is still a job of its own has no label: the user has not opened that advert.
+- **"Back"** shows a list from the browser's memory, so the label is also set there, without asking the server. Signing in or out forgets it.
+- **For the user only.** The API says `viewed` in the lists of a signed-in user; for a visitor, and on the public job page, it is `null`.
+- **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching.
+- **Speed.** Hidden jobs are found through an index on the employer and the title (migration 0016g). Before, PostgreSQL worked out the title of every job on each list of a user with some fifty hidden jobs. (2026-12-25)
