@@ -479,6 +479,9 @@ The risk stays with the owner: a publisher may object, above all MyJobNigeria. (
 ### D-141 — The publication date of a job never moves later
 Many sources give a listing a new date whenever they refresh it, and an import took it over: an old job looked new, rose in the list and could never grow old. A job now keeps the first date a source stated. A source may still correct it to an earlier one, and the date it states today stays on its listing (`job_sources.source_published_at`). Dates that were overwritten before this change cannot be recovered. (2026-12-25)
 
+### D-156 — Three feeds whose dates or old adverts misled people
+Checked against the adverts' own pages on 25 December 2026. **VueJobs** dates every job in its feed exactly seven days after the date on the job's page (19 of 19), so seven days are taken off. **MyCareersFuture** states Singapore days; read as UTC, 80 new jobs were dated in the future. They are now midnight in Singapore. **MyJobMag** Ghana still lists adverts from 2023 and 2024 that never said when they end: of the 54 shown as open, the site itself called 49 expired, 3 could not be found, and 2 were open, both eight weeks old. An advert without a closing date is now left out once it is 90 days old, on all four sites. Nothing is deleted: such a job is no longer confirmed by an import and leaves the search as any job does that its source stops showing.
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.

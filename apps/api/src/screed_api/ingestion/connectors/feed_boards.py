@@ -427,7 +427,13 @@ def _wordpress(item: Item) -> Item:
 _LABELLED = re.compile(r"(Employer|Location):\s*([^\n]+)")
 
 
+#: The feed carries a job a week after the board posts it and gives that later time: the
+#: job pages state a date exactly seven days earlier (19 of 19 compared on 2026-12-25).
+_VUEJOBS_DELAY = timedelta(days=7)
+
+
 def _vuejobs(item: Item) -> Item:
+    shown = parse_http_date(item.get("pubDate"), field_name="pubDate")
     text = html_to_text(item.get("description")) or ""
     said = dict(_LABELLED.findall(text[:600]))
     places = [p.strip() for p in said.get("Location", "").split("|") if p.strip()]
@@ -441,7 +447,7 @@ def _vuejobs(item: Item) -> Item:
         "title": single_line(unescape(str(item.get("title") or ""))) or "",
         "company_name": single_line(said.get("Employer"), 240),
         "description": _LABELLED.sub("", text, count=2).strip() or None,
-        "published_at": parse_http_date(item.get("pubDate"), field_name="pubDate"),
+        "published_at": shown - _VUEJOBS_DELAY if shown else None,
         "original_url": _no_query(item.get("link")),
     }
 
@@ -621,6 +627,15 @@ def _singapore_page(client: HttpJsonClient, board: Board, page: int) -> tuple[li
     return jobs, len(jobs) == 100
 
 
+_SINGAPORE = ZoneInfo("Asia/Singapore")
+
+
+def _singapore_day(value: Any, field: str) -> datetime | None:
+    """Midnight in Singapore: read as UTC, a new job would be dated up to 8 hours ahead."""
+    day = _day(value, field)
+    return day.replace(tzinfo=_SINGAPORE).astimezone(UTC) if day else None
+
+
 def _singapore(job: Item) -> Item:
     facts = require_dict(job.get("metadata"), "metadata")
     employer = job.get("hiringCompany") or job.get("postedCompany") or {}
@@ -644,8 +659,8 @@ def _singapore(job: Item) -> Item:
         "location_text": "Singapore",
         "country_code": "SG",
         "employment_type": known.pop() if len(known) == 1 else None,
-        "published_at": _day(facts.get("newPostingDate"), "newPostingDate"),
-        "closes_at": _end_of(_day(facts.get("expiryDate"), "expiryDate")),
+        "published_at": _singapore_day(facts.get("newPostingDate"), "newPostingDate"),
+        "closes_at": _end_of(_singapore_day(facts.get("expiryDate"), "expiryDate")),
         "original_url": facts.get("jobDetailsUrl"),
     }
 

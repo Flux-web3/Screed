@@ -4,7 +4,7 @@ documentation)."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -438,6 +438,21 @@ def test_myjobmag_remote_does_not_mean_worldwide() -> None:
     job = only(source)
     assert (job.work_mode, job.remote_scope) == (WorkMode.REMOTE, geo.UNSPECIFIED)
     assert (job.location_text, job.employment_type, job.closes_at) == ("Nigeria", "contract", None)
+
+
+def test_myjobmag_leaves_out_old_adverts_that_never_said_when_they_end() -> None:
+    """The Ghana feed of 2026-12-25 held 52 of them, from 2023 on; the site calls them expired."""
+
+    def posted(days: int, expires: str = "") -> str:
+        day = datetime.now(UTC) - timedelta(days=days)
+        return myjobmag(pubDate=day.strftime("%a, %d %b %Y %H:%M:%S"), expiryDate=expires)
+
+    assert only(connector("myjobmag-ng", posted(89))[0]).closes_at is None
+    with pytest.raises(CandidateRejected) as refused:
+        only(connector("myjobmag-ng", posted(91))[0])
+    assert refused.value.reason is RejectionReason.INVALID_RECORD
+    # One that states its end is kept, whatever its age.
+    assert only(connector("myjobmag-ng", posted(400, "Thu, 31 Dec 2099 00:00:00"))[0]).closes_at
 
 
 @pytest.mark.parametrize(("country", "host"), MYJOBMAG_SITES.items())
