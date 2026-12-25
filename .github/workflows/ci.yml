@@ -189,7 +189,7 @@ jobs:
           src/screed_api/models/support.py tests/test_support_postgres.py
           migrations/versions/0016d_match_visits.py src/screed_api/matching/visits.py tests/test_match_visits_postgres.py
           migrations/versions/0016e_remote_areas.py tests/test_match_places_postgres.py
-          migrations/versions/0016f_viewed_jobs.py tests/test_viewed_jobs_postgres.py src/screed_api/catalogue/viewed.py
+          migrations/versions/0016f_viewed_jobs.py migrations/versions/0016g_copy_index.py tests/test_viewed_jobs_postgres.py src/screed_api/catalogue/viewed.py
           src/screed_api/api/viewed_jobs.py
           tests/test_source_expansion_unit.py tests/test_source_approvals_postgres.py
 

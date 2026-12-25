@@ -46,6 +46,8 @@ def put_aside(table: str, at: str) -> str:
     """``(hidden_id, user_id, job_id)``: the jobs in ``table`` and their copies.
 
     For the users ``:user_ids``; ``at`` is the column with the time the row was written.
+    ``OFFSET 0`` makes PostgreSQL look up the index ``ix_jobs_company_title_key`` for each
+    row. It thinks working out a title costs nothing, and would rather do so for every job.
     """
     return f"""
     SELECT h.id AS hidden_id, h.user_id, h.job_id
@@ -58,9 +60,13 @@ def put_aside(table: str, at: str) -> str:
     SELECT h.id, h.user_id, j.id
     FROM {table} h
     JOIN companies c ON c.normalized_name = h.company_key
-    JOIN jobs j ON j.company_id = c.id AND j.id <> h.job_id
+    CROSS JOIN LATERAL (
+        SELECT id, country_code, city, work_mode, employment_type, first_seen_at FROM jobs
+        WHERE jobs.company_id = c.id AND {_title_key("jobs.title")} = h.title_key
+        OFFSET 0
+    ) j
     WHERE h.user_id = ANY(:user_ids)
-      AND {_title_key("j.title")} = h.title_key
+      AND j.id <> h.job_id
       AND {_no_conflict("country_code")}
       AND {_no_conflict("city")}
       AND {_no_conflict("work_mode")}

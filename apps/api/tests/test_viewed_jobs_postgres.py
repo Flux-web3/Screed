@@ -7,13 +7,14 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from test_accounts_postgres import PASSWORD
 from test_hidden_jobs_postgres import by_external, hide, listed, search, show
 from test_matching_postgres import create_profile, recalc, recommendations
 from test_notifications_postgres import BROAD, NotifyEnv
 from test_notifications_postgres import env as notify_env
 
+from screed_api.catalogue.viewed import _VIEWED_JOBS
 from screed_api.models import JobMatch, ViewedJob
 
 pytestmark = pytest.mark.postgres
@@ -191,3 +192,13 @@ def test_export_and_account_deletion_cover_viewed_jobs(env: NotifyEnv) -> None:
     assert gone.status_code == 204
     with env.factory() as session:
         assert session.scalar(select(func.count()).select_from(ViewedJob)) == 1
+
+
+def test_copies_are_looked_up_through_the_index(env: NotifyEnv) -> None:
+    """Otherwise PostgreSQL works out the title of every job there is, on every list."""
+    ada = env.user("ada@example.com")
+    view(env, ada, search(env)[0])
+    with env.factory() as session:
+        user_id = session.scalar(select(ViewedJob.user_id))
+        plan = session.scalars(text("EXPLAIN " + _VIEWED_JOBS).bindparams(user_ids=[user_id])).all()
+    assert "Index Scan using ix_jobs_company_title_key on jobs" in "\n".join(plan)
