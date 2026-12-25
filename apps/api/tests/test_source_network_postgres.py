@@ -80,7 +80,7 @@ def sources(factory: sessionmaker[Session]) -> dict[str, Source]:
 
 # --- switching sources on, and one source failing -----------------------------------------
 
-NEW_SOURCES = ("himalayas", "jobsly", "platsbanken")
+NEW_SOURCES = ("himalayas", "jobsly", "platsbanken", "remoteok")
 NEW = set(NEW_SOURCES)
 
 
@@ -535,14 +535,14 @@ def test_one_source_failing_never_stops_the_others(network: Network) -> None:
     network.providers.broken = {"himalayas.app"}
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded") | {"himalayas": "failed"}
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 3
+        assert session.scalar(select(func.count()).select_from(Job)) == 4
     # It recovers by itself at its next run, and nothing is imported twice.
     network.providers.broken = set()
     network.now += timedelta(hours=7)
     assert network.run() == dict.fromkeys(NEW_SOURCES, "succeeded")
     with network.factory() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 4
-        assert session.scalar(select(func.count()).select_from(JobSource)) == 4
+        assert session.scalar(select(func.count()).select_from(Job)) == 5
+        assert session.scalar(select(func.count()).select_from(JobSource)) == 5
 
 
 def test_a_second_import_changes_nothing_and_bad_records_are_refused(
