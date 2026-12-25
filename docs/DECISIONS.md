@@ -536,5 +536,8 @@ On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing it
 
 The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
 
+### D-149 — A worker batch imports several sources side by side
+One slow source used to hold up all the others. A batch now starts with the due imports, four at a time, the Nigerian sources first. Leases, run locks, rate limits, retries, the storage stop and the page transactions are the ones that were there. Three things are new because of the parallel runs: two sources of one provider never run together; an import has a time limit; and before a page looks for adverts another source already brought, it locks their addresses until it is committed, so the same advert arriving twice at once still becomes one job. A source that is switched on is due at the next worker start instead of a whole interval later. A page's jobs are written in one statement; before, there was one per combination of filled fields, and those round trips were most of the time an import took. D-148 belongs to another branch. (2026-12-25)
+
 ### D-147 — Two extracts of one advert are merged without comparing their words
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)

@@ -131,6 +131,10 @@ def run_batch(
     result = BatchResult()
     started = monotonic()
     deadline = started + max_seconds
+    # An import that uses its whole time limit still leaves the batch time to finish, so
+    # many slow sources cannot keep matching and maintenance from running.
+    longest = worker.settings.ingestion_max_seconds_per_run
+    last_import_start = started + max(max_seconds / 2, max_seconds - longest)
     stop = stop_event or worker.stop_event
     began = False
     try:
@@ -141,6 +145,11 @@ def run_batch(
                 if not began:
                     worker.start()
                     began = True
+                # Imports first, side by side; the steps below then see all they brought.
+                worker.run_imports(
+                    result.ran,
+                    may_start=lambda: not stop.is_set() and monotonic() < last_import_start,
+                )
                 while not stop.is_set() and monotonic() < deadline:
                     tick = worker.run_due(max_tasks=1)
                     if not tick.ran:

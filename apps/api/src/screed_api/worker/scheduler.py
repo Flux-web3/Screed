@@ -13,6 +13,7 @@ sooner than the task's ``min_retry_seconds`` parameter.
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -22,7 +23,7 @@ from sqlalchemy import delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
-from screed_api.models import ScheduledTask, TaskRun, WorkerHeartbeat
+from screed_api.models import ScheduledTask, Source, TaskRun, WorkerHeartbeat
 
 MAX_ERROR_LENGTH = 1000
 #: Task parameter: a failed run is not retried sooner than this many seconds.
@@ -98,11 +99,47 @@ def sync_schedules(session: Session, specs: list[TaskSpec], now: datetime) -> di
     return {"desired": len(desired), "disabled": disabled}
 
 
+def bring_forward_switched_on(session: Session, now: datetime) -> list[str]:
+    """Make the import of a source due now if it was switched on since the task last ran.
+
+    While a source is off, its task is skipped and moves on by a whole interval, so the
+    first import could be a day away. The provider's own limits still apply when the
+    import starts (``runs.start_run``)."""
+    return sorted(
+        session.scalars(
+            update(ScheduledTask)
+            .where(
+                ScheduledTask.task_type == "ingest",
+                ScheduledTask.enabled.is_(True),
+                ScheduledTask.next_run_at > now,
+                ScheduledTask.lease_owner.is_(None),
+                exists().where(
+                    ScheduledTask.task_key == "ingest:" + Source.source_key,
+                    Source.is_enabled.is_(True),
+                    Source.enabled_changed_at > ScheduledTask.last_started_at,
+                ),
+            )
+            .values(next_run_at=now, updated_at=now)
+            .returning(ScheduledTask.task_key)
+            .execution_options(synchronize_session=False)
+        )
+    )
+
+
 def claim_next(
-    session: Session, *, worker_id: str, now: datetime, lease: timedelta, only: str | None = None
+    session: Session,
+    *,
+    worker_id: str,
+    now: datetime,
+    lease: timedelta,
+    only: str | None = None,
+    task_type: str | None = None,
+    first: Sequence[str] = (),
+    skip: Sequence[str] = (),
 ) -> ClaimedTask | None:
     """Atomically lease the most overdue task, or return ``None``. With ``only``,
-    lease that task whether it is due or not."""
+    lease that task whether it is due or not. ``task_type`` limits the choice,
+    ``first`` names tasks that go before the others and ``skip`` tasks to leave."""
     row = session.execute(
         text(
             """
@@ -117,14 +154,24 @@ def claim_next(
                       AND CASE WHEN CAST(:only AS text) IS NULL THEN next_run_at <= :now
                                ELSE task_key = :only END
                       AND (lease_expires_at IS NULL OR lease_expires_at < :now)
-                    ORDER BY next_run_at, task_key
+                      AND (CAST(:task_type AS text) IS NULL OR task_type = :task_type)
+                      AND task_key <> ALL(CAST(:skip AS text[]))
+                    ORDER BY task_key = ANY(CAST(:first AS text[])) DESC, next_run_at, task_key
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
          RETURNING t.id, t.task_key, t.task_type, t.params, t.interval_seconds,
                    t.consecutive_failures, t.lease_owner
             """
         ),
-        {"worker_id": worker_id, "now": now, "lease_until": now + lease, "only": only},
+        {
+            "worker_id": worker_id,
+            "now": now,
+            "lease_until": now + lease,
+            "only": only,
+            "task_type": task_type,
+            "first": list(first),
+            "skip": list(skip),
+        },
     ).one_or_none()
     if row is None:
         return None

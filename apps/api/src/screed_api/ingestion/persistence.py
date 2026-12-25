@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, select, update
+from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -292,6 +292,17 @@ def _load_existing(
     return by_ext, by_url
 
 
+#: One lock per advert URL, always in the same order, held until the page is committed.
+LOCK_ADVERTS = text(
+    """
+    SELECT pg_advisory_xact_lock(key)
+      FROM (SELECT DISTINCT hashtextextended('screed:advert:' || url, 0) AS key
+              FROM unnest(CAST(:urls AS text[])) AS url
+             ORDER BY key) AS adverts
+    """
+)
+
+
 def _cross_source_matches(
     session: Session,
     source_id: UUID,
@@ -302,6 +313,9 @@ def _cross_source_matches(
     if not pairs:
         return {}
     urls = sorted({url for url, _ in pairs})
+    # Two sources may bring the same advert at the same moment. The second waits here
+    # until the first has committed, and then finds its job instead of adding a copy.
+    session.execute(LOCK_ADVERTS, {"urls": urls})
     rows = session.execute(
         select(JobSource.canonical_url, Job.company_id, Job.id, Job.first_seen_at)
         .join(Job, Job.id == JobSource.job_id)
@@ -477,13 +491,24 @@ def write_batch(
                 }
                 for (item, company_id), job_id in zip(to_create, created_ids, strict=True)
             ]
-            session.execute(insert(Job), job_rows)
+            # Empty fields are written out: left out, SQLAlchemy sends one statement per
+            # combination of filled fields (115 round trips for a page of 216 jobs).
+            session.execute(insert(Job).execution_options(render_nulls=True), job_rows)
             for (item, _), job_id in zip(to_create, created_ids, strict=True):
                 new_listings.append(_listing_row(item, job_id, source, run_id, observed_at))
             result.inserted += len(created_ids)
 
+    if touched_jobs:
+        # Several sources can list one job: lock in one order, so that imports running
+        # side by side wait for each other instead of deadlocking.
+        session.execute(
+            select(Job.id)
+            .where(Job.id.in_(touched_jobs))
+            .order_by(Job.id)
+            .with_for_update(key_share=True)
+        )
     if new_listings:
-        session.execute(insert(JobSource), new_listings)
+        session.execute(insert(JobSource).execution_options(render_nulls=True), new_listings)
     if listing_updates:
         session.execute(update(JobSource), listing_updates)
     if job_content_updates:

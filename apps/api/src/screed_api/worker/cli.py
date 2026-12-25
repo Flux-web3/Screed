@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from screed_api.config import get_settings, require_safe_production
-from screed_api.db.session import dispose_engine, get_session_factory
+from screed_api.db.session import dispose_engine, get_engine, get_session_factory
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.logging_config import configure_logging
 from screed_api.models import ScheduledTask, WorkerHeartbeat
@@ -102,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         require_safe_production(settings, serves_webhook=False)
 
     try:
+        if args.command == "batch":  # one connection per import and one to claim with
+            get_engine(connections=settings.worker_import_concurrency + 1)
         if args.command == "status":
             print(json.dumps(_status(), indent=2))
             return 0
