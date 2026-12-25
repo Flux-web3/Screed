@@ -1335,6 +1335,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/matches/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that the matches of a profile are on the screen */
+        post: operations["record_visit_v1_me_matches_visit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/matches/{job_id}": {
         parameters: {
             query?: never;
@@ -2045,6 +2062,23 @@ export interface paths {
         };
         /** Current matches for a profile */
         get: operations["recommendations_v1_me_recommendations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/recommendations/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Matches that are new since the previous visit, best first */
+        get: operations["new_recommendations_v1_me_recommendations_new_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3942,6 +3976,16 @@ export interface components {
             /** Unmatched */
             unmatched: string[];
         };
+        /** MatchVisitIn */
+        MatchVisitIn: {
+            /**
+             * Preference Id
+             * Format: uuid
+             */
+            preference_id: string;
+            /** Seen Through */
+            seen_through?: string | null;
+        };
         /** MatchingState */
         MatchingState: {
             /** Computed At */
@@ -3978,6 +4022,25 @@ export interface components {
         MiniAppLoginRequest: {
             /** Init Data */
             init_data: string;
+        };
+        /**
+         * NewMatches
+         * @description Matches the user has not had the chance to see. ``since`` is the end of the previous
+         *     visit; it is empty for a first visit, and then nothing is called new.
+         */
+        NewMatches: {
+            /** Items */
+            items: components["schemas"]["MatchSummary"][];
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Seen Through */
+            seen_through: string | null;
+            /** Since */
+            since: string | null;
+            /** Total */
+            total: number;
         };
         /** NotificationDetail */
         NotificationDetail: {
@@ -8690,6 +8753,39 @@ export interface operations {
             };
         };
     };
+    record_visit_v1_me_matches_visit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchVisitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     match_detail_v1_me_matches__job_id__get: {
         parameters: {
             query?: {
@@ -10649,6 +10745,8 @@ export interface operations {
                 min_score?: number | null;
                 limit?: number;
                 cursor?: string | null;
+                /** @description Leave out the first this many of the new matches */
+                without_new?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -10665,6 +10763,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecommendationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_recommendations_v1_me_recommendations_new_get: {
+        parameters: {
+            query?: {
+                preference_id?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewMatches"];
                 };
             };
             /** @description Validation Error */

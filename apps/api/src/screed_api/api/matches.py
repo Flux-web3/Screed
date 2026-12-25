@@ -7,6 +7,8 @@
   listed. A stale or never-calculated profile therefore yields an empty or
   partial list together with ``matching.status``, never outdated scores
   presented as current.
+* ``GET /v1/me/recommendations/new`` lists the ones that are new since the previous
+  visit (``matching.visits``); ``POST /v1/me/matches/visit`` records a visit.
 * ``GET /v1/me/matches/{job_id}`` evaluates one job against a profile now and
   returns the full explanation, plus the stored record (with its score
   history fields) and whether that record is current.
@@ -17,15 +19,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 
 from screed_api.api.account_schemas import (
     MatchDetail,
     MatchSummary,
+    MatchVisitIn,
+    NewMatches,
     RecalculationOut,
     RecommendationPage,
     StoredMatch,
@@ -36,6 +42,7 @@ from screed_api.api.preferences_api import default_profile, matching_state, owne
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job, recalculate
 from screed_api.models import Company, Job, JobMatch, PreferenceProfile
@@ -45,6 +52,9 @@ router = APIRouter(prefix="/v1/me", tags=["matching"])
 
 Category = Literal["strong", "partial", "weak", "insufficient_information"]
 LISTED_STATUSES = ("open", "possibly_stale")
+#: The order of the list by score.
+BEST_FIRST = (JobMatch.score.desc(), JobMatch.job_id.desc())
+_NEW = "new"
 
 
 def _profile(db: DbDep, user_id: UUID, preference_id: UUID | None) -> PreferenceProfile:
@@ -56,35 +66,8 @@ def _profile(db: DbDep, user_id: UUID, preference_id: UUID | None) -> Preference
     return profile
 
 
-def _invalid_cursor() -> HTTPException:
-    return HTTPException(422, "Invalid cursor")
-
-
-@router.get(
-    "/recommendations", response_model=RecommendationPage, summary="Current matches for a profile"
-)
-def recommendations(
-    principal: PrincipalDep,
-    db: DbDep,
-    settings: SettingsDep,
-    preference_id: UUID | None = None,
-    sort: Literal["score", "recent"] = "score",
-    category: Annotated[list[Category] | None, Query(max_length=4)] = None,
-    min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
-    limit: Annotated[int, Query(ge=1, le=50)] = 20,
-    cursor: Annotated[str | None, Query(max_length=500)] = None,
-) -> RecommendationPage:
-    profile = _profile(db, principal.user_id, preference_id)
-    state = matching_state(profile)
-    if not profile.is_active:
-        return RecommendationPage(
-            preference_id=profile.id,
-            matching=state,
-            items=[],
-            next_cursor=None,
-            sort=sort,
-            limit=limit,
-        )
+def _listed(profile: PreferenceProfile, settings: SettingsDep) -> Select[Any]:
+    """The profile's current matches that its owner has not hidden, in no order yet."""
     statement = (
         select(
             *LIST_COLUMNS,
@@ -100,12 +83,88 @@ def recommendations(
         .outerjoin(Company, Company.id == Job.company_id)
         .where(
             current_match_condition(profile),
-            JobMatch.user_id == principal.user_id,
-            not_hidden(principal.user_id),
+            JobMatch.user_id == profile.user_id,
+            not_hidden(profile.user_id),
         )
     )
     if not settings.fixture_sources_allowed:
         statement = statement.where(Job.is_synthetic.is_(False))
+    return statement
+
+
+def _new_matches(
+    db: DbDep, profile: PreferenceProfile, settings: SettingsDep, now: datetime
+) -> Select[Any] | None:
+    since = visits.since_last_visit(db, profile.id, now) if profile.is_active else None
+    return (
+        None if since is None else _listed(profile, settings).where(visits.is_new(profile, since))
+    )
+
+
+def _summaries(db: DbDep, rows: Sequence[Any]) -> list[MatchSummary]:
+    items = [
+        MatchSummary(
+            job=JobSummary(**summary_fields(row, row.company_name)),
+            score=row.score,
+            category=row.category,
+            summary=row.explanation.get("summary", ""),
+            matched=list(row.explanation.get("matched", [])),
+            unmatched=list(row.explanation.get("unmatched", [])),
+            missing_information=list(row.explanation.get("missing_information", [])),
+            first_matched_at=row.first_matched_at,
+            computed_at=row.computed_at,
+            previous_score=row.previous_score,
+            score_changed_at=row.score_changed_at,
+        )
+        for row in rows
+    ]
+    with_credits(db, [item.job for item in items])
+    return items
+
+
+def _invalid_cursor() -> HTTPException:
+    return HTTPException(422, "Invalid cursor")
+
+
+@router.get(
+    "/recommendations", response_model=RecommendationPage, summary="Current matches for a profile"
+)
+def recommendations(
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+    preference_id: UUID | None = None,
+    sort: Literal["score", "recent"] = "score",
+    category: Annotated[list[Category] | None, Query(max_length=4)] = None,
+    min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    cursor: Annotated[str | None, Query(max_length=500)] = None,
+    without_new: Annotated[
+        int,
+        Query(ge=0, le=50, description="Leave out the first this many of the new matches"),
+    ] = 0,
+) -> RecommendationPage:
+    profile = _profile(db, principal.user_id, preference_id)
+    state = matching_state(profile)
+    if not profile.is_active:
+        return RecommendationPage(
+            preference_id=profile.id,
+            matching=state,
+            items=[],
+            next_cursor=None,
+            sort=sort,
+            limit=limit,
+        )
+    statement = _listed(profile, settings)
+    if without_new:
+        # Shown above the list already. The others keep their order and their pages.
+        above = _new_matches(db, profile, settings, now)
+        if above is not None:
+            ids = db.scalars(
+                above.with_only_columns(JobMatch.job_id).order_by(*BEST_FIRST).limit(without_new)
+            ).all()
+            statement = statement.where(JobMatch.job_id.not_in(ids))
     if category:
         statement = statement.where(JobMatch.category.in_(category))
     if min_score is not None:
@@ -132,23 +191,7 @@ def recommendations(
         last = rows[-1]
         key = last.score if sort == "score" else last.first_matched_at.isoformat()
         next_cursor = encode_cursor({"s": sort, "k": key, "i": str(last.id)})
-    items = [
-        MatchSummary(
-            job=JobSummary(**summary_fields(row, row.company_name)),
-            score=row.score,
-            category=row.category,
-            summary=row.explanation.get("summary", ""),
-            matched=list(row.explanation.get("matched", [])),
-            unmatched=list(row.explanation.get("unmatched", [])),
-            missing_information=list(row.explanation.get("missing_information", [])),
-            first_matched_at=row.first_matched_at,
-            computed_at=row.computed_at,
-            previous_score=row.previous_score,
-            score_changed_at=row.score_changed_at,
-        )
-        for row in rows
-    ]
-    with_credits(db, [item.job for item in items])
+    items = _summaries(db, rows)
     return RecommendationPage(
         preference_id=profile.id,
         matching=state,
@@ -159,9 +202,69 @@ def recommendations(
     )
 
 
-def _parse_time(raw: str) -> Any:
-    from datetime import datetime
+@router.get(
+    "/recommendations/new",
+    response_model=NewMatches,
+    summary="Matches that are new since the previous visit, best first",
+)
+def new_recommendations(
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+    preference_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 5,
+    cursor: Annotated[str | None, Query(max_length=500)] = None,
+) -> NewMatches:
+    profile = _profile(db, principal.user_id, preference_id)
+    after = None
+    if cursor:
+        try:
+            payload = decode_cursor(cursor, _NEW)  # type: ignore[arg-type]
+            after = (int(payload["k"]), UUID(payload["i"]))
+        except (InvalidCursor, KeyError, TypeError, ValueError):
+            raise _invalid_cursor() from None
+    page = NewMatches(
+        since=None,
+        total=0,
+        items=[],
+        next_cursor=None,
+        limit=limit,
+        seen_through=profile.matches_computed_at,
+    )
+    statement = _new_matches(db, profile, settings, now)
+    if statement is None:
+        return page
+    since = visits.since_last_visit(db, profile.id, now)
+    page.since = since.seen_at if since else None
+    page.total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    if after:
+        score, job_id = after
+        statement = statement.where(
+            or_(JobMatch.score < score, and_(JobMatch.score == score, JobMatch.job_id < job_id))
+        )
+    rows = db.execute(statement.order_by(*BEST_FIRST).limit(limit + 1)).all()
+    if len(rows) > limit:
+        rows = rows[:limit]
+        page.next_cursor = encode_cursor({"s": _NEW, "k": rows[-1].score, "i": str(rows[-1].id)})
+    page.items = _summaries(db, rows)
+    return page
 
+
+@router.post(
+    "/matches/visit",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Say that the matches of a profile are on the screen",
+)
+def record_visit(
+    body: MatchVisitIn, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> None:
+    profile = owned_profile(db, principal.user_id, body.preference_id)
+    visits.record(db, profile, seen_through=body.seen_through, now=now)
+    commit(db, settings)
+
+
+def _parse_time(raw: str) -> datetime:
     value = datetime.fromisoformat(raw)
     if value.tzinfo is None:
         raise ValueError("cursor time must be timezone-aware")

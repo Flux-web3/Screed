@@ -4879,6 +4879,33 @@
         "title": "MatchSummary",
         "type": "object"
       },
+      "MatchVisitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "preference_id": {
+            "format": "uuid",
+            "title": "Preference Id",
+            "type": "string"
+          },
+          "seen_through": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Through"
+          }
+        },
+        "required": [
+          "preference_id"
+        ],
+        "title": "MatchVisitIn",
+        "type": "object"
+      },
       "MatchingState": {
         "properties": {
           "computed_at": {
@@ -4980,6 +5007,71 @@
           "init_data"
         ],
         "title": "MiniAppLoginRequest",
+        "type": "object"
+      },
+      "NewMatches": {
+        "description": "Matches the user has not had the chance to see. ``since`` is the end of the previous\nvisit; it is empty for a first visit, and then nothing is called new.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "seen_through": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Through"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "total",
+          "items",
+          "next_cursor",
+          "limit",
+          "seen_through"
+        ],
+        "title": "NewMatches",
         "type": "object"
       },
       "NotificationDetail": {
@@ -15791,6 +15883,58 @@
         ]
       }
     },
+    "/v1/me/matches/visit": {
+      "post": {
+        "operationId": "record_visit_v1_me_matches_visit_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchVisitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say that the matches of a profile are on the screen",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
     "/v1/me/matches/{job_id}": {
       "get": {
         "operationId": "match_detail_v1_me_matches__job_id__get",
@@ -19436,6 +19580,20 @@
             }
           },
           {
+            "description": "Leave out the first this many of the new matches",
+            "in": "query",
+            "name": "without_new",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Leave out the first this many of the new matches",
+              "maximum": 50,
+              "minimum": 0,
+              "title": "Without New",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -19475,6 +19633,101 @@
           }
         },
         "summary": "Current matches for a profile",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/v1/me/recommendations/new": {
+      "get": {
+        "operationId": "new_recommendations_v1_me_recommendations_new_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "preference_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Preference Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewMatches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Matches that are new since the previous visit, best first",
         "tags": [
           "matching"
         ]

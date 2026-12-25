@@ -501,6 +501,55 @@ test("not interested: a hidden job leaves search and matches of that account onl
   await expect(here).toHaveCount(1);
 });
 
+test("a job that came since the last visit is shown first, once, on every device", async ({
+  page,
+  browser,
+}) => {
+  const email = await newAccount(page, "returning", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Platform roles");
+  await page.getByLabel("Job titles").fill("Platform Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+  await page.goto("/matches");
+  const recorded = () =>
+    page.waitForResponse((r) => r.url().endsWith("/matches/visit") && r.status() === 204);
+  let visit = recorded();
+  await page.getByRole("button", { name: "Recalculate matches" }).click();
+  await expect(statusText(page)).toContainText(/Updated: \d+ match/);
+  await visit;
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+  await expect(page.getByText(/since your last visit/i)).toHaveCount(0); // a first visit
+  const hrefs = (view: Page) =>
+    view
+      .locator(".job-list > li h3 a")
+      .evaluateAll((all) => all.map((a) => a.getAttribute("href")!));
+  const ranking = await hrefs(page);
+  expect(ranking.length).toBeGreaterThan(1);
+
+  python(["scripts/integration_db.py", "return-later", email, "--new-match"]);
+  visit = recorded();
+  await page.goto("/matches");
+  await visit;
+  const fresh = (view: Page) =>
+    view.getByRole("region", { name: /^New since your last visit/ }).locator(".job-list > li");
+  await expect(fresh(page)).toHaveCount(1);
+  expect(await hrefs(page)).toEqual(ranking); // the best one, then the others in their order
+
+  const context = await browser.newContext();
+  const phone = await context.newPage();
+  await signIn(phone, email, "/matches");
+  await expect(fresh(phone)).toHaveCount(1); // the same visit
+  await context.close();
+
+  // Everything has been seen: hours later it is not new again.
+  python(["scripts/integration_db.py", "return-later", email]);
+  await page.goto("/matches");
+  await expect(page.getByText(/No new jobs since your last visit/)).toBeVisible();
+  await expect(fresh(page)).toHaveCount(0);
+  expect(await hrefs(page)).toEqual(ranking);
+});
+
 test("expired sessions and other users' data are refused", async ({ page, browser }) => {
   const owner = await newAccount(page, "owner", "/preferences");
   await page.getByRole("button", { name: "New preference profile" }).click();

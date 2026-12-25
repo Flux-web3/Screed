@@ -217,6 +217,33 @@ class JobMatch(Base):
     score_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class MatchVisit(Base):
+    """When the user last looked at the matches of one preference profile (``matching.visits``).
+
+    One row per profile, on the server, so every device agrees on what is new. Times with
+    "seen" are when the user looked; the other two are times of the match calculation they
+    were shown, which decide what counts as new."""
+
+    __tablename__ = "match_visits"
+    __table_args__ = (Index("ix_match_visits_user_id", "user_id"),)
+
+    preference_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("preference_profiles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    #: The latest calculation this user has been shown.
+    seen_through: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    #: The end of the visit before the current one; empty during the first visit.
+    previous_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: During the current visit, a match first calculated after this is new.
+    new_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 SAVED_SEARCH_LIMIT = 10
 JOB_REPORT_REASONS = ("expired", "spam", "inaccurate", "duplicate", "other")
 

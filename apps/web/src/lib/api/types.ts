@@ -28,6 +28,7 @@ export type HiddenJobPage = S["HiddenJobPage"];
 export type OwnerDashboard = S["OwnerDashboard"];
 export type SupportContactOut = S["SupportContactOut"];
 export type SupportContactPublic = S["SupportContactPublic"];
+export type NewMatches = S["NewMatches"];
 export type SavedJobPage = S["SavedJobPage"];
 export type AlertSettingsOut = S["AlertSettingsOut"];
 export type AlertSettingsUpdate = S["AlertSettingsUpdate"];
