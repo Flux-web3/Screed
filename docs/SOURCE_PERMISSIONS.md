@@ -33,7 +33,7 @@ A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, b
 The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
 
 ## Listed on the owner's decision
-A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** agreed. By the owner's decision of 25 December 2026 (D-140) its jobs are shown like a search result: the facts, at most 200 characters of text, the publisher's name, and the link where people read the advert and apply. Rules 2 and 3 above do not hold for these eight sources; 4 and 6 do.
+A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** agreed. By the owner's decision of 25 December 2026 (D-140) its jobs are shown like a search result: the facts, at most 200 characters of text, the publisher's name, and the link where people read the advert and apply. Rules 2 and 3 above do not hold for these eight sources; 4 and 6 do. The owner explicitly asked for this also where the publisher's terms forbid it, as MyJobNigeria's do, and will obtain the permission (D-146).
 
 | Right | MyJobMag | MyJobNigeria | Hot Nigerian Jobs, Jobzilla | NELEX | Moniepoint, Flutterwave, Kuda |
 |---|---|---|---|---|---|

@@ -242,6 +242,22 @@ def test_ampersand_repair_is_optional_and_changes_nothing_else() -> None:
         )
 
 
+def test_an_html_entity_in_one_advert_does_not_lose_the_feed() -> None:
+    body = (
+        "<rss><item><t>Nurse &ndash; Lagos &amp; Abuja &lt;b&gt;</t></item>"
+        "<item><t>Night shift &mdash; any hour</t></item>"
+        "<item><t><![CDATA[a &mdash; b]]></t></item></rss>"
+    )
+    root = client_for(body).get_xml("https://feed.example/")
+    assert [t.text for t in root.iter("t")] == [
+        "Nurse \u2013 Lagos & Abuja <b>",
+        "Night shift \u2014 any hour",
+        "a &mdash; b",
+    ]
+    with pytest.raises(ConnectorError, match="invalid XML"):
+        client_for("<rss><t>&nosuchname;</t></rss>").get_xml("https://feed.example/")
+
+
 # --- web3.career ----------------------------------------------------------------------
 
 WEB3_JOB: dict[str, Any] = {

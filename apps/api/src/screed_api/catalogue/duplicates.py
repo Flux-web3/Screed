@@ -6,7 +6,9 @@ Otherwise this module scores pairs of open vacancies from **different** sources
 of the **same** company. A pair is merged automatically only when it is near
 certain (:func:`is_certain`): the same title, practically the same full text,
 published within two weeks, open to the same places, and exactly one candidate
-on each side. Other plausible pairs are queued for an operator, who merges them
+on each side. Of some sources only a short extract is kept (``OWNER_DECISIONS``),
+and two extracts of one advert read differently: there the text says nothing, and
+the same title, employer and country within two days count. Other plausible pairs are queued for an operator, who merges them
 or marks them distinct.
 
 Rules that keep distinct vacancies apart:
@@ -41,7 +43,8 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob
+from screed_api.ingestion.approvals import OWNER_DECISIONS
+from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob, Source
 
 DETECTOR_VERSION = "dup-v2"
 AUTO_ACTOR = f"system:{DETECTOR_VERSION}"
@@ -49,6 +52,8 @@ MIN_CONFIDENCE = 60
 #: Automatic merges need at least this share of common words in the full texts.
 CERTAIN_SIMILARITY = 0.9
 CERTAIN_GAP = timedelta(days=14)
+#: The same, when one side is only an extract and the texts cannot be compared.
+EXTRACT_GAP = timedelta(days=2)
 #: Companies with more open jobs than this are scanned in this many newest jobs:
 #: bounded work per run on Neon Free.
 MAX_JOBS_PER_COMPANY = 300
@@ -130,7 +135,10 @@ class JobFacts:
     remote_scope: str | None = None
     eligible_countries: tuple[str, ...] = ()
     eligible_regions: tuple[str, ...] = ()
+    location_text: str | None = None
     sources: frozenset[UUID] = frozenset()
+    #: Only the start of the advert is kept, or none of it.
+    extract_only: bool = False
 
     @property
     def reach(self) -> tuple[str, frozenset[str], frozenset[str]] | None:
@@ -218,7 +226,9 @@ def score_pair(a: JobFacts, b: JobFacts) -> tuple[int, dict[str, Any]] | None:
             score -= 25  # likely a re-posted, separate vacancy
             evidence["signals"].append("published_far_apart")
     similarity = _jaccard(_tokens(a.description), _tokens(b.description))
-    if similarity is not None:
+    if a.extract_only or b.extract_only:
+        evidence["extract_only"] = True
+    elif similarity is not None:
         evidence["description_similarity"] = round(similarity, 2)
         if similarity >= 0.8:
             score += 20
@@ -234,20 +244,32 @@ def score_pair(a: JobFacts, b: JobFacts) -> tuple[int, dict[str, Any]] | None:
 
 def is_certain(a: JobFacts, b: JobFacts, evidence: dict[str, Any]) -> bool:
     """Whether a scored pair may be merged without a person looking at it."""
-    if evidence.get("description_similarity", 0) < CERTAIN_SIMILARITY:
-        return False
     if a.published_at is None or b.published_at is None:
         return False
-    if abs(a.published_at - b.published_at) > CERTAIN_GAP:
+    gap = abs(a.published_at - b.published_at)
+    if a.extract_only or b.extract_only:
+        if gap > EXTRACT_GAP or a.country_code is None or a.country_code != b.country_code:
+            return False
+    elif gap > CERTAIN_GAP or evidence.get("description_similarity", 0) < CERTAIN_SIMILARITY:
         return False
     # Two different statements about who may apply are for an operator to settle.
     return a.reach is None or b.reach is None or a.reach == b.reach
 
 
 def suggested_canonical(a: JobFacts, b: JobFacts) -> UUID:
-    """The job that says who may apply, then higher quality, then the earlier sighting, then the smaller ID."""
+    """The job that says who may apply, then, of two extracts, the one that names a town
+    ("Ikeja, Lagos, Nigeria" before "Nigeria"), then higher quality, then the earlier
+    sighting, then the smaller ID."""
+    extract = a.extract_only or b.extract_only
     return min(
-        (a, b), key=lambda f: (f.reach is None, -(f.quality_score or 0), f.first_seen_at, str(f.id))
+        (a, b),
+        key=lambda f: (
+            f.reach is None,
+            extract and "," not in (f.location_text or ""),
+            -(f.quality_score or 0),
+            f.first_seen_at,
+            str(f.id),
+        ),
     ).id
 
 
@@ -273,22 +295,30 @@ def _load_facts(session: Session, company_ids: Sequence[UUID]) -> dict[UUID, lis
             Job.remote_scope,
             Job.eligible_countries,
             Job.eligible_regions,
+            Job.location_text,
         )
         .where(Job.company_id.in_(company_ids), Job.status != "closed")
         .order_by(Job.company_id, Job.first_seen_at.desc())
     ).all()
     ids = [r.id for r in rows]
     sources: dict[UUID, set[UUID]] = {}
+    in_full: set[UUID] = set()
     if ids:
-        for job_id, source_id in session.execute(
-            select(JobSource.job_id, JobSource.source_id).where(JobSource.job_id.in_(ids))
+        for job_id, source_id, source_key in session.execute(
+            select(JobSource.job_id, JobSource.source_id, Source.source_key)
+            .join(Source, Source.id == JobSource.source_id)
+            .where(JobSource.job_id.in_(ids))
         ):
             sources.setdefault(job_id, set()).add(source_id)
+            if source_key not in OWNER_DECISIONS:
+                in_full.add(job_id)
     by_company: dict[UUID, list[JobFacts]] = {}
     for r in rows:
         bucket = by_company.setdefault(r.company_id, [])
         if len(bucket) < MAX_JOBS_PER_COMPANY:
-            bucket.append(JobFacts(*r, sources=frozenset(sources.get(r.id, ()))))
+            listed_by = frozenset(sources.get(r.id, ()))
+            extract_only = bool(listed_by) and r.id not in in_full
+            bucket.append(JobFacts(*r, sources=listed_by, extract_only=extract_only))
     return by_company
 
 

@@ -233,8 +233,8 @@ Read on 25 December 2026 into a local database. "Kept" is the most text that is 
 | Source | Read / stored | In Nigeria | Kept | What the publisher says |
 |---|---|---|---|---|
 | `myjobnigeria` | 473 / 473 | 473 | No text | The terms forbid storing or showing content without written permission |
-| `hotnigerianjobs` | 283 / 246 (24 December) | 246 | 200 characters | No terms page. `robots.txt` allows search with links and short extracts |
-| `jobzilla` | 200 (24 December) | about 200 | 200 characters | The same |
+| `hotnigerianjobs` | 270 / 216 | 216 | 200 characters | No terms page. `robots.txt` allows search with links and short extracts |
+| `jobzilla` | 200 / 199 | 199 | 200 characters | The same |
 | `myjobmag-ng` | 100 / 100 | 100 | 200 characters | Offers its feed and a job widget to other sites; the terms do not mention the feed |
 | `greenhouse-moniepoint` | 48 / 48 | 30 | 200 characters | Public board; the employer has not been heard |
 | `nelex` | 15 / 15 | 15 | No text | No terms page; `robots.txt` allows everything |
@@ -242,6 +242,7 @@ Read on 25 December 2026 into a local database. "Kept" is the most text that is 
 | `workable-kuda` | 2 / 2 | 2 | 200 characters | Public board; the employer has not been heard |
 | Jobberman | Not imported | | Link only | The terms forbid it; `robots.txt` closes the job pages to programs |
 
+- **Together:** 1,053 adverts in Nigeria, 12 of them from `remotefirstjobs` and `himalayas`: 897 different jobs after merging (D-147). Another 789 remote jobs elsewhere state that they are open to people in Nigeria, almost all from `himalayas` and `realworkfromanywhere`.
 - **MyJobNigeria** names a recruiter with "via". It is shown as who posted the job, not as the employer.
 - **NELEX** has no feed and lists its oldest adverts first. SCREED reads the last four pages once a day and keeps adverts of the last 60 days. Most name no employer, and SCREED shows none.
 - **Moniepoint** and **Flutterwave** also have jobs outside Nigeria; these keep their own country.

@@ -33,12 +33,12 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `golangprojects` | Worldwide, Go | 15 / 15 | Yes | Yes | No | The publisher's agreement |
 | `greenhouse-moniepoint` | Nigeria (30) and Europe | 48 / 48 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `himalayas` | Remote; worldwide or open to NG, GH, KE, ZA | 700 / 643 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
-| `hotnigerianjobs` | Nigeria | 283 / 246 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
+| `hotnigerianjobs` | Nigeria | 270 / 216 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `jobicy` | Remote, worldwide | 1,531 / 1,531 | Yes | Yes | Yes | Nothing: in production |
 | `jobsly` | Libya | 53 / 53 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `jobweb-gh` | Ghana | 30 / 30 | Yes | Yes | No | The publisher's agreement |
 | `jobweb-ke` | Kenya | 30 / 27 | Yes | Yes | No | The publisher's agreement |
-| `jobzilla` | Nigeria | 200 / see below | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
+| `jobzilla` | Nigeria | 200 / 199 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `mycareersfuture` | Singapore | 500 / 498 | Yes | Yes | No | The publisher's agreement |
 | `myjobmag-gh` | Ghana | 100 / 100 | Yes | Yes | No | The publisher's agreement |
 | `myjobmag-ke` | Kenya | 100 / 100 | Yes | Yes | No | The publisher's agreement |
@@ -66,7 +66,7 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `workable-kuda` | Nigeria | 2 / 2 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `workingnomads` | Remote, worldwide | 37 / 37 | Yes | Yes | No | The publisher's agreement |
 
-39 are real-data tested, 38 technically ready, 10 approved after a review of the terms and 8 on the owner's decision alone (D-140). All ready sources except `jobicy` wait for the release. The six sources added on 25 December were read separately; `jobzilla` was read in an earlier local import with the same code.
+39 are real-data tested, 38 technically ready, 10 approved after a review of the terms and 8 on the owner's decision alone (D-140). All ready sources except `jobicy` wait for the release. The eight Nigerian sources were read on 25 December.
 
 **What stops a source that is not approved**
 | Sources | Switch, without the acknowledgement | With it | Schedule, retry, "run now", command line, a row switched on in the data |
@@ -85,7 +85,7 @@ Each refused request is logged with the source and the reason, not with a person
 ### Africa
 - **With permission, after the release:** remote jobs open to Nigeria, Ghana, Kenya and South Africa (`himalayas`), remote jobs without a country limit (`realworkfromanywhere`, `remotefirstjobs`), and Libya (`jobsly`).
 - **Built and waiting for an agreement:** Kenya, Ghana, South Africa, Uganda and Zimbabwe. **No source with permission covers local jobs in sub-Saharan Africa.**
-- **Nigeria:** eight sources on the owner's decision, about 1,070 vacancies in Nigeria before duplicates between them are merged. Table: [SOURCES.md](SOURCES.md#nigeria).
+- **Nigeria:** eight sources on the owner's decision, 897 different vacancies in Nigeria (25 December), other sources included. Table: [SOURCES.md](SOURCES.md#nigeria).
 - **Best next step: MyJobMag.** One agreement would open four countries, and it already publishes feeds for others. The request is in [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md).
 - **Employers:** one written agreement opens an employer's own board on Greenhouse, Lever, Ashby and the other supported systems, without another party's terms.
 - **Looked at on 24 December, not usable yet:** Wadifa Info (Morocco), African Union, ReliefWeb. Reasons are in the inventory.

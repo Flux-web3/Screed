@@ -11,6 +11,7 @@ import json
 import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from html.entities import name2codepoint
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from xml.etree import ElementTree
@@ -24,6 +25,18 @@ USER_AGENT = "SCREED-ingestion/0.2"
 _CDATA_OR_AMPERSAND = re.compile(
     rb"<!\[CDATA\[.*?\]\]>|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", re.DOTALL
 )
+#: A CDATA section (left alone), or an entity by name, such as ``&mdash;``.
+_CDATA_OR_NAME = re.compile(rb"<!\[CDATA\[.*?\]\]>|&([A-Za-z][A-Za-z0-9]*);", re.DOTALL)
+_XML_NAMES = frozenset({"amp", "lt", "gt", "quot", "apos"})
+
+
+def _html_entity_as_number(match: re.Match[bytes]) -> bytes:
+    """HTML names many characters that XML does not know. Without this, one ``&mdash;``
+    in one advert makes the whole feed unreadable. An unknown name stays an error."""
+    name = (match[1] or b"").decode("ascii")
+    if name in _XML_NAMES or name not in name2codepoint:
+        return match[0]
+    return b"&#%d;" % name2codepoint[name]
 
 
 def redact_url(url: str) -> str:
@@ -125,6 +138,7 @@ class HttpJsonClient:
         try:
             if b"<!DOCTYPE" in body or b"<!ENTITY" in body or b"\x00" in body:
                 raise ValueError("DTDs are not accepted")
+            body = _CDATA_OR_NAME.sub(_html_entity_as_number, body)
             if repair_ampersands:
                 body = _CDATA_OR_AMPERSAND.sub(
                     lambda m: b"&amp;" if m.group() == b"&" else m.group(), body

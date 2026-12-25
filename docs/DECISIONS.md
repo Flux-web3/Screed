@@ -526,3 +526,15 @@ Support must not delete an account or change a password on request, because it h
 - Public launch capacity and support operations.
 - Backups (Batch 8): Neon plan and history window, a backup schedule with encrypted storage and its retention (backups keep erased users until they age out), `source_runs` retention, and inactive-account retention (`docs/RECOVERY.md`).
 - Monetization and pricing.
+
+### D-146 — The owner asked for Nigerian jobs to be published where a publisher's terms forbid it
+On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing its content without written permission, the owner explicitly instructed that its jobs are published all the same, that this is recorded here, and that the owner will obtain the permission. **No permission has been given yet.**
+
+- MyJobNigeria stays in `OWNER_DECISIONS` and is part of the sources to switch on. Nothing more of it is shown than under D-140: the facts of the job, credit and link, none of its text.
+- The instruction is about showing jobs. It is not used to get past a technical barrier: **Jobberman** closes its job pages to programs in `robots.txt`, so the job search keeps linking to it. `remoteok`, `weworkremotely` and `pythonorg` were refused by decisions of their own, which this does not change.
+- When a publisher agrees or objects, `SOURCE_PERMISSIONS.md` says what to do. An objection means taking down the same day.
+
+The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+
+### D-147 — Two extracts of one advert are merged without comparing their words
+Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
