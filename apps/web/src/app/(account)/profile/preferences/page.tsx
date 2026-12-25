@@ -48,6 +48,42 @@ export default async function CareerPreferencesPage() {
   return (
     <div className="stack narrow">
       <PageHead title="Career preferences" lede="The roles you want, and when you could start." />
+      {main ? (
+        <Panel title="Your profiles" id="profiles-title">
+          <p className="small muted">
+            Keep up to {MAX_PROFILES}, one for each kind of job you want. All active ones are
+            matched.
+          </p>
+          <ul className="rows">
+            {[main, ...others].map((p) => (
+              <li key={p.id} className="item">
+                <div className="item__main">
+                  <span className="item__title">{p.name}</span>
+                  <span className="small muted">
+                    {[p.is_default ? "Main" : null, p.is_active ? "Active" : "Inactive"]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                </div>
+                <Link
+                  className="button button--small button--secondary"
+                  href={`/preferences?edit=${p.id}`}
+                >
+                  Edit<span className="visually-hidden"> {p.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            {preferences.length < MAX_PROFILES ? (
+              <Link className="button" href="/preferences?new=1">
+                Add another profile
+              </Link>
+            ) : null}
+            <Link href="/preferences">Manage profiles</Link>
+          </div>
+        </Panel>
+      ) : null}
       <Panel
         title="What you are looking for"
         id="targets-title"
@@ -62,75 +98,37 @@ export default async function CareerPreferencesPage() {
           ) : undefined
         }
       >
-        <p className="small muted">
-          These come from your main preference profile, which also drives your matches and alerts,
-          so there is one set of preferences to keep up to date.
-        </p>
+        {main ? <p className="small muted">From your main profile, “{main.name}”.</p> : null}
         {main ? (
-          <>
-            <dl className="deflist deflist--wide small">
-              <Line
-                label="Target titles"
-                values={[...(c.titles ?? []), ...(c.alternative_titles ?? [])]}
-              />
-              <Line label="Countries" values={(c.countries ?? []).map(countryName)} />
-              <Line label="Remote, open to" values={label(REMOTE_AREA_LABELS, c.remote_areas)} />
-              <Line label="Locations" values={c.locations ?? []} />
-              <Line label="Work mode" values={label(WORK_MODE_LABELS, c.work_modes)} />
-              <Line
-                label="Employment type"
-                values={label(EMPLOYMENT_TYPE_LABELS, c.employment_types)}
-              />
-              <Line label="Seniority" values={label(SENIORITY_LABELS, c.seniorities)} />
-              <Line
-                label="Relocation"
-                values={[c.willing_to_relocate ? "Open to relocating" : "Not stated"]}
-              />
-              <Line
-                label="Salary"
-                values={
-                  c.salary
-                    ? [
-                        `${c.salary.minimum ?? "…"}–${c.salary.maximum ?? "…"} ${c.salary.currency ?? ""} per ${c.salary.period ?? "year"}`,
-                      ]
-                    : []
-                }
-              />
-            </dl>
-            <h3>Your profiles</h3>
-            <p className="small muted">
-              Keep up to {MAX_PROFILES}, one for each kind of job you want. This page shows your
-              main one.
-            </p>
-            <ul className="rows">
-              {[main, ...others].map((p) => (
-                <li key={p.id} className="item">
-                  <div className="item__main">
-                    <span className="item__title">{p.name}</span>
-                    <span className="small muted">
-                      {[p.is_default ? "Main" : null, p.is_active ? "Active" : "Inactive"]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </span>
-                  </div>
-                  <Link
-                    className="button button--small button--secondary"
-                    href={`/preferences?edit=${p.id}`}
-                  >
-                    Edit<span className="visually-hidden"> {p.name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <div className="row">
-              {preferences.length < MAX_PROFILES ? (
-                <Link className="button" href="/preferences?new=1">
-                  Add another profile
-                </Link>
-              ) : null}
-              <Link href="/preferences">Manage profiles</Link>
-            </div>
-          </>
+          <dl className="deflist deflist--wide small">
+            <Line
+              label="Target titles"
+              values={[...(c.titles ?? []), ...(c.alternative_titles ?? [])]}
+            />
+            <Line label="Countries" values={(c.countries ?? []).map(countryName)} />
+            <Line label="Remote, open to" values={label(REMOTE_AREA_LABELS, c.remote_areas)} />
+            <Line label="Locations" values={c.locations ?? []} />
+            <Line label="Work mode" values={label(WORK_MODE_LABELS, c.work_modes)} />
+            <Line
+              label="Employment type"
+              values={label(EMPLOYMENT_TYPE_LABELS, c.employment_types)}
+            />
+            <Line label="Seniority" values={label(SENIORITY_LABELS, c.seniorities)} />
+            <Line
+              label="Relocation"
+              values={[c.willing_to_relocate ? "Open to relocating" : "Not stated"]}
+            />
+            <Line
+              label="Salary"
+              values={
+                c.salary
+                  ? [
+                      `${c.salary.minimum ?? "…"}–${c.salary.maximum ?? "…"} ${c.salary.currency ?? ""} per ${c.salary.period ?? "year"}`,
+                    ]
+                  : []
+              }
+            />
+          </dl>
         ) : (
           <p>
             You have no preferences yet.{" "}
