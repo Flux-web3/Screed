@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.api.search import SearchParams, build_search
 from screed_api.auth.service import has_password
+from screed_api.catalogue.hidden import not_hidden
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
@@ -622,7 +623,11 @@ def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
     statement = (
         select(JobMatch.job_id, JobMatch.score)
         .join(Job, Job.id == JobMatch.job_id)
-        .where(current_match_condition(profile), JobMatch.user_id == profile.user_id)
+        .where(
+            current_match_condition(profile),
+            JobMatch.user_id == profile.user_id,
+            not_hidden(profile.user_id),
+        )
     )
     if not ctx.settings.fixture_sources_allowed:
         statement = statement.where(Job.is_synthetic.is_(False))
@@ -982,7 +987,10 @@ def _cmd_jobs(ctx: _Ctx, argument: str) -> None:
         )
         return
     params = SearchParams(
-        q=query, include_synthetic=ctx.settings.fixture_sources_allowed, limit=LIST_LIMIT
+        q=query,
+        include_synthetic=ctx.settings.fixture_sources_allowed,
+        viewer_id=ctx.user.id if ctx.user else None,
+        limit=LIST_LIMIT,
     )
     statement, _, _ = build_search(params, ctx.now)
     rows = [SimpleNamespace(job_id=row.id) for row in ctx.session.execute(statement).all()]

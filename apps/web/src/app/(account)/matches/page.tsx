@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { HideableJob, HideJobButton, HideJobs } from "@/components/HideJobs";
 import { JobCard } from "@/components/JobCard";
 import { Explanation, MatchBadge } from "@/components/MatchPanel";
 import { Pagination } from "@/components/Pagination";
@@ -70,20 +71,12 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   } catch (caught) {
     error = caught instanceof ApiError ? caught.message : "Recommendations could not be loaded.";
   }
-  // Marks jobs already saved. Only the most recent 100 saved jobs are checked.
-  const saved = new Set(
-    page?.items.length
-      ? await me
-          .saved(new URLSearchParams({ limit: "100" }))
-          .then((p) => p.items.map((item) => item.job.id))
-          .catch(() => [])
-      : [],
-  );
+  const saved = page?.items.length ? await me.savedIds() : new Set<string>();
   const now = new Date();
   const state = page?.matching ?? selected.matching;
   const narrowed = categories.length + (query.has("min_score") ? 1 : 0);
   return (
-    <>
+    <HideJobs>
       <PageHead
         title="Matches"
         lede={
@@ -182,12 +175,18 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
         <>
           <ul className="list-plain job-list">
             {page.items.map((match) => (
-              <li key={match.job.id}>
+              <HideableJob key={match.job.id} id={match.job.id}>
                 <JobCard
                   job={match.job}
                   now={now}
                   actions={
-                    <SaveJobButton jobId={match.job.id} initiallySaved={saved.has(match.job.id)} />
+                    <>
+                      <SaveJobButton
+                        jobId={match.job.id}
+                        initiallySaved={saved.has(match.job.id)}
+                      />
+                      <HideJobButton jobId={match.job.id} title={match.job.title} />
+                    </>
                   }
                   match={
                     <>
@@ -215,7 +214,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
                     </div>
                   </details>
                 </JobCard>
-              </li>
+              </HideableJob>
             ))}
           </ul>
           <Pagination
@@ -225,6 +224,6 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
           />
         </>
       ) : null}
-    </>
+    </HideJobs>
   );
 }

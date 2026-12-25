@@ -45,6 +45,7 @@ from screed_api.models.notification import (
     UserNotificationSettings,
 )
 from screed_api.models.personal import (
+    HiddenJob,
     JobMatch,
     JobReport,
     PreferenceProfile,
@@ -102,6 +103,7 @@ __all__ = [
     "PrepTask",
     "StarAnswer",
     "RateLimitCounter",
+    "HiddenJob",
     "SavedJob",
     "SavedSearch",
     "JobReport",

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from screed_api import geo
-from screed_api.api.deps import DbDep, SettingsDep
+from screed_api.api.deps import DbDep, SettingsDep, ViewerDep
 from screed_api.api.schemas import (
     CompanyRef,
     JobDetail,
@@ -135,6 +135,7 @@ def _bounded(values: list[str] | None, name: str) -> tuple[str, ...]:
 def search_jobs(
     db: DbDep,
     settings: SettingsDep,
+    viewer: ViewerDep,
     q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     country: Annotated[
         list[str] | None, Query(description="ISO 3166-1 alpha-2 code; repeatable")
@@ -184,6 +185,7 @@ def search_jobs(
         posted_within_days=posted_within_days,
         include_stale=include_stale,
         include_synthetic=settings.fixture_sources_allowed,
+        viewer_id=viewer.user_id if viewer else None,
         sort=sort,
         limit=limit,
         cursor=cursor,

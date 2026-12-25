@@ -34,6 +34,7 @@ function user(email) {
     state.users.set(email, {
       preferences: [],
       saved: new Map(),
+      hidden: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -65,6 +66,15 @@ async function readBody(req) {
   if (raw.length && !type.includes("json")) return { raw };
   const text = raw.toString("utf8");
   return text ? JSON.parse(text) : undefined;
+}
+
+/** Jobs the signed-in caller did not hide; copies count as in the API (same title and company). */
+function shownTo(req, jobs) {
+  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+  const hidden = state.users.get(state.tokens.get(token))?.hidden;
+  if (!hidden?.size) return jobs;
+  const names = new Set([...hidden.values()].map(({ job }) => `${job.title}|${job.company?.id}`));
+  return jobs.filter((j) => !names.has(`${j.title}|${j.company?.id}`));
 }
 
 function page(items, url, limit) {
@@ -190,7 +200,7 @@ const server = createServer(async (req, res) => {
   if (method === "GET" && path === "/v1/jobs") {
     if (state.mode === "empty")
       return send(res, 200, { items: [], next_cursor: null, limit: 20, sort: "recent" });
-    let jobs = F.JOBS.filter((j) => j.status !== "closed");
+    let jobs = shownTo(req, F.JOBS).filter((j) => j.status !== "closed");
     const q = url.searchParams.get("q")?.toLowerCase();
     if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
     const modes = url.searchParams.getAll("work_mode");
@@ -223,6 +233,7 @@ const server = createServer(async (req, res) => {
       telegram_bot_username: "screed_test_bot",
     });
   }
+  if (path === "/__mock/fail-hide") return ((state.failHide = body.fail), send(res, 204));
   if (path === "/__mock/email-delivery")
     return ((state.emailDelivery = body.email_delivery), send(res, 204));
 
@@ -383,6 +394,7 @@ const server = createServer(async (req, res) => {
         mode: "full",
         evaluated: 25,
         stored: 4,
+        shown: 4,
         removed: 0,
         matching: pref.matching,
       });
@@ -392,9 +404,10 @@ const server = createServer(async (req, res) => {
     if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
     const pref =
       u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
-    const scored = F.JOBS.slice(0, 4)
-      .filter((j) => j.status !== "closed")
-      .map((j, i) => F.recommendation(j, 90 - i * 15));
+    const scored = shownTo(
+      req,
+      F.JOBS.slice(0, 4).filter((j) => j.status !== "closed"),
+    ).map((j, i) => F.recommendation(j, 90 - i * 15));
     const min = Number(url.searchParams.get("min_score") || 0);
     const categories = url.searchParams.getAll("category");
     const items = scored.filter(
@@ -500,6 +513,28 @@ const server = createServer(async (req, res) => {
     return u.saved.has(found.id)
       ? send(res, 200, u.saved.get(found.id))
       : error(res, 404, "Saved job not found");
+  }
+  if (path === "/v1/me/hidden-jobs") {
+    if (method === "DELETE") return (u.hidden.clear(), send(res, 204));
+    const all = [...u.hidden.values()].reverse().map(({ job }) => ({
+      job_id: job.id,
+      title: job.title,
+      company_name: job.company?.name ?? null,
+      location_text: job.location_text,
+      hidden_at: F.NOW,
+      available: true,
+    }));
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(all, url, limit);
+    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
+  }
+  if ((m = path.match(/^\/v1\/me\/hidden-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.JOBS.find((j) => j.id === m[1]);
+    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
+    if (method === "DELETE") return (u.hidden.delete(m[1]), send(res, 204));
+    if (!found) return error(res, 404, "Job not found");
+    if (method === "PUT") u.hidden.set(found.id, { job: found });
+    return send(res, 200, { hidden: u.hidden.has(found.id) });
   }
   if ((m = path.match(/^\/v1\/me\/matches\/([0-9a-f-]{36})$/))) {
     const found = F.JOBS.find((j) => j.id === m[1]);

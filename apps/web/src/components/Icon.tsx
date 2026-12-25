@@ -77,6 +77,7 @@ const PATHS = {
       <path d="M9 20h6M12 16v4" />
     </>
   ),
+  close: <path d="M6 6l12 12M18 6 6 18" />,
   bookmark: <path d="M6 4h12v16l-6-4-6 4z" />,
 } satisfies Record<string, ReactNode>;
 

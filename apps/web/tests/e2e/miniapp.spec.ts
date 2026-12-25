@@ -68,6 +68,25 @@ const LINKED =
 const sessions = async (context: BrowserContext) =>
   (await context.cookies()).filter((c) => c.name === "screed_session");
 
+test("jobs can be hidden and brought back inside the Mini App @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "jobs");
+  await page.waitForURL((url) => url.pathname !== "/miniapp");
+  await page.goto("/jobs");
+  const cards = page.locator(".job-list > li");
+  await expect(cards).toHaveCount(20);
+  const title = await page.locator(".job-card__title").first().innerText();
+  const button = page.getByRole("button", { name: `Not interested in ${title}`, exact: true });
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await expect(cards).toHaveCount(20);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await page.goto("/hidden");
+  await expect(page.locator("#main .rows > li")).toContainText(title);
+});
+
 test("signing out of the Mini App removes its cookie and ends the session @mobile", async ({
   page,
   context,
