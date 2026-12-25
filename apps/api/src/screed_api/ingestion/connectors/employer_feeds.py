@@ -1,4 +1,4 @@
-"""Employer job feeds on five more recruiting systems, one source per employer.
+"""Employer job feeds on seven more recruiting systems, one source per employer.
 
 ========================  =====================================================
 Pinpoint                  ``GET https://{host}/postings.json``
@@ -7,6 +7,9 @@ Teamtailor                ``GET https://{host}/jobs.rss``, 100 jobs a page
 Breezy HR                 ``GET https://{host}/json`` (no job description)
 SmartRecruiters           ``GET https://api.smartrecruiters.com/v1/companies/{token}/postings``
                           plus one request for each posting's text
+BambooHR                  ``GET https://{host}/careers/list`` plus one request for
+                          each posting
+Workable                  ``GET https://apply.workable.com/api/v1/widget/accounts/{token}``
 ========================  =====================================================
 
 ``host`` is the employer's address on the system; ``EmployerBoard.host`` replaces it
@@ -14,12 +17,14 @@ when the employer uses its own domain. Every feed is the complete list of open j
 so a job that leaves it is treated as removed.
 
 An open endpoint is not permission to republish. A board runs only once that
-employer's agreement is recorded in ``approvals.EMPLOYER_AUTHORIZATIONS``.
+employer's agreement is recorded in ``approvals.EMPLOYER_AUTHORIZATIONS``, or the owner
+decides to list it as a search result (``approvals.OWNER_BOARDS``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -150,6 +155,11 @@ class EmployerFeed(SourceConnector):
 
 def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def _day(value: Any, field_name: str) -> datetime | None:
+    """Midnight UTC of a stated calendar day."""
+    return parse_timestamp(f"{value}T00:00:00Z" if value else None, field_name=field_name)
 
 
 def _joined(*parts: Any) -> str | None:
@@ -508,12 +518,146 @@ class SmartRecruitersFeed(EmployerFeed):
         )
 
 
+class WorkableFeed(EmployerFeed):
+    """The data behind Workable's own careers-page widget: one request, complete list."""
+
+    family, label = "workable", "Workable"
+    host_pattern = "apply.workable.com"
+    terms_url = "https://help.workable.com/hc/en-us/articles/115012771647"
+
+    @classmethod
+    def host_for(cls, board: EmployerBoard) -> str:
+        return cls.host_pattern  # the same for every employer
+
+    @classmethod
+    def url_for(cls, board: EmployerBoard) -> str:
+        return f"https://{cls.host_pattern}/api/v1/widget/accounts/{board.token}?details=true"
+
+    def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
+        with self._client() as client:
+            body = require_dict(client.get_json(self.url_for(self.board)), "widget response")
+        return SourcePage(
+            listings=raw_listings(require_list(body.get("jobs"), "jobs"), "shortcode")
+        )
+
+    def normalize(self, listing: RawListing) -> JobCandidate:
+        job = listing.payload
+        remote = job.get("telecommuting") is True
+        places = [p for p in job.get("locations") or [] if _dict(p) and p.get("hidden") is not True]
+        codes = {p.get("countryCode") for p in places}
+        code = codes.pop() if len(codes) == 1 else None
+        city = single_line(job.get("city"), 160)
+        return self._candidate(
+            listing,
+            mode=WorkMode.REMOTE if remote else None,
+            title=single_line(job.get("title")) or "",
+            description=html_to_text(job.get("description")),
+            location_text=_place(city, job.get("state"), job.get("country")),
+            country_code=code if isinstance(code, str) and len(code) == 2 else None,
+            city=city,
+            employment_type=employment_type(job.get("employment_type")),
+            published_at=_day(job.get("published_on"), "published_on"),
+            original_url=own_page(job.get("url"), self.host),
+            metadata={"department": single_line(job.get("department"), 160)},
+            sources={
+                "external_id": "shortcode",
+                "title": "title",
+                "description": "description",
+                "location_text": "city, state and country",
+                "country_code": "locations.countryCode, when all agree",
+                "work_mode": "telecommuting, only when true",
+                "employment_type": "employment_type",
+                "published_at": "published_on",
+                "original_url": "url",
+            },
+        )
+
+
+class BambooHRFeed(EmployerFeed):
+    """The data behind an employer's BambooHR careers page, one request for each job."""
+
+    family, label = "bamboohr", "BambooHR"
+    host_pattern, path = "{}.bamboohr.com", "/careers/list"
+    min_run_interval_seconds = 6 * 3600
+    #: Each posting costs a request, so a larger employer is refused, not cut short.
+    MAX_POSTINGS = 100
+    _KEEP = (
+        "jobOpeningName", "jobOpeningStatus", "departmentLabel", "employmentStatusLabel",
+        "location", "atsLocation", "locationType", "datePosted", "description",
+        "jobOpeningShareUrl",
+    )  # fmt: skip
+
+    def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
+        jobs: list[Any] = []
+        with self._client() as client:
+            body = require_dict(client.get_json(self.url_for(self.board)), "careers list")
+            found = require_list(body.get("result"), "result")
+            if len(found) > self.MAX_POSTINGS:
+                raise ConnectorError(
+                    "too_many_postings",
+                    f"{len(found)} postings; at most {self.MAX_POSTINGS} are supported",
+                    retryable=False,
+                )
+            for item in found:
+                job_id = str(_dict(item).get("id") or "")
+                if not job_id.isdecimal():
+                    jobs.append(item)
+                    continue
+                try:
+                    answer = client.get_json(f"https://{self.host}/careers/{job_id}/detail")
+                except ConnectorError as error:
+                    if error.code == "not_found":
+                        continue  # withdrawn since the list was read
+                    raise
+                detail = _dict(_dict(_dict(answer).get("result")).get("jobOpening"))
+                if detail.get("jobOpeningStatus") == "Open":
+                    jobs.append({"id": job_id} | {k: detail[k] for k in self._KEEP if k in detail})
+        return SourcePage(listings=raw_listings(jobs, "id"))
+
+    def normalize(self, listing: RawListing) -> JobCandidate:
+        job = listing.payload
+        office = _dict(job.get("location"))
+        # "1" is remote on their careers page, "2" hybrid; "0" says nothing certain.
+        mode = {"1": WorkMode.REMOTE, "2": WorkMode.HYBRID}.get(str(job.get("locationType")))
+        state = single_line(office.get("state"), 160)
+        if state and not any(c.isalpha() for c in state):  # "." where a country has no states
+            state = None
+        city = single_line(office.get("city"), 160)
+        country = single_line(office.get("addressCountry"), 160)
+        return self._candidate(
+            listing,
+            mode=mode,
+            title=single_line(job.get("jobOpeningName")) or "",
+            description=html_to_text(job.get("description")),
+            location_text=_place(city, state, country),
+            country_code=geo.country_of_place(country) if country else None,
+            city=city,
+            employment_type=employment_type(job.get("employmentStatusLabel")),
+            published_at=_day(job.get("datePosted"), "datePosted"),
+            original_url=own_page(job.get("jobOpeningShareUrl"), self.host),
+            metadata={"department": single_line(job.get("departmentLabel"), 160)},
+            sources={
+                "external_id": "id",
+                "title": "jobOpeningName",
+                "description": "description",
+                "location_text": "location",
+                "country_code": "location.addressCountry",
+                "work_mode": "locationType, when remote or hybrid",
+                "employment_type": "employmentStatusLabel",
+                "published_at": "datePosted",
+                "original_url": "jobOpeningShareUrl",
+            },
+        )
+
+
 FEEDS: tuple[type[EmployerFeed], ...] = (
+    BambooHRFeed,
     BreezyFeed,
     PersonioFeed,
     PinpointFeed,
     SmartRecruitersFeed,
     TeamtailorFeed,
+    WorkableFeed,
 )
 
 

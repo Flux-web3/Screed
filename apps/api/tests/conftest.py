@@ -27,6 +27,7 @@ API_ROOT = Path(__file__).resolve().parents[1]
 #: What the code really approves; ``test_source_approvals_postgres.py`` pins it.
 SHIPPED_APPROVALS = approvals.APPROVED_SOURCES
 SHIPPED_OPEN_PERMISSIONS = dict(approvals.OPEN_PERMISSIONS)
+SHIPPED_OWNER_BOARDS = dict(approvals.OWNER_BOARDS)
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +37,8 @@ def no_source_approvals(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", frozenset())
     for key in SHIPPED_OPEN_PERMISSIONS:
         monkeypatch.delitem(approvals.OPEN_PERMISSIONS, key)
+    for family in SHIPPED_OWNER_BOARDS:
+        monkeypatch.delitem(approvals.OWNER_BOARDS, family)
 
 
 @pytest.fixture(autouse=True)

@@ -187,6 +187,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/jobs/{job_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a listing down; no import reopens it */
+        post: operations["admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/notifications/failed": {
         parameters: {
             query?: never;
@@ -3397,6 +3414,8 @@ export interface components {
             country_code: string | null;
             /** Description */
             description: string | null;
+            /** Description Is Extract */
+            description_is_extract: boolean;
             /** Earlier Posting Closed At */
             earlier_posting_closed_at: string | null;
             /** Employment Type */
@@ -4970,6 +4989,11 @@ export interface components {
             enabled: boolean;
             /** Reason */
             reason?: string | null;
+            /**
+             * Take Down
+             * @default false
+             */
+            take_down: boolean;
         };
         /** StarAnswerIn */
         StarAnswerIn: {
@@ -5211,6 +5235,13 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Withdrawal */
+        Withdrawal: {
+            /** Note */
+            note?: string | null;
+            /** Operator */
+            operator: string;
         };
     };
     responses: never;
@@ -5509,6 +5540,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Withdrawal"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

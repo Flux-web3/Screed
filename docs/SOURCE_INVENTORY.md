@@ -3,7 +3,7 @@
 <!-- Generated from apps/api/src/screed_api/ingestion/source_catalogue.py. Do not edit:
      python -m screed_api.ingestion.source_catalogue > ../../docs/SOURCE_INVENTORY.md -->
 
-Every job source SCREED has looked at: 119 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
+Every job source SCREED has looked at: 125 in all. It records what each publisher's own pages say and how far the work has come. The operator console shows the same list with live figures (`GET /v1/admin/sources/catalogue`).
 
 Rules behind the permission column: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). How connectors work: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 
@@ -12,11 +12,11 @@ Adding a vacancy by link, text, screenshot or file is built in draft pull reques
 | Status | Sources |
 |---|---|
 | 1. Discovered | 6 |
-| 2. Researched | 27 |
+| 2. Researched | 26 |
 | 3. Public endpoint or feed verified | 6 |
-| 4. Access and permitted use assessed | 37 |
+| 4. Access and permitted use assessed | 36 |
 | 5. Implementation complete | 0 |
-| 6. Tests passed | 42 |
+| 6. Tests passed | 50 |
 | 7. Enabled for automated ingestion | 0 |
 | 8. Verified in production | 1 |
 
@@ -57,16 +57,15 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **We Work Remotely** (Remote jobs worldwide): Its two pages disagree: the feed page lets anyone use the feed with credit, the API terms forbid copying or storing its data.
 - **WordPress Jobs**`*` (WordPress jobs worldwide; employer in the text): Not confirmed: no terms about reusing the feed were found.
 - **Working Nomads**`*` (Remote jobs worldwide): Not confirmed: the page about the API could not be read.
-- **Hot Nigerian Jobs**`*` (Nigeria): It publishes a feed of about 280 jobs, but no terms page.
 - **Jobweb Ghana**`*` (Ghana): Not confirmed: no terms about reusing the feed were found.
 - **Jobweb Kenya**`*` (Kenya): Not confirmed: no terms about reusing the feed were found.
-- **MyJobMag**`*` (Nigeria, Kenya, Ghana, South Africa): It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'.
 - **The Ugandan Jobline**`*` (Uganda): Not confirmed: no terms about reusing the feed were found.
 - **Vacancy Mail**`*` (Zimbabwe; employer in the text only): Not confirmed: no terms about reusing the feed were found.
 - **Get on Board**`*` (Technology jobs in Latin America, mostly in Spanish): Not confirmed: a public API is offered; its terms could not be read.
 - **MyCareersFuture**`*` (Singapore): Not confirmed: the terms page has no text that can be read without its scripts.
 - **NHS Jobs**`*` (Health service jobs in England and Wales): Not confirmed: the terms page showed no text about reuse.
 - **Ashby** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **BambooHR** (Whatever each employer posts): Public but undocumented; nothing grants third parties the right to republish.
 - **Breezy HR** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 - **Greenhouse** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 - **Lever** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
@@ -75,8 +74,9 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **Recruitee** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 - **SmartRecruiters** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
 - **Teamtailor** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish.
+- **Workable** (Whatever each employer posts): Public endpoint; nothing grants third parties the right to republish. Workable also offers employers an XML feed to share with a job board.
 
-### 3. Awaiting permission (17)
+### 3. Awaiting permission (15)
 
 - **CryptoJobsList** (Crypto jobs worldwide): The RSS feed is marked all rights reserved and API access is by application. crypto.jobs now redirects here.
 - **Moledao** (Web3 jobs, mostly Asia): Terms forbid display, distribution or reproduction without prior written consent.
@@ -88,8 +88,6 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **ReliefWeb** (Humanitarian jobs, strong in Africa): Needs an approved application name. The site terms allow personal, non-commercial use only.
 - **African Union** (African Union bodies, mostly in Addis Ababa, Nairobi and other seats): Its robots.txt asks robots to stay away from the path of the feed, and no terms on reuse were found. It needs the Commission's agreement.
 - **Wadifa Info** (Morocco: public-service recruitment): Others describe its API as CC BY 4.0, commercial use included. Its own site refuses automated reading, so a person has to read the licence and confirm that the feed may be read by a server.
-- **Workable** (Whatever each employer posts): Workable offers the feed to employers to share with a job board it has no integration with.
-- **BambooHR** (Whatever each employer posts): No documented public job feed.
 - **iCIMS** (Large employers): No open public feed. Only the employer can create one.
 - **Oracle Recruiting** (Large employers): No open public feed. Only the employer can create one.
 - **SAP SuccessFactors** (Large employers): No open public feed. Only the employer can create one.
@@ -161,6 +159,17 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 - **UN Careers** (United Nations jobs worldwide): The UN site terms allow personal, non-commercial use without redistribution. Its coverage makes it the first publisher to ask.
 - **Company announcements and community posts** (Global): Each needs checking that the vacancy is real before it counts as a job.
 - **UNjobs** (International organisations): The site blocks automated reading, which SCREED does not work around.
+
+### 6. Search results only, on the owner's decision without the publisher's agreement (8)
+
+- **Flutterwave** (The employer's own jobs, most of them in Nigeria): The employer has not been heard. SCREED keeps the facts, a short extract and the link.
+- **Hot Nigerian Jobs** (Nigeria): It publishes a feed of about 280 jobs, but no terms page.
+- **Jobzilla Nigeria** (Nigeria; the newest 200, with the start of each text): Not confirmed: no terms about reusing the feed were found.
+- **Kuda** (The employer's own jobs, most of them in Nigeria): The employer has not been heard. SCREED keeps the facts, a short extract and the link.
+- **Moniepoint** (The employer's own jobs, most of them in Nigeria): The employer has not been heard. SCREED keeps the facts, a short extract and the link.
+- **MyJobMag** (Nigeria, Kenya, Ghana, South Africa): It publishes aggregate feeds and a website widget. Its terms only grant redistribution of 'the service (alerts) we send to you'.
+- **MyJobNigeria** (Nigeria; about 470 recent jobs): Not confirmed: the terms forbid storing or showing its content without written permission.
+- **National Electronic Labour Exchange (NELEX)** (Nigeria: the labour ministry's exchange): Not confirmed: no terms page was found.
 
 ## Web3, crypto and AI
 
@@ -1156,6 +1165,25 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 
 ## African boards
 
+### [Flutterwave](https://flutterwavego.bamboohr.com/careers)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | The employer has not been heard. SCREED keeps the facts, a short extract and the link. |
+| Coverage | The employer's own jobs, most of them in Nigeria |
+| Access | Its public board on BambooHR |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://flutterwavego.bamboohr.com/careers) |
+
 ### [Hot Nigerian Jobs](https://www.hotnigerianjobs.com)
 
 | | |
@@ -1213,6 +1241,63 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://jobwebkenya.com/feed/?post_type=job_listing) |
 
+### [Jobzilla Nigeria](https://www.jobzilla.ng)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms about reusing the feed were found. |
+| Coverage | Nigeria; the newest 200, with the start of each text |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.jobzilla.ng/feed) |
+
+### [Kuda](https://apply.workable.com/kuda)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | The employer has not been heard. SCREED keeps the facts, a short extract and the link. |
+| Coverage | The employer's own jobs, most of them in Nigeria |
+| Access | Its public board on Workable |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://apply.workable.com/kuda) |
+
+### [Moniepoint](https://job-boards.greenhouse.io/moniepoint)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | The employer has not been heard. SCREED keeps the facts, a short extract and the link. |
+| Coverage | The employer's own jobs, most of them in Nigeria |
+| Access | Its public board on Greenhouse |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://job-boards.greenhouse.io/moniepoint) |
+
 ### [MyJobMag](https://www.myjobmag.com)
 
 | | |
@@ -1231,6 +1316,44 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Last successful run | None |
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-24, [source](https://www.myjobmag.com/feeds/) |
+
+### [MyJobNigeria](https://www.myjobnigeria.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: the terms forbid storing or showing its content without written permission. |
+| Coverage | Nigeria; about 470 recent jobs |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://www.myjobnigeria.com/terms-of-use/) |
+
+### [National Electronic Labour Exchange (NELEX)](https://nelex.gov.ng)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Publisher must confirm or agree |
+| Finding | Not confirmed: no terms page was found. |
+| Coverage | Nigeria: the labour ministry's exchange |
+| Access | Public feed or API |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Name the board with a link |
+| Application link | Applicants go to the source's own page for the job |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
+| Reviewed | 2026-12-24, [source](https://nelex.gov.ng/jobs) |
 
 ### [The Ugandan Jobline](https://theugandanjobline.com)
 
@@ -2015,6 +2138,25 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Without automated access | Candidates add the vacancy themselves (link, text, screenshot or file) |
 | Reviewed | 2026-12-23, [source](https://developers.ashbyhq.com/docs/public-job-posting-api) |
 
+### [BambooHR](https://www.bamboohr.com)
+
+| | |
+|---|---|
+| Status | 6. Tests passed |
+| Enabled | Not enabled |
+| Permission | Each employer must agree |
+| Finding | Public but undocumented; nothing grants third parties the right to republish. |
+| Coverage | Whatever each employer posts |
+| Access | JSON behind each employer's careers page; the official API needs the employer's key |
+| Cost | Free |
+| Authentication | None |
+| Attribution | Not stated |
+| Application link | Applicants go to the employer's own posting |
+| Retention and reuse limits | Not stated |
+| Last successful run | None |
+| Without automated access | The employer's own feed, with their permission; or candidates add the vacancy |
+| Reviewed | 2026-12-24 |
+
 ### [Breezy HR](https://breezy.hr)
 
 | | |
@@ -2171,12 +2313,12 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 
 | | |
 |---|---|
-| Status | 4. Access and permitted use assessed |
+| Status | 6. Tests passed |
 | Enabled | Not enabled |
 | Permission | Each employer must agree |
-| Finding | Workable offers the feed to employers to share with a job board it has no integration with. |
+| Finding | Public endpoint; nothing grants third parties the right to republish. Workable also offers employers an XML feed to share with a job board. |
 | Coverage | Whatever each employer posts |
-| Access | One XML feed for all employers, one request an hour |
+| Access | JSON behind each employer's careers widget |
 | Cost | Free |
 | Authentication | None |
 | Attribution | Not stated |
@@ -2185,25 +2327,6 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Last successful run | None |
 | Without automated access | The employer's own feed, with their permission; or candidates add the vacancy |
 | Reviewed | 2026-12-24, [source](https://help.workable.com/hc/en-us/articles/4420464031767) |
-
-### [BambooHR](https://www.bamboohr.com)
-
-| | |
-|---|---|
-| Status | 2. Researched |
-| Enabled | Not enabled |
-| Permission | Each employer must agree |
-| Finding | No documented public job feed. |
-| Coverage | Whatever each employer posts |
-| Access | Undocumented page data; official API needs the employer's key |
-| Cost | Free |
-| Authentication | The employer's API key |
-| Attribution | Not stated |
-| Application link | Applicants go to the employer's own posting |
-| Retention and reuse limits | Not stated |
-| Last successful run | None |
-| Without automated access | The employer's own feed, with their permission; or candidates add the vacancy |
-| Reviewed | 2026-12-24 |
 
 ### [iCIMS](https://www.icims.com)
 

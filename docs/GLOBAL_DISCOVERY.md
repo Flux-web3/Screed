@@ -1,6 +1,6 @@
 # Global job discovery
 
-All 36 sources with their status, and the order, checks and way back for releasing them: [SOURCE_RELEASE.md](SOURCE_RELEASE.md).
+All 42 sources with their status, and the order, checks and way back for releasing them: [SOURCE_RELEASE.md](SOURCE_RELEASE.md).
 
 How SCREED goes from one source to several. Terms, limits and data notes for each source are in [SOURCES.md](SOURCES.md).
 
@@ -41,7 +41,7 @@ Each step is a separate decision of the owner. The release itself starts nothing
 
 1. **Release** API and website first. The worker runs `main`, and the website must be able to show each credit before the jobs arrive.
 2. **Check** `GET /v1/admin/sources/readiness`: `jobsly`, `himalayas` and `platsbanken` are `approved_disabled` with no other blocker, and `remoteok` is `awaiting_approval`, with the reason `approval_withheld`. They appear after the first worker run on the new code.
-3. **Enable one source**, in this order: `jobsly` (53 jobs, a complete feed), `himalayas`, `platsbanken`. `remoteok` cannot be enabled: the switch refuses it, whatever the request states, until Remote OK's written permission is on file and a reviewed change approves it. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
+3. **Enable one source**, in the order of [SOURCE_RELEASE.md](SOURCE_RELEASE.md#switching-a-source-on), `himalayas` first. `remoteok` cannot be enabled: the switch refuses it, whatever the request states, until Remote OK's written permission is on file and a reviewed change approves it. Use `POST /v1/admin/sources/{source_key}/status` with `{"enabled": true}`.
    The sources [below](#further-boards-built-off-tested-with-real-data) follow the same steps, one at a time.
 4. **Wait for the next scheduled run.** Do not start the worker by hand.
 5. **Check** before the next one:

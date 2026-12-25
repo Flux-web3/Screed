@@ -7,7 +7,8 @@ Jobs NYC (New York City's open data law) and the Python Job Board (its legal pag
 licenses posts to every user of the site). The last one is held back because of its
 data (:attr:`Board.held_back`). The others answer without a key, but
 their publishers have not said whether a job board may store and show the jobs;
-see ``approvals.OPEN_PERMISSIONS`` and docs/SOURCE_PERMISSIONS.md.
+see ``approvals.OPEN_PERMISSIONS``, ``approvals.OWNER_DECISIONS`` and
+docs/SOURCE_PERMISSIONS.md.
 
 None is treated as a complete list, so absence never closes a job. Contact and
 author fields are never read.
@@ -747,6 +748,165 @@ def _euraxess(item: Item) -> Item:
     }
 
 
+# -- Nigeria ---------------------------------------------------------------------------
+
+_LAGOS = ZoneInfo("Africa/Lagos")
+_OPENINGS = re.compile(r"\s*(?:[-–]\s*|\()(\d+)\s+(?:openings?|positions?)\)?\s*$", re.IGNORECASE)
+#: Posts that collect applications in advance or serve people already chosen.
+_NOT_A_JOB = re.compile(
+    r"\bexpressions? of interest\b|\((?:EOI|RFP|RFQ)\)|\b(?:invitation (?:to|for)|request for)\s+"
+    r"(?:bid|tender|proposal|quotation)s?\b|\bscholarships?\b",
+    re.IGNORECASE,
+)
+_ITS_PLACE = re.compile(r"^[^\S\n]*Locations?:[^\S\n]*([^\n]{2,120})$", re.MULTILINE)
+_LAST_NUMBER = re.compile(r"-(\d+)/?$")
+
+
+def _in_nigeria(place: str | None) -> str:
+    return f"{place}, Nigeria" if place and "nigeria" not in place.casefold() else "Nigeria"
+
+
+def _jobzilla_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bool]:
+    items, _ = _rss(client, board, 1)
+    for item in items:
+        found = _LAST_NUMBER.search(str(item.get("link")))
+        item["id"] = found[1] if found else None
+    return items, False
+
+
+def _jobzilla(item: Item) -> Item:
+    headline = single_line(item.get("title")) or ""
+    if _NOT_A_JOB.search(headline):
+        raise _reject("announcement, not a single vacancy")
+    several = _OPENINGS.search(headline)
+    headline = _OPENINGS.sub("", headline)
+    title, _, employer = headline.rpartition(" at ")
+    if not title:
+        title, _, employer = headline.rpartition(" - ")
+    if not title:  # nobody is named: the job is kept, and no employer is claimed
+        title, employer = headline, ""
+    text = html_to_text(item.get("description"))
+    place = _ITS_PLACE.search(text or "")
+    try:
+        # The site gives no zone; it is run in Nigeria.
+        posted = datetime.strptime(str(item.get("pubDate")).strip(), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        raise CandidateRejected(RejectionReason.INVALID_DATE, "pubDate is not a time") from None
+    return {
+        "title": title,
+        "company_name": re.sub(r"^the\s+", "", employer, flags=re.IGNORECASE)[:240] or None,
+        "description": text,
+        "location_text": _in_nigeria(single_line(place[1], 120) if place else None),
+        "country_code": "NG",
+        "published_at": posted.replace(tzinfo=_LAGOS).astimezone(UTC),
+        "original_url": item.get("link"),
+        "metadata": {"summary_only": True, "openings": several[1] if several else None},
+    }
+
+
+def _myjobnigeria(item: Item) -> Item:
+    """ "Receptionist via Jobvet Services – Lokogoma, Abuja": title, who posts it, place."""
+    headline, _, place = (single_line(item.get("title")) or "").rpartition(" – ")
+    title, posts = headline or place, ""
+    if not headline:
+        place = ""
+    at, word = max((title.rfind(word), word) for word in (" at ", " via "))
+    if at > 0:
+        title, posts = title[:at], title[at + len(word) :]
+    return {
+        "title": title.strip(),
+        # "via" names the recruiter: who the employer is, the board does not say.
+        "company_name": posts.strip()[:240] or None,
+        "description": html_to_text(item.get("description")),
+        "location_text": _in_nigeria(place.strip()[:160] or None),
+        "country_code": "NG",
+        "published_at": parse_http_date(item.get("pubDate"), field_name="pubDate"),
+        "original_url": item.get("link"),
+        "metadata": {
+            "summary_only": True,
+            "through_recruiter": (at > 0 and word == " via ") or None,
+        },
+    }
+
+
+_NELEX_LAST = re.compile(r"/jobs\?page=(\d+)")
+_NELEX_CARD = re.compile(
+    r'<h4><a href="https://nelex\.gov\.ng/job/(?P<id>[\w.-]+)">(?P<title>[^<]+)</a></h4>'
+    r'(?P<rest>.*?)(?=<div class="job-list">|\Z)',
+    re.DOTALL,
+)
+_NELEX_PLACE = re.compile(r'data-feather="map-pin"></i>\s*<small>([^<]+)</small>')
+_NELEX_KIND = re.compile(r'data-feather="clock"></i>([^<]+)</a>')
+_NELEX_POSTED = re.compile(r'data-feather="clock"></i>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*<')
+_NELEX_PAY = re.compile(r"\(NGN\)\s*(\d+)\s*-\s*(\d+)\s*/\s*(\w+)")
+#: The exchange never removes an advert, and few say when they end.
+_NELEX_KEEP = timedelta(days=60)
+
+
+def _nelex_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[Any], bool]:
+    """The exchange has no feed and lists its oldest adverts first: read from the end."""
+    pages = [int(n) for n in _NELEX_LAST.findall(client.get_text(board.url))]
+    number = max(pages, default=1) - page + 1
+    if number < 1:
+        return [], False
+    cards = list(_NELEX_CARD.finditer(client.get_text(board.url, {"page": number})))
+    if not cards and page == 1:
+        raise ConnectorError("invalid_response", "no jobs on the NELEX page", retryable=False)
+    oldest = datetime.now(UTC) - _NELEX_KEEP
+    items: list[Any] = []
+    for card in reversed(cards):
+        url = f"https://{board.page_host}/job/{card['id']}"
+        try:
+            detail = client.get_text(url)
+        except ConnectorError as error:
+            if error.code == "not_found":
+                continue  # withdrawn since the list was read
+            raise
+        posted = _NELEX_POSTED.search(detail)
+        day = _day(posted[1], "date", "%b %d, %Y") if posted else None
+        if day is None or day < oldest:
+            return items, False
+        place, kind = _NELEX_PLACE.search(card["rest"]), _NELEX_KIND.search(card["rest"])
+        pay = _NELEX_PAY.search(detail)
+        items.append(
+            {
+                "id": card["id"],
+                "title": unescape(card["title"]),
+                "link": url,
+                "posted": posted[1] if posted else None,
+                "place": unescape(place[1]) if place else None,
+                "kind": kind[1] if kind else None,
+                "pay": list(pay.groups()) if pay else None,
+            }
+        )
+    return items, True
+
+
+def _nelex(item: Item) -> Item:
+    headline = single_line(item.get("title")) or ""
+    title, _, employer = headline.rpartition(" at ")
+    result: Item = {
+        "title": title or headline,
+        # Unnamed: the exchange itself is not the employer.
+        "company_name": employer[:240] or None if title else None,
+        "location_text": _in_nigeria(single_line(item.get("place"), 120)),
+        "country_code": "NG",
+        "employment_type": employment_type(item.get("kind")),
+        "published_at": _day(item.get("posted"), "date", "%b %d, %Y"),
+        "original_url": item["link"],
+        "metadata": {"summary_only": True},
+    }
+    low, high, period = item.get("pay") or ("0", "0", "")
+    if int(high) >= int(low) > 0 and period == "Monthly":
+        result |= {
+            "salary_min": amount(low, field_name="pay"),
+            "salary_max": amount(high, field_name="pay"),
+            "salary_currency": "NGN",
+            "salary_period": "month",
+        }
+    return result
+
+
 SILENT = "Not confirmed: no terms about reusing the feed were found"
 
 
@@ -868,6 +1028,23 @@ BOARDS: tuple[Board, ...] = (
     Board(
         "ugandanjobline", "The Ugandan Jobline", "https://theugandanjobline.com/feed",
         _rss, _uganda, "theugandanjobline.com", "Uganda", SILENT, pages=3, hours=3,
+    ),
+    # Listed on the owner's decision, as a search result only (approvals.OWNER_DECISIONS).
+    Board(
+        "jobzilla", "Jobzilla Nigeria", "https://www.jobzilla.ng/feed",
+        _jobzilla_page, _jobzilla, "www.jobzilla.ng",
+        "Nigeria; the newest 200, with the start of each text", SILENT, id_field="id", hours=6,
+    ),
+    Board(
+        "myjobnigeria", "MyJobNigeria", "https://www.myjobnigeria.com/feed/",
+        _rss, _myjobnigeria, "www.myjobnigeria.com", "Nigeria; about 470 recent jobs",
+        "Not confirmed: the terms forbid storing or showing its content without written permission",
+        terms_url="https://www.myjobnigeria.com/terms-of-use/", hours=6,
+    ),
+    Board(
+        "nelex", "National Electronic Labour Exchange (NELEX)", "https://nelex.gov.ng/jobs",
+        _nelex_page, _nelex, "nelex.gov.ng", "Nigeria: the labour ministry's exchange",
+        "Not confirmed: no terms page was found", id_field="id", pages=4, hours=24,
     ),
 )  # fmt: skip
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
+from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS, SHIPPED_OWNER_BOARDS
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,6 +22,8 @@ from screed_api.models import Job, Source
 @pytest.fixture
 def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> Settings:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+    for family, boards in SHIPPED_OWNER_BOARDS.items():
+        monkeypatch.setitem(approvals.OWNER_BOARDS, family, boards)
     return Settings(
         _env_file=None,
         environment="test",
@@ -46,6 +48,18 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "usajobs",
         "web3career",
     ]
+    # Search results only, on the owner's decision of 2026-12-25 (D-140).
+    decided = [
+        "bamboohr-flutterwavego",
+        "greenhouse-moniepoint",
+        "hotnigerianjobs",
+        "jobzilla",
+        "myjobmag-ng",
+        "myjobnigeria",
+        "nelex",
+        "workable-kuda",
+    ]
+    assert sorted(approvals.OWNER_DECISIONS) == decided
     assert set(SHIPPED_OPEN_PERMISSIONS) == {
         "devitjobs-ch",
         "devitjobs-de",
@@ -54,13 +68,11 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "euraxess",
         "getonboard",
         "golangprojects",
-        "hotnigerianjobs",
         "jobweb-gh",
         "jobweb-ke",
         "mycareersfuture",
         "myjobmag-gh",
         "myjobmag-ke",
-        "myjobmag-ng",
         "myjobmag-za",
         "naturecareers",
         "nhsjobs",
@@ -73,14 +85,14 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
     }
     assert set(approvals.WITHHELD_SOURCES) == {"remoteok"}  # built; nothing in writing
     assert not may_run("remoteok", authorization_for("remoteok"))
-    assert SHIPPED_APPROVALS == frozenset(reviewed)
+    assert SHIPPED_APPROVALS == frozenset(reviewed + decided)
     registry = build_default_registry(shipped)
     approved = [
         key
         for key in registry.keys()
         if registry.descriptor(key).authorization_status is AuthorizationStatus.APPROVED
     ]
-    assert approved == reviewed
+    assert approved == sorted(reviewed + decided)
 
 
 @pytest.mark.postgres

@@ -31,6 +31,8 @@ KEYS = [board.key for board in BOARDS]
 PERMITTED = {"nycjobs", "pythonorg", "teachingvacancies"}
 #: Permitted, but not approved because of its data.
 HELD_BACK = {"pythonorg"}
+#: Listed without the publisher's agreement, as a search result only.
+DECIDED = {"jobzilla", "myjobnigeria", "nelex"}
 
 
 class Server:
@@ -107,15 +109,17 @@ def test_a_link_to_another_site_is_refused(key: str) -> None:
     assert refused.value.reason is RejectionReason.INVALID_URL
 
 
-def test_only_boards_with_a_published_licence_are_approved(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_licensed_boards_and_the_owners_decisions_are_approved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 
-    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK
+    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK | DECIDED
     assert {entry.key for entry in BOARDS if entry.held_back} == HELD_BACK
     withheld = HELD_BACK | WITHHELD_SOURCES.keys()
     assert not withheld & SHIPPED_OPEN_PERMISSIONS.keys()  # no acknowledgement starts it
     assert not withheld & SHIPPED_APPROVALS
-    assert set(KEYS) - PERMITTED <= SHIPPED_OPEN_PERMISSIONS.keys()
+    assert set(KEYS) - PERMITTED - DECIDED <= SHIPPED_OPEN_PERMISSIONS.keys()
     for entry in BOARDS:
         asked = entry.commercial_use.startswith("Not confirmed")
         assert asked == (entry.key not in PERMITTED)

@@ -320,10 +320,11 @@ jobs:
           # These sources are approved in code but switched off, so their runs are
           # skipped (no request is sent).
           off = [f"ingest:{s}" for s in (
-              "himalayas", "jobicy", "jobsly", "nycjobs", "platsbanken",
-              "realworkfromanywhere", "remotefirstjobs", "teachingvacancies", "usajobs",
-              "web3career")]
-          assert len(first) == 19
+              "bamboohr-flutterwavego", "greenhouse-moniepoint", "himalayas", "hotnigerianjobs",
+              "jobicy", "jobsly", "jobzilla", "myjobmag-ng", "myjobnigeria", "nelex", "nycjobs",
+              "platsbanken", "realworkfromanywhere", "remotefirstjobs", "teachingvacancies",
+              "usajobs", "web3career", "workable-kuda")]
+          assert len(first) == 27
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []
@@ -594,7 +595,7 @@ jobs:
             INSERT INTO saved_jobs (user_id, job_id, saved_at)
             SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 19, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 27, r"
 
       - name: Back up with the recovery CLI
         run: |

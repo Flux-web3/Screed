@@ -248,6 +248,11 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
         if shown and shown.credit
         else None,
         description=job.description,
+        description_is_extract=any(
+            row.JobSource.source_id == job.primary_source_id
+            and (row.JobSource.source_metadata or {}).get("summary_only") is True
+            for row in listing_rows
+        ),
         responsibilities=list(job.responsibilities or []),
         required_qualifications=list(job.required_qualifications or []),
         preferred_qualifications=list(job.preferred_qualifications or []),

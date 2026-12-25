@@ -205,3 +205,12 @@ test("a page that failed while offline loads by itself when the connection retur
   await context.setOffline(false);
   await expect(alert(page)).toBeHidden();
 });
+
+test("a shortened text says so and leads to the full advert", async ({ page }) => {
+  await page.goto(`/jobs/${jobId(10)}`);
+  await expect(page.getByText("This is only the start.")).toBeVisible();
+  const full = page.getByRole("link", { name: "Read the full advert on Example Board" });
+  await expect(full).toHaveAttribute("href", `https://jobs.example.com/apply/${jobId(10)}`);
+  await page.goto(`/jobs/${jobId(1)}`);
+  await expect(page.getByText("This is only the start.")).toHaveCount(0);
+});

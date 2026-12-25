@@ -5,7 +5,7 @@ Use modular connectors. Each connector owns retrieval from one source and maps t
 
 ## Current status (2026-12-24)
 - **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Built and off, permission open:** 23 source keys (`myjobmag-*`, `hotnigerianjobs` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. **`remoteok` is built and withheld:** nothing can switch it on before Remote OK has given written permission. **Built, permitted and not approved:** `pythonorg`, held back because of its data; it cannot run either. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Eight Nigerian sources are approved on the owner's decision alone, as search results** (D-140, [Nigeria](#nigeria)); also off. **Built and off, permission open:** 21 source keys (`myjobmag-gh`, `-ke`, `-za` and most boards read through [one connector](#boards-read-through-one-connector)), and `weworkremotely`, which cannot run at all. **`remoteok` is built and withheld:** nothing can switch it on before Remote OK has given written permission. **Built, permitted and not approved:** `pythonorg`, held back because of its data; it cannot run either. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 - Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 - CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and every employer board (Greenhouse, Lever, Ashby and the others) are `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
@@ -217,21 +217,40 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Item | Finding |
 |---|---|
 | Access | `/aggregate_feed.xml` on the Nigerian, Kenyan, Ghanaian and South African sites, each its own source (`myjobmag-ng`, `-ke`, `-gh`, `-za`): the 100 newest jobs with full text. |
-| Permission | The feeds page offers the feed, but the terms only mention passing on job alerts. **Stays `pending_review`** until MyJobMag confirms. |
+| Permission | The feeds page offers the feed, but the terms only mention passing on job alerts. The Nigerian site is listed as a search result on the owner's decision (D-140); the other three stay `pending_review` until MyJobMag confirms. |
 | Data notes | Contact persons in the feed are removed before anything is stored. Times carry no zone; the site's other feed labels the same times GMT. "Remote" does not say from where. |
 
 ### Hot Nigerian Jobs
 | Item | Finding |
 |---|---|
 | Access | `https://www.hotnigerianjobs.com/feed/rss.xml`: about 280 posts with a short summary each. |
-| Permission | No terms page was found. **Stays `pending_review`** until the publisher confirms. |
+| Permission | No terms page was found; `robots.txt` allows search with links and short extracts. Listed as a search result on the owner's decision (D-140). |
 | Data notes | Posts that announce several jobs, or name no employer, are rejected: 37 of 283 on 2026-12-24. |
+
+### Nigeria
+Read on 25 December 2026 into a local database. "Kept" is the most text that is stored (D-140).
+
+| Source | Read / stored | In Nigeria | Kept | What the publisher says |
+|---|---|---|---|---|
+| `myjobnigeria` | 473 / 473 | 473 | No text | The terms forbid storing or showing content without written permission |
+| `hotnigerianjobs` | 283 / 246 (24 December) | 246 | 200 characters | No terms page. `robots.txt` allows search with links and short extracts |
+| `jobzilla` | 200 (24 December) | about 200 | 200 characters | The same |
+| `myjobmag-ng` | 100 / 100 | 100 | 200 characters | Offers its feed and a job widget to other sites; the terms do not mention the feed |
+| `greenhouse-moniepoint` | 48 / 48 | 30 | 200 characters | Public board; the employer has not been heard |
+| `nelex` | 15 / 15 | 15 | No text | No terms page; `robots.txt` allows everything |
+| `bamboohr-flutterwavego` | 8 / 8 | 6 | 200 characters | Public board; the employer has not been heard |
+| `workable-kuda` | 2 / 2 | 2 | 200 characters | Public board; the employer has not been heard |
+| Jobberman | Not imported | | Link only | The terms forbid it; `robots.txt` closes the job pages to programs |
+
+- **MyJobNigeria** names a recruiter with "via". It is shown as who posted the job, not as the employer.
+- **NELEX** has no feed and lists its oldest adverts first. SCREED reads the last four pages once a day and keeps adverts of the last 60 days. Most name no employer, and SCREED shows none.
+- **Moniepoint** and **Flutterwave** also have jobs outside Nigeria; these keep their own country.
 
 ### Ashby and Recruitee
 Public job-board endpoints per employer (`INGESTION_ASHBY_BOARDS`, `INGESTION_RECRUITEE_BOARDS`), the same position as Greenhouse and Lever: technically open, no licence for third parties stated. Each board stays `pending_review` until that employer gives permission. No board is configured.
 
 ### More employer feeds
-Each needs that employer's permission, like Greenhouse. No board is configured.
+Each needs that employer's permission, like Greenhouse, or the owner's decision to list it as a search result (D-140).
 
 | System | Endpoint | Gives | Does not give |
 |---|---|---|---|
@@ -239,12 +258,14 @@ Each needs that employer's permission, like Greenhouse. No board is configured.
 | Personio | `https://{company}.jobs.personio.de/xml` | Full text, offices, seniority | Country, work mode, publication date (only the date the position was created) |
 | Teamtailor | `https://{company}.teamtailor.com/jobs.rss`, 100 jobs a page | Full text, city and country, work mode | Employment type, pay |
 | Breezy HR | `https://{company}.breezy.hr/json` | Country, employment type, pay as text | Job description |
+| BambooHR | `https://{company}.bamboohr.com/careers/list`, then one request for each posting | Full text, country, employment type | Pay. Employers with more than 100 postings are refused |
+| Workable | `https://apply.workable.com/api/v1/widget/accounts/{company}` | Full text, country, employment type | Pay |
 | SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/{company}/postings`, then one request for each posting | Full text, country, employment type | Pay. Employers with more than 500 postings are refused |
 
 Read on 2026-12-24 from the systems' own demonstration or public boards: 87 real records, none rejected. For remote jobs these feeds give the office, not where the employee may live, so eligibility is "not stated". The SmartRecruiters recruiter name and photo are never read. Its requests for single postings are not counted in the run's request budget; the 500 limit bounds them.
 
 ### Boards read through one connector
-`connectors/feed_boards.py` holds one record for each of 21 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it and its jobs are sound, its key in `APPROVED_SOURCES`.
+`connectors/feed_boards.py` holds one record for each of 24 boards that publish a feed or API without a key: address, page limit, what it says about reuse, and how its fields are read. Adding a board of this kind means adding a record, a sample answer in `tests/feed_board_answers.py` and, if its terms allow it and its jobs are sound, its key in `APPROVED_SOURCES`.
 
 Three are permitted: **Teaching Vacancies** (Open Government Licence; no fee may be charged for contacting, interviewing or hiring), **Jobs NYC** (city law forbids licence requirements on its open data) and the **Python Job Board** (posts are licensed to all users of the site). The first two are approved. The Python Job Board is not: 3 of the 20 jobs in its feed led to missing pages on 24 December 2026, and it gives no dates. For the other 18 the publisher has not confirmed the use. The list with evidence is in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 

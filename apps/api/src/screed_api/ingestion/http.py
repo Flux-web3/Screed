@@ -135,6 +135,10 @@ class HttpJsonClient:
                 "invalid_response", f"{redact_url(url)} returned invalid XML", retryable=False
             ) from None
 
+    def get_text(self, url: str, params: dict[str, Any] | None = None) -> str:
+        """An HTML page, for a publisher whose listings exist in no other form."""
+        return self._get(url, params, accept="text/html").decode("utf-8", errors="replace")
+
     def _get(self, url: str, params: dict[str, Any] | None, accept: str | None = None) -> bytes:
         safe_url = redact_url(url)
         headers = {"Accept": accept} if accept else None

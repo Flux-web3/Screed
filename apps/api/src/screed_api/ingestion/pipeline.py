@@ -28,6 +28,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import as_search_result
 from screed_api.ingestion.contacts import protect_contacts
 from screed_api.ingestion.contracts import (
     CandidateRejected,
@@ -250,6 +251,7 @@ class IngestionPipeline:
             try:
                 try:
                     candidate = plausible_pay(protect_contacts(connector.normalize(listing)))
+                    candidate = as_search_result(connector.descriptor.source_key, candidate)
                 except ValidationError as error:
                     raise rejection_from_validation_error(error) from None
                 if (

@@ -113,10 +113,9 @@ export default function PrivacyPage() {
       <section>
         <h2>Job listings and sources</h2>
         <p>
-          Job listings come from third-party sources that SCREED is authorised to use and link to
-          the original posting. SCREED does not send your personal data to job sources. When you
-          click “Apply” you leave SCREED for the employer’s or source’s site, whose own policies
-          apply.
+          Job listings come from third-party sources and link to the original posting. SCREED does
+          not send your personal data to job sources. When you click “Apply” you leave SCREED for
+          the employer’s or source’s site, whose own policies apply.
         </p>
       </section>
 

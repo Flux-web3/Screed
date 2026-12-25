@@ -32,6 +32,21 @@ A key in `OPEN_PERMISSIONS` (`ingestion/approvals.py`) has a tested connector, b
 
 The recommendation is to ask first. A source whose publisher forbids the use is never on this list.
 
+## Listed on the owner's decision
+A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** agreed. By the owner's decision of 25 December 2026 (D-140) its jobs are shown like a search result: the facts, at most 200 characters of text, the publisher's name, and the link where people read the advert and apply. Rules 2 and 3 above do not hold for these eight sources; 4 and 6 do.
+
+| Right | MyJobMag | MyJobNigeria | Hot Nigerian Jobs, Jobzilla | NELEX | Moniepoint, Flutterwave, Kuda |
+|---|---|---|---|---|---|
+| Store the facts | Not answered | **Forbidden without permission** | Not stated | Not stated | Not answered |
+| Show an extract | Not answered | **Forbidden**: none is shown | `robots.txt` allows short extracts | None is shown | Not answered |
+| Show the full text | Not done | Not done | Not done | Not done | Not done |
+| Credit and link | Always | Always | Always | Always | The employer's own page |
+| Structured data for search engines | Off | Off | Off | Off | Off |
+| Telegram alerts | Off for all sources | Off | Off | Off | Off |
+| Asked in writing | The owner sends the request | The owner sends it | The owner sends it | Not yet | The owner sends it to Moniepoint |
+
+**When one agrees,** move its key out of `OWNER_DECISIONS` into `APPROVED_SOURCES` (an employer: `EMPLOYER_AUTHORIZATIONS`) in a reviewed change; the full text then follows with the next import. **When one refuses or asks for removal,** switch it off with `"take_down": true` the same day (`OPERATIONS.md`), then remove its key.
+
 ## Withheld until there is written permission
 A key in `WITHHELD_SOURCES` has a tested connector and never runs. That is `remoteok`, by the owner's decision of 24 December 2026. The switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either. To approve it, record Remote OK's written permission as described below. It has to cover commercial use, republication, attribution and application links. Then move the key to `APPROVED_SOURCES` in a reviewed change.
 
@@ -61,15 +76,17 @@ EMPLOYER_AUTHORIZATIONS = (
 
 Merging that change is the owner's approval. There is no way to approve a source from the console or the database.
 
-**A publisher withdraws it.** Switch the source off at once (`POST /v1/admin/sources/{source_key}/status`, with the reason), then remove the key from `APPROVED_SOURCES`. Stored jobs stay until the owner decides whether to delete them. Saved jobs and applications are never deleted with a source.
+**A publisher withdraws it.** Switch the source off at once (`POST /v1/admin/sources/{source_key}/status`, with the reason), then remove the key from `APPROVED_SOURCES`. With `"take_down": true` the same request also takes its listings down: the text and links go, and jobs that no other source lists are closed. Saved jobs and applications are never deleted with a source.
 
 ## Contacts that need the owner's approval first
 SCREED does not write to a publisher without the owner's decision. The open questions, most useful first:
 
 | Publisher | Question |
 |---|---|
-| MyJobMag (Nigeria, Ghana, Kenya, South Africa) | May SCREED import the aggregate feed, given that its terms forbid redistributing the service? |
-| Hot Nigerian Jobs | Does the public RSS feed allow a job board to store and show the jobs? |
+| MyJobMag (Nigeria, Ghana, Kenya, South Africa) | May SCREED import the aggregate feed? Its terms allow passing on the alerts it sends and do not mention the feed. The Nigerian site is listed meanwhile (D-140) |
+| Hot Nigerian Jobs, Jobzilla | Does the public RSS feed allow a job board to store and show the jobs? Listed meanwhile (D-140) |
+| MyJobNigeria | Written permission, which its terms require. Listed meanwhile without any of its text (D-140) |
+| Moniepoint, Flutterwave, Kuda | May SCREED show the jobs of their own career pages in full? Listed meanwhile (D-140) |
 | Jobberman, BrighterMonday | A partner feed; their terms forbid copying without written approval |
 | Moledao | An API or feed; none is documented |
 | We Work Remotely | Does "anyone can use the feed" include job boards, given that the API terms are narrower? |

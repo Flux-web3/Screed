@@ -17,7 +17,7 @@ from screed_api.api.health import database_checks
 from screed_api.api.telegram_webhook import telegram_client
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
-from screed_api.catalogue import capacity
+from screed_api.catalogue import capacity, takedown
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
@@ -431,6 +431,8 @@ class SourceStatusChange(BaseModel):
     reason: str | None = Field(default=None, min_length=3, max_length=500)
     #: Needed to enable a source whose publisher has not confirmed the use.
     acknowledge_open_permission: bool = False
+    #: When disabling: also take down everything the source has listed, at once.
+    take_down: bool = False
 
 
 @router.post(
@@ -443,6 +445,9 @@ def admin_set_source_status(
     source = db.scalar(select(Source).where(Source.source_key == source_key).with_for_update())
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
+    taken: dict[str, int] = {}
+    if body.enabled and body.take_down:
+        raise HTTPException(422, "Listings are taken down only when the source is switched off")
     if body.enabled:
         current = authorization_for(source_key)
 
@@ -481,14 +486,16 @@ def admin_set_source_status(
             raise HTTPException(422, "A reason is required to disable a source")
         source.is_enabled = False
         source.disabled_reason = " ".join(body.reason.split())
+        if body.take_down:
+            taken = takedown.take_down_source(db, source.id, now=now)
     source.enabled_changed_at = now
     source.updated_at = now
     commit(db, settings)
     logger.warning(
         "source status changed",
-        extra={"source_key": source_key, "enabled": body.enabled},
+        extra={"source_key": source_key, "enabled": body.enabled, **taken},
     )
-    return _row(source, SOURCE_FIELDS)
+    return _row(source, SOURCE_FIELDS) | taken
 
 
 @router.get("/runs", summary="Recent source runs")
@@ -707,6 +714,28 @@ def admin_resolve_reports(
         report.resolved_at = now
     commit(db, settings)
     return {"job_id": str(job_id), "status": body.status, "reports": len(reports)}
+
+
+class Withdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: Who decided (free text; the admin token carries no identity).
+    operator: str = Field(min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/jobs/{job_id}/withdraw", summary="Take a listing down; no import reopens it")
+def admin_withdraw_job(
+    job_id: UUID, body: Withdrawal, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    if not takedown.take_down_job(db, job_id, now=now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Nothing to take down")
+    commit(db, settings)
+    logger.warning(
+        "listing taken down",
+        extra={"job_id": str(job_id), "operator": body.operator, "note": body.note},
+    )
+    return {"job_id": job_id, "status": "withdrawn"}
 
 
 # --- notifications (Batch 4) --------------------------------------------------------------

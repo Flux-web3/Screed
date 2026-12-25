@@ -97,6 +97,7 @@ export function detail(summary) {
   return {
     ...summary,
     description: `${summary.title}: build and run services. Fictional test listing.`,
+    description_is_extract: summary.title === "Platform Engineer 1",
     responsibilities: ["Build services"],
     required_qualifications: ["3+ years of experience"],
     preferred_qualifications: [],

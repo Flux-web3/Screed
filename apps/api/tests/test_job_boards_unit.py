@@ -472,7 +472,9 @@ EMPLOYER_SYSTEMS = (
     "smartrecruiters",
     "teamtailor",
 )
-PENDING = {"hotnigerianjobs", *(f"myjobmag-{c.lower()}" for c in MYJOBMAG_SITES)}
+#: Listed as a search result without the publisher's agreement (D-140).
+DECIDED = {"hotnigerianjobs", "myjobmag-ng"}
+PENDING = {f"myjobmag-{c.lower()}" for c in MYJOBMAG_SITES} - DECIDED
 
 
 @pytest.mark.parametrize("key", sorted(OPEN | PENDING))
@@ -495,7 +497,7 @@ def test_a_board_without_its_key_or_approval_cannot_run(monkeypatch: pytest.Monk
         registry = build_default_registry(settings)
         return {
             key
-            for key in OPEN | PENDING
+            for key in OPEN | PENDING | DECIDED
             if not_runnable_reason(
                 Source(source_key=key, is_enabled=enabled), registry.descriptor(key), settings
             )
@@ -503,8 +505,8 @@ def test_a_board_without_its_key_or_approval_cannot_run(monkeypatch: pytest.Monk
         }
 
     assert runnable(enabled=False, **KEYS) == set()
-    assert runnable() == {"remotefirstjobs", "realworkfromanywhere"}
-    assert runnable(**KEYS) == OPEN
+    assert runnable() == {"remotefirstjobs", "realworkfromanywhere"} | DECIDED
+    assert runnable(**KEYS) == OPEN | DECIDED
     assert runnable(usajobs_api_key="k", web3career_api_token=" ") == runnable()
 
 

@@ -24,6 +24,7 @@ from typing import Any
 from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue import takedown
 from screed_api.models import Job
 from screed_api.models.job import JobDuplicateCandidate, JobSource
 from screed_api.models.personal import JobMatch
@@ -56,6 +57,10 @@ def removable(now: datetime, keep: timedelta) -> Any:
         Job.last_seen_at < cutoff,
         *[~exists().where(column == Job.id) for column in protecting_columns()],
         ~exists().where(other.duplicate_of_job_id == Job.id),
+        # Without its row, a listing that was taken down would come back as a new job.
+        ~exists().where(
+            JobSource.job_id == Job.id, JobSource.source_fingerprint == takedown.TAKEN_DOWN
+        ),
         ~exists().where(
             or_(review.job_a_id == Job.id, review.job_b_id == Job.id),
             review.decided_at.is_not(None),

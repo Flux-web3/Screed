@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from screed_api.config import Settings
-from screed_api.ingestion.approvals import OPEN_PERMISSIONS, WITHHELD_SOURCES
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS, OWNER_DECISIONS, WITHHELD_SOURCES
 from screed_api.ingestion.connectors.feed_boards import BOARDS, Board
 from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
 from screed_api.ingestion.registry import not_runnable_reason
@@ -396,6 +396,16 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         rate_limits="Not published; one request per board per run.",
         evidence_required=("Written permission from the employer for this board",),
     ),
+    "bamboohr": _employer_feed(
+        "bamboohr",
+        "location.addressCountry",
+        "Not published; one list and one request for each posting, every 6 hours.",
+    ),
+    "workable": _employer_feed(
+        "workable",
+        "locations.countryCode, when all agree",
+        "Not published; one request every 3 hours.",
+    ),
     "breezy": _employer_feed(
         "breezy",
         "The posting's own country field",
@@ -641,7 +651,11 @@ def source_readiness(
         "display_name": source.display_name,
         "provider_family": provider.family,
         "source_kind": source.source_kind,
-        "classification": provider.classification,
+        "classification": (
+            "Search result only, on the owner's decision; the publisher has not agreed"
+            if source.source_key in OWNER_DECISIONS
+            else provider.classification
+        ),
         "review_reference": provider.review_reference,
         "authorization_status": authorization,
         "is_enabled": source.is_enabled,

@@ -25,6 +25,7 @@ from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, s
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue.takedown import TAKEN_DOWN
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
 from screed_api.intelligence import EnrichmentInput, enrich
@@ -363,6 +364,10 @@ def write_batch(
 
         if existing is None:
             new_items.append((item, company_for(candidate)))
+            continue
+
+        if existing.fingerprint == TAKEN_DOWN:
+            result.unchanged += 1
             continue
 
         url_changed = candidate.canonical_url != existing.canonical_url

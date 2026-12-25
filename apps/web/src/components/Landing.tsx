@@ -15,7 +15,7 @@ import { Score, Tick, Track } from "./ui";
 const EDGE = "M220 40 350 115V265L220 340 90 265V115z";
 const JOURNEY = [
   { x: 220, y: 40, label: "Profile", sub: "what you can do", tx: 220, ty: 82, anchor: "middle" },
-  { x: 350, y: 115, label: "Discover", sub: "approved sources", tx: 326, ty: 119, anchor: "end" },
+  { x: 350, y: 115, label: "Discover", sub: "job sources", tx: 326, ty: 119, anchor: "end" },
   { x: 350, y: 265, label: "Match", sub: "with reasons", tx: 326, ty: 244, anchor: "end" },
   { x: 220, y: 340, label: "Apply", sub: "and track it", tx: 220, ty: 294, anchor: "middle" },
   { x: 90, y: 265, label: "Prepare", sub: "for interviews", tx: 114, ty: 244, anchor: "start" },

@@ -81,11 +81,13 @@ class Settings(BaseSettings):
     #: JSON lists of employer boards, as for Greenhouse; each needs that employer's permission.
     ingestion_ashby_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_recruitee_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_bamboohr_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_breezy_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_personio_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_pinpoint_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_smartrecruiters_boards: list[EmployerBoard] = Field(default_factory=list)
     ingestion_teamtailor_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_workable_boards: list[EmployerBoard] = Field(default_factory=list)
     #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
     #: SCREED reads worldwide jobs plus jobs open to these countries.
     himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])

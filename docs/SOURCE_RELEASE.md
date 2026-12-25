@@ -1,6 +1,6 @@
 # Source register and release runbook
 
-State on 24 December 2026. What each publisher says: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission rules: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Import counts in full: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). 🔒 marks a step that only the owner may start.
+State on 25 December 2026. What each publisher says: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission rules: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Import counts in full: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). 🔒 marks a step that only the owner may start.
 
 ## What the words mean
 | Term | Meaning |
@@ -16,13 +16,14 @@ State on 24 December 2026. What each publisher says: [SOURCE_INVENTORY.md](SOURC
 | Production active | Deployed and enabled |
 | Successfully importing in production | A production run has stored its jobs |
 
-## Register: 36 sources
-All 36 are implemented and unit tested. **Only `jobicy` is deployed, enabled, active and importing in production.** The other 35 are none of these.
+## Register: 42 sources
+All 42 are implemented and unit tested. **Only `jobicy` is deployed, enabled, active and importing in production.** The other 41 are none of these.
 
 The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC, on a local database: 33 sources, 13,685 jobs. The search check covered up to six jobs of each of the 33. The website and the Mini App use the same search; the Mini App was not checked for each source separately, and not on a real phone.
 
 | Source | Where | Real-data tested: read / stored | Search verified | Technically ready | Approved | What is missing |
 |---|---|---|---|---|---|---|
+| `bamboohr-flutterwavego` | Nigeria, some elsewhere | 8 / 8 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `devitjobs-ch` | Switzerland | 198 / 198 | Yes | Yes | No | The publisher's agreement |
 | `devitjobs-de` | Germany | 2,084 / 2,084 | Yes | Yes | No | The publisher's agreement |
 | `devitjobs-uk` | United Kingdom | 1,139 / 1,139 | Yes | Yes | No | The publisher's agreement |
@@ -30,18 +31,22 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `euraxess` | Europe, research | 20 / 20 | Yes | Yes | No | The publisher's agreement |
 | `getonboard` | Latin America and remote | 707 / 707 | Yes | Yes | No | The publisher's agreement |
 | `golangprojects` | Worldwide, Go | 15 / 15 | Yes | Yes | No | The publisher's agreement |
+| `greenhouse-moniepoint` | Nigeria (30) and Europe | 48 / 48 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `himalayas` | Remote; worldwide or open to NG, GH, KE, ZA | 700 / 643 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
-| `hotnigerianjobs` | Nigeria | 283 / 246 | Yes | Yes | No | The publisher's agreement |
+| `hotnigerianjobs` | Nigeria | 283 / 246 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `jobicy` | Remote, worldwide | 1,531 / 1,531 | Yes | Yes | Yes | Nothing: in production |
 | `jobsly` | Libya | 53 / 53 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `jobweb-gh` | Ghana | 30 / 30 | Yes | Yes | No | The publisher's agreement |
 | `jobweb-ke` | Kenya | 30 / 27 | Yes | Yes | No | The publisher's agreement |
+| `jobzilla` | Nigeria | 200 / see below | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `mycareersfuture` | Singapore | 500 / 498 | Yes | Yes | No | The publisher's agreement |
 | `myjobmag-gh` | Ghana | 100 / 100 | Yes | Yes | No | The publisher's agreement |
 | `myjobmag-ke` | Kenya | 100 / 100 | Yes | Yes | No | The publisher's agreement |
-| `myjobmag-ng` | Nigeria | 100 / 100 | Yes | Yes | No | The publisher's agreement |
+| `myjobmag-ng` | Nigeria | 100 / 100 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `myjobmag-za` | South Africa | 100 / 100 | Yes | Yes | No | The publisher's agreement |
+| `myjobnigeria` | Nigeria | 473 / 473 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `naturecareers` | Worldwide, science | 20 / 20 | Yes | Yes | No | The publisher's agreement |
+| `nelex` | Nigeria | 15 / 15 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `nhsjobs` | England and Wales | 300 / 299 | Yes | Yes | No | The publisher's agreement |
 | `nycjobs` | New York City | 1,479 / 1,472 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
 | `platsbanken` | Sweden | 750 / 750 | Yes | Yes | Yes | Release, then a separate approval to switch it on |
@@ -58,15 +63,16 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `web3career` | Worldwide, web3 | Never read | No | No | Yes | The owner's free key; then a first real read |
 | `weworkremotely` | Remote, worldwide | Never read | No | No | No | Terms contradict each other on storing. Cannot be switched on |
 | `wordpressjobs` | Remote, WordPress | 8 / 8 | Yes | Yes | No | The publisher's agreement |
+| `workable-kuda` | Nigeria | 2 / 2 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `workingnomads` | Remote, worldwide | 37 / 37 | Yes | Yes | No | The publisher's agreement |
 
-33 are real-data tested and search verified, 32 technically ready and 10 approved. All ready sources except `jobicy` wait for the release.
+39 are real-data tested, 38 technically ready, 10 approved after a review of the terms and 8 on the owner's decision alone (D-140). All ready sources except `jobicy` wait for the release. The six sources added on 25 December were read separately; `jobzilla` was read in an earlier local import with the same code.
 
 **What stops a source that is not approved**
 | Sources | Switch, without the acknowledgement | With it | Schedule, retry, "run now", command line, a row switched on in the data |
 |---|---|---|---|
 | `remoteok`, `pythonorg`, `weworkremotely` | Refused | Refused | Refused |
-| The other 23 | Refused | Possible. It records a decision of the owner; it is not a permission | Refused while the source is off. One that is on in the data, for example after a restore, would run, and the health check lists it under `enabled_with_open_permission` |
+| The other 21 | Refused | Possible. It records a decision of the owner; it is not a permission | Refused while the source is off. One that is on in the data, for example after a restore, would run, and the health check lists it under `enabled_with_open_permission` |
 
 Each refused request is logged with the source and the reason, not with a person: there is one admin token. No setting or environment variable can approve a source.
 
@@ -78,43 +84,46 @@ Each refused request is logged with the source and the reason, not with a person
 
 ### Africa
 - **With permission, after the release:** remote jobs open to Nigeria, Ghana, Kenya and South Africa (`himalayas`), remote jobs without a country limit (`realworkfromanywhere`, `remotefirstjobs`), and Libya (`jobsly`).
-- **Built and waiting for an agreement:** Nigeria (`hotnigerianjobs`, `myjobmag-ng`), Kenya, Ghana, South Africa, Uganda and Zimbabwe. **No source with permission covers local jobs in sub-Saharan Africa.**
+- **Built and waiting for an agreement:** Kenya, Ghana, South Africa, Uganda and Zimbabwe. **No source with permission covers local jobs in sub-Saharan Africa.**
+- **Nigeria:** eight sources on the owner's decision, about 1,070 vacancies in Nigeria before duplicates between them are merged. Table: [SOURCES.md](SOURCES.md#nigeria).
 - **Best next step: MyJobMag.** One agreement would open four countries, and it already publishes feeds for others. The request is in [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md).
 - **Employers:** one written agreement opens an employer's own board on Greenhouse, Lever, Ashby and the other supported systems, without another party's terms.
 - **Looked at on 24 December, not usable yet:** Wadifa Info (Morocco), African Union, ReliefWeb. Reasons are in the inventory.
 
 ## Release order
+The first production release is the branch `claude/first-release`: #53, #55 and #56 in one, the corrections for places and remote jobs, and the Nigerian sources. It has no migration.
+
 | # | Step | |
 |---|---|---|
-| 1 | #52, by its own plan (`docs/RELEASE_PLAN.md` in #54) | 🔒 |
-| 2 | Bring the new `main` into #53, run every check, merge | 🔒 |
-| 3 | Merge #56 into #55's branch. This does not touch `main` | 🔒 |
-| 4 | Point #55 at `main`, bring `main` in, solve `worker.yml` as below, run every check, merge | 🔒 |
-| 5 | Deploy the resulting `main` once, for steps 2 and 4 together | 🔒 |
+| 1 | Rotate the exposed credentials (`RECOVERY.md`, "Rotating several at once") | 🔒 |
+| 2 | Worker off, restore point (below) | 🔒 |
+| 3 | Merge the release into `main` with a merge commit, never squashed | 🔒 |
+| 4 | Wait for the five required checks on the new `main`, then deploy that commit once | 🔒 |
+| 5 | Worker on. See one normal Jobicy run | 🔒 |
 | 6 | Switch sources on, one at a time | 🔒 each |
 
-**#55 must not reach `main` without #56.** By itself it conflicts with #53 in five files, and it approves Remote OK.
+#53, #55 and #56 are contained in it and can be closed afterwards. #52 comes later: bring `main` into it first; only `worker.yml` conflicts, and there `main`'s side stays whole.
 
-**`worker.yml` in step 4:** take the version of `main` whole. After the line `TRIGGER_RECEIVED_AT`, add the comment and the three key lines `WEB3CAREER_API_TOKEN`, `USAJOBS_API_KEY` and `USAJOBS_EMAIL` from #55. #55's side would bring back the old schedule, lose the alert switch, and report a database that is behind as a success.
-
-A check passed on another commit does not count. After each merge, wait for the five required checks on the new `main`.
+A check passed on another commit does not count.
 
 ### Around the merges
 The scheduled worker runs `main`, so a merge changes the worker before anything is deployed.
-1. 🔒 Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` before step 2. Wait until no *Scheduled worker* run is queued or in progress. `SCREED_ALERTS_ENABLED` stays `false`.
+1. 🔒 Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` before the merge. Wait until no *Scheduled worker* run is queued or in progress. `SCREED_ALERTS_ENABLED` stays `false`.
 2. 🔒 Make a restore point of the current data.
-3. Do steps 2 to 5. Then check `/health/ready`, and `GET /v1/admin/sources/readiness`: every new source is off.
+3. Merge and deploy. Then check `/health/ready`, and `GET /v1/admin/sources/readiness`: every new source is off.
 4. 🔒 Set `SCREED_WORKER_ENABLED` to `true`. Wait for the next run by itself: `ingest:jobicy` succeeded, no other source made a request, no alert task ran, and nothing follows `TELEGRAM_BOT_TOKEN:` in the log.
 
 **Expected in the data:** the first Jobicy import also cleans the text of the older Jobicy jobs that are still in its feed. No migration runs.
 
 ### Switching a source on
-Order: `jobsly`, `platsbanken`, `himalayas`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, `nycjobs`. After each, look at its first run before the next: records read, refused and stored, one job on the website with the right credit and link, and the size of the database. Imports stop at 900 MB.
+Order: `himalayas` first. Then Nigeria: `greenhouse-moniepoint`, `workable-kuda`, `bamboohr-flutterwavego`, `myjobmag-ng`, `nelex`, `hotnigerianjobs`, `jobzilla`, and `myjobnigeria` last, because its terms forbid the use. Then `realworkfromanywhere`, `remotefirstjobs`, `platsbanken`, `jobsly`, `teachingvacancies`, `nycjobs`. After each, look at its first run before the next: records read, refused and stored, one job on the website with the right credit and link, and the size of the database. Imports stop at 900 MB.
 
 ### Going back
 | Problem | What to do |
 |---|---|
 | One source | Switch it off, with a reason. Its jobs stay valid |
+| A publisher objects | Switch it off with `"take_down": true`. Its text and links go at once |
+| One advert | `POST /v1/admin/jobs/{job_id}/withdraw`. No import brings it back |
 | The worker | `SCREED_WORKER_ENABLED=false`. Works for every run that has not started |
 | The website or API | Worker off, then deploy the previous commit with the normal workflow. There is no migration to undo. Then revert the merge on `main`, wait for its checks, and turn the worker on |
 | The data | Only for lost or damaged data: the restore point, by `RECOVERY.md`. It loses everything entered since |

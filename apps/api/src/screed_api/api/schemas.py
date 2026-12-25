@@ -97,6 +97,8 @@ class Listing(BaseModel):
 
 class JobDetail(JobSummary):
     description: str | None
+    #: The text is an extract: the whole advert is on the source's page.
+    description_is_extract: bool
     responsibilities: list[str]
     required_qualifications: list[str]
     preferred_qualifications: list[str]

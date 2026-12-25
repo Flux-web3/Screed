@@ -36,8 +36,9 @@ export default function TermsPage() {
       <section>
         <h2>Source attribution and restrictions</h2>
         <p>
-          Some sources require attribution and require that “Apply” links go to their own pages;
-          SCREED follows each source’s terms, which can limit how a listing may be shown or shared.
+          Every listing names its source and links to the source’s own page. Of some sources SCREED
+          shows only the main facts, with or without a short extract; the full advert is on their
+          page. A publisher or employer can ask SCREED to remove its listings.
         </p>
       </section>
 

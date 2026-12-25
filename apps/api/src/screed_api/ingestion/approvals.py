@@ -29,6 +29,9 @@ public endpoint is not permission. The owner may still run one: an operator then
 enables it with an explicit acknowledgement, and every operator view keeps
 showing the question. Never list a source here whose terms forbid the use.
 
+:data:`OWNER_DECISIONS` holds sources the owner lists without the publisher's agreement, as
+a search result only: facts, a short extract at most, credit and link.
+
 :data:`WITHHELD_SOURCES` names sources the owner has decided not to run for now, with the
 reason. No acknowledgement starts one.
 """
@@ -39,10 +42,62 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from screed_api.config import EmployerBoard
-from screed_api.ingestion.contracts import AuthorizationStatus
+from screed_api.ingestion.contracts import AuthorizationStatus, JobCandidate
+
+
+@dataclass(frozen=True)
+class OwnerDecision:
+    """A source the owner lists although its publisher has not agreed (D-140).
+
+    It is shown like a search result: the facts of the job, at most a short extract, the
+    publisher's name, and the link to the publisher's page, where people read the advert
+    and apply. The import cuts everything else (:func:`as_search_result`), whatever the
+    connector returns. This records a decision, **not** a permission.
+    """
+
+    #: What the publisher has or has not said.
+    publisher: str
+    #: Characters of the advert that may be kept; 0: none.
+    extract: int
+
+
+_EMPLOYER = "The employer publishes the board openly and has not been heard on job boards."
+
+#: Source key -> the owner's decision of 2026-12-25. Each still starts switched off.
+OWNER_DECISIONS: dict[str, OwnerDecision] = {
+    "hotnigerianjobs": OwnerDecision(
+        "Its robots.txt allows search: links and short extracts. It has no terms page.", 200
+    ),
+    "jobzilla": OwnerDecision(
+        "Its robots.txt allows search: links and short extracts. No terms were found.", 200
+    ),
+    "myjobmag-ng": OwnerDecision(
+        "It offers its feeds and a job widget to other websites under 'Sharing'. Its terms "
+        "let people pass on the alerts it sends and do not mention the feeds.",
+        200,
+    ),
+    "myjobnigeria": OwnerDecision(
+        "Its terms forbid storing or showing its content without written permission, which has "
+        "been asked for. Only facts and the link are kept, no sentence of its text.",
+        0,
+    ),
+    "nelex": OwnerDecision(
+        "The labour ministry's exchange. It has no terms page; robots.txt allows everything.", 0
+    ),
+    "greenhouse-moniepoint": OwnerDecision(_EMPLOYER, 200),
+    "bamboohr-flutterwavego": OwnerDecision(_EMPLOYER, 200),
+    "workable-kuda": OwnerDecision(_EMPLOYER, 200),
+}
+
+#: Recruiting system -> employers whose board the owner lists (:data:`OWNER_DECISIONS`).
+OWNER_BOARDS: dict[str, tuple[EmployerBoard, ...]] = {
+    "greenhouse": (EmployerBoard(token="moniepoint", company="Moniepoint"),),
+    "bamboohr": (EmployerBoard(token="flutterwavego", company="Flutterwave"),),
+    "workable": (EmployerBoard(token="kuda", company="Kuda"),),
+}
 
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
-APPROVED_SOURCES: frozenset[str] = frozenset(
+APPROVED_SOURCES: frozenset[str] = frozenset(OWNER_DECISIONS) | frozenset(
     {
         "himalayas",
         "jobicy",
@@ -63,9 +118,8 @@ OPEN_PERMISSIONS: dict[str, str] = {
         f"myjobmag-{site}": (
             "The feeds page offers the feed, but the terms only mention passing on job alerts."
         )
-        for site in ("gh", "ke", "ng", "za")
+        for site in ("gh", "ke", "za")
     },
-    "hotnigerianjobs": "The site publishes an RSS feed and no terms of use.",
     **dict.fromkeys(
         (
             "euraxess",
@@ -130,15 +184,33 @@ EMPLOYER_AUTHORIZATIONS: tuple[EmployerAuthorization, ...] = ()
 
 
 def employer_boards(family: str, configured: list[EmployerBoard]) -> list[EmployerBoard]:
-    """The family's boards: those with an agreement, then others from the settings."""
+    """The family's boards: those with an agreement, those the owner lists, then others
+    from the settings."""
     boards = {a.board.token: a.board for a in EMPLOYER_AUTHORIZATIONS if a.family == family}
-    for board in configured:
+    for board in (*OWNER_BOARDS.get(family, ()), *configured):
         boards.setdefault(board.token, board)
     return list(boards.values())
 
 
 #: Source keys the owner has decided must not be ingested.
 REJECTED_SOURCES: frozenset[str] = frozenset()
+
+
+def as_search_result(source_key: str, candidate: JobCandidate) -> JobCandidate:
+    """The candidate as it may be kept: unchanged, or facts and a short extract only."""
+    decision = OWNER_DECISIONS.get(source_key)
+    if decision is None:
+        return candidate
+    text = " ".join((candidate.description or "").split())
+    if len(text) > decision.extract:
+        text = text[: decision.extract].rpartition(" ")[0].rstrip(" ,;:-–")
+        text = f"{text}…" if text else ""
+    return candidate.model_copy(
+        update={
+            "description": text or None,
+            "source_metadata": {**candidate.source_metadata, "summary_only": True},
+        }
+    )
 
 
 def may_run(source_key: str, status: AuthorizationStatus) -> bool:

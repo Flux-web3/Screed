@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 
-from screed_api.ingestion.approvals import APPROVED_SOURCES, OPEN_PERMISSIONS
+from screed_api.ingestion.approvals import APPROVED_SOURCES, OPEN_PERMISSIONS, OWNER_DECISIONS
 from screed_api.ingestion.connectors.feed_boards import BOARDS
 from screed_api.ingestion.readiness import PROVIDERS
 
@@ -533,6 +533,16 @@ def _africa() -> Iterable[CatalogueEntry]:
         evidence="https://www.hotnigerianjobs.com/feed/rss.xml",
         family="hotnigerianjobs",
     )
+    employers = [
+        ("greenhouse-moniepoint", "Moniepoint", "https://job-boards.greenhouse.io/moniepoint", "Greenhouse"),
+        ("bamboohr-flutterwavego", "Flutterwave", "https://flutterwavego.bamboohr.com/careers", "BambooHR"),
+        ("workable-kuda", "Kuda", "https://apply.workable.com/kuda", "Workable"),
+    ]  # fmt: skip
+    for key, name, url, system in employers:
+        yield e(key, name, url, C.AFRICA, "The employer's own jobs, most of them in Nigeria",
+                f"Its public board on {system}", P.EMPLOYER, S.TESTED,
+                "The employer has not been heard. SCREED keeps the facts, a short extract and the link.",
+                apply_link=EMPLOYER_PAGE, evidence=url, family=key.partition("-")[0])  # fmt: skip
     yield e(
         "ngojobsinafrica",
         "NGO Jobs in Africa",
@@ -776,13 +786,14 @@ def _ats() -> Iterable[CatalogueEntry]:
         "https://www.workable.com",
         C.ATS,
         "Whatever each employer posts",
-        "One XML feed for all employers, one request an hour",
+        "JSON behind each employer's careers widget",
         P.EMPLOYER,
-        S.ACCESS_ASSESSED,
-        "Workable offers the feed to employers to share with a job board it has no integration with.",
+        S.TESTED,
+        "Public endpoint; nothing grants third parties the right to republish. Workable also offers employers an XML feed to share with a job board.",
         apply_link=EMPLOYER_PAGE,
         alternative=OWN_FEED,
         evidence="https://help.workable.com/hc/en-us/articles/4420464031767",
+        family="workable",
     )
     yield e(
         "bamboohr",
@@ -790,13 +801,13 @@ def _ats() -> Iterable[CatalogueEntry]:
         "https://www.bamboohr.com",
         C.ATS,
         "Whatever each employer posts",
-        "Undocumented page data; official API needs the employer's key",
+        "JSON behind each employer's careers page; the official API needs the employer's key",
         P.EMPLOYER,
-        S.RESEARCHED,
-        "No documented public job feed.",
+        S.TESTED,
+        "Public but undocumented; nothing grants third parties the right to republish.",
         apply_link=EMPLOYER_PAGE,
         alternative=OWN_FEED,
-        authentication="The employer's API key",
+        family="bamboohr",
     )
     rest = [
         ("workday", "Workday", "https://www.workday.com"),
@@ -816,6 +827,7 @@ def _feeds() -> Iterable[CatalogueEntry]:
         "mycareersfuture": C.COUNTRY, "nhsjobs": C.COUNTRY, "nycjobs": C.COUNTRY,
         "teachingvacancies": C.COUNTRY, "getonboard": C.COUNTRY, "jobweb-ke": C.AFRICA,
         "jobweb-gh": C.AFRICA, "ugandanjobline": C.AFRICA, "vacancymail": C.AFRICA,
+        "jobzilla": C.AFRICA, "myjobnigeria": C.AFRICA, "nelex": C.AFRICA,
     }  # fmt: skip
     for board in BOARDS:
         asked = board.commercial_use.startswith("Not confirmed")
@@ -894,7 +906,16 @@ def approved_in_code(entry: CatalogueEntry) -> bool:
     """Whether a connector of this family may run once it is switched on."""
     return entry.family is not None and any(
         key in (entry.key, entry.family) or key.startswith(f"{entry.family}-")
-        for key in APPROVED_SOURCES
+        for key in APPROVED_SOURCES - OWNER_DECISIONS.keys()
+    )
+
+
+def on_owner_decision(entry: CatalogueEntry) -> bool:
+    """Whether the owner lists it as a search result without the publisher's agreement."""
+    return entry.key in OWNER_DECISIONS or (
+        entry.category is not Category.ATS
+        and entry.family is not None
+        and any(key.startswith(f"{entry.family}-") for key in OWNER_DECISIONS)
     )
 
 
@@ -906,6 +927,7 @@ class Group(IntEnum):
     AWAITING_PERMISSION = 3
     PAID = 4
     UNSUITABLE = 5
+    OWNER_DECISION = 6
 
 
 GROUP_LABELS = {
@@ -914,6 +936,8 @@ GROUP_LABELS = {
     Group.AWAITING_PERMISSION: "Awaiting permission",
     Group.PAID: "Requires paid access and therefore excluded",
     Group.UNSUITABLE: "Technically or legally unsuitable",
+    Group.OWNER_DECISION: "Search results only, on the owner's decision without the publisher's "
+    "agreement",
 }
 
 
@@ -922,6 +946,8 @@ def group(entry: CatalogueEntry) -> Group:
         return Group.PAID
     if approved_in_code(entry):
         return Group.READY
+    if on_owner_decision(entry):
+        return Group.OWNER_DECISION
     if entry.family is not None:
         return Group.BUILT_NOT_APPROVED
     if entry.permission is Permission.PROHIBITED:

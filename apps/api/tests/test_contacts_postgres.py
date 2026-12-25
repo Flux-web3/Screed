@@ -316,7 +316,7 @@ ANSWERS: dict[str, Any] = {
     **{board.key: feed_board_answer(board.key, LINE) for board in BOARDS},
 }
 #: Its answer holds no job text.
-TEXTLESS = {board.key for board in BOARDS if board.family == "devitjobs"}
+TEXTLESS = {board.key for board in BOARDS if board.family == "devitjobs"} | {"nelex"}
 
 
 def config() -> Settings:
@@ -390,7 +390,10 @@ def test_no_source_can_store_a_personal_contact(
     pipeline.run(source, trigger="test")
     with pg_session_factory() as session:
         job, link = session.execute(select(Job, JobSource).join(JobSource)).one()
-        assert CLEAN in job.description and link.original_url.startswith("https://")
+        # A publisher that forbids it: none of its text is kept, clean or not.
+        textless = key in approvals.OWNER_DECISIONS and not approvals.OWNER_DECISIONS[key].extract
+        assert job.description is None if textless else CLEAN in job.description
+        assert link.original_url.startswith("https://")
         tables = session.scalars(
             text("select table_name from information_schema.tables where table_schema = 'public'"
                  " and table_type = 'BASE TABLE'")
@@ -400,7 +403,7 @@ def test_no_source_can_store_a_personal_contact(
         )
     for place in (stored, caplog.text):
         assert "jane.doe" not in place and "123 45 67" not in place
-    assert SHARED[0] in stored
+    assert (SHARED[0] in stored) is not textless
 
 
 @pytest.mark.postgres

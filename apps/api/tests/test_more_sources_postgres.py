@@ -136,12 +136,12 @@ def test_a_release_starts_none_of_them(
 
 
 def test_a_source_without_permission_never_reaches_its_publisher(network: Network) -> None:
-    for key in ("myjobmag-ng", "hotnigerianjobs"):
+    for key in ("myjobmag-ke", "remoteok"):
         network.switch(key, True)
     with network.factory() as session, session.begin():  # even if the switch were forced
         session.execute(update(Source).values(is_enabled=True))
     network.run()
-    asked = {host for host in network.asked if "myjobmag" in host or "hotnigerian" in host}
+    asked = network.asked & {"www.myjobmag.co.ke", "www.myjobmagghana.com", "remoteok.com"}
     assert asked == set()
     with network.factory() as session:
         pending = select(func.count()).select_from(JobSource).join(Source)

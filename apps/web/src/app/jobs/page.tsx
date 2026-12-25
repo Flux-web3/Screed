@@ -49,6 +49,7 @@ function FitLine({ counts }: { counts?: FitCounts[string] }) {
 
 export default async function JobsPage({ searchParams }: Props) {
   const query = jobQuery(await searchParams);
+  const countries = query.getAll("country");
   return (
     <>
       <PageHead title="Find jobs" />
@@ -63,9 +64,20 @@ export default async function JobsPage({ searchParams }: Props) {
             <Results query={query} />
           </Suspense>
         </section>
-        <p className="small muted">
-          Open jobs from approved sources. Every listing links to the original posting.
-        </p>
+        <p className="small muted">Every job links to the original posting, where you apply.</p>
+        {countries.length === 0 || countries.includes("NG") ? (
+          <p className="small muted">
+            Looking in Nigeria? Jobberman does not let other sites list its jobs. You can also{" "}
+            <a
+              href="https://www.jobberman.com/jobs"
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+            >
+              search on Jobberman
+            </a>
+            .
+          </p>
+        ) : null}
       </div>
     </>
   );
@@ -98,7 +110,7 @@ async function Results({ query }: { query: URLSearchParams }) {
           <p>
             {filtered
               ? "Try removing a filter or searching for a broader term."
-              : "SCREED only shows listings from approved sources, and none are live yet. Check back soon."}
+              : "No job source is live yet. Check back soon."}
           </p>
           {filtered ? <Link href="/jobs">Clear all filters</Link> : null}
         </EmptyState>

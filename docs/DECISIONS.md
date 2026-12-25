@@ -465,6 +465,17 @@ Replaces one part of D-069: until now such a job stayed listed, capped, with "ch
 ### D-139 — A town decides the country before an abbreviation does
 Boards shorten states: read as country codes, "Lagos, LA" was in Laos, "Asaba, DE" in Germany, "Jos, PL" in Poland and "Minna, Niger" in Niger. `geo.country_of_place` knows the larger towns of Nigeria and 15 other African countries and lets them win over a two-letter code; a country that is written out still counts ("Lagos, Portugal"). Names with several meanings give no country. Greenhouse boards, which only have a location text, get a country this way for the first time: without one, their jobs in Nigeria would be missing from a search for Nigeria. (2026-12-25)
 
+### D-140 — Eight Nigerian sources are listed on the owner's decision, as search results only
+On 25 December 2026 the owner decided to list Nigerian vacancies without waiting for the publishers' answers: people read the advert and apply on the publisher's site. `approvals.OWNER_DECISIONS` holds the eight sources, what each publisher has or has not said, and how much text may be kept. **It records a decision, not a permission.**
+
+- The import cuts every job of these sources, whatever the connector returns: title, employer, place, date, pay if stated, the publisher's name and link, and at most 200 characters of text. For MyJobNigeria, whose terms forbid copying, and for NELEX no text is kept.
+- No structured data is published for them, and the job page says that the full advert is on the source's page.
+- **Jobberman is not imported.** Its terms forbid it and its `robots.txt` closes the job pages to programs. The job search links to it instead.
+- A publisher that objects is taken down at once: `take_down` on the source switch, or `POST /v1/admin/jobs/{job_id}/withdraw` for one advert. Neither needs a release or a migration: a listing that was taken down keeps its row, marked in `source_fingerprint`, so no import brings it back.
+- Each source is still off after a release and is switched on by itself. `remoteok`, `weworkremotely` and `pythonorg` stay refused.
+
+The risk stays with the owner: a publisher may object, above all MyJobNigeria. (2026-12-25)
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.

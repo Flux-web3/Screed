@@ -161,10 +161,7 @@ export default async function HomePage() {
         ) : jobs.length === 0 ? (
           <div className="empty-state">
             <h3>No listings yet</h3>
-            <p>
-              SCREED only shows jobs from sources it is allowed to use, and none are live yet.
-              Create an account to be ready when they arrive.
-            </p>
+            <p>No job source is live yet. Create an account to be ready when they arrive.</p>
           </div>
         ) : (
           <ul className="list-plain job-list">

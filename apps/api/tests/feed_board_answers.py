@@ -4,6 +4,7 @@ job description. Names of posters are included to show that they are never read.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -130,6 +131,17 @@ def singapore(text: str) -> dict[str, Any]:
     }
 
 
+def nelex(text: str = "", *, posted: str | None = None, pay: str = "85000 - 90000 /") -> str:
+    """One page that is both the list and the advert: the connector reads each its own way."""
+    day = posted or datetime.now(UTC).strftime("%b %d, %Y")
+    return f"""<div class="job-list"><h6 class="company"><a href="#">National Electronic Labour
+    Exchange</a></h6><h4><a href="https://nelex.gov.ng/job/clerk-at-example">Clerk at Example &amp;
+    Sons</a></h4><a href="#"><i data-feather="map-pin"></i> <small>Lagos</small></a>
+    <a href="#"><i data-feather="clock"></i>Full Time</a></div>
+    <a href="#"><i data-feather="clock"></i>{day}</a><span>(NGN) {pay} Monthly</span><p>{text}</p>
+    <a href="https://nelex.gov.ng/jobs?page=2">2</a>"""
+
+
 def answer(key: str, text: str = "Build things.") -> Any:
     """The board's answer, or ``None`` for one that gives no job text."""
     science = "job/12834735/faculty-position/?TrackID=12&utm_source=rss"
@@ -205,4 +217,16 @@ def answer(key: str, text: str = "Build things.") -> Any:
             "https://theugandanjobline.com/2026/12/store-incharge.html",
             f"<p>Duty Station: Kampala, Uganda</p><p>{text}</p>",
         ),
+        "jobzilla": lambda: rss(
+            "Social Media Manager at Example Ltd",
+            "https://www.jobzilla.ng/jobs/social-media-manager-369182",
+            f"<p>{text}</p><p>Location: Ibadan - Oyo</p>",
+            pubDate="2026-12-23 11:00:43",
+        ),
+        "myjobnigeria": lambda: rss(
+            "Receptionist via Example Recruiters – Lokogoma, Abuja",
+            "https://www.myjobnigeria.com/jobs/receptionist-example/",
+            f"<p>{text}</p>",
+        ),
+        "nelex": lambda: nelex(text),
     }[key]()
