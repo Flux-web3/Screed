@@ -28,7 +28,8 @@ const AUTHENTICATED_WRITE = [
 ];
 /** Work for visitors too, but the API is told who a signed-in user is. */
 const OPTIONAL_WRITE = [/^jobs\/[0-9a-f-]{36}\/clicks$/];
-const PRIVATE = /^me(\/[A-Za-z0-9_-]+)*$/;
+/** The account's own data, and what the API lets the owner edit. */
+const PRIVATE = /^(me|owner\/contacts)(\/[A-Za-z0-9_-]+)*$/;
 
 export type ProxyDecision =
   | { allowed: true; authenticated: boolean; session?: "optional" }

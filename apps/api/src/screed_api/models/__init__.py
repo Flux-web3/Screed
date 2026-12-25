@@ -64,9 +64,11 @@ from screed_api.models.prep import (
 )
 from screed_api.models.ratelimit import RateLimitCounter
 from screed_api.models.source import Source, SourceRun, SourceRunRejection
+from screed_api.models.support import SupportContact
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
 
 __all__ = [
+    "SupportContact",
     "ApplyClick",
     "UserRole",
     "ResumeExtraction",

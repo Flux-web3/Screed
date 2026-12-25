@@ -91,6 +91,7 @@ CATALOGUE_TABLES = (
     "saved_jobs",
     "hidden_jobs",
     "apply_clicks",
+    "support_contacts",
     "user_roles",
     "preference_profiles",
     "user_profiles",

@@ -4,6 +4,9 @@ export function SiteFooter({ workspace = false }: { workspace?: boolean }) {
   const legal = (
     <>
       <li>
+        <Link href="/support">Support</Link>
+      </li>
+      <li>
         <Link href="/privacy">Privacy (draft)</Link>
       </li>
       <li>

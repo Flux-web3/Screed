@@ -688,3 +688,17 @@ export function ownerDashboard(count, lastDay, presses) {
     days,
   };
 }
+
+const CONTACT_LINKS = {
+  email: (value) => `mailto:${value}`,
+  whatsapp: (value) => `https://wa.me/${value.replace(/\D/g, "")}`,
+  phone: (value) => `tel:${value.replace(/ /g, "")}`,
+  telegram: (value) => `https://t.me/${value.replace("@", "")}`,
+  other: (value) => value,
+};
+export const supportContact = (id, body) => ({
+  id,
+  ...body,
+  href: CONTACT_LINKS[body.kind](body.value),
+  updated_at: NOW,
+});

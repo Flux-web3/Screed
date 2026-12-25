@@ -40,6 +40,8 @@ import type {
   ResumeOut,
   HiddenJobPage,
   OwnerDashboard,
+  SupportContactOut,
+  SupportContactPublic,
   SavedJobPage,
   TelegramStatus,
   SavedSearchOut,
@@ -178,11 +180,15 @@ async function authed<T>(path: string): Promise<T> {
   return apiJson<T>(path, { token });
 }
 
+/** Read afresh every time: a contact that is switched off is gone at once. */
+export const getSupport = () => apiJson<SupportContactPublic[]>("/v1/support");
+
 export const me = {
   account: () => authed<AccountOut>("/v1/me"),
   /** Refused with 404 unless the account has the owner's role. */
   ownerDashboard: (query: URLSearchParams) =>
     authed<OwnerDashboard>(`/v1/owner/dashboard?${query.toString()}`),
+  supportContacts: () => authed<SupportContactOut[]>("/v1/owner/contacts"),
   profile: () => authed<ProfileOut>("/v1/me/profile"),
   preferences: () => authed<PreferenceOut[]>("/v1/me/preferences"),
   recommendations: (query: URLSearchParams) =>

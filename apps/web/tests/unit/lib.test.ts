@@ -129,6 +129,10 @@ describe("BFF proxy rules", () => {
     });
     expect(proxyDecision(clicks, "GET").allowed).toBe(false);
     expect(proxyDecision(["owner", "dashboard"], "GET").allowed).toBe(false);
+    expect(proxyDecision(["owner", "contacts", "order"], "PUT")).toEqual({
+      allowed: true,
+      authenticated: true,
+    });
     expect(proxyDecision(["admin", "overview"], "GET")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["auth", "login"], "POST")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["auth", "password-reset", "request"], "POST")).toEqual({

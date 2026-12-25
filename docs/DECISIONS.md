@@ -593,3 +593,10 @@ Nothing is removed: a wide screen shows everything open, and without JavaScript 
 - **Visitors.** A row holds an HMAC of the account id or network address and the date. It tells visitors apart within one UTC day and cannot link two days, so the figure for a longer period adds up the visitors of each day. The page says so.
 - **No invented history.** Counting starts with the first press after release. The page gives that date, and compares with an earlier period only when counting covered all of it.
 - Accounts are the ones that exist now: a deleted account also leaves past days. (2026-12-25)
+
+### D-153 — Support contacts are data that the owner edits
+The owner adds, edits, orders, switches and deletes contacts at `/owner/contacts`. The public page `/support`, linked from every footer, shows the active ones and says so when there are none. No contact is written in the code.
+
+- The API checks each value for its kind and makes the link itself: `mailto:`, `tel:`, `https://wa.me/`, `https://t.me/`, or an `https://` address without a user name or port. Nothing the owner types becomes a link as it stands.
+- Only the stored role (D-152) opens the editor, and the API decides it on every request. Every change is a security event.
+- The page reads the list afresh each time, so a contact that is switched off is gone at once. There can be 20 contacts. (2026-12-25)

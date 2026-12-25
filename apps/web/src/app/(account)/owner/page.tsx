@@ -85,6 +85,11 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
       <PageHead
         title="Owner’s dashboard"
         lede="Accounts and application links, for all of SCREED."
+        actions={
+          <Link className="button button--secondary" href="/owner/contacts">
+            Support contacts
+          </Link>
+        }
       />
       <div className="stack">
         <nav className="row periods" aria-label="Period">
