@@ -5,6 +5,7 @@ import { PageHead, Panel } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { EMPLOYMENT_TYPE_LABELS, SENIORITY_LABELS, WORK_MODE_LABELS } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
+import { MAX_PROFILES } from "@/lib/preferences";
 import { countryName, REMOTE_AREA_LABELS } from "@/lib/places";
 
 export const metadata = { title: "Career preferences" };
@@ -40,6 +41,7 @@ export default async function CareerPreferencesPage() {
   await requireLinkedAccount("/profile/preferences");
   const [profile, preferences] = await Promise.all([me.profile(), me.preferences()]);
   const main = preferences.find((p) => p.is_default) ?? null;
+  const others = preferences.filter((p) => p !== main);
   const c = (main?.criteria ?? {}) as Criteria;
   const label = (map: Record<string, string>, values?: string[]) =>
     (values ?? []).map((v) => map[v] ?? v);
@@ -49,7 +51,16 @@ export default async function CareerPreferencesPage() {
       <Panel
         title="What you are looking for"
         id="targets-title"
-        action={main ? <Link href="/preferences">Edit preferences</Link> : undefined}
+        action={
+          main ? (
+            <Link
+              className="button button--small button--secondary"
+              href={`/preferences?edit=${main.id}`}
+            >
+              Edit preferences
+            </Link>
+          ) : undefined
+        }
       >
         <p className="small muted">
           These come from your main preference profile, which also drives your matches and alerts,
@@ -86,10 +97,44 @@ export default async function CareerPreferencesPage() {
                 }
               />
             </dl>
+            <h3>Your profiles</h3>
+            <p className="small muted">
+              Keep up to {MAX_PROFILES}, one for each kind of job you want. This page shows your
+              main one.
+            </p>
+            <ul className="rows">
+              {[main, ...others].map((p) => (
+                <li key={p.id} className="item">
+                  <div className="item__main">
+                    <span className="item__title">{p.name}</span>
+                    <span className="small muted">
+                      {[p.is_default ? "Main" : null, p.is_active ? "Active" : "Inactive"]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  </div>
+                  <Link
+                    className="button button--small button--secondary"
+                    href={`/preferences?edit=${p.id}`}
+                  >
+                    Edit<span className="visually-hidden"> {p.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <div className="row">
+              {preferences.length < MAX_PROFILES ? (
+                <Link className="button" href="/preferences?new=1">
+                  Add another profile
+                </Link>
+              ) : null}
+              <Link href="/preferences">Manage profiles</Link>
+            </div>
           </>
         ) : (
           <p>
-            You have no preferences yet. <Link href="/preferences">Set your target roles</Link>.
+            You have no preferences yet.{" "}
+            <Link href="/preferences?new=1">Set your target roles</Link>.
           </p>
         )}
       </Panel>

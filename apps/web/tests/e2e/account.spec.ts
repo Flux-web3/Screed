@@ -150,6 +150,54 @@ test("preference profiles: create, edit, deactivate, delete, limit of five", asy
   await expect(page.getByText("4 of 5 profiles used.")).toBeVisible();
 });
 
+test("Career preferences: every profile, one press to its form, and room for five @mobile", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/profile/preferences");
+  await page.getByRole("link", { name: "Set your target roles" }).click();
+  await page.getByLabel("Profile name").fill("Backend");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByRole("status")).toHaveText("Profile created.");
+  await expect(page).toHaveURL(/\/preferences$/);
+  // The form does not come back on a reload.
+  await page.reload();
+  await expect(page.getByLabel("Profile name")).toHaveCount(0);
+
+  for (const name of ["Data", "Design", "Writing", "Support"]) {
+    await page.goto("/profile/preferences");
+    await page.getByRole("link", { name: "Add another profile" }).click();
+    await page.getByLabel("Profile name").fill(name);
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile created.");
+  }
+  await page.goto("/profile/preferences");
+  await expect(page.locator(".rows .item__title")).toHaveText([
+    "Backend",
+    "Data",
+    "Design",
+    "Writing",
+    "Support",
+  ]);
+  await expect(page.getByRole("link", { name: "Add another profile" })).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page.getByRole("link", { name: "Edit Data" }).click();
+  await expect(page.getByLabel("Profile name")).toHaveValue("Data");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/preferences$/);
+  await page.goto("/profile/preferences");
+  const edit = page.getByRole("link", { name: "Edit preferences" });
+  await expect(edit).toHaveClass(/button/);
+  await edit.click();
+  await expect(page.getByLabel("Profile name")).toHaveValue("Backend");
+  // An address that asks for a sixth profile, or for one that is not there, opens no form.
+  for (const query of ["new=1", "edit=00000000-0000-4000-d000-999999999999"]) {
+    await page.goto(`/preferences?${query}`);
+    await expect(page.getByText("5 of 5 profiles used.")).toBeVisible();
+    await expect(page.getByLabel("Profile name")).toHaveCount(0);
+  }
+});
+
 test("recommendations explain matches, filter and link to details", async ({ page }) => {
   await signIn(page);
   await expect(

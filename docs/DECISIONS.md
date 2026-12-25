@@ -609,3 +609,9 @@ A job whose page a signed-in user opens leaves that user's search results, match
 - **Not filtered:** saved jobs, applications and the job's own page, as for hidden jobs, and also alerts: a new salary or a closing date matters for a job the user has looked at.
 - **Hidden wins.** A job hidden after it was opened is listed under "Hidden jobs" only.
 - **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching. (2026-12-25)
+
+### D-159 — Preference profiles are easy to find
+Owner request: people did not notice that they can keep several preference profiles. The limit stays at five (D-025, `MATCH_MAX_PREFERENCE_PROFILES`).
+
+- "Career preferences" lists every profile with "Edit", and has the button "Add another profile" while there is room.
+- "Edit preferences" is a button, and it opens the form of that profile directly instead of the list. (2026-12-25)
