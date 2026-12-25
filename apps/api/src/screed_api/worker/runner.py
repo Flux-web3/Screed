@@ -150,6 +150,11 @@ class Worker:
             result = sync_schedules(session, specs, now)
             result["registered_sources"] = registered
         logger.info("worker started", extra={"worker_id": self.worker_id, **result})
+        if self.settings.alerts_token_missing:
+            logger.error(
+                "alerts are switched on but TELEGRAM_BOT_TOKEN is not set",
+                extra={"worker_id": self.worker_id, "error": "telegram_not_configured"},
+            )
         return result
 
     def stop(self) -> None:

@@ -388,7 +388,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 ## 5. Notification backlog
 
 **Symptoms**
-- `/v1/admin/health` shows `notification_backlog`, `notification_leases_expired` or `notifications_failed_24h`.
+- `/v1/admin/health` shows `notification_backlog`, `notification_leases_expired`, or a reason that starts with `alerts_` (`OPERATIONS.md`, reason table).
 - Users report missing alerts.
 
 **Safe diagnostic commands**

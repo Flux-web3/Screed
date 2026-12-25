@@ -318,7 +318,7 @@ Jobicy's feed shows only the last seven days, and absence "does not mean it has 
 Admin health reports a forecast from measured figures (`storage.forecast`) and turns degraded (`database_capacity_low`) when storage would run out. Measured on the real feed: 22.5 KB per job, 227 jobs a day, 31 days open. Neon Free allows 1 GB per project: without retention that lasts about 200 days; with it, the catalogue levels off near 13,900 jobs and 325 MB. This covers jobs, listings and indexes for one source; stored matches grow with users, which the live forecast includes. The scheduled worker runs twice an hour instead of four times: each run keeps the database awake for its own length plus five idle minutes, and Neon Free allows 100 compute hours a month (400 hours at 0.25 CU).
 
 ### D-073 — The worker does not need the webhook secret; alerts have their own switch
-Only the API receives Telegram webhooks, so only the API and the Telegram operator tool require `TELEGRAM_WEBHOOK_SECRET`. The worker sends messages and needs just the bot token, which the workflow passes on only when the repository variable `SCREED_ALERTS_ENABLED` is `true`. Storing the token does not start alerts.
+Only the API receives Telegram webhooks, so only the API and the Telegram operator tool require `TELEGRAM_WEBHOOK_SECRET`. The worker sends messages and needs just the bot token, which the workflow passes on only when the variable `SCREED_ALERTS_ENABLED` (of the `production-worker` environment, or of the repository) is `true`. Storing the token does not start alerts.
 
 ### D-074 — No daily cap; alerts are consolidated
 Owner decision, replacing the cap in D-029. There is no limit on how many jobs a user may hear about. Everything due for a user goes out together, best match first, in one message, however many batches the worker works in. It continues in another message only when Telegram would not accept more: 4,096 visible characters (link addresses do not count), or 100 links and bold parts, which is 24 jobs with their usual links. Telegram does not publish that second limit; past it links stop working. No job, title or link is cut, numbering continues across the messages, and each message records its own outcome, so a part that failed is retried alone. A message that is too long is refused and recorded as failed, never as sent. A single "as soon as a match appears" alert keeps its full card and buttons. The column `user_notification_settings.max_per_day` is unused and kept so older code still runs; the API ignores the old field.
@@ -484,6 +484,16 @@ The source checks looked only at sources that are switched on. With none on, all
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
 - **`degraded`, not `failing`:** people can still use SCREED. The monitor sends one message, then its usual reminders, and one when it is over.
 - **Also for a deliberate stop.** There is no switch to silence it: an ageing catalogue is worth a reminder.
+
+### D-106 — Alerts that cannot be sent are reported
+On 24 December a run had alert delivery off and still ended as a success. The worker got no token and could not tell "switched off" from "the token is missing". Admin health did not mention it either.
+- **The switch now travels apart from the token.** On without a token, every other task runs, alerts queue, `notifications:deliver` fails and the run ends with exit 6. Off is what it was: exit 0, no alert tasks. The run's summary says which.
+- **Health has an `alerts` block** with a category for each problem, because each needs somebody else: `configuration` (the owner), `permanent` (Telegram refuses the chat or message), `transient` (retries go on). It names the task, the impact and counts, never a user, an address or Telegram's words.
+- **`degraded`, not `failing`:** the site and the matches still work.
+- **Only users who turned alerts on count.** A missing or rejected token is the exception: it is reported before anyone waits for an alert.
+- **It ends with evidence about the same cause.** A run with nothing to send does not prove that a rejected token works again; a delivery to that user does. A message refused for its content stays reported for 24 hours.
+- **`alerts_rejected` and `alerts_delayed` replace `notifications_failed_24h`,** which stayed for 24 hours even after everything had recovered. The counts behind it are still in the response.
+- **Nothing is sent differently.** Retries, deduplication, limits, preferences and the schedule are unchanged. No migration.
 
 ## Proposed, not yet accepted
 
