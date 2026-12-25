@@ -349,6 +349,7 @@ test("account export contains the account's data; deletion needs the password", 
   const email = await newAccount(page, "export", "/jobs");
   await page.goto("/jobs?q=product+designer");
   await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
 
