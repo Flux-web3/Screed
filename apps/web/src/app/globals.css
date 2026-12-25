@@ -4354,6 +4354,12 @@ figure {
     color: var(--text);
   }
 }
+@media (max-width: 399px) {
+  /* The sections need the room, and "Home" in the tab bar leads to the same page. */
+  .topbar[data-sections="true"] .brand {
+    display: none;
+  }
+}
 @media (max-width: 359px) {
   .section-nav a,
   .section-nav__more > summary {

@@ -12,6 +12,14 @@ const sideways = (page: Page) =>
     ...[...document.querySelectorAll(".topbar, .section-nav ul")].map(
       (row) => row.scrollWidth - row.clientWidth,
     ),
+    // The sections end before the search button starts.
+    ...[...document.querySelectorAll(".section-nav :is(a, summary)")]
+      .filter((tab) => tab.checkVisibility())
+      .map(
+        (tab) =>
+          tab.getBoundingClientRect().right -
+          document.querySelector(".topbar .icon-button")!.getBoundingClientRect().left,
+      ),
   ]);
 
 test("search: one button holds the filters, and they still work @mobile", async ({ page }) => {
@@ -44,7 +52,13 @@ test("the sections beside the current one open from a menu, without sideways scr
   await expect(sections.locator("summary")).toContainText("Hidden jobs");
   await expect(sections.locator("details")).not.toHaveAttribute("open");
   for (const width of [320, 360, 412, 700])
-    for (const path of ["/hidden", "/profile/experience", "/prep/answers", "/notifications"]) {
+    for (const path of [
+      "/hidden",
+      "/profile/experience",
+      "/prep/answers",
+      "/applications",
+      "/notifications",
+    ]) {
       await page.setViewportSize({ width, height: 740 });
       await page.goto(path);
       expect(Math.max(...(await sideways(page))), `${path} at ${width}`).toBeLessThanOrEqual(0);
