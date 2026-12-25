@@ -565,6 +565,9 @@ One slow source used to hold up all the others. A batch now starts with the due 
 ### D-147 — Two extracts of one advert are merged without comparing their words
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
 
+### D-148 — MyJobNigeria is linked to, not imported
+MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25)
+
 ### D-150 — "Not interested" hides a job, and its copies, for one user
 The X on a job card, and "Not interested" on the job page, remove the job from that user's search results, matches, open-job counts, bot answers and alerts, including alerts already queued. Saved jobs, applications and the job's own page are never filtered. The filter is part of the database query (`catalogue.hidden`), so pages stay full and no job is skipped or repeated.
 

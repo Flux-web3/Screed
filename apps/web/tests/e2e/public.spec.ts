@@ -214,3 +214,18 @@ test("a shortened text says so and leads to the full advert", async ({ page }) =
   await page.goto(`/jobs/${jobId(1)}`);
   await expect(page.getByText("This is only the start.")).toHaveCount(0);
 });
+
+test("a search in Nigeria can go on at boards that SCREED may not list", async ({ page }) => {
+  await page.goto("/jobs?country=NG&q=data%20analyst%20%26%20sales");
+  const words = "data%20analyst%20%26%20sales";
+  await expect(page.getByRole("link", { name: "Jobberman" })).toHaveAttribute(
+    "href",
+    `https://www.jobberman.com/jobs?q=${words}`,
+  );
+  await expect(page.getByRole("link", { name: "MyJobNigeria" })).toHaveAttribute(
+    "href",
+    `https://www.myjobnigeria.com/?s=${words}`,
+  );
+  await page.goto("/jobs?country=GB");
+  await expect(page.getByRole("link", { name: "Jobberman" })).toHaveCount(0);
+});
