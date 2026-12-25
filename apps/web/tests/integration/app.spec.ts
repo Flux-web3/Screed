@@ -902,3 +902,32 @@ test("a visitor's press on Apply appears on the owner's dashboard", async ({ pag
     page.getByRole("region", { name: "By job" }).getByRole("link", { name: "Product Designer" }),
   ).toBeVisible();
 });
+
+test("a support contact the owner adds is public until it is switched off", async ({
+  page,
+  browser,
+}) => {
+  await makeOwner(page, "support");
+  await page.goto("/owner/contacts");
+  await page.getByRole("button", { name: "Add a contact" }).click();
+  await page.getByLabel("Type").selectOption({ label: "WhatsApp" });
+  await page.getByLabel("Name on the Support page").fill("Chat with us");
+  await page.getByLabel("Number with country code").fill("0801 234 5678");
+  await page.getByRole("button", { name: "Add contact" }).click();
+  await expect(alertText(page)).toContainText("Enter the number with its country code");
+  await page.getByLabel("Number with country code").fill("+234 801 234 5678");
+  await page.getByRole("button", { name: "Add contact" }).click();
+  await expect(page.locator("#main").getByRole("status")).toHaveText("“Chat with us” is added.");
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/support");
+  await expect(visitor.getByRole("link", { name: "Chat with us" })).toHaveAttribute(
+    "href",
+    "https://wa.me/2348012345678",
+  );
+  await page.getByRole("switch", { name: "Shown Chat with us" }).click();
+  await expect(page.locator("#main").getByRole("status")).toHaveText("“Chat with us” is off.");
+  await visitor.reload();
+  await expect(visitor.getByRole("link", { name: "Chat with us" })).toHaveCount(0);
+  await visitor.context().close();
+});

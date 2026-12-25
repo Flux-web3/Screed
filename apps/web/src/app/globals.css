@@ -3235,6 +3235,9 @@ tbody tr:last-child > * {
   justify-content: space-between;
   margin: var(--s1) 0 0;
 }
+.support-value {
+  overflow-wrap: anywhere;
+}
 .ranking th[scope="row"] {
   width: 100%;
   white-space: normal;

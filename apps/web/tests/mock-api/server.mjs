@@ -25,6 +25,7 @@ function reset() {
     linkTtlMs: 10 * 60_000,
     signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
     seq: 0,
+    contacts: [], // support contacts, in the owner's order
     clicks: [], // presses on links to original adverts: {job, source, email}
     ownerPresses: true, // false: the owner's dashboard before the first press
   };
@@ -319,6 +320,32 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith("/v1/owner") && email !== F.OWNER_ACCOUNT)
     return error(res, 404, "Not Found");
+  if (path === "/v1/support")
+    return send(
+      res,
+      200,
+      state.contacts
+        .filter((c) => c.active)
+        .map(({ id, kind, label, value, href, note }) => ({ id, kind, label, value, href, note })),
+    );
+  if (path === "/v1/owner/contacts" && method === "GET") return send(res, 200, state.contacts);
+  if (path === "/v1/owner/contacts" && method === "POST") {
+    if (body.value === "refuse me") return error(res, 422, "Enter an e-mail address");
+    const id = `00000000-0000-4000-c000-${String(++state.seq).padStart(12, "0")}`;
+    state.contacts.push(F.supportContact(id, body));
+    return send(res, 201, state.contacts.at(-1));
+  }
+  if (path === "/v1/owner/contacts/order") {
+    state.contacts = body.ids.map((id) => state.contacts.find((c) => c.id === id));
+    return send(res, 200, state.contacts);
+  }
+  if ((m = path.match(/^\/v1\/owner\/contacts\/([0-9a-f-]{36})$/))) {
+    const index = state.contacts.findIndex((c) => c.id === m[1]);
+    if (index < 0) return error(res, 404, "Contact not found");
+    if (method === "DELETE") return (state.contacts.splice(index, 1), send(res, 204));
+    state.contacts[index] = F.supportContact(m[1], body);
+    return send(res, 200, state.contacts[index]);
+  }
   if (path === "/v1/owner/dashboard") {
     const [from, to] = ["first_day", "last_day"].map((k) => url.searchParams.get(k));
     if (from && from > to) return error(res, 422, "The first day must not be after the last day");

@@ -127,7 +127,16 @@ export function sectionFor(area: Area, pathname: string): Section | null {
 }
 
 /** Public pages keep the public header even for signed-in visitors. */
-const PUBLIC_PAGES = ["/login", "/register", "/auth", "/miniapp", "/privacy", "/terms", "/admin"];
+const PUBLIC_PAGES = [
+  "/login",
+  "/register",
+  "/auth",
+  "/miniapp",
+  "/privacy",
+  "/terms",
+  "/support",
+  "/admin",
+];
 
 export function isWorkspace(pathname: string, signedIn: boolean): boolean {
   return signedIn && pathname !== "/" && !PUBLIC_PAGES.some((p) => within(pathname, p));
