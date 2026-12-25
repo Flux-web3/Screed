@@ -163,20 +163,19 @@ def test_one_job_with_two_listings_is_one_job(harness: Harness) -> None:
 
 
 def test_unknown_geography_stays_unknown(harness: Harness) -> None:
-    run_greenhouse(harness)  # office "Lagos, Nigeria": text only, no country code
+    run_greenhouse(harness)  # one office says "Lagos, Nigeria", the other names no country
     run_lever(harness)  # GH, no country, ZA
     jobicy_connector = build(jobicy, "jobicy_connectors", harness, Responses(JOBICY_PAGE_1))
     harness.run(ready(harness, jobicy_connector))  # jobGeo "EMEA": region text only
 
     report = coverage(harness)
     known = {row["country"]: row["jobs"] for row in report["countries"]["known"]}
-    assert known == {"GH": 1, "ZA": 1}
-    assert "NG" not in known  # never inferred from "Lagos, Nigeria"
+    assert known == {"GH": 1, "NG": 1, "ZA": 1}  # only where the country is written out
     total = report["totals"]["jobs"]
-    assert report["countries"]["unknown"]["jobs"] == total - 2
-    assert report["countries"]["known_country_jobs_share"] == round(2 / total, 4)
+    assert report["countries"]["unknown"]["jobs"] == total - 3
+    assert report["countries"]["known_country_jobs_share"] == round(3 / total, 4)
     completeness = {row["source_key"]: row for row in report["completeness"]}
-    assert completeness["greenhouse-examplecorp"]["missing_country"]["count"] == 2
+    assert completeness["greenhouse-examplecorp"]["missing_country"]["count"] == 1
     assert completeness["greenhouse-examplecorp"]["missing_location"]["count"] == 0
 
 

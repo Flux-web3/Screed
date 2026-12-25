@@ -132,17 +132,35 @@ SELECT reason_code, count(*) FROM source_run_rejections GROUP BY 1 ORDER BY 2 DE
 
 ### Disable a source (kill switch)
 
-Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
+Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false, "reason": "provider incident"}` (reason required, 3–500 characters, stored in `sources.disabled_reason` with `enabled_changed_at`; logged at WARNING). Re-enable with `{"enabled": true}`; enabling a live source that is not approved in code returns 409. **When a publisher or employer objects,** add `"take_down": true` to the disabling request: every listing of the source loses its text and link at once, jobs that no other source lists are closed, and the answer says how many (`listings_taken_down`, `jobs_closed`). Users who saved such a job keep its title. Switching the source on again brings back what it still lists. The flag is preserved across re-registration. Direct SQL (`UPDATE sources SET is_enabled = false …`) still works in an emergency.
+
+### An import failed with `storage_limit`
+No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more: Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. `GET /v1/admin/health` shows the size under `storage`. Room comes from job retention (`SCREED_JOB_RETENTION_ENABLED`, off), which is the owner's decision. Do not raise the limit on the Free plan.
 
 ### Live sources (Batch 6)
 
-Only `jobicy` is approved (D-068), and it stays disabled until an operator enables it. Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+`jobicy` (in production) and nine more, plus eight Nigerian sources on the owner's decision (D-140), (off; the list is in [SOURCES.md](SOURCES.md#current-status-2026-12-24)) are approved in code. `pythonorg` is built but not approved, so the switch refuses it. `remoteok` is built and withheld (`WITHHELD_SOURCES`): every path refuses it, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. The other sources in `OPEN_PERMISSIONS` (21 keys) are off too; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
 - Rate limits: each connector declares a per-minute limit (Greenhouse/Lever 30, Adzuna 20, Jobicy 30) and waits for `Retry-After` up to `INGESTION_RETRY_MAX_DELAY_SECONDS` (30 s); `sources.rate_limit_per_minute` can only tighten it.
 - Time between imports: Jobicy allows one import start an hour. SCREED refuses a start within 61 minutes of the last one, whatever started either and however the last one ended (D-093). Nothing is recorded in `source_runs` for a refused start; the worker task ends `skipped` with `too_soon` and runs at the first permitted time.
 - Waits Jobicy asks for (HTTP 429 or any `Retry-After`) are kept in full and saved as `not_before` in `sources.sync_state`, so restarts, the command line and "run now" keep them too. The import's error summary says "no request before …". There is no override: ending a wait early would break Jobicy's instructions. If Jobicy confirms that a wait was sent by mistake, the owner can remove that one key from the row.
+
+### Remove personal addresses from stored jobs
+New imports are cleaned (`ingestion/contacts.py`). This is for jobs stored before that and no longer in Jobicy's feed. **Needs the owner's approval; not run so far.** Do it between two scheduled imports, after the release has imported Jobicy once, and with alert delivery off.
+
+It runs from a checkout of the released commit, in `apps/api`, with `DATABASE_URL` set to the database owner's direct connection for this one command (the application's role cannot create a table). It applies the same rules as an import: e-mail addresses, phone numbers, and WhatsApp and Telegram contacts.
+
+1. **Look.** `python -m screed_api.ingestion.contact_cleanup check jobicy` only reads. It prints how many jobs are affected and a checksum of all jobs. Keep both.
+2. **Clean.** `python -m screed_api.ingestion.contact_cleanup apply jobicy --expect <that number>`. One transaction, which commits only if the number is still right, no contact is left and every other job has the same checksum as before. Otherwise nothing changes and it says why. Imports wait while it runs.
+3. **Compare.** `checksum_before` must be the checksum from step 1, unless an import ran in between. Check a few jobs on the website.
+4. **To undo:** `... contact_cleanup undo jobicy`. It puts the old text back, and its checksum is then the one from step 1. A job that was imported again since keeps its newer text and is counted in `imported_again_or_gone`. If the worker has run since, its other changes make the checksum differ.
+5. **After seven days at most:** `... contact_cleanup forget jobicy`. Until then the table `contact_cleanup_undo` still holds the addresses, and so do the restore points until they expire.
+
+The search index follows by itself (a generated column). Nothing else changes: not the job, its link, its credit, its closing date or its matches. Where a detail had also reached a field taken from the text, the worker works that field out again. That can count as a changed job for someone who was already alerted to it, which is why delivery stays off meanwhile.
+
+Rehearsed on 24 December on a copy of 13,685 really imported jobs, with made-up contacts added to 85 of them. 80 changed; in the other five the made-up number followed a line about accommodation requests, where numbers are kept on purpose. Every other job was unchanged, and after the undo the checksum of all jobs was the original one. `apply` took 24 seconds there; production holds about a seventh of that.
 
 ## Running the worker (Batch 2)
 
@@ -190,6 +208,7 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 | `GET /v1/admin/overview`                        | Catalogue (jobs by status, synthetic jobs, listings, missing listings, companies, freshness), ingestion (sources, running runs) and worker (overdue/failing tasks, last activity) summaries.                                                                               |
 | `GET /v1/admin/sources`                         | Every source with kind, authorization, enabled flag and disable reason, health, failure streak, last success/failure and error summary, source policy, why it would not run now, credentials presence, listing freshness counts and the latest run with rejection reasons. |
 | `POST /v1/admin/sources/{source_key}/status`    | Kill switch: `{"enabled": false, "reason": "…"}` / `{"enabled": true}` (409 for unapproved live sources).                                                                                                                                                                  |
+| `POST /v1/admin/jobs/{job_id}/withdraw` | Take one job down with all its listings: `{"operator": "…", "note": "…"}`. No import brings it back, and its open reports are settled. 409 when there is nothing to take down. It cannot be undone from the console. |
 | `GET /v1/admin/runs?source_key=&status=&limit=` | Recent ingestion runs with all counters.                                                                                                                                                                                                                                   |
 | `GET /v1/admin/runs/{id}/rejections`            | Recorded rejection samples with reason codes.                                                                                                                                                                                                                              |
 | `GET /v1/admin/worker`                          | Schedules, recent task runs and worker heartbeats.                                                                                                                                                                                                                         |
@@ -207,7 +226,9 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 
 - Exact matches (the same job-specific URL from two providers for one company)
   merge automatically at ingestion.
-- Everything else is evidence only. The `maintenance:duplicates` task queues pairs
+- The `maintenance:duplicates` task, which also runs before every alert generation,
+  merges near-certain copies itself (`decided_by` = `system:dup-v2`; the rule is D-107).
+- Everything else is evidence only. The task queues pairs
   of open jobs that meet all of these conditions:
   - they come from different sources at the same company;
   - they have the same normalized title;

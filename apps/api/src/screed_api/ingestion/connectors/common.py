@@ -6,26 +6,35 @@ guesses a fact the source did not state.
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
+from xml.etree import ElementTree
 
 import httpx
 
+from screed_api import geo
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import authorization_for
 from screed_api.ingestion.contracts import (
     CandidateRejected,
+    ConnectorDescriptor,
     ConnectorError,
+    RawListing,
     RejectionReason,
+    SourceConnector,
     WorkMode,
 )
 from screed_api.ingestion.http import HttpJsonClient
 
 ClientFactory = Callable[[], HttpJsonClient]
+Registration = tuple[ConnectorDescriptor, Callable[[], SourceConnector]]
 
 _BLOCK_TAGS = frozenset(
     {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section"}
@@ -60,21 +69,53 @@ class _TextExtractor(HTMLParser):
             self.parts.append(data)
 
 
+#: An advert's HTML beyond this is not read. The longest real advert has about 21,000
+#: characters of text, and 100,000 are kept.
+_MAX_SOURCE = 1_000_000
+_MAX_TEXT = 100_000
+_OPENING_TAG = re.compile(r"<(p|div|ul|ol|li|h[1-6]|strong|span)(?:\s[^<>]*)?>")
+
+
 def html_to_text(value: Any, *, unescape_first: bool = False) -> str | None:
     """Plain text from source HTML (scripts/styles dropped, block structure kept).
 
     ``unescape_first`` handles providers that HTML-escape their HTML (Greenhouse).
+    A feed that does so only in some adverts is recognised by the tags left over.
     The result is stored and rendered as text, never as HTML.
     """
     if not isinstance(value, str) or not value.strip():
         return None
-    source = html.unescape(value) if unescape_first else value
+    if len(value) > _MAX_SOURCE:
+        value = value[:_MAX_SOURCE]
+        # Never end inside a tag: the rest of it would be read as text.
+        value = value[: value.rfind("<")] if value.rfind("<") > value.rfind(">") else value
+    text = _plain(html.unescape(value) if unescape_first else value)
+    if _still_html(text):
+        text = _plain(text)
+    return text[:_MAX_TEXT] or None
+
+
+def _still_html(text: str) -> bool:
+    """Whether text that should have no tags holds a pair: the feed encoded its HTML twice.
+
+    Each tag name is looked up once, so the time grows with the length of the text only.
+    """
+    seen: set[str] = set()
+    for tag in _OPENING_TAG.finditer(text):
+        name = tag.group(1)
+        if name not in seen:
+            if text.rfind(f"</{name}>") >= tag.end():
+                return True
+            seen.add(name)  # a later one of the same name has no end either
+    return False
+
+
+def _plain(source: str) -> str:
     parser = _TextExtractor()
     parser.feed(source)
     parser.close()
     lines = [_SPACES.sub(" ", line).strip() for line in "".join(parser.parts).split("\n")]
-    text = _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
-    return text[:100_000] or None
+    return _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
 
 
 def single_line(value: Any, limit: int = 300) -> str | None:
@@ -113,6 +154,7 @@ _EMPLOYMENT = {
     "part-time": "part_time",
     "part time": "part_time",
     "part_time": "part_time",
+    "parttime": "part_time",
     "contract": "contract",
     "contractor": "contract",
     "fixed-term contract": "contract",
@@ -200,6 +242,85 @@ def default_client_factory(
     return factory
 
 
+def register(
+    descriptor: ConnectorDescriptor,
+    make: Callable[[ConnectorDescriptor], SourceConnector],
+    *,
+    credentials: bool = True,
+) -> Registration:
+    """Registry entry with the source's current authorization and whether the
+    credentials it needs are configured."""
+    current = dataclasses.replace(
+        descriptor,
+        authorization_status=authorization_for(descriptor.source_key),
+        credentials_configured=credentials,
+    )
+    return current, lambda: make(current)
+
+
 def provenance(**fields: str) -> dict[str, str]:
     """Field-level provenance: SCREED field → provider field it came from."""
     return dict(sorted(fields.items()))
+
+
+def parse_http_date(value: Any, *, field_name: str) -> datetime | None:
+    """RSS (RFC 822) date with an explicit offset."""
+    if value in (None, ""):
+        return None
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        raise CandidateRejected(
+            RejectionReason.INVALID_DATE, f"{field_name} is not an RFC 822 date"
+        ) from None
+    if moment.tzinfo is None:
+        raise CandidateRejected(RejectionReason.INVALID_DATE, f"{field_name} has no time zone")
+    return moment.astimezone(UTC)
+
+
+def text_id(value: Any) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return None
+    return str(value).strip()[:300] or None
+
+
+def xml_items(root: ElementTree.Element, tag: str) -> list[dict[str, str]]:
+    """Each ``tag`` element as ``{child tag: text}`` (first occurrence wins)."""
+    items: list[dict[str, str]] = []
+    for element in root.iter(tag):
+        item: dict[str, str] = {}
+        for child in element:
+            if isinstance(child.tag, str) and child.text and child.tag not in item:
+                item[child.tag] = child.text
+        items.append(item)
+    return items
+
+
+def own_page(value: Any, host: str) -> str:
+    """The listing's page on the board itself; anything else is refused."""
+    url = value if isinstance(value, str) else ""
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        parsed = httpx.URL("")
+    if parsed.scheme != "https" or parsed.host.lower() != host:
+        raise CandidateRejected(RejectionReason.INVALID_URL, f"not a page on {host}")
+    return url
+
+
+def single_country(eligibility: geo.Eligibility) -> str | None:
+    """A single eligible country is also the job's country; lists are not."""
+    if eligibility.scope == geo.COUNTRIES and len(eligibility.countries) == 1:
+        return eligibility.countries[0]
+    return None
+
+
+def raw_listings(items: list[Any], id_field: str) -> list[RawListing]:
+    """Records with their own ID; anything that is not a record is kept for the
+    rejection log."""
+    return [
+        RawListing(payload=item, external_id=text_id(item.get(id_field)))
+        if isinstance(item, dict)
+        else RawListing(payload={"_invalid": repr(item)[:200]})
+        for item in items
+    ]

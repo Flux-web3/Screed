@@ -218,17 +218,42 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     for process, (_, stderr) in zip(processes, outputs, strict=True):
         assert process.returncode == 0, stderr.decode()[-2000:]
     ran = Counter(run["task_key"] for stdout, _ in outputs for run in json.loads(stdout)["ran"])
-    assert len(ran) == 10 and set(ran.values()) == {1}
+    # Seven maintenance and notification tasks, two fixtures and the eighteen approved
+    # live sources (eight on the owner's decision alone), which are skipped because no operator
+    # has enabled them.
+    assert len(ran) == 27 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
         )
         assert per_task == dict.fromkeys(ran, 1)
-        # A real process sees the shipped approvals: Jobicy is approved but off, so skipped.
+        # A real process sees the shipped approvals: approved but off, so skipped.
         unfinished = session.execute(
             select(TaskRun.task_key, TaskRun.status).where(TaskRun.status != "succeeded")
         ).all()
-        assert [tuple(row) for row in unfinished] == [("ingest:jobicy", "skipped")]
+        assert sorted(tuple(row) for row in unfinished) == [
+            (f"ingest:{key}", "skipped")
+            for key in (
+                "bamboohr-flutterwavego",
+                "greenhouse-moniepoint",
+                "himalayas",
+                "hotnigerianjobs",
+                "jobicy",
+                "jobsly",
+                "jobzilla",
+                "myjobmag-ng",
+                "myjobnigeria",
+                "nelex",
+                "nycjobs",
+                "platsbanken",
+                "realworkfromanywhere",
+                "remotefirstjobs",
+                "teachingvacancies",
+                "usajobs",
+                "web3career",
+                "workable-kuda",
+            )
+        ]
         stopped = session.scalars(select(WorkerHeartbeat.stopped_at)).all()
         assert len(stopped) == 3 and all(stopped)  # every invocation recorded its stop
 
@@ -480,8 +505,49 @@ def test_admin_health_reports_leases_unclean_stops_sources_and_storage(
     assert health["worker"]["oldest_task_lease_seconds"] == 40 * 60
     assert health["worker"]["expired_task_leases"] == 0  # held, not yet expired
     assert health["worker"]["unclean_stops_7d"] == 2  # w-diag and w-vanished; not w-ancient
-    # The unapproved live source stays registered but disabled (APPROVED_SOURCES is empty).
-    assert health["ingestion"]["disabled_sources"] == ["fixture_board_b", "jobicy"]
+    # Unapproved live sources stay registered but disabled (APPROVED_SOURCES is empty).
+    assert health["ingestion"]["disabled_sources"] == [
+        "devitjobs-ch",
+        "devitjobs-de",
+        "devitjobs-uk",
+        "devitjobs-us",
+        "euraxess",
+        "fixture_board_b",
+        "getonboard",
+        "golangprojects",
+        "himalayas",
+        "hotnigerianjobs",
+        "jobicy",
+        "jobsly",
+        "jobweb-gh",
+        "jobweb-ke",
+        "jobzilla",
+        "mycareersfuture",
+        "myjobmag-gh",
+        "myjobmag-ke",
+        "myjobmag-ng",
+        "myjobmag-za",
+        "myjobnigeria",
+        "naturecareers",
+        "nelex",
+        "nhsjobs",
+        "nycjobs",
+        "platsbanken",
+        "pythonorg",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "sciencecareers",
+        "teachingvacancies",
+        "ugandanjobline",
+        "usajobs",
+        "vacancymail",
+        "vuejobs",
+        "web3career",
+        "weworkremotely",
+        "wordpressjobs",
+        "workingnomads",
+    ]
     storage = health["storage"]
     assert storage["database_bytes"] > 0 and storage["source_runs"] == 0
     assert 0 < len(storage["largest_tables"]) <= 8

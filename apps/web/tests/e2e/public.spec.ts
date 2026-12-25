@@ -55,6 +55,24 @@ test("work arrangement filter is sent to the API", async ({ page }) => {
   await expect(cards.first()).toContainText("Remote");
 });
 
+test("links are followed only for a provider that requires it", async ({ page }) => {
+  for (const [title, followed] of [
+    ["DevOps Engineer", true],
+    ["Senior Backend Engineer", false],
+  ] as const) {
+    await page.goto(`/jobs?q=${encodeURIComponent(title)}`);
+    await page.locator("article h3").getByRole("link", { name: title }).first().click();
+    const rel = await page.locator("#job-apply").getAttribute("rel");
+    expect(rel?.includes("nofollow")).toBe(!followed);
+  }
+});
+
+test("a vacancy that may be posted again says so", async ({ page }) => {
+  await page.goto("/jobs?q=DevOps");
+  await page.getByRole("link", { name: "DevOps Engineer" }).first().click();
+  await expect(page.getByText(/until 3 Nov 2026\. This may be the same vacancy/)).toBeVisible();
+});
+
 test("no matching jobs shows an empty state with a way out", async ({ page }) => {
   await page.goto("/jobs?q=no-such-role-anywhere");
   await expect(page.getByRole("heading", { name: "No jobs match these filters" })).toBeVisible();
@@ -186,4 +204,13 @@ test("a page that failed while offline loads by itself when the connection retur
   await mock("mode", { mode: "normal" });
   await context.setOffline(false);
   await expect(alert(page)).toBeHidden();
+});
+
+test("a shortened text says so and leads to the full advert", async ({ page }) => {
+  await page.goto(`/jobs/${jobId(10)}`);
+  await expect(page.getByText("This is only the start.")).toBeVisible();
+  const full = page.getByRole("link", { name: "Read the full advert on Example Board" });
+  await expect(full).toHaveAttribute("href", `https://jobs.example.com/apply/${jobId(10)}`);
+  await page.goto(`/jobs/${jobId(1)}`);
+  await expect(page.getByText("This is only the start.")).toHaveCount(0);
 });

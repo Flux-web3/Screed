@@ -80,6 +80,13 @@ export default async function JobPage({ params }: Props) {
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
+  const followApply = presentListings.some(
+    (listing) => listing.original_url === job.apply_url && listing.follow_links,
+  );
+  const applyRel = `noopener noreferrer${followApply ? "" : " nofollow"}`;
+  const advertAt =
+    presentListings.find((listing) => listing.original_url === job.apply_url)?.source_name ??
+    "the original site";
   return (
     <article aria-labelledby="job-title">
       {jsonLd ? (
@@ -115,17 +122,17 @@ export default async function JobPage({ params }: Props) {
               : "This listing has not been re-confirmed recently and may be closed."}
           </p>
         ) : null}
+        {job.status !== "closed" && job.earlier_posting_closed_at ? (
+          <p className="notice">
+            {job.company?.name ?? "This employer"} listed a job with this title before, until{" "}
+            {formatDate(job.earlier_posting_closed_at)}. This may be the same vacancy posted again.
+          </p>
+        ) : null}
       </header>
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
         {job.apply_url && job.status !== "closed" ? (
-          <a
-            id="job-apply"
-            className="button"
-            href={job.apply_url}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-          >
+          <a id="job-apply" className="button" href={job.apply_url} target="_blank" rel={applyRel}>
             <span>
               Apply<span className="job-bar__long"> on the original posting</span>
               <span className="visually-hidden"> (opens in a new tab)</span>
@@ -184,9 +191,23 @@ export default async function JobPage({ params }: Props) {
             <section aria-labelledby="desc" className="prose">
               <h2 id="desc">Description</h2>
               <p className="description">{job.description}</p>
+              {job.description_is_extract && job.apply_url ? (
+                <p className="muted">
+                  This is only the start.{" "}
+                  <a href={job.apply_url} target="_blank" rel={applyRel}>
+                    Read the full advert on {advertAt}
+                  </a>
+                </p>
+              ) : null}
             </section>
+          ) : job.apply_url && job.status !== "closed" ? (
+            <p>
+              <a href={job.apply_url} target="_blank" rel={applyRel}>
+                Read the full advert on {advertAt}
+              </a>
+            </p>
           ) : (
-            <p className="muted">The source did not provide a description.</p>
+            <p className="muted">There is no description.</p>
           )}
           {[
             ["Responsibilities", job.responsibilities],
@@ -244,7 +265,8 @@ export default async function JobPage({ params }: Props) {
                     <a
                       href={listing.original_url}
                       target="_blank"
-                      rel="noopener noreferrer nofollow"
+                      // Some providers require followed links as a condition of use.
+                      rel={`noopener noreferrer${listing.follow_links ? "" : " nofollow"}`}
                     >
                       {listing.source_name}
                     </a>

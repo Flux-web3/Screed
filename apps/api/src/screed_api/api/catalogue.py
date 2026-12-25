@@ -6,11 +6,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 
 from screed_api.api.deps import DbDep, SettingsDep
 from screed_api.api.schemas import CompanyPage, CompanySummary, PublicSource
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS
 from screed_api.models import Company, Job, Source
 
 router = APIRouter(prefix="/v1", tags=["catalogue"])
@@ -81,7 +82,12 @@ def list_sources(db: DbDep, settings: SettingsDep) -> list[PublicSource]:
     statement = select(Source).where(Source.is_enabled.is_(True)).order_by(Source.source_key)
     if not settings.fixture_sources_allowed:
         statement = statement.where(Source.source_kind != "fixture")
-    statement = statement.where(Source.authorization_status.in_(("approved", "fixture")))
+    statement = statement.where(
+        or_(
+            Source.authorization_status.in_(("approved", "fixture")),
+            Source.source_key.in_(OPEN_PERMISSIONS),
+        )
+    )
     return [
         PublicSource(
             source_key=s.source_key,

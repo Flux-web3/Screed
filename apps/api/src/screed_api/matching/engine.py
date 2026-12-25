@@ -32,10 +32,11 @@ a strong match: without a function or skills signal the score is capped at
 the user stated any) the score is capped at ``no_relevance_cap`` (weak).
 
 Remote eligibility (``screed_api.geo``): a remote job the source limits to
-countries or regions outside the user's countries is ``ineligible``. If the user
-would relocate, or the source only gives the job's own country, it stays listed
-with a reason but is capped at ``location_conflict_cap``. When the source does
-not say, the location is *unknown*: no points and reported as missing.
+countries or regions outside the user's countries is ``ineligible``. So is one that
+names only its own country, outside the user's, and does not say that it takes others
+(D-126). If the user would relocate, it stays listed with a reason but is capped at
+``location_conflict_cap``. When the source gives no place at all, the location is
+*unknown*: no points and reported as missing.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.2"
+MODEL_BASE_VERSION = "match-2026.12.3"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -500,15 +501,16 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
                 "Remote role; the countries it hires in are not stated",
             )
         if c.countries and not in_country:
-            return Dimension(
-                "location",
-                label,
-                w,
-                "partial",
-                0.5,
-                f"Remote role based in {country}; check whether you are eligible",
-                {"conflict": True},
+            where = geo.places([country], ())
+            if c.willing_to_relocate:
+                message = f"Remote role based in {where}; you may need to live there"
+                return Dimension("location", label, w, "partial", 0.5, message, {"conflict": True})
+            message = (
+                f"Remote role based in {where}, which is not one of your countries; "
+                "it does not say that it takes candidates from elsewhere"
             )
+            hard.append(HardFailure("remote_eligibility", message))
+            return Dimension("location", label, w, "unmatched", 0.0, message)
         return Dimension(
             "location", label, w, "matched", 1.0, "Remote role; location preference satisfied"
         )

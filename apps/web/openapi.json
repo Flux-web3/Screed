@@ -1890,6 +1890,18 @@
         "title": "CareerDocumentUpdate",
         "type": "object"
       },
+      "Category": {
+        "enum": [
+          "web3_ai",
+          "global_remote",
+          "africa",
+          "country_public",
+          "employer_systems",
+          "social_community"
+        ],
+        "title": "Category",
+        "type": "string"
+      },
       "CompanyPage": {
         "properties": {
           "items": {
@@ -3732,6 +3744,22 @@
             ],
             "title": "Description"
           },
+          "description_is_extract": {
+            "title": "Description Is Extract",
+            "type": "boolean"
+          },
+          "earlier_posting_closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Posting Closed At"
+          },
           "employment_type": {
             "anyOf": [
               {
@@ -3856,6 +3884,18 @@
               }
             ]
           },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
           "required_qualifications": {
             "items": {
               "type": "string"
@@ -3948,6 +3988,7 @@
           "quality_score",
           "is_synthetic",
           "description",
+          "description_is_extract",
           "responsibilities",
           "required_qualifications",
           "preferred_qualifications",
@@ -3955,6 +3996,8 @@
           "last_verified_at",
           "closed_at",
           "closed_reason",
+          "reopened_at",
+          "earlier_posting_closed_at",
           "apply_url",
           "quality_flags",
           "field_provenance",
@@ -4344,6 +4387,11 @@
             "format": "date-time",
             "title": "First Seen At",
             "type": "string"
+          },
+          "follow_links": {
+            "default": false,
+            "title": "Follow Links",
+            "type": "boolean"
           },
           "last_seen_at": {
             "format": "date-time",
@@ -5236,6 +5284,19 @@
         ],
         "title": "PauseRequest",
         "type": "object"
+      },
+      "Permission": {
+        "enum": [
+          "permitted",
+          "permitted_with_key",
+          "employer_permission",
+          "permission_needed",
+          "terms_not_verified",
+          "paid_licence",
+          "prohibited"
+        ],
+        "title": "Permission",
+        "type": "string"
       },
       "PracticeResponseIn": {
         "additionalProperties": false,
@@ -7000,6 +7061,8 @@
           "awaiting_approval",
           "approved_blocked",
           "approved_disabled",
+          "permission_open",
+          "enabled_permission_open",
           "enabled"
         ],
         "title": "ReadinessState",
@@ -8482,6 +8545,11 @@
       "SourceStatusChange": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_open_permission": {
+            "default": false,
+            "title": "Acknowledge Open Permission",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -8498,6 +8566,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "take_down": {
+            "default": false,
+            "title": "Take Down",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9279,6 +9352,34 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Withdrawal": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "operator": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator"
+        ],
+        "title": "Withdrawal",
+        "type": "object"
       }
     }
   },
@@ -9834,6 +9935,77 @@
           }
         },
         "summary": "Metadata quality distribution",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/jobs/{job_id}/withdraw": {
+      "post": {
+        "operationId": "admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Withdrawal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Withdraw Job V1 Admin Jobs  Job Id  Withdraw Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take a listing down; no import reopens it",
         "tags": [
           "admin"
         ]
@@ -10426,6 +10598,107 @@
           }
         },
         "summary": "Registered sources with authorization, health and freshness",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/sources/catalogue": {
+      "get": {
+        "operationId": "admin_source_catalogue_v1_admin_sources_catalogue_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Category"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "permission",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Permission"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 8,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Source Catalogue V1 Admin Sources Catalogue Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every researched source: permission, progress and what it has imported",
         "tags": [
           "admin"
         ]

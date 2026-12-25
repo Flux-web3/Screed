@@ -31,6 +31,11 @@ test("operator console reads real readiness and coverage; fixtures are not cover
   await expect(jobicy).toContainText("source_disabled");
   await expect(page.locator('[data-source="fixture_board_a"]')).toContainText("synthetic fixture");
 
+  await page.goto("/admin/catalogue?category=africa");
+  await expect(page.locator('[data-source="jobberman"]')).toContainText(
+    "Terms forbid automated copying",
+  );
+
   await page.goto("/admin/coverage");
   await expect(page.getByTestId("coverage-not-measurable")).toContainText(
     "Coverage is not yet measurable",
@@ -43,7 +48,7 @@ test("operator console reads real readiness and coverage; fixtures are not cover
 });
 
 test("the real API keeps admin diagnostics behind the admin token", async ({ request }) => {
-  for (const path of ["sources/readiness", "coverage", "coverage/quality"]) {
+  for (const path of ["sources/readiness", "sources/catalogue", "coverage", "coverage/quality"]) {
     expect((await request.get(`${API}/v1/admin/${path}`)).status()).toBe(401);
     expect((await request.get(`/api/proxy/admin/${path}`)).status()).toBe(404);
   }

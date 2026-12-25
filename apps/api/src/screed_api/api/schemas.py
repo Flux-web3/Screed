@@ -89,12 +89,16 @@ class Listing(BaseModel):
     attribution: str | None
     #: Where the attribution must link, when the provider requires a link.
     attribution_url: str | None = None
+    #: The provider requires links to it to be followed (no ``rel="nofollow"``).
+    follow_links: bool = False
     #: Whether the provider's terms allow schema.org JobPosting structured data.
     structured_data_allowed: bool = False
 
 
 class JobDetail(JobSummary):
     description: str | None
+    #: The text is an extract: the whole advert is on the source's page.
+    description_is_extract: bool
     responsibilities: list[str]
     required_qualifications: list[str]
     preferred_qualifications: list[str]
@@ -102,6 +106,11 @@ class JobDetail(JobSummary):
     last_verified_at: datetime | None
     closed_at: datetime | None
     closed_reason: str | None
+    #: The same listing was gone and came back on this day.
+    reopened_at: datetime | None
+    #: When an earlier vacancy with the same company, title and place closed: this may be
+    #: the same one posted again.
+    earlier_posting_closed_at: datetime | None
     apply_url: str | None
     quality_flags: list[str]
     field_provenance: dict[str, Any]

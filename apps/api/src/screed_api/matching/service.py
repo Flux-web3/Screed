@@ -108,8 +108,11 @@ def candidate_query(
             conditions.append(
                 or_(
                     Job.work_mode.is_distinct_from("remote"),
-                    Job.remote_scope.is_(None),
-                    Job.remote_scope == geo.UNSPECIFIED,
+                    # Not said who may apply: the job's own country, if it gives one.
+                    and_(
+                        or_(Job.remote_scope.is_(None), Job.remote_scope == geo.UNSPECIFIED),
+                        or_(Job.country_code.is_(None), Job.country_code.in_(criteria.countries)),
+                    ),
                     open_to(criteria.countries),
                 )
             )

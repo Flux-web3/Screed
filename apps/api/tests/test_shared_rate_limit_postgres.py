@@ -16,6 +16,7 @@ from test_search_api_postgres import ADMIN_TOKEN, ingest
 from test_start_interval_postgres import SHIPPED_APPROVALS
 
 from screed_api.auth.mailer import MemoryMailer
+from screed_api.catalogue import capacity
 from screed_api.config import Settings
 from screed_api.ingestion import approvals
 from screed_api.main import create_app
@@ -265,6 +266,8 @@ def test_readiness_checks_database_and_migration_head(pg_session_factory) -> Non
 
 def test_admin_health_reports_worker_and_delivery_state(pg_session_factory, monkeypatch) -> None:
     monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+    # The size counts every database of the server; test_release_postgres.py tests that.
+    monkeypatch.setattr(capacity, "database_bytes", lambda session: 50 * capacity.MIB)
     clock = Clock(T0)
     client = instance(pg_session_factory, clock)
     assert client.get("/v1/admin/health").status_code == 401

@@ -40,8 +40,8 @@ export function SiteFooter({ workspace = false }: { workspace?: boolean }) {
           </ul>
         </nav>
         <p className="measure">
-          SCREED lists jobs from approved sources and links to the original posting to apply. Facts
-          a source does not state, such as salary, are shown as unknown and never estimated.
+          SCREED lists jobs from other sites and links to the original posting to apply. Facts a
+          source does not state, such as salary, are shown as unknown and never estimated.
         </p>
       </div>
     </footer>

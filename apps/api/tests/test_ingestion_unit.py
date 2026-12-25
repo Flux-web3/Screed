@@ -204,10 +204,52 @@ def test_blank_database_urls_are_treated_as_unset() -> None:
 
 
 def test_default_registry_has_fixtures_and_only_unapproved_live_sources() -> None:
-    # With no employer boards or Adzuna countries configured, the only live
-    # connector registered is the keyless Jobicy feed, and it is pending review.
+    # With no employer boards or Adzuna countries configured, only the general
+    # feeds are registered, and all are pending review here.
     registry = build_default_registry(Settings(_env_file=None, environment="test"))
-    assert registry.keys() == ["fixture_board_a", "fixture_board_b", "jobicy"]
+    assert registry.keys() == [
+        "devitjobs-ch",
+        "devitjobs-de",
+        "devitjobs-uk",
+        "devitjobs-us",
+        "euraxess",
+        "fixture_board_a",
+        "fixture_board_b",
+        "getonboard",
+        "golangprojects",
+        "himalayas",
+        "hotnigerianjobs",
+        "jobicy",
+        "jobsly",
+        "jobweb-gh",
+        "jobweb-ke",
+        "jobzilla",
+        "mycareersfuture",
+        "myjobmag-gh",
+        "myjobmag-ke",
+        "myjobmag-ng",
+        "myjobmag-za",
+        "myjobnigeria",
+        "naturecareers",
+        "nelex",
+        "nhsjobs",
+        "nycjobs",
+        "platsbanken",
+        "pythonorg",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "sciencecareers",
+        "teachingvacancies",
+        "ugandanjobline",
+        "usajobs",
+        "vacancymail",
+        "vuejobs",
+        "web3career",
+        "weworkremotely",
+        "wordpressjobs",
+        "workingnomads",
+    ]
     for key in registry.keys():
         descriptor = registry.descriptor(key)
         if key.startswith("fixture_"):

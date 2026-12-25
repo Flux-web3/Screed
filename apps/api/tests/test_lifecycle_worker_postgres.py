@@ -210,7 +210,8 @@ def test_job_with_another_active_listing_stays_open(pg_session_factory) -> None:
     run_board(pg_session_factory, key="fixture_board_b", at=t1)
     lifecycle(pg_session_factory, t1 + timedelta(minutes=1))
     with pg_session_factory() as session:
-        assert job_by_title(session, "Senior Backend Engineer").status == "open"
+        # Board B still lists it, so the job stays open and now shows B's text.
+        assert job_by_title(session, "Senior Backend Engineer (Remote)").status == "open"
 
 
 def test_unverified_jobs_go_stale_then_close(pg_session_factory) -> None:
@@ -222,6 +223,21 @@ def test_unverified_jobs_go_stale_then_close(pg_session_factory) -> None:
     with pg_session_factory() as session:
         reasons = set(session.scalars(select(Job.closed_reason)).all())
         assert reasons == {"unverified"}
+
+
+def test_a_partial_feed_never_closes_a_job_for_its_absence(pg_session_factory) -> None:
+    run_board(pg_session_factory)
+    with pg_session_factory() as session, session.begin():
+        source = session.scalar(select(Source))
+        source.policy = {**source.policy, "close_when_unseen": False}
+    result = lifecycle(pg_session_factory, T0 + CLOSE + timedelta(hours=1))
+    # Out of the search, but not declared closed; only a stated closing date does that.
+    assert (result["unverified"], result["delisted"], result["stale"]) == (0, 0, 9)
+    result = lifecycle(pg_session_factory, datetime(2027, 2, 1, tzinfo=UTC))
+    assert (result["expired"], result["unverified"]) == (1, 0)
+    run_board(pg_session_factory, at=datetime(2027, 2, 2, tzinfo=UTC))
+    with pg_session_factory() as session:
+        assert job_by_title(session, "Marketing Lead").status == "open"
 
 
 def test_closing_date_expires_jobs(pg_session_factory) -> None:
@@ -342,7 +358,7 @@ def schedules(factory) -> dict[str, ScheduledTask]:  # noqa: ANN001
 def test_worker_runs_every_due_task_once_then_sleeps(pg_session_factory) -> None:
     clock = MutableClock(T0)
     worker = make_worker(pg_session_factory, clock)
-    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 3}
+    assert worker.start() == {"desired": 9, "disabled": 0, "registered_sources": 41}
     tick = worker.run_due()
     assert sorted(r["task_key"] for r in tick.ran) == [
         "ingest:fixture_board_a",

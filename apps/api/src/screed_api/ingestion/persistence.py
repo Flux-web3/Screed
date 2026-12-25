@@ -21,10 +21,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, bindparam, case, func, insert, not_, or_, select, update
+from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue.takedown import TAKEN_DOWN
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
 from screed_api.intelligence import EnrichmentInput, enrich
@@ -126,6 +127,15 @@ def enrichment_input(candidate: JobCandidate, has_company: bool) -> EnrichmentIn
         has_location=bool(candidate.country_code or candidate.city or candidate.location_text),
         published_at=candidate.published_at,
     )
+
+
+def first_published(stored: datetime | None, stated: datetime | None) -> datetime | None:
+    """The publication date of a job is the first one a source stated.
+
+    Many sources move the date of a listing whenever they refresh it. Following them would
+    show an old job as new and keep it for ever. The date a source states today is kept on
+    its listing (``job_sources.source_published_at``)."""
+    return min((date for date in (stored, stated) if date is not None), default=None)
 
 
 def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, Any]:
@@ -238,6 +248,9 @@ class _ExistingListing:
     canonical_url: str
     fingerprint: str | None
     job_primary_source_id: UUID | None
+    #: The source whose content the job shows no longer lists it.
+    primary_gone: bool
+    job_published_at: datetime | None
 
 
 def _load_existing(
@@ -245,6 +258,7 @@ def _load_existing(
 ) -> tuple[dict[str, _ExistingListing], dict[str, _ExistingListing]]:
     ext_ids = [i.candidate.external_id for i in items if i.candidate.external_id is not None]
     urls = [i.candidate.canonical_url for i in items]
+    shown = aliased(JobSource)
     columns = (
         JobSource.id,
         JobSource.job_id,
@@ -252,6 +266,12 @@ def _load_existing(
         JobSource.canonical_url,
         JobSource.source_fingerprint,
         Job.primary_source_id,
+        ~exists().where(
+            shown.job_id == Job.id,
+            shown.source_id == Job.primary_source_id,
+            shown.missing_since.is_(None),
+        ),
+        Job.published_at,
     )
     by_ext: dict[str, _ExistingListing] = {}
     by_url: dict[str, _ExistingListing] = {}
@@ -357,6 +377,10 @@ def write_batch(
             new_items.append((item, company_for(candidate)))
             continue
 
+        if existing.fingerprint == TAKEN_DOWN:
+            result.unchanged += 1
+            continue
+
         url_changed = candidate.canonical_url != existing.canonical_url
         if url_changed:
             holder = by_url.get(candidate.canonical_url)
@@ -390,17 +414,24 @@ def write_batch(
             }
         )
         touched_jobs.add(existing.job_id)
+        owns_content = existing.job_primary_source_id in (None, source.source_id)
+        # A job shows one source's text, credit and Apply link together. When that
+        # source drops the job, one that still lists it takes over all three.
+        takes_over = not owns_content and existing.primary_gone
+        if takes_over or (changed and owns_content):
+            job_content_updates.append(
+                {
+                    "id": existing.job_id,
+                    "canonical_url": candidate.canonical_url,
+                    "primary_source_id": source.source_id,
+                    **_job_content(candidate, company_for(candidate)),
+                    "published_at": first_published(
+                        existing.job_published_at, candidate.published_at
+                    ),
+                }
+            )
         if changed:
             result.updated += 1
-            owns_content = existing.job_primary_source_id in (None, source.source_id)
-            if owns_content:
-                job_content_updates.append(
-                    {
-                        "id": existing.job_id,
-                        "canonical_url": candidate.canonical_url,
-                        **_job_content(candidate, company_for(candidate)),
-                    }
-                )
         else:
             result.unchanged += 1
 

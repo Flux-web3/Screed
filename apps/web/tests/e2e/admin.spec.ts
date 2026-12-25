@@ -17,6 +17,7 @@ test("console pages require an operator sign-in", async ({ page }) => {
   for (const path of [
     "/admin",
     "/admin/sources",
+    "/admin/catalogue",
     "/admin/coverage",
     "/admin/runs",
     "/admin/duplicates",
@@ -65,6 +66,27 @@ test("source readiness shows blockers, filters and pages", async ({ page }) => {
   await expect(page).toHaveURL(/state=synthetic_fixture/);
   await expect(page.locator(".admin-source")).toHaveCount(1);
   await expect(page.locator('[data-source="fixture_board_a"]')).toBeVisible();
+});
+
+test("source catalogue shows permission, status and import counts", async ({ page }) => {
+  await signInOperator(page);
+  await page.waitForURL("**/admin/sources");
+  await page.getByRole("link", { name: "Source catalogue" }).click();
+  await expect(page.getByRole("heading", { name: "Source catalogue", level: 1 })).toBeVisible();
+  const jobicy = page.locator('[data-source="jobicy"]');
+  await expect(jobicy).toContainText("8. Verified in production");
+  for (const count of ["1590", "1563", "12", "3", "41"]) {
+    await expect(jobicy.getByRole("cell", { name: count, exact: true })).toBeVisible();
+  }
+  await expectAccessible(page);
+
+  await page.getByLabel("Permission").selectOption("prohibited");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/permission=prohibited/);
+  await expect(page.locator(".admin-source")).toHaveCount(1);
+  await expect(page.locator('[data-source="jobberman"]')).toContainText(
+    "Terms forbid automated copying",
+  );
 });
 
 test("coverage says 'not yet measurable' instead of showing zeros", async ({ page }) => {
@@ -146,7 +168,12 @@ test("admin diagnostics are never reachable through the public proxy or pages", 
   page,
   request,
 }) => {
-  for (const path of ["admin/coverage", "admin/sources/readiness", "admin/runs"]) {
+  for (const path of [
+    "admin/coverage",
+    "admin/sources/readiness",
+    "admin/sources/catalogue",
+    "admin/runs",
+  ]) {
     expect((await request.get(`/api/proxy/${path}`)).status()).toBe(404);
   }
   const session = await request.post("/admin/session", {

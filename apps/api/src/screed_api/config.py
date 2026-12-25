@@ -25,6 +25,13 @@ class EmployerBoard(BaseModel):
     company: str = Field(min_length=1, max_length=200)
     #: Lever only: "global" (api.lever.co) or "eu" (api.eu.lever.co).
     region: Literal["global", "eu"] = "global"
+    #: Breezy, Personio, Pinpoint and Teamtailor: the careers site's own domain, when the
+    #: employer does not use the usual address, e.g. "careers.example.com".
+    host: str | None = Field(
+        default=None,
+        max_length=253,
+        pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",
+    )
 
 
 class Settings(BaseSettings):
@@ -61,6 +68,9 @@ class Settings(BaseSettings):
     ingestion_retry_max_attempts: int = 4
     ingestion_retry_base_delay_seconds: float = 1.0
     ingestion_retry_max_delay_seconds: float = 30.0
+    #: No import starts while the databases hold this much. It leaves room under the
+    #: plan's limit (``ops_database_limit_mb``) for users' own records.
+    ingestion_storage_stop_mb: int = Field(default=900, ge=1)
 
     # Live sources (Batch 6). Every live source is registered pending review
     # and disabled; see docs/SOURCES.md for each source's activation procedure.
@@ -68,6 +78,24 @@ class Settings(BaseSettings):
     ingestion_greenhouse_boards: list[EmployerBoard] = Field(default_factory=list)
     #: JSON list, e.g. [{"token": "examplecorp", "company": "Example Corp", "region": "eu"}].
     ingestion_lever_sites: list[EmployerBoard] = Field(default_factory=list)
+    #: JSON lists of employer boards, as for Greenhouse; each needs that employer's permission.
+    ingestion_ashby_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_recruitee_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_bamboohr_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_breezy_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_personio_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_pinpoint_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_smartrecruiters_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_teamtailor_boards: list[EmployerBoard] = Field(default_factory=list)
+    ingestion_workable_boards: list[EmployerBoard] = Field(default_factory=list)
+    #: Himalayas holds 100,000+ jobs, far more than the free database can store, so
+    #: SCREED reads worldwide jobs plus jobs open to these countries.
+    himalayas_countries: list[str] = Field(default_factory=lambda: ["ng", "gh", "ke", "za"])
+    #: Free keys. A source that needs one cannot run without it.
+    web3career_api_token: SecretStr | None = None
+    usajobs_api_key: SecretStr | None = None
+    #: The address the key was registered with; USAJOBS requires it with every request.
+    usajobs_email: SecretStr | None = None
     #: Adzuna requires a licence agreement for commercial use (docs/SOURCES.md).
     adzuna_app_id: SecretStr | None = None
     adzuna_app_key: SecretStr | None = None
@@ -243,6 +271,9 @@ class Settings(BaseSettings):
         "telegram_webhook_secret",
         "adzuna_app_id",
         "adzuna_app_key",
+        "web3career_api_token",
+        "usajobs_api_key",
+        "usajobs_email",
         "rate_limit_hash_secret",
         "api_client_ip_relay_secret",
         "email_smtp_password",
@@ -254,7 +285,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("adzuna_countries", "jobicy_geo")
+    @field_validator("adzuna_countries", "jobicy_geo", "himalayas_countries")
     @classmethod
     def _lowercase_codes(cls, value: list[str]) -> list[str]:
         cleaned = []

@@ -14,13 +14,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import Select, and_, cast, func, literal, or_, select, tuple_
+from sqlalchemy import Select, and_, any_, case, cast, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
 from screed_api.catalogue.eligibility import open_to
@@ -123,6 +124,12 @@ LIST_COLUMNS = (
 )
 
 
+#: A dash between spaces ("Developer - Python") is punctuation in job titles, but
+#: PostgreSQL would read it as "without the next word". "-python" still excludes.
+_SPACED_DASH = re.compile(r"(?<!\S)-+(?!\S)")
+_EXCLUSION = re.compile(r"(?<!\S)-\S")
+
+
 def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], SortName, int]:
     """Return (statement fetching limit+1 rows, sort, offset)."""
     sort = params.effective_sort
@@ -169,9 +176,21 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
 
     rank = None
     if params.q:
-        query = func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), params.q)
-        conditions.append(JOBS_SEARCH_VECTOR.op("@@")(query))
+        words = _SPACED_DASH.sub(" ", params.q)
+        query = func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), words)
+        in_text = JOBS_SEARCH_VECTOR.op("@@")(query)
         rank = func.ts_rank_cd(JOBS_SEARCH_VECTOR, query)
+        if _EXCLUSION.search(words):
+            # An employer's name cannot show that the job text lacks the excluded word.
+            conditions.append(in_text)
+        else:
+            name = func.to_tsvector(cast(literal(SEARCH_CONFIG), REGCONFIG), Company.name)
+            employers = select(Company.id).where(name.op("@@")(query)).scalar_subquery()
+            # An array, not IN: PostgreSQL can then combine both indexes.
+            by_employer = Job.company_id == any_(func.array(employers))
+            conditions.append(or_(in_text, by_employer))
+            # An employer's own jobs come before jobs that only mention it.
+            rank = rank + case((by_employer, 1.0), else_=0.0)
     elif sort == "relevance":
         sort = "recent"  # relevance without a query is meaningless
 

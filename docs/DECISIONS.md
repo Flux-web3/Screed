@@ -306,7 +306,7 @@ Accepted by the owner's merge of this change. Jobicy's published terms allow com
 ### D-069 — Who may apply to a remote job is a fact, not a guess
 A remote job's eligibility is stored as a scope: `worldwide`, `countries`, `regions` or `unspecified`, with the countries and regions the source names (migration 0016, `screed_api.geo`). A label with any part SCREED does not recognise is `unspecified`: a partial reading could wrongly exclude someone. All 150 labels in a full Jobicy pass (1,590 jobs, 2026-12-22) are recognised. Regions are read broadly (Europe is the continent), so a borderline country is shown the job.
 
-Matching (`match-2026.12.2`): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
+Matching (since `match-2026.12.2`; for a job that names only its own country see D-126): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
 
 ### D-070 — Closed jobs nobody touched can be removed; off by default
 A job is removable only when it has been closed and unseen for `JOB_RETENTION_DAYS` (30) **and** nothing refers to it: no save (even if later unsaved), application, notification, report, preparation plan, document, decided duplicate review or other job. Any foreign key to `jobs` added later protects the job automatically. Its own listings, match scores and undecided duplicate suggestions go with it. The rule is checked again inside the DELETE, under a row lock, so a save made at that moment wins. Until the owner sets `SCREED_JOB_RETENTION_ENABLED=true`, the daily prune only counts what it would remove (`job_retention` in the task run).
@@ -432,6 +432,53 @@ A backup brings back revoked sessions, old passwords, alerts, sources and delete
 - **Pull requests get no secrets**; the five required checks need none.
 - What remains is listed in `SECURITY.md`, "Workflows and their dependencies".
 
+### D-107 — Four more sources, each switched on by a person
+Himalayas, jobs.ly and Platsbanken allow SCREED's use in writing. Those three are approved in code. Remote OK's notice asks for credit and says nothing about storage or commercial use, so it is not approved ([SOURCES.md](SOURCES.md)). (D-102 to D-106 are used by open pull requests.)
+- **Merging or deploying starts nothing.** The worker runs `main` on a schedule, so a source that enabled itself would import minutes after a merge, before the website that shows its credit is deployed. An operator enables each source, one at a time. PR #35 proposes the opposite (D-103 there); this replaces it for these four.
+- **One source per job on screen.** Several publishers require their own link and credit with their text. Text, credit and Apply link always come from one source and move together.
+- **Near-certain copies merge without an operator** (extends D-009): different sources, same company and title, no conflicting fact, at least 90% of the words in common, published within 14 days, the same or no statement about who may apply, and only one such posting per source. Anything else waits for an operator. Trade-off: a wrong merge would hide a vacancy, so most copies are left for review.
+- **Imports stop at 900 MB.** A failed import is better than a database that refuses every write.
+- **A partial feed never closes a job for being absent** (`SourcePolicy.close_when_unseen=False`: Himalayas, Remote OK, Platsbanken). Such a job leaves the search as `possibly_stale` and closes only at its stated date. Jobicy keeps the rule it had. Trade-off: jobs without a closing date stay stored as `possibly_stale`.
+- **Built is not permitted.** `OPEN_PERMISSIONS` names a source whose publisher has not answered. It stays `pending_review`. The owner can still have it switched on, but only by stating so in the request, and every operator view keeps showing the open question. Trade-off: SCREED may then run a source it was not clearly allowed to use, by a decision that is on record.
+- **Remote OK is withheld** (owner's decision, 24 December 2026). `WITHHELD_SOURCES` names a built source that no request, acknowledgement, schedule, retry or command can start. Only written permission and a reviewed change that moves it to `APPROVED_SOURCES` do. Trade-off: its 100 or so jobs stay out until Remote OK answers.
+- **Personal contact details are removed for every source, Jobicy included, before anything is stored.** Shared mailboxes stay: about half of the addresses in Jobicy's adverts are how an applicant with a disability asks for help. Anything not clearly shared is removed. Database errors no longer print the values they were given, because worker logs are public.
+- **Search reads job titles as people write them.** A dash between spaces is punctuation, no longer "without the next word"; `-word` still excludes. Keywords also find an employer's jobs by its name, listed before jobs that only mention it. This changes search for Jobicy's jobs and saved searches too.
+
+### D-110 — Further boards and employer feeds, built once and off
+The connectors from pull requests #35, #47 and #48 are rebuilt on the rules of D-107 and replace those pull requests.
+- **Nothing switches itself on.** The automatic step those pull requests proposed (D-103 there) is not used.
+- **Personal contact details are removed** from every source's text in one place, the pipeline, before anything is stored (`ingestion/contacts.py`).
+- **Absence closes a job only when the feed is complete**, which is true for an employer's own feed and for none of the general boards.
+- **An employer's agreement is recorded in code** (`EMPLOYER_AUTHORIZATIONS`), with its dates. It approves one board; after its last day the board no longer runs.
+- **A job that was posted before says so.** If the same employer closed a job with the same title and place in the last 180 days, the job page mentions it. The two are never merged.
+- No migration, no paid service, no new pipeline or table.
+
+### D-111 — Small boards share one connector, and an open question is not an approval
+Boards that offer a plain feed or API without a key are records in one connector (`feed_boards.py`), not a class each. All of them can be built and tested before the publisher has answered, because building shows nobody anything. Only a published licence, with data good enough to show, puts a key in `APPROVED_SOURCES`; the Python Job Board has the first and not the second, so it is not approved. The others stay in `OPEN_PERMISSIONS`, are not scheduled while off, and need the owner's stated acknowledgement to run. (2026-12-24)
+
+### D-126 — A remote job that names only another country is not offered
+Replaces one part of D-069: until now such a job stayed listed, capped, with "check whether you are eligible". A remote job based in a country outside the user's, which does not say that it takes candidates from elsewhere, is `ineligible` for that user's matches and alerts. Most such jobs hire at home, and the user had named their countries. It stays in the search, and the reason says what is known and what is not. Someone willing to relocate still sees it, capped at 74. A job that states no country at all stays "unknown". (2026-12-25)
+
+### D-136 — A job abroad is not put in the country of its board
+46% of the listings of DevITjobs US were in Canada and were stored as jobs in the USA, with their pay as US dollars. The feed says "Canada" where it names the state, and that is read now. The other boards of the publisher do not say it, so a job whose coordinates lie outside the country gets no country. Pay abroad is left out, because the feed names no currency. In the same way "Nashville, TN" is no longer in Tunisia: a state code of the USA beside a large city of that state is not a country. Anything else stays as the source wrote it. The feeds are not switched on in production, so no stored production job is affected. (2026-12-25)
+
+### D-139 — A town decides the country before an abbreviation does
+Boards shorten states: read as country codes, "Lagos, LA" was in Laos, "Asaba, DE" in Germany, "Jos, PL" in Poland and "Minna, Niger" in Niger. `geo.country_of_place` knows the larger towns of Nigeria and 15 other African countries and lets them win over a two-letter code; a country that is written out still counts ("Lagos, Portugal"). Names with several meanings give no country. Greenhouse boards, which only have a location text, get a country this way for the first time: without one, their jobs in Nigeria would be missing from a search for Nigeria. (2026-12-25)
+
+### D-140 — Eight Nigerian sources are listed on the owner's decision, as search results only
+On 25 December 2026 the owner decided to list Nigerian vacancies without waiting for the publishers' answers: people read the advert and apply on the publisher's site. `approvals.OWNER_DECISIONS` holds the eight sources, what each publisher has or has not said, and how much text may be kept. **It records a decision, not a permission.**
+
+- The import cuts every job of these sources, whatever the connector returns: title, employer, place, date, pay if stated, the publisher's name and link, and at most 200 characters of text. For MyJobNigeria, whose terms forbid copying, and for NELEX no text is kept.
+- No structured data is published for them, and the job page says that the full advert is on the source's page.
+- **Jobberman is not imported.** Its terms forbid it and its `robots.txt` closes the job pages to programs. The job search links to it instead.
+- A publisher that objects is taken down at once: `take_down` on the source switch, or `POST /v1/admin/jobs/{job_id}/withdraw` for one advert. Neither needs a release or a migration: a listing that was taken down keeps its row, marked in `source_fingerprint`, so no import brings it back.
+- Each source is still off after a release and is switched on by itself. `remoteok`, `weworkremotely` and `pythonorg` stay refused.
+
+The risk stays with the owner: a publisher may object, above all MyJobNigeria. (2026-12-25)
+
+### D-141 — The publication date of a job never moves later
+Many sources give a listing a new date whenever they refresh it, and an import took it over: an old job looked new, rose in the list and could never grow old. A job now keeps the first date a source stated. A source may still correct it to an earlier one, and the date it states today stays on its listing (`job_sources.source_published_at`). Dates that were overwritten before this change cannot be recovered. (2026-12-25)
+
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
 - **`no_live_source`, reported at once,** when no source is live, switched on and approved in the reviewed code. A row that merely says "approved" does not count, and neither does a fixture.
@@ -479,3 +526,15 @@ Support must not delete an account or change a password on request, because it h
 - Public launch capacity and support operations.
 - Backups (Batch 8): Neon plan and history window, a backup schedule with encrypted storage and its retention (backups keep erased users until they age out), `source_runs` retention, and inactive-account retention (`docs/RECOVERY.md`).
 - Monetization and pricing.
+
+### D-146 — The owner asked for Nigerian jobs to be published where a publisher's terms forbid it
+On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing its content without written permission, the owner explicitly instructed that its jobs are published all the same, that this is recorded here, and that the owner will obtain the permission. **No permission has been given yet.**
+
+- MyJobNigeria stays in `OWNER_DECISIONS` and is part of the sources to switch on. Nothing more of it is shown than under D-140: the facts of the job, credit and link, none of its text.
+- The instruction is about showing jobs. It is not used to get past a technical barrier: **Jobberman** closes its job pages to programs in `robots.txt`, so the job search keeps linking to it. `remoteok`, `weworkremotely` and `pythonorg` were refused by decisions of their own, which this does not change.
+- When a publisher agrees or objects, `SOURCE_PERMISSIONS.md` says what to do. An objection means taking down the same day.
+
+The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+
+### D-147 — Two extracts of one advert are merged without comparing their words
+Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)

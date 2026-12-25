@@ -187,6 +187,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/jobs/{job_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a listing down; no import reopens it */
+        post: operations["admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/notifications/failed": {
         parameters: {
             query?: never;
@@ -337,6 +354,23 @@ export interface paths {
          *     reasons.
          */
         get: operations["admin_sources_v1_admin_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sources/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every researched source: permission, progress and what it has imported */
+        get: operations["admin_source_catalogue_v1_admin_sources_catalogue_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2751,6 +2785,11 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * Category
+         * @enum {string}
+         */
+        Category: "web3_ai" | "global_remote" | "africa" | "country_public" | "employer_systems" | "social_community";
         /** CompanyPage */
         CompanyPage: {
             /** Items */
@@ -3375,6 +3414,10 @@ export interface components {
             country_code: string | null;
             /** Description */
             description: string | null;
+            /** Description Is Extract */
+            description_is_extract: boolean;
+            /** Earlier Posting Closed At */
+            earlier_posting_closed_at: string | null;
             /** Employment Type */
             employment_type: string | null;
             /** Field Provenance */
@@ -3418,6 +3461,8 @@ export interface components {
             /** Quality Score */
             quality_score: number | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
+            /** Reopened At */
+            reopened_at: string | null;
             /** Required Qualifications */
             required_qualifications: string[];
             /** Responsibilities */
@@ -3533,6 +3578,11 @@ export interface components {
              * Format: date-time
              */
             first_seen_at: string;
+            /**
+             * Follow Links
+             * @default false
+             */
+            follow_links: boolean;
             /**
              * Last Seen At
              * Format: date-time
@@ -3843,6 +3893,11 @@ export interface components {
              */
             until: string;
         };
+        /**
+         * Permission
+         * @enum {string}
+         */
+        Permission: "permitted" | "permitted_with_key" | "employer_permission" | "permission_needed" | "terms_not_verified" | "paid_licence" | "prohibited";
         /** PracticeResponseIn */
         PracticeResponseIn: {
             /** Response */
@@ -4415,7 +4470,7 @@ export interface components {
          * @description Where a source stands on the path to ingestion (see docs/SOURCE_COVERAGE.md).
          * @enum {string}
          */
-        ReadinessState: "synthetic_fixture" | "not_registered" | "rejected" | "suspended" | "awaiting_approval" | "approved_blocked" | "approved_disabled" | "enabled";
+        ReadinessState: "synthetic_fixture" | "not_registered" | "rejected" | "suspended" | "awaiting_approval" | "approved_blocked" | "approved_disabled" | "permission_open" | "enabled_permission_open" | "enabled";
         /** RecalculationOut */
         RecalculationOut: {
             /** Evaluated */
@@ -4925,10 +4980,20 @@ export interface components {
         };
         /** SourceStatusChange */
         SourceStatusChange: {
+            /**
+             * Acknowledge Open Permission
+             * @default false
+             */
+            acknowledge_open_permission: boolean;
             /** Enabled */
             enabled: boolean;
             /** Reason */
             reason?: string | null;
+            /**
+             * Take Down
+             * @default false
+             */
+            take_down: boolean;
         };
         /** StarAnswerIn */
         StarAnswerIn: {
@@ -5170,6 +5235,13 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Withdrawal */
+        Withdrawal: {
+            /** Note */
+            note?: string | null;
+            /** Operator */
+            operator: string;
         };
     };
     responses: never;
@@ -5468,6 +5540,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Withdrawal"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5794,6 +5905,43 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_source_catalogue_v1_admin_sources_catalogue_get: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["Category"] | null;
+                permission?: components["schemas"]["Permission"] | null;
+                stage?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

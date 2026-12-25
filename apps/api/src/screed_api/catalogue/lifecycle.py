@@ -10,7 +10,10 @@ never deletes jobs; see ``catalogue.retention``.
   source for ``stale_after``.
 * **delisted** — every listing has been missing for at least ``close_after``
   → ``closed``.
-* **unverified** — not verified by any source for ``close_after`` → ``closed``.
+* **unverified** — not verified by any source for ``close_after`` → ``closed``,
+  unless it is listed by a source that only ever returns part of its jobs
+  (``SourcePolicy.close_when_unseen=False``): absence proves nothing there, so
+  the job stays ``possibly_stale``, out of the search, until its closing date.
 
 **Windowed feeds.** Some sources only return recently published listings
 (``SourcePolicy.feed_window_days``) and state when each listing ends. Not being
@@ -67,6 +70,12 @@ def refresh_lifecycle(
         or_(JobSource.missing_since.is_(None), JobSource.missing_since > now - close_after),
     )
     verified_since = func.coalesce(Job.last_verified_at, Job.last_seen_at)
+    partial_source = exists().where(
+        JobSource.job_id == Job.id,
+        JobSource.missing_since.is_(None),
+        Source.id == JobSource.source_id,
+        Source.policy["close_when_unseen"].as_boolean().is_(False),
+    )
     # The source itself says the listing still runs, and leaving its feed is normal.
     still_valid = and_(
         Job.closes_at.is_not(None),
@@ -109,7 +118,12 @@ def refresh_lifecycle(
     result.unverified = _execute(
         session,
         update(Job)
-        .where(not_closed, verified_since < now - close_after, not_(still_valid))
+        .where(
+            not_closed,
+            verified_since < now - close_after,
+            not_(still_valid),
+            not_(partial_source),
+        )
         .values(
             status="closed",
             closed_reason="unverified",

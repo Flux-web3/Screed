@@ -10,6 +10,7 @@ from uuid import uuid4
 from screed_api.catalogue.duplicates import (
     MIN_CONFIDENCE,
     JobFacts,
+    is_certain,
     score_pair,
     suggested_canonical,
     title_key,
@@ -98,6 +99,53 @@ def test_missing_fields_are_not_evidence_either_way() -> None:
     confidence, evidence = score_pair(sparse, job())
     assert "description_similarity" not in evidence
     assert confidence < 90
+
+
+def certain(a: JobFacts, b: JobFacts) -> bool:
+    scored = score_pair(a, b)
+    return scored is not None and is_certain(a, b, scored[1])
+
+
+def test_only_near_identical_recent_postings_are_certain() -> None:
+    assert certain(job(), job())
+    assert certain(job(), job(published_at=T0 + timedelta(days=14)))
+    assert not certain(job(), job(published_at=T0 + timedelta(days=15)))
+    assert not certain(job(), job(published_at=None))
+    assert not certain(job(), job(description=None))
+    assert not certain(job(), job(description=TEXT + " " + " ".join(f"x{i}" for i in range(10))))
+
+
+def test_extracts_of_one_advert_are_the_same_job_though_their_words_differ() -> None:
+    """Two boards of which only the start of the advert is kept."""
+    a = job(extract_only=True, description="Acme is recruiting", location_text="Nigeria")
+    b = job(extract_only=True, description=TEXT, location_text="Ikeja, Lagos, Nigeria")
+    other_words = job(extract_only=True, description=" ".join(f"y{i}" for i in range(60)))
+    assert certain(a, b) and certain(b, other_words)
+    assert certain(job(), a)  # the employer's own board, and a board that shows an extract
+    assert suggested_canonical(a, b) == suggested_canonical(b, a) == b.id
+    two_days = timedelta(days=2)
+    assert certain(a, job(extract_only=True, published_at=T0 + two_days))
+    late = job(extract_only=True, published_at=T0 + two_days + timedelta(seconds=1))
+    assert not certain(a, late)
+    assert not certain(a, job(extract_only=True, published_at=None))
+    assert not certain(a, job(extract_only=True, country_code=None))
+    assert not certain(job(city="Lagos"), job(extract_only=True, city="Abuja"))
+
+
+def test_who_may_apply_decides_whether_a_remote_job_is_the_same() -> None:
+    def open_to(scope: str | None, *countries: str) -> JobFacts:
+        return job(remote_scope=scope, eligible_countries=countries)
+
+    assert score_pair(open_to("countries", "US"), open_to("countries", "DE")) is None
+    assert certain(open_to("countries", "US"), open_to("countries", "US"))
+    # Plausible, but the statements differ: an operator decides.
+    assert score_pair(open_to("countries", "US"), open_to("worldwide")) is not None
+    assert not certain(open_to("countries", "US"), open_to("worldwide"))
+    assert not certain(open_to("countries", "US"), open_to("countries", "US", "CA"))
+    # A source that says nothing does not contradict; the one that says so leads.
+    vague, stated = open_to("unspecified"), open_to("countries", "US")
+    vague = replace(vague, quality_score=99)
+    assert certain(vague, stated) and suggested_canonical(vague, stated) == stated.id
 
 
 def test_suggested_canonical_prefers_quality_then_earliest() -> None:

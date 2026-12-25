@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -16,19 +17,32 @@ from screed_api.api.health import database_checks
 from screed_api.api.telegram_webhook import telegram_client
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
-from screed_api.catalogue import capacity
+from screed_api.catalogue import capacity, takedown
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import (
+    OPEN_PERMISSIONS,
+    WITHHELD_SOURCES,
+    authorization_for,
+    may_run,
+)
 from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.contracts import AuthorizationStatus
+from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
+from screed_api.ingestion.source_catalogue import (
+    CATALOGUE,
+    STAGE_LABELS,
+    Category,
+    Permission,
+    approved_in_code,
+    current_stage,
+)
 from screed_api.models import (
     Company,
     Job,
@@ -295,6 +309,97 @@ def admin_source_readiness(
     }
 
 
+#: Run counters shown per source in the catalogue.
+COUNTERS = ("fetched", "inserted", "updated", "rejected")
+
+
+def _run_totals(db: Any) -> dict[Any, dict[str, int]]:
+    """What each source's kept runs did together (``worker_history_retention_days``)."""
+    rows = db.execute(
+        select(
+            SourceRun.source_id,
+            func.count().label("runs"),
+            *[
+                func.coalesce(func.sum(getattr(SourceRun, f"{name}_count")), 0).label(name)
+                for name in COUNTERS
+            ],
+        ).group_by(SourceRun.source_id)
+    ).all()
+    return {r.source_id: {name: getattr(r, name) for name in ("runs", *COUNTERS)} for r in rows}
+
+
+@router.get(
+    "/sources/catalogue",
+    summary="Every researched source: permission, progress and what it has imported",
+)
+def admin_source_catalogue(
+    db: DbDep,
+    settings: SettingsDep,
+    category: Category | None = None,
+    permission: Permission | None = None,
+    stage: Annotated[int | None, Query(ge=1, le=8)] = None,
+) -> dict[str, Any]:
+    registry = build_default_registry(settings)
+    family_of = {key: registry.descriptor(key).provider_family for key in registry.keys()}
+    totals, listings = _run_totals(db), _source_listing_counts(db)
+    imports: dict[str, list[dict[str, Any]]] = {}
+    for source in db.scalars(select(Source).order_by(Source.source_key)):
+        family = family_of.get(source.source_key)
+        if family is None:
+            continue
+        kept = totals.get(source.id, {})
+        imports.setdefault(family, []).append(
+            _row(
+                source,
+                (
+                    "source_key",
+                    "is_enabled",
+                    "disabled_reason",
+                    "last_success_at",
+                    "last_failure_at",
+                    "last_error_summary",
+                ),
+            )
+            | {name: kept.get(name, 0) for name in ("runs", *COUNTERS)}
+            | {"expired": listings.get(source.id, {}).get("closed_jobs", 0)}
+        )
+    items = []
+    by_stage: Counter[int] = Counter()
+    for entry in CATALOGUE:
+        sources = imports.get(entry.family, []) if entry.family else []
+        reached = current_stage(
+            entry,
+            enabled=any(s["is_enabled"] for s in sources),
+            # Only a production database can show that production works.
+            verified=settings.environment.strip().lower() == "production"
+            and any(s["is_enabled"] and s["last_success_at"] for s in sources),
+        )
+        if category not in (None, entry.category) or permission not in (None, entry.permission):
+            continue
+        if stage not in (None, reached.value):
+            continue
+        by_stage[reached.value] += 1
+        items.append(
+            _row(
+                entry,
+                (
+                    "key", "name", "url", "coverage", "access", "cost", "authentication",
+                    "attribution", "apply_link", "retention", "finding", "alternative",
+                    "evidence", "reviewed_on",
+                ),
+            )
+            | {
+                "category": entry.category.value,
+                "permission": entry.permission.value,
+                "stage": reached.value,
+                "stage_label": STAGE_LABELS[reached],
+                "approved": approved_in_code(entry),
+                "sources": sources,
+            }
+        )  # fmt: skip
+    return {"total": len(items), "by_stage": dict(sorted(by_stage.items())), "items": items}
+
+
 @router.get("/coverage", summary="Coverage of real (live, non-synthetic) persisted listings")
 def admin_coverage(
     db: DbDep,
@@ -324,6 +429,10 @@ class SourceStatusChange(BaseModel):
     enabled: bool
     #: Required when disabling: why (shown to other operators).
     reason: str | None = Field(default=None, min_length=3, max_length=500)
+    #: Needed to enable a source whose publisher has not confirmed the use.
+    acknowledge_open_permission: bool = False
+    #: When disabling: also take down everything the source has listed, at once.
+    take_down: bool = False
 
 
 @router.post(
@@ -336,13 +445,40 @@ def admin_set_source_status(
     source = db.scalar(select(Source).where(Source.source_key == source_key).with_for_update())
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
+    taken: dict[str, int] = {}
+    if body.enabled and body.take_down:
+        raise HTTPException(422, "Listings are taken down only when the source is switched off")
     if body.enabled:
-        if source.source_kind == "live" and source.authorization_status != "approved":
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Only approved live sources can be enabled; approval is a reviewed code change "
-                "(docs/SOURCES.md)",
+        current = authorization_for(source_key)
+
+        def refuse(code: str, detail: str) -> HTTPException:
+            logger.warning(
+                "source enable refused",
+                extra={
+                    "source_key": source_key,
+                    "reason": code,
+                    "acknowledged": body.acknowledge_open_permission,
+                },
             )
+            return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+        if source.source_kind == "live" and not may_run(source_key, current):
+            withheld = WITHHELD_SOURCES.get(source_key)
+            raise refuse(
+                "source_not_approved",
+                "Only approved live sources can be enabled; approval is a reviewed code change "
+                "(docs/SOURCES.md)"
+                + (f". Withheld: {withheld} No acknowledgement changes this." if withheld else ""),
+            )
+        question = OPEN_PERMISSIONS.get(source_key)
+        if question and current is not AuthorizationStatus.APPROVED:
+            if not body.acknowledge_open_permission:
+                raise refuse(
+                    "permission_open",
+                    f"The publisher has not confirmed this use: {question} To run it anyway, "
+                    "the owner's decision must be stated with acknowledge_open_permission=true",
+                )
+            logger.warning("source enabled with open permission", extra={"source_key": source_key})
         source.is_enabled = True
         source.disabled_reason = None
     else:
@@ -350,14 +486,16 @@ def admin_set_source_status(
             raise HTTPException(422, "A reason is required to disable a source")
         source.is_enabled = False
         source.disabled_reason = " ".join(body.reason.split())
+        if body.take_down:
+            taken = takedown.take_down_source(db, source.id, now=now)
     source.enabled_changed_at = now
     source.updated_at = now
     commit(db, settings)
     logger.warning(
         "source status changed",
-        extra={"source_key": source_key, "enabled": body.enabled},
+        extra={"source_key": source_key, "enabled": body.enabled, **taken},
     )
-    return _row(source, SOURCE_FIELDS)
+    return _row(source, SOURCE_FIELDS) | taken
 
 
 @router.get("/runs", summary="Recent source runs")
@@ -578,6 +716,28 @@ def admin_resolve_reports(
     return {"job_id": str(job_id), "status": body.status, "reports": len(reports)}
 
 
+class Withdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: Who decided (free text; the admin token carries no identity).
+    operator: str = Field(min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/jobs/{job_id}/withdraw", summary="Take a listing down; no import reopens it")
+def admin_withdraw_job(
+    job_id: UUID, body: Withdrawal, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    if not takedown.take_down_job(db, job_id, now=now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Nothing to take down")
+    commit(db, settings)
+    logger.warning(
+        "listing taken down",
+        extra={"job_id": str(job_id), "operator": body.operator, "note": body.note},
+    )
+    return {"job_id": job_id, "status": "withdrawn"}
+
+
 # --- notifications (Batch 4) --------------------------------------------------------------
 
 
@@ -611,7 +771,7 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
     docs/RECOVERY.md, retention), so its exact count is reported separately.
     """
     return {
-        "database_bytes": db.scalar(text(f"SELECT {capacity.TOTAL_BYTES}")),
+        "database_bytes": capacity.database_bytes(db),
         "large_objects": db.scalar(LARGE_OBJECTS),
         "largest_tables": [
             {"table": name, "bytes": size, "rows_estimate": rows}
@@ -729,7 +889,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     # Defence in depth for the authorization gate (Batch 10): the pipeline refuses
     # these, so any hit means the gate or the data was bypassed (e.g. by SQL).
     def unapproved(key: str) -> bool:
-        return authorization_for(key) is not AuthorizationStatus.APPROVED
+        return not may_run(key, authorization_for(key))
 
     enabled_live = db.scalars(
         select(Source.source_key).where(Source.source_kind == "live", Source.is_enabled.is_(True))
@@ -805,6 +965,12 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,
+            "enabled_with_open_permission": sorted(
+                k
+                for k in enabled_live
+                if k in OPEN_PERMISSIONS
+                and authorization_for(k) is not AuthorizationStatus.APPROVED
+            ),
             "unapproved_runs_24h": unapproved_ran,
             "fixture_runs_24h": fixture_ran,
         },
@@ -1107,6 +1273,10 @@ def admin_run_task_now(
         registry = build_default_registry(settings)
         if source.source_key in registry.keys():
             descriptor = registry.descriptor(source.source_key)
+            if descriptor.kind is SourceKind.LIVE and not may_run(
+                descriptor.source_key, descriptor.authorization_status
+            ):  # switched on in the data, e.g. by a restore: the worker would refuse it
+                raise HTTPException(status.HTTP_409_CONFLICT, "Source is not approved")
             earliest = earliest_start(source, descriptor.min_start_interval_seconds)
             if earliest is not None and earliest <= now:
                 earliest = None

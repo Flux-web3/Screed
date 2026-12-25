@@ -142,7 +142,52 @@ def test_live_sources_default_to_pending_review_and_unscheduled() -> None:
         )
     )
     live = [k for k in registry.keys() if registry.descriptor(k).kind is SourceKind.LIVE]
-    assert sorted(live) == ["adzuna-za", "greenhouse-examplecorp", "jobicy-emea", "lever-acme"]
+    boards = {
+        "devitjobs-ch",
+        "devitjobs-de",
+        "devitjobs-uk",
+        "devitjobs-us",
+        "euraxess",
+        "getonboard",
+        "golangprojects",
+        "himalayas",
+        "hotnigerianjobs",
+        "jobsly",
+        "jobweb-gh",
+        "jobweb-ke",
+        "jobzilla",
+        "mycareersfuture",
+        "myjobmag-gh",
+        "myjobmag-ke",
+        "myjobmag-ng",
+        "myjobmag-za",
+        "myjobnigeria",
+        "naturecareers",
+        "nelex",
+        "nhsjobs",
+        "nycjobs",
+        "platsbanken",
+        "pythonorg",
+        "realworkfromanywhere",
+        "remotefirstjobs",
+        "remoteok",
+        "sciencecareers",
+        "teachingvacancies",
+        "ugandanjobline",
+        "usajobs",
+        "vacancymail",
+        "vuejobs",
+        "web3career",
+        "weworkremotely",
+        "wordpressjobs",
+        "workingnomads",
+    }
+    assert set(live) == boards | {
+        "adzuna-za",
+        "greenhouse-examplecorp",
+        "jobicy-emea",
+        "lever-acme",
+    }
     for key in live:
         assert registry.descriptor(key).authorization_status is AuthorizationStatus.PENDING_REVIEW
     scheduled = {spec.params.get("source_key") for spec in plan_schedules(registry, settings())}
@@ -222,7 +267,8 @@ def test_greenhouse_normalizes_only_stated_facts() -> None:
     assert job.company_name == "Example Corp"
     assert job.description == "Build payment APIs.\n\n• Python\n• PostgreSQL"
     assert job.location_text == "Lagos, Nigeria"
-    assert job.work_mode is None and job.country_code is None and job.city is None
+    # The location names its country (D-139); the city stays part of the text.
+    assert job.work_mode is None and job.country_code == "NG" and job.city is None
     assert job.published_at == datetime(2026, 12, 10, 9, tzinfo=UTC)
     assert job.salary_min is None and job.employment_type is None
     meta = job.source_metadata
