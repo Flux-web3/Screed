@@ -120,6 +120,15 @@ describe("BFF proxy rules", () => {
     });
     expect(proxyDecision(["jobs"], "GET")).toEqual({ allowed: true, authenticated: false });
     expect(proxyDecision(["jobs"], "POST")).toEqual({ allowed: false, status: 405 });
+    // Visitors may count a press; a signed-in one is named to the API if there is a session.
+    const clicks = ["jobs", "00000000-0000-4000-8000-000000000001", "clicks"];
+    expect(proxyDecision(clicks, "POST")).toEqual({
+      allowed: true,
+      authenticated: false,
+      session: "optional",
+    });
+    expect(proxyDecision(clicks, "GET").allowed).toBe(false);
+    expect(proxyDecision(["owner", "dashboard"], "GET").allowed).toBe(false);
     expect(proxyDecision(["admin", "overview"], "GET")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["auth", "login"], "POST")).toEqual({ allowed: false, status: 404 });
     expect(proxyDecision(["auth", "password-reset", "request"], "POST")).toEqual({

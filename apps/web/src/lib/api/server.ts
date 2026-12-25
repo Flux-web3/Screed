@@ -39,6 +39,7 @@ import type {
   ResumeDetail,
   ResumeOut,
   HiddenJobPage,
+  OwnerDashboard,
   SavedJobPage,
   TelegramStatus,
   SavedSearchOut,
@@ -179,6 +180,9 @@ async function authed<T>(path: string): Promise<T> {
 
 export const me = {
   account: () => authed<AccountOut>("/v1/me"),
+  /** Refused with 404 unless the account has the owner's role. */
+  ownerDashboard: (query: URLSearchParams) =>
+    authed<OwnerDashboard>(`/v1/owner/dashboard?${query.toString()}`),
   profile: () => authed<ProfileOut>("/v1/me/profile"),
   preferences: () => authed<PreferenceOut[]>("/v1/me/preferences"),
   recommendations: (query: URLSearchParams) =>

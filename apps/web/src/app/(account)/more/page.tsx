@@ -13,11 +13,23 @@ export const metadata = { title: "More" };
 
 /** Everything in one place: the "More" tab on phones and in the Mini App. */
 export default async function MorePage() {
-  await requireAccount("/more");
+  const account = await requireAccount("/more");
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <div className="stack stack--loose narrow">
       <PageHead title="More" />
+      {account.roles.includes("owner") ? (
+        <div className="more-grid">
+          <Link href="/owner">
+            <Icon name="home" />
+            <span>
+              Owner’s dashboard
+              <small>Accounts and application links</small>
+            </span>
+            <Icon name="chevron" />
+          </Link>
+        </div>
+      ) : null}
       {HUB_GROUPS.map((group) => (
         <section key={group.label} className="stack stack--tight" aria-labelledby={group.label}>
           <h2 id={group.label}>{group.label}</h2>

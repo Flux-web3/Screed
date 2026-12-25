@@ -26,6 +26,8 @@ describe("frontend constants match the API contract", () => {
     const calls: [string, string][] = [
       ["/v1/jobs", "get"],
       ["/v1/jobs/{job_id}", "get"],
+      ["/v1/jobs/{job_id}/clicks", "post"],
+      ["/v1/owner/dashboard", "get"],
       ["/v1/companies/{company_id}", "get"],
       ["/v1/auth/login", "post"],
       ["/v1/auth/register", "post"],

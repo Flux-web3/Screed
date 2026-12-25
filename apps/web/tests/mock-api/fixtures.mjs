@@ -133,6 +133,9 @@ export function detail(summary) {
 /** Created from Telegram in the Mini App: no email and no password. */
 export const TELEGRAM_ACCOUNT = "telegram@example.com";
 
+/** The only account the mock API lets see the owner's dashboard. */
+export const OWNER_ACCOUNT = "owner@example.com";
+
 export function account(email) {
   if (email === TELEGRAM_ACCOUNT) {
     return {
@@ -142,6 +145,7 @@ export function account(email) {
       status: "active",
       created_at: "2026-12-01T00:00:00Z",
       last_login_at: NOW,
+      roles: [],
       has_password: false,
       identities: [
         { provider: "telegram", verified: true, linked_at: "2026-12-01T00:00:00Z", email: null },
@@ -155,6 +159,7 @@ export function account(email) {
     status: "active",
     created_at: "2026-12-01T00:00:00Z",
     last_login_at: NOW,
+    roles: email === OWNER_ACCOUNT ? ["owner"] : [],
     has_password: true,
     identities: [{ provider: "email", verified: false, linked_at: "2026-12-01T00:00:00Z", email }],
   };
@@ -626,3 +631,60 @@ export const DUPLICATE = {
   job_a: dupJob("00000000-0000-4000-a000-0000000000d1", "greenhouse-acme"),
   job_b: dupJob("00000000-0000-4000-a000-0000000000d2", "adzuna-ng", { quality_score: 55 }),
 };
+
+/** The owner's numbers for `count` days that end on the last day; presses only on some of them. */
+export function ownerDashboard(count, lastDay, presses) {
+  const days = Array.from({ length: count }, (_, i) => {
+    const day = new Date(Date.parse(lastDay) - (count - 1 - i) * 86_400_000);
+    const clicks = presses ? (i % 3) * 2 : 0;
+    return {
+      day: day.toISOString().slice(0, 10),
+      registered: i % 4,
+      clicks,
+      visitors: clicks / 2,
+    };
+  });
+  const sum = (key) => days.reduce((total, day) => total + day[key], 0);
+  const [first, second] = JOBS;
+  const clicks = sum("clicks");
+  const part = Math.ceil(clicks / 4);
+  const row = (n) => ({ clicks: n, visitors: Math.ceil(n / 2) });
+  return {
+    generated_at: NOW,
+    time_zone: "Africa/Lagos",
+    first_day: days[0].day,
+    last_day: days[count - 1].day,
+    today: NOW.slice(0, 10),
+    users: {
+      total: 400,
+      total_before: 400 - sum("registered"),
+      registered: sum("registered"),
+      registered_previous: 1,
+    },
+    clicks: {
+      counted_since: presses ? "2026-11-20T08:00:00Z" : null,
+      total: clicks,
+      total_previous: presses && count < 5 ? 1 : null,
+      visitors: sum("visitors"),
+      jobs: clicks ? 2 : 0,
+      by_source: clicks
+        ? [
+            { source_key: "board-a", name: "Board A", ...row(clicks - part) },
+            { source_key: "board-b", name: "Board B", ...row(part) },
+          ]
+        : [],
+      by_job: clicks
+        ? [
+            {
+              job_id: first.id,
+              title: first.title,
+              company: first.company.name,
+              ...row(clicks - part),
+            },
+            { job_id: second.id, title: second.title, company: null, ...row(part) },
+          ]
+        : [],
+    },
+    days,
+  };
+}

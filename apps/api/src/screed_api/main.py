@@ -23,6 +23,7 @@ from screed_api.api.jobs import router as jobs_router
 from screed_api.api.matches import router as matches_router
 from screed_api.api.me import router as me_router
 from screed_api.api.notifications_api import router as notifications_router
+from screed_api.api.owner import router as owner_router
 from screed_api.api.preferences_api import router as preferences_router
 from screed_api.api.prep import router as prep_router
 from screed_api.api.ratelimit import RateLimitMiddleware
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.mailer = build_mailer(settings)
     application.include_router(health_router)
     application.include_router(jobs_router)
+    application.include_router(owner_router)
     application.include_router(catalogue_router)
     application.include_router(admin_router)
     application.include_router(auth_router)

@@ -25,6 +25,7 @@ export type RecalculationOut = S["RecalculationOut"];
 export type SavedJobOut = S["SavedJobOut"];
 export type HiddenJobOut = S["HiddenJobOut"];
 export type HiddenJobPage = S["HiddenJobPage"];
+export type OwnerDashboard = S["OwnerDashboard"];
 export type SavedJobPage = S["SavedJobPage"];
 export type AlertSettingsOut = S["AlertSettingsOut"];
 export type AlertSettingsUpdate = S["AlertSettingsUpdate"];

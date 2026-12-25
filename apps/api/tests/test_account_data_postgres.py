@@ -57,6 +57,7 @@ VALUES: dict[str, dict[str, Any]] = {
     "telegram_link_challenges": {"status": "consumed"},
     "telegram_login_requests": {"status": "consumed"},
     "user_identities": {"provider": "telegram"},
+    "user_roles": {"role": "owner"},
     "user_notification_settings": {"frequency": "daily"},
     "user_profiles": {"availability": "one_month", "education_level": "master"},
     "applications": {"status": "applied"},

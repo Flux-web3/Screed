@@ -853,3 +853,52 @@ test("career documents against the real API: build, edit, version, download, sub
   expect((await proxy(other, `me/documents/applications/${appId}`)).status).toBe(404);
   await other.close();
 });
+
+/** The owner's side with the real API and database: a press on the website ends up in the numbers. */
+const ADMIN = { Authorization: `Bearer ${INTEGRATION_API_ENV.ADMIN_API_TOKEN}` };
+
+const figure = async (page: Page, name: string) =>
+  Number(await page.getByRole("region", { name, exact: true }).locator(".figure").innerText());
+
+async function makeOwner(page: Page, label: string) {
+  await newAccount(page, label, "/account", { linked: false });
+  const telegram = await linkTelegram(page);
+  await page.goto("/owner");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  const granted = await page.request.post(`${API}/v1/admin/owners`, {
+    headers: ADMIN,
+    data: { provider: "telegram", subject: String(telegram) },
+  });
+  expect(granted.status()).toBe(200);
+}
+
+test("a visitor's press on Apply appears on the owner's dashboard", async ({ page, browser }) => {
+  await makeOwner(page, "owner");
+  await page.goto("/owner?days=1");
+  expect(await figure(page, "Accounts")).toBeGreaterThan(0);
+  expect(await figure(page, "New accounts")).toBeGreaterThan(0);
+  const before = await figure(page, "Link presses");
+
+  const context = await browser.newContext();
+  await context.route(/\.example(\.(com|org|test))?\/|example\.(com|org|test)/, (route) =>
+    route.fulfill({ body: "advert" }),
+  );
+  const visitor = await context.newPage();
+  await visitor.goto("/jobs?q=product+designer");
+  await visitor
+    .locator(".job-list")
+    .getByRole("link", { name: "Product Designer" })
+    .first()
+    .click();
+  await expect(visitor.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
+  const counted = visitor.waitForResponse((r) => r.url().endsWith("/clicks"));
+  await visitor.locator("#job-apply").click();
+  expect((await counted).status()).toBe(204);
+  await context.close();
+
+  await page.reload();
+  expect(await figure(page, "Link presses")).toBe(before + 1);
+  await expect(
+    page.getByRole("region", { name: "By job" }).getByRole("link", { name: "Product Designer" }),
+  ).toBeVisible();
+});

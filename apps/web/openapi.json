@@ -112,6 +112,14 @@
             ],
             "title": "Last Login At"
           },
+          "roles": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1902,6 +1910,88 @@
         "title": "Category",
         "type": "string"
       },
+      "ClickIn": {
+        "properties": {
+          "source_key": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Source Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_key"
+        ],
+        "title": "ClickIn",
+        "type": "object"
+      },
+      "ClickNumbers": {
+        "properties": {
+          "by_job": {
+            "items": {
+              "$ref": "#/components/schemas/JobClicks"
+            },
+            "title": "By Job",
+            "type": "array"
+          },
+          "by_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceClicks"
+            },
+            "title": "By Source",
+            "type": "array"
+          },
+          "counted_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first press counted, if any",
+            "title": "Counted Since"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_previous": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while counting has not covered the whole earlier period",
+            "title": "Total Previous"
+          },
+          "visitors": {
+            "description": "Different visitors of each day, added up",
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counted_since",
+          "total",
+          "total_previous",
+          "visitors",
+          "jobs",
+          "by_source",
+          "by_job"
+        ],
+        "title": "ClickNumbers",
+        "type": "object"
+      },
       "CompanyPage": {
         "properties": {
           "items": {
@@ -2168,6 +2258,35 @@
           }
         },
         "title": "Criteria",
+        "type": "object"
+      },
+      "DayNumbers": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "visitors": {
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "registered",
+          "clicks",
+          "visitors"
+        ],
+        "title": "DayNumbers",
         "type": "object"
       },
       "Decision": {
@@ -3745,6 +3864,47 @@
           "status"
         ],
         "title": "JobApplicationStatus",
+        "type": "object"
+      },
+      "JobClicks": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "visitors": {
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "company",
+          "clicks",
+          "visitors"
+        ],
+        "title": "JobClicks",
         "type": "object"
       },
       "JobDetail": {
@@ -5327,6 +5487,104 @@
           "resumes_pending_review"
         ],
         "title": "OverviewOut",
+        "type": "object"
+      },
+      "OwnerDashboard": {
+        "properties": {
+          "clicks": {
+            "$ref": "#/components/schemas/ClickNumbers"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayNumbers"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "users": {
+            "$ref": "#/components/schemas/UserNumbers"
+          }
+        },
+        "required": [
+          "generated_at",
+          "time_zone",
+          "first_day",
+          "last_day",
+          "today",
+          "users",
+          "clicks",
+          "days"
+        ],
+        "title": "OwnerDashboard",
+        "type": "object"
+      },
+      "OwnerGrant": {
+        "properties": {
+          "provider": {
+            "enum": [
+              "email",
+              "telegram"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "subject": {
+            "description": "A confirmed e-mail address or a Telegram id",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "subject"
+        ],
+        "title": "OwnerGrant",
+        "type": "object"
+      },
+      "OwnerRow": {
+        "properties": {
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "granted_at"
+        ],
+        "title": "OwnerRow",
         "type": "object"
       },
       "PasswordChange": {
@@ -8627,6 +8885,34 @@
         "title": "SkillUpdate",
         "type": "object"
       },
+      "SourceClicks": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_key": {
+            "title": "Source Key",
+            "type": "string"
+          },
+          "visitors": {
+            "title": "Visitors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_key",
+          "name",
+          "clicks",
+          "visitors"
+        ],
+        "title": "SourceClicks",
+        "type": "object"
+      },
       "SourceCredit": {
         "description": "Who supplied a job, for providers whose terms require a visible credit.",
         "properties": {
@@ -9421,6 +9707,35 @@
           "job_title"
         ],
         "title": "UpcomingInterview",
+        "type": "object"
+      },
+      "UserNumbers": {
+        "properties": {
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "registered_previous": {
+            "title": "Registered Previous",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Accounts at the end of the period; deleted ones are gone",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_before": {
+            "title": "Total Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "total_before",
+          "registered",
+          "registered_previous"
+        ],
+        "title": "UserNumbers",
         "type": "object"
       },
       "ValidationError": {
@@ -10347,6 +10662,168 @@
         "summary": "Catalogue, ingestion and worker health at a glance",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/v1/admin/owners": {
+      "get": {
+        "operationId": "list_owners_v1_admin_owners_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnerRow"
+                  },
+                  "title": "Response List Owners V1 Admin Owners Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accounts with the owner's role",
+        "tags": [
+          "owner"
+        ]
+      },
+      "post": {
+        "operationId": "add_owner_v1_admin_owners_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give an existing account the owner's role",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/v1/admin/owners/{user_id}": {
+      "delete": {
+        "operationId": "remove_owner_v1_admin_owners__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the owner's role away",
+        "tags": [
+          "owner"
         ]
       }
     },
@@ -12333,6 +12810,68 @@
         "summary": "Job details with source listings",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{job_id}/clicks": {
+      "post": {
+        "operationId": "count_click_v1_jobs__job_id__clicks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClickIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count a press on a link to the original advert",
+        "tags": [
+          "owner"
         ]
       }
     },
@@ -19968,6 +20507,110 @@
         "summary": "Start linking a Telegram account",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/v1/owner/dashboard": {
+      "get": {
+        "description": "Whole days in the owner's own time zone (from their alert settings).",
+        "operationId": "dashboard_v1_owner_dashboard_get",
+        "parameters": [
+          {
+            "description": "Ending today",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "description": "Ending today",
+              "enum": [
+                "1",
+                "7",
+                "30",
+                "90"
+              ],
+              "title": "Days",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With last_day, instead of days",
+            "in": "query",
+            "name": "first_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With last_day, instead of days",
+              "title": "First Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Day"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerDashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Users and application clicks",
+        "tags": [
+          "owner"
         ]
       }
     },

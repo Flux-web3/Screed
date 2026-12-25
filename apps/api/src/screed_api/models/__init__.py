@@ -44,6 +44,7 @@ from screed_api.models.notification import (
     TelegramUpdate,
     UserNotificationSettings,
 )
+from screed_api.models.owner import ApplyClick, UserRole
 from screed_api.models.personal import (
     HiddenJob,
     JobMatch,
@@ -66,6 +67,8 @@ from screed_api.models.source import Source, SourceRun, SourceRunRejection
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
 
 __all__ = [
+    "ApplyClick",
+    "UserRole",
     "ResumeExtraction",
     "ResumeDocument",
     "ProfileProject",

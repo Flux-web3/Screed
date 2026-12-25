@@ -35,6 +35,7 @@ from screed_api.models import (
     UserIdentity,
     UserProfile,
 )
+from screed_api.owner import roles
 
 router = APIRouter(prefix="/v1/me", tags=["account"])
 
@@ -68,6 +69,7 @@ def _account(db: DbDep, user_id: UUID) -> AccountOut:
             )
             for i in identities
         ],
+        roles=[roles.OWNER] if roles.is_owner(db, user_id) else [],
     )
 
 

@@ -110,6 +110,8 @@ class AccountOut(BaseModel):
     #: False for accounts created from Telegram: they confirm deletion differently.
     has_password: bool
     identities: list[IdentityOut]
+    #: Roles an operator gave to this account, e.g. ``owner``. Almost always empty.
+    roles: list[str] = []
 
 
 class SessionOut(BaseModel):

@@ -6,7 +6,7 @@
  */
 import { ApiError, errorFromBody } from "./api/errors";
 
-type Init = { method?: string; body?: unknown };
+type Init = { method?: string; body?: unknown; keepalive?: boolean };
 
 export async function api<T>(path: string, init: Init = {}): Promise<T> {
   const method = init.method ?? "GET";
@@ -21,6 +21,8 @@ export async function api<T>(path: string, init: Init = {}): Promise<T> {
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       credentials: "same-origin",
       cache: "no-store",
+      // Lets a request finish although its page is being left.
+      keepalive: init.keepalive,
     });
   } catch {
     throw new ApiError(

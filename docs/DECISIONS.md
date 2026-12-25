@@ -558,3 +558,12 @@ On screens up to 599px, in a browser and in the Mini App:
 - A whole job card opens the job. Its buttons are at least 44px in size and keep their own work.
 
 Nothing is removed: a wide screen shows everything open, and without JavaScript so does a phone. (2026-12-25)
+
+### D-152 — The owner's dashboard: a stored role, and presses counted without naming anyone
+`/owner` shows accounts, registrations and presses on links to original adverts for today, 7, 30 or 90 days, or chosen dates.
+
+- **Who sees it.** The API reads a role stored in `user_roles` on every request and answers 404 to everyone else. Only an operator with the admin token gives the role, to an account that has confirmed the e-mail address or Telegram id. The website shows a link to owners but decides nothing.
+- **What counts as a press.** The job page reports a press on Apply, on "Read the full advert" or on a source. The API accepts it only for a source that the job really has, and counts the same visitor pressing the same link within 10 seconds once. Links opened directly from a bot message are not counted: that would need a redirect through SCREED.
+- **Visitors.** A row holds an HMAC of the account id or network address and the date. It tells visitors apart within one UTC day and cannot link two days, so the figure for a longer period adds up the visitors of each day. The page says so.
+- **No invented history.** Counting starts with the first press after release. The page gives that date, and compares with an earlier period only when counting covered all of it.
+- Accounts are the ones that exist now: a deleted account also leaves past days. (2026-12-25)
