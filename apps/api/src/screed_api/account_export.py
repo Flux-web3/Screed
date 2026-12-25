@@ -42,6 +42,7 @@ SECTIONS: dict[str, str] = {
     "saved_jobs": "saved_jobs",
     "hidden_jobs": "hidden_jobs",
     "viewed_jobs": "viewed_jobs",
+    "not_interested_jobs": "not_interested_jobs",
     "saved_searches": "saved_searches",
     "job_matches": "matches",
     "match_visits": "match_visits",
@@ -96,6 +97,11 @@ OMITTED: dict[str, dict[str, str]] = {
         "source_ids": "internal ids of the job sources, used to tell copies apart",
     },
     "viewed_jobs": {
+        "title_key": _NORMALISED,
+        "company_key": _NORMALISED,
+        "source_ids": "internal ids of the job sources, used to tell copies apart",
+    },
+    "not_interested_jobs": {
         "title_key": _NORMALISED,
         "company_key": _NORMALISED,
         "source_ids": "internal ids of the job sources, used to tell copies apart",
@@ -245,6 +251,7 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "saved_jobs": rows(m.SavedJob, m.SavedJob.saved_at),
         "hidden_jobs": rows(m.HiddenJob, m.HiddenJob.hidden_at),
         "viewed_jobs": rows(m.ViewedJob, m.ViewedJob.viewed_at),
+        "not_interested_jobs": rows(m.NotInterestedJob, m.NotInterestedJob.not_interested_at),
         "saved_searches": rows(m.SavedSearch, m.SavedSearch.created_at),
         "matches": rows(m.JobMatch, m.JobMatch.computed_at),
         "match_visits": rows(m.MatchVisit, m.MatchVisit.last_seen_at),

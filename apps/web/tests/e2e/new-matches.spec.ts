@@ -83,7 +83,7 @@ test("a new job can be hidden and brought back", async ({ page }) => {
   await withPreferences(page, 2);
   const [firstId] = await shown(page);
   await section(page)
-    .getByRole("button", { name: /^Not interested in/ })
+    .getByRole("button", { name: /^Hide / })
     .first()
     .click();
   await expect(section(page).locator("[data-hideable]")).toHaveCount(1);

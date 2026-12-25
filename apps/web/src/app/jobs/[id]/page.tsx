@@ -13,6 +13,7 @@ import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
 import { NativeAction } from "@/components/NativeAction";
 import { Pop } from "@/components/Pop";
+import { NotInterestedButton } from "@/components/NotInterestedButton";
 import { RecordView } from "@/components/RecordView";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
@@ -59,6 +60,7 @@ async function savedState(jobId: string): Promise<{
   signedIn: boolean;
   saved: boolean;
   hidden: boolean;
+  unwanted: boolean;
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
   fit: CareerFit | null;
@@ -69,27 +71,37 @@ async function savedState(jobId: string): Promise<{
       signedIn: false,
       saved: false,
       hidden: false,
+      unwanted: false,
       match: null,
       application: null,
       fit: null,
     };
-  const [saved, hidden, match, applications, fit] = await Promise.all([
+  const [saved, hidden, unwanted, match, applications, fit] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
     me.isHidden(jobId).catch(() => false),
+    me.isNotInterested(jobId).catch(() => false),
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
     me.careerFit(jobId).catch(() => null),
   ]);
-  return { signedIn: true, saved, hidden, match, application: applications[0] ?? null, fit };
+  return {
+    signedIn: true,
+    saved,
+    hidden,
+    unwanted,
+    match,
+    application: applications[0] ?? null,
+    fit,
+  };
 }
 
 export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, hidden, match, application, fit } = await savedState(job.id);
+  const { signedIn, saved, hidden, unwanted, match, application, fit } = await savedState(job.id);
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
@@ -126,6 +138,11 @@ export default async function JobPage({ params }: Props) {
             </p>
             <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
+            {signedIn ? (
+              <p className="row">
+                <NotInterestedButton jobId={job.id} marked={unwanted} className="job-card__mark" />
+              </p>
+            ) : null}
             {signedIn ? <RecordView jobId={job.id} /> : null}
           </div>
         </div>
@@ -146,8 +163,14 @@ export default async function JobPage({ params }: Props) {
           <div aria-live="polite">
             {hidden ? (
               <p className="notice">
-                You are not interested in this job. It stays out of your search, matches and alerts.{" "}
+                You hid this job. It stays out of your search, matches and alerts.{" "}
                 <Link href="/hidden">See your hidden jobs</Link>
+              </p>
+            ) : null}
+            {unwanted ? (
+              <p className="notice">
+                You marked this job “Not interested”. You get no alerts about it.{" "}
+                <Link href="/not-interested">See all of them</Link>
               </p>
             ) : null}
           </div>

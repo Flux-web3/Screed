@@ -13,5 +13,5 @@ export function ViewedLabel({ jobId, viewed }: { jobId: string; viewed: boolean 
   );
   // A visitor (`null`) has no viewed jobs, whatever this tab remembers.
   if (viewed === null || !(here ?? viewed)) return null;
-  return <span className="badge badge--viewed">Viewed</span>;
+  return <span className="badge badge--mark">Viewed</span>;
 }

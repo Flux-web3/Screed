@@ -75,7 +75,7 @@ test("jobs can be hidden and brought back inside the Mini App @mobile", async ({
   const cards = page.locator(".job-list > li");
   await expect(cards).toHaveCount(20);
   const title = await page.locator(".job-card__title").first().innerText();
-  const button = page.getByRole("button", { name: `Not interested in ${title}`, exact: true });
+  const button = page.getByRole("button", { name: `Hide ${title}`, exact: true });
   await button.click();
   await expect(button).toHaveCount(0);
   await expect(cards).toHaveCount(20);

@@ -43,7 +43,7 @@ from screed_api.api.account_schemas import (
     StoredMatch,
 )
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
-from screed_api.api.jobs import summary_fields, with_credits, with_viewed
+from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.preferences_api import default_profile, matching_state, owned_profile
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
@@ -136,7 +136,7 @@ def _summaries(db: DbDep, rows: Sequence[Any], user_id: UUID) -> list[MatchSumma
         )
         for row in rows
     ]
-    with_viewed(db, with_credits(db, [item.job for item in items]), user_id)
+    with_marks(db, with_credits(db, [item.job for item in items]), user_id)
     return items
 
 
@@ -392,7 +392,7 @@ def match_detail(
         )
     summary = with_credits(db, [JobSummary(**summary_fields(job, company_name))])
     return MatchDetail(
-        job=with_viewed(db, summary, principal.user_id)[0],
+        job=with_marks(db, summary, principal.user_id)[0],
         preference_id=profile.id,
         evaluation=result.explanation(),
         stored=stored,

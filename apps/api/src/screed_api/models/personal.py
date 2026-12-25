@@ -131,7 +131,7 @@ class SavedJob(Base):
 
 
 class _JobMark:
-    """What describes a vacancy that a user hid (``catalogue.hidden``) or opened.
+    """What describes a vacancy that a user hid, opened or is not interested in.
 
     ``job_id`` is deliberately not a foreign key, and the row carries what describes the
     vacancy: it must neither keep the job in the catalogue nor be forgotten when the
@@ -149,7 +149,7 @@ class _JobMark:
     )
     job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    #: Compared with other titles in ``catalogue.hidden``.
+    #: Compared with other titles in ``catalogue.marks``.
     title_key: Mapped[str] = mapped_column(Text, nullable=False)
     company_name: Mapped[str | None] = mapped_column(Text)
     #: ``companies.normalized_name``.
@@ -165,7 +165,7 @@ class _JobMark:
 
 
 class HiddenJob(_JobMark, Base):
-    """A job this user does not want to see again."""
+    """A job this user hid (``catalogue.hidden``)."""
 
     __tablename__ = "hidden_jobs"
     __table_args__ = (
@@ -174,6 +174,18 @@ class HiddenJob(_JobMark, Base):
     )
 
     hidden_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class NotInterestedJob(_JobMark, Base):
+    """A job this user wants no alerts about (``catalogue.not_interested``)."""
+
+    __tablename__ = "not_interested_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_not_interested_jobs_user_job"),
+        Index("ix_not_interested_jobs_user_at", "user_id", "not_interested_at", "id"),
+    )
+
+    not_interested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class ViewedJob(_JobMark, Base):

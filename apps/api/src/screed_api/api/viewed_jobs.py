@@ -7,24 +7,20 @@ it stays in every list, and hiding it is a separate choice. Affects this user on
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import Response
-from sqlalchemy import and_, func, or_, select
 
-from screed_api.api.account_schemas import ViewedJobOut, ViewedJobPage
+from screed_api.api.account_schemas import ViewedJobPage
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
+from screed_api.api.job_marks import page_of_marks
 from screed_api.api.saved_jobs import _visible_job
-from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue import viewed
-from screed_api.models import Job, ViewedJob
+from screed_api.models import ViewedJob
 
 router = APIRouter(prefix="/v1/me/viewed-jobs", tags=["viewed jobs"])
-
-_SORT = "viewed"
 
 
 @router.get("", response_model=ViewedJobPage, summary="List viewed jobs, newest first")
@@ -34,51 +30,10 @@ def list_viewed_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> ViewedJobPage:
-    mine = ViewedJob.user_id == principal.user_id
-    statement = (
-        select(ViewedJob, Job.id.is_not(None).label("available"))
-        .outerjoin(Job, Job.id == ViewedJob.job_id)
-        .where(mine)
+    fields = page_of_marks(
+        db, ViewedJob, "viewed_at", principal.user_id, limit=limit, cursor=cursor
     )
-    if cursor:
-        try:
-            payload = decode_cursor(cursor, _SORT)  # type: ignore[arg-type]
-            after_at = datetime.fromisoformat(payload["t"])
-            after_id = UUID(payload["i"])
-        except (InvalidCursor, KeyError, TypeError, ValueError):
-            raise HTTPException(422, "Invalid cursor") from None
-        statement = statement.where(
-            or_(
-                ViewedJob.viewed_at < after_at,
-                and_(ViewedJob.viewed_at == after_at, ViewedJob.id < after_id),
-            )
-        )
-    rows = db.execute(
-        statement.order_by(ViewedJob.viewed_at.desc(), ViewedJob.id.desc()).limit(limit + 1)
-    ).all()
-    next_cursor = None
-    if len(rows) > limit:
-        rows = rows[:limit]
-        last = rows[-1].ViewedJob
-        next_cursor = encode_cursor(
-            {"s": _SORT, "t": last.viewed_at.isoformat(), "i": str(last.id)}
-        )
-    return ViewedJobPage(
-        items=[
-            ViewedJobOut(
-                job_id=row.ViewedJob.job_id,
-                title=row.ViewedJob.title,
-                company_name=row.ViewedJob.company_name,
-                location_text=row.ViewedJob.location_text,
-                viewed_at=row.ViewedJob.viewed_at,
-                available=row.available,
-            )
-            for row in rows
-        ],
-        next_cursor=next_cursor,
-        limit=limit,
-        total=db.scalar(select(func.count()).select_from(ViewedJob).where(mine)) or 0,
-    )
+    return ViewedJobPage(**fields)
 
 
 @router.put(

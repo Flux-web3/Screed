@@ -115,7 +115,7 @@ test("viewed and hidden are separate", async ({ page }) => {
   await page.goBack();
   await expect(label(page, before[0])).toBeVisible();
   await page
-    .getByRole("button", { name: `Not interested in ${before[0]}` })
+    .getByRole("button", { name: `Hide ${before[0]}` })
     .first()
     .click();
   await expect.poll(async () => (await titles(page))[0]).toBe(before[1]);

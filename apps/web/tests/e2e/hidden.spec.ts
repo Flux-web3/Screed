@@ -2,13 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { cutOff, expectAccessible, jobId, mock, signIn } from "./helpers";
 
-/** "Not interested": clearing jobs out of the lists, and bringing them back. */
+/** "Hide": clearing jobs out of the lists, and bringing them back. */
 test.beforeEach(() => mock("reset"));
 
 const items = (page: Page) => page.locator(".job-list > li");
 const titles = (page: Page) => page.locator(".job-card__title").allInnerTexts();
 const x = (page: Page, title: string) =>
-  page.getByRole("button", { name: `Not interested in ${title}`, exact: true });
+  page.getByRole("button", { name: `Hide ${title}`, exact: true });
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 
 async function withPreferences(page: Page, next: string) {
@@ -149,18 +149,15 @@ test("a failed request puts the card back and says so", async ({ page }) => {
   expect(await titles(page)).toEqual(before);
 });
 
-test("job page: Not interested and back; saved jobs keep it @mobile", async ({
-  page,
-  isMobile,
-}) => {
+test("job page: Hide and back; saved jobs keep it @mobile", async ({ page, isMobile }) => {
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
   const menu = () =>
     isMobile ? page.locator(".job-bar summary").click() : Promise.resolve(undefined);
   await menu();
-  await page.getByRole("button", { name: "Not interested" }).click();
-  await expect(page.getByText("You are not interested in this job.")).toBeVisible();
+  await page.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(page.getByText("You hid this job.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Show again" })).toBeVisible();
   await expectAccessible(page);
   await page.goto("/saved");
@@ -170,7 +167,7 @@ test("job page: Not interested and back; saved jobs keep it @mobile", async ({
   await page.goto(`/jobs/${jobId(1)}`);
   await menu();
   await page.getByRole("button", { name: "Show again" }).click();
-  await expect(page.getByText("You are not interested in this job.")).toHaveCount(0);
+  await expect(page.getByText("You hid this job.")).toHaveCount(0);
 });
 
 test("Hidden jobs page: show one again, then all @mobile", async ({ page }) => {
@@ -197,13 +194,13 @@ test("Hidden jobs page: show one again, then all @mobile", async ({ page }) => {
   expect(await titles(page)).toEqual(before);
 });
 
-test("visitors see no Not interested button", async ({ page }) => {
+test("visitors see neither a Hide nor a Not interested button", async ({ page }) => {
   await page.goto("/jobs");
   await expect(items(page)).toHaveCount(20);
-  await expect(page.getByRole("button", { name: /Not interested/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Not interested|^Hide/ })).toHaveCount(0);
   await page.goto(`/jobs/${jobId(1)}`);
   await expect(page.getByRole("link", { name: "Sign in to save this job" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Not interested/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Not interested|^Hide/ })).toHaveCount(0);
 });
 
 test("small phones: nothing is cut off and the X is a full touch target", async ({ browser }) => {
@@ -214,7 +211,7 @@ test("small phones: nothing is cut off and the X is a full touch target", async 
     await page.setViewportSize({ width, height: 700 });
     for (const path of ["/jobs", "/matches", "/dashboard"]) {
       await page.goto(path);
-      const button = page.getByRole("button", { name: /^Not interested in/ }).first();
+      const button = page.getByRole("button", { name: /^Hide / }).first();
       const box = (await button.boundingBox())!;
       // Browsers report 43.99994 for 44 when the button starts at a fraction of a pixel.
       const side = Math.round(Math.min(box.width, box.height) * 100) / 100;
@@ -224,7 +221,7 @@ test("small phones: nothing is cut off and the X is a full touch target", async 
     }
     await page.goto("/jobs");
     await page
-      .getByRole("button", { name: /^Not interested in/ })
+      .getByRole("button", { name: /^Hide / })
       .first()
       .tap();
     const box = (await undo(page).boundingBox())!;

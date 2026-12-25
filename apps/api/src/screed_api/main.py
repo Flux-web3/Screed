@@ -22,6 +22,7 @@ from screed_api.api.hidden_jobs import router as hidden_jobs_router
 from screed_api.api.jobs import router as jobs_router
 from screed_api.api.matches import router as matches_router
 from screed_api.api.me import router as me_router
+from screed_api.api.not_interested_jobs import router as not_interested_jobs_router
 from screed_api.api.notifications_api import router as notifications_router
 from screed_api.api.owner import router as owner_router
 from screed_api.api.preferences_api import router as preferences_router
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(saved_jobs_router)
     application.include_router(hidden_jobs_router)
     application.include_router(viewed_jobs_router)
+    application.include_router(not_interested_jobs_router)
     application.include_router(saved_searches_router)
     application.include_router(applications_router)
     application.include_router(notifications_router)

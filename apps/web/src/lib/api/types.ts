@@ -24,6 +24,7 @@ export type RecommendationPage = S["RecommendationPage"];
 export type RecalculationOut = S["RecalculationOut"];
 export type SavedJobOut = S["SavedJobOut"];
 export type HiddenJobPage = S["HiddenJobPage"];
+export type NotInterestedJobPage = S["NotInterestedJobPage"];
 export type ViewedJobPage = S["ViewedJobPage"];
 export type OwnerDashboard = S["OwnerDashboard"];
 export type SupportContactOut = S["SupportContactOut"];
