@@ -13,7 +13,7 @@ ready but do not run.
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -56,6 +56,10 @@ MYJOBMAG_SITES = {
     "ZA": "www.myjobmag.co.za",
 }
 _MODES = {"onsite": WorkMode.ON_SITE, "hybrid": WorkMode.HYBRID, "remote": WorkMode.REMOTE}
+
+#: The Ghana feed still carries adverts from 2023 without a closing date, which the site
+#: itself shows as expired (49 of 54 on 2026-12-25; the two still open were 8 weeks old).
+MYJOBMAG_UNDATED_DAYS = 90
 
 
 def _myjobmag(country: str, host: str) -> ConnectorDescriptor:
@@ -127,6 +131,12 @@ class MyJobMagConnector(SourceConnector):
             place = f"{place}, {country}"
         # No zone is given; the site's other feed labels the same times GMT.
         closes = parse_http_date(_gmt(item.get("expiryDate")), field_name="expiryDate")
+        published = parse_http_date(_gmt(item.get("pubDate")), field_name="pubDate")
+        oldest = datetime.now(UTC) - timedelta(days=MYJOBMAG_UNDATED_DAYS)
+        if closes is None and published is not None and published < oldest:
+            raise CandidateRejected(
+                RejectionReason.INVALID_RECORD, "old advert without a closing date"
+            )
         return JobCandidate(
             external_id=listing.external_id,
             title=single_line(item.get("position") or item.get("title")) or "",
@@ -144,7 +154,7 @@ class MyJobMagConnector(SourceConnector):
             # The feed does not say whether a remote job is open outside the country.
             remote_scope=geo.UNSPECIFIED if mode is WorkMode.REMOTE else None,
             employment_type=kinds.pop() if len(kinds) == 1 else None,
-            published_at=parse_http_date(_gmt(item.get("pubDate")), field_name="pubDate"),
+            published_at=published,
             # Midnight at the start of the last day: the job is open until that day ends.
             closes_at=closes + timedelta(days=1) if closes else None,
             original_url=url,

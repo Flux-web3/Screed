@@ -244,6 +244,15 @@ def test_golang_and_vue_places() -> None:
     assert (vue.city, vue.country_code, vue.description) == ("Lubbock", "US", "Build things.")
 
 
+def test_vuejobs_date_is_the_one_on_the_job_page() -> None:
+    """The feed gives 25 December where the job's page says 18 December (2026-12-25)."""
+    link = "https://vuejobs.com/jobs/developer"
+    text = "<p>Employer: Example AG</p>"
+    job = only("vuejobs", rss("Dev", link, text, pubDate="Fri, 25 Dec 2026 17:07:32 +0000"))
+    assert job.published_at == datetime(2026, 12, 18, 17, 7, 32, tzinfo=UTC)
+    assert only("vuejobs", rss("Dev", link, text, pubDate="")).published_at is None
+
+
 def test_get_on_board_reads_each_category() -> None:
     job = only("getonboard")
     assert (job.company_name, job.country_code) == ("Empresa Ejemplo", "BR")
@@ -277,6 +286,9 @@ def test_nhs_times_are_british_and_links_are_current() -> None:
 def test_singapore_keeps_what_the_employer_hides_hidden() -> None:
     job = only("mycareersfuture")
     assert (job.company_name, job.salary_max) == ("EXAMPLE PTE. LTD.", Decimal("4000"))
+    # Singapore's days: midnight there is 16:00 UTC of the day before.
+    assert job.published_at == datetime(2026, 12, 23, 16, tzinfo=UTC)
+    assert job.closes_at == datetime(2027, 1, 23, 16, tzinfo=UTC)
     reply = singapore("x")
     reply["results"][0]["metadata"] |= {"isHideSalary": True, "isHideEmployerName": True}
     hidden = only("mycareersfuture", reply)
