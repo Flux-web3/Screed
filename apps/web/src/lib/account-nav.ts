@@ -27,12 +27,13 @@ export const AREAS: Area[] = [
     label: "Discover",
     href: "/matches",
     hint: "Matches, search and saved jobs",
-    match: ["/matches", "/jobs", "/companies", "/saved", "/searches"],
+    match: ["/matches", "/jobs", "/companies", "/saved", "/searches", "/hidden"],
     sections: [
       { href: "/matches", label: "Matches", hint: "Open jobs ranked for you" },
       { href: "/jobs", label: "Search jobs", hint: "Every open job", also: ["/companies"] },
       { href: "/saved", label: "Saved jobs", hint: "Jobs you kept" },
       { href: "/searches", label: "Saved searches", hint: "Searches with alerts" },
+      { href: "/hidden", label: "Hidden jobs", hint: "Jobs you are not interested in" },
     ],
   },
   {

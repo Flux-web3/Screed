@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import { Agenda } from "@/components/Agenda";
 import { CareerMap } from "@/components/CareerMap";
 import { Icon } from "@/components/Icon";
+import { HideableJob, HideJobButton, HideJobs } from "@/components/HideJobs";
 import { JobCard } from "@/components/JobCard";
 import { MatchBadge } from "@/components/MatchPanel";
+import { SaveJobButton } from "@/components/SaveJobButton";
 import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
 import { Meter, PageHead, Panel, Stage } from "@/components/ui";
@@ -43,7 +45,7 @@ export default async function DashboardPage({
     soft(me.profileOverview()),
     soft(me.applicationOverview()),
     soft(me.prep()),
-    soft(me.saved(new URLSearchParams({ limit: "4" }))),
+    soft(me.saved(new URLSearchParams({ limit: "100" }))),
     soft(me.documents()),
   ]);
   const target = preferences?.find((p) => p.is_default) ?? preferences?.[0] ?? null;
@@ -55,6 +57,7 @@ export default async function DashboardPage({
       )
     : null;
 
+  const savedIds = new Set(saved?.items.map(({ job }) => job.id));
   const now = new Date();
   const completeness = profile ? (profile.completeness as unknown as Completeness) : null;
   const setup = completeness
@@ -152,43 +155,54 @@ export default async function DashboardPage({
               <h2 id="matches-title">Best matches</h2>
               {matches?.items.length ? <Link href="/matches">All matches</Link> : null}
             </div>
-            {preferences && !preferences.length ? (
-              <EmptyState title="Tell SCREED what you are looking for">
-                <p>
-                  Create a preference profile and SCREED will rank open jobs against it and explain
-                  every match.
-                </p>
-                <Link className="button" href="/preferences">
-                  Create a preference profile
-                </Link>
-              </EmptyState>
-            ) : matches === null ? (
-              <Unavailable />
-            ) : matches.items.length ? (
-              <ul className="list-plain job-list">
-                {matches.items.map((match) => (
-                  <li key={match.job.id}>
-                    <JobCard
-                      job={match.job}
-                      now={now}
-                      compact
-                      match={<MatchBadge score={match.score} category={match.category} />}
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState title="No matches yet">
-                <p>
-                  {matches.matching.status === "never_calculated"
-                    ? "Your matches have not been calculated yet."
-                    : "No open jobs match your preferences right now."}
-                </p>
-                <Link className="button button--secondary" href="/matches">
-                  Open matches
-                </Link>
-              </EmptyState>
-            )}
+            <HideJobs>
+              {preferences && !preferences.length ? (
+                <EmptyState title="Tell SCREED what you are looking for">
+                  <p>
+                    Create a preference profile and SCREED will rank open jobs against it and
+                    explain every match.
+                  </p>
+                  <Link className="button" href="/preferences">
+                    Create a preference profile
+                  </Link>
+                </EmptyState>
+              ) : matches === null ? (
+                <Unavailable />
+              ) : matches.items.length ? (
+                <ul className="list-plain job-list">
+                  {matches.items.map((match) => (
+                    <HideableJob key={match.job.id} id={match.job.id}>
+                      <JobCard
+                        job={match.job}
+                        now={now}
+                        compact
+                        match={<MatchBadge score={match.score} category={match.category} />}
+                        actions={
+                          <>
+                            <SaveJobButton
+                              jobId={match.job.id}
+                              initiallySaved={savedIds.has(match.job.id)}
+                            />
+                            <HideJobButton jobId={match.job.id} title={match.job.title} />
+                          </>
+                        }
+                      />
+                    </HideableJob>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState title="No matches yet">
+                  <p>
+                    {matches.matching.status === "never_calculated"
+                      ? "Your matches have not been calculated yet."
+                      : "No open jobs match your preferences right now."}
+                  </p>
+                  <Link className="button button--secondary" href="/matches">
+                    Open matches
+                  </Link>
+                </EmptyState>
+              )}
+            </HideJobs>
           </section>
         </div>
 
@@ -229,7 +243,7 @@ export default async function DashboardPage({
               action={<Link href="/saved">All saved</Link>}
             >
               <ul className="rows small">
-                {saved.items.map(({ job }) => (
+                {saved.items.slice(0, 4).map(({ job }) => (
                   <li key={job.id}>
                     <Link className="item__title" href={`/jobs/${job.id}`}>
                       {job.title}

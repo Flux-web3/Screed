@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -123,6 +124,47 @@ class SavedJob(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class HiddenJob(Base):
+    """A job this user does not want to see again (``catalogue.hidden``).
+
+    ``job_id`` is deliberately not a foreign key, and the row carries what describes the
+    vacancy: hiding a job must neither keep it in the catalogue nor be forgotten when the
+    catalogue drops the job and imports it again under another id.
+    """
+
+    __tablename__ = "hidden_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_hidden_jobs_user_job"),
+        Index("ix_hidden_jobs_user_hidden", "user_id", "hidden_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    #: Compared with other titles in ``catalogue.hidden``.
+    title_key: Mapped[str] = mapped_column(Text, nullable=False)
+    company_name: Mapped[str | None] = mapped_column(Text)
+    #: ``companies.normalized_name``.
+    company_key: Mapped[str | None] = mapped_column(String(240))
+    location_text: Mapped[str | None] = mapped_column(Text)
+    country_code: Mapped[str | None] = mapped_column(String(2))
+    city: Mapped[str | None] = mapped_column(Text)
+    work_mode: Mapped[str | None] = mapped_column(Text)
+    employment_type: Mapped[str | None] = mapped_column(Text)
+    #: The sources that listed the job when it was hidden: a second posting from one of
+    #: them is another vacancy, not a copy.
+    source_ids: Mapped[list[str]] = mapped_column(JSONDocument, nullable=False)
+    hidden_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class JobMatch(Base):

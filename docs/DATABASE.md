@@ -19,6 +19,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0008_shared_rate_limits` (Batch 7, additive) | New table `rate_limit_counters`. Columns: `key_hash` (64-char HMAC-SHA-256, primary key), `scope`, `period_seconds`, `window_start`, `current_count`, `previous_count`, `expires_at`. Checks `ck_rate_limit_counters_nonnegative_counts` and `ck_rate_limit_counters_positive_period`; index `ix_rate_limit_counters_expires_at` for pruning. Holds shared rate-limit state across API instances (D-047). No raw IP addresses or emails, only keyed hashes. Rows expire after two windows and are pruned by the worker. Existing data is untouched; the downgrade drops only this table (verified in CI, `scripts/migration_probe_0008.py`). |
 | `0009_saved_searches_job_reports` (additive) | New table `saved_searches` (`user_id` → users ON DELETE CASCADE, `name` unique per user, `query` JSON of `GET /v1/jobs` filters, `alerts_enabled`, `checked_through` alert watermark; partial index `ix_saved_searches_alerts`). New table `job_reports` (one per user and job, `reason` ∈ expired/spam/inaccurate/duplicate/other, `status` open/resolved/dismissed). Notification kind `saved_search` added to `ck_notifications_valid_kind`. The downgrade deletes saved-search notifications and drops both tables. |
 | `0016_remote_eligibility` (additive) | `jobs.remote_scope` (nullable; check `ck_jobs_valid_remote_scope`: worldwide, countries, regions, unspecified), `eligible_countries` and `eligible_regions` (JSONB lists, default `[]`): who may apply to a remote job (D-069). Older code still runs. |
+| `0016a_hidden_jobs` (additive) | New table `hidden_jobs`: the jobs a user marked "Not interested" (D-150). `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, hidden_at, id)`. `job_id` is not a foreign key and the row stores title, company, place, work mode, employment type and source ids, so hiding never keeps a job in the catalogue and is not forgotten when a job is dropped and imported again. No existing table changes and older code still runs; the downgrade drops only this table. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -77,6 +78,7 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | job_history | Material changes to a job |
 | saved_searches | User-owned search and alert rules |
 | saved_jobs | User bookmarks (implemented, Batch 3) |
+| hidden_jobs | Jobs a user does not want to see again (D-150) |
 | applications | User-managed application pipeline |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |

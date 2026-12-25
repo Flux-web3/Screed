@@ -349,6 +349,7 @@ test("account export contains the account's data; deletion needs the password", 
   const email = await newAccount(page, "export", "/jobs");
   await page.goto("/jobs?q=product+designer");
   await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
   await page.getByRole("button", { name: "Save job" }).click();
   await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
 
@@ -443,6 +444,61 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   await other.goto("/account");
   await other.waitForURL("**/login?next=%2Faccount");
   await other.context().close();
+});
+
+test("not interested: a hidden job leaves search and matches of that account only", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "hider", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Platform roles");
+  await page.getByLabel("Job titles").fill("Platform Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(statusText(page)).toHaveText("Profile created.");
+  await page.goto("/matches");
+  await page.getByRole("button", { name: "Recalculate matches" }).click();
+  await expect(statusText(page)).toContainText(/Updated: \d+ match/);
+
+  const link = page.locator(".job-list > li").first().getByRole("link").first();
+  const href = (await link.getAttribute("href"))!;
+  const here = page.locator(`.job-list a[href="${href}"]`);
+  await page
+    .locator(".job-list > li")
+    .first()
+    .getByRole("button", { name: /^Not interested in/ })
+    .click();
+  await expect(here).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(here).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  await page
+    .locator(".job-list > li", { has: page.locator(`a[href="${href}"]`) })
+    .getByRole("button", { name: /^Not interested in/ })
+    .click();
+  await expect(here).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  for (const path of ["/matches", "/dashboard", "/jobs"]) {
+    await page.goto(path);
+    await expect(page.locator(".job-list > li").first()).toBeVisible();
+    await expect(here).toHaveCount(0);
+  }
+  const id = href.split("/").pop()!;
+  const exported = await proxy(page, "me/export");
+  expect(exported.body.hidden_jobs.map((row: { job_id: string }) => row.job_id)).toEqual([id]);
+
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  expect((await proxy(other, "me/hidden-jobs")).body.total).toBe(0);
+  expect((await proxy(other, `me/hidden-jobs/${id}`, { method: "DELETE" })).status).toBe(204);
+  await other.close();
+  expect((await proxy(page, `me/hidden-jobs/${id}`)).body).toEqual({ hidden: true });
+
+  await page.goto("/hidden");
+  await page.getByRole("button", { name: /^Show again/ }).click();
+  await expect(page.getByRole("heading", { name: "No hidden jobs" })).toBeVisible();
+  await page.goto("/matches");
+  await expect(here).toHaveCount(1);
 });
 
 test("expired sessions and other users' data are refused", async ({ page, browser }) => {

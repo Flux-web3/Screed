@@ -38,6 +38,7 @@ import type {
   RecommendationPage,
   ResumeDetail,
   ResumeOut,
+  HiddenJobPage,
   SavedJobPage,
   TelegramStatus,
   SavedSearchOut,
@@ -136,17 +137,21 @@ export async function sessionToken(): Promise<string | null> {
 
 // --- public catalogue -----------------------------------------------------------------
 
-export function searchJobs(query: URLSearchParams): Promise<JobPage> {
+/** With a session, the jobs that user hid are left out and nothing is cached. */
+export function searchJobs(query: URLSearchParams, token: string | null): Promise<JobPage> {
   const qs = query.toString();
-  return apiJson<JobPage>(`/v1/jobs${qs ? `?${qs}` : ""}`, { revalidate: 60 });
+  return apiJson<JobPage>(`/v1/jobs${qs ? `?${qs}` : ""}`, token ? { token } : { revalidate: 60 });
 }
 
 export function getJob(id: string): Promise<JobDetail> {
   return apiJson<JobDetail>(`/v1/jobs/${encodeURIComponent(id)}`, { revalidate: 60 });
 }
 
-export function getCompany(id: string): Promise<CompanySummary> {
-  return apiJson<CompanySummary>(`/v1/companies/${encodeURIComponent(id)}`, { revalidate: 300 });
+export function getCompany(id: string, token: string | null): Promise<CompanySummary> {
+  return apiJson<CompanySummary>(
+    `/v1/companies/${encodeURIComponent(id)}`,
+    token ? { token } : { revalidate: 300 },
+  );
 }
 
 export type Capabilities = {
@@ -179,6 +184,17 @@ export const me = {
   recommendations: (query: URLSearchParams) =>
     authed<RecommendationPage>(`/v1/me/recommendations?${query.toString()}`),
   saved: (query: URLSearchParams) => authed<SavedJobPage>(`/v1/me/saved-jobs?${query.toString()}`),
+  /** The most recent 100 saved jobs, to mark them in other lists. */
+  savedIds: () =>
+    authed<SavedJobPage>("/v1/me/saved-jobs?limit=100")
+      .then((page) => new Set(page.items.map((item) => item.job.id)))
+      .catch(() => new Set<string>()),
+  hidden: (query: URLSearchParams) =>
+    authed<HiddenJobPage>(`/v1/me/hidden-jobs?${query.toString()}`),
+  isHidden: (jobId: string) =>
+    authed<{ hidden: boolean }>(`/v1/me/hidden-jobs/${encodeURIComponent(jobId)}`).then(
+      (state) => state.hidden,
+    ),
   match: (jobId: string) => authed<MatchDetail>(`/v1/me/matches/${encodeURIComponent(jobId)}`),
   alertSettings: () => authed<AlertSettingsOut>("/v1/me/notifications/settings"),
   notifications: (query: URLSearchParams) =>

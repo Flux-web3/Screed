@@ -1612,6 +1612,29 @@ a.item__title:hover {
   color: var(--text);
   font-size: var(--fs-sm);
 }
+/* "Undo" after hiding a job: in reach of the thumb, above the tab bar. */
+.undo {
+  position: fixed;
+  z-index: 55;
+  right: var(--s4);
+  bottom: calc(var(--tabbar-height) + var(--safe-bottom) + var(--s3));
+  left: var(--s4);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.undo__box {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-sm);
+  pointer-events: auto;
+}
 .error-text {
   color: var(--danger);
   font-size: var(--fs-sm);
@@ -2149,6 +2172,25 @@ tbody tr:last-child > * {
   justify-items: end;
   align-content: start;
   gap: var(--s3);
+}
+.job-card__aside .row {
+  flex-wrap: nowrap;
+  gap: var(--s2);
+}
+/* The empty place for an error message takes no room beside the button. */
+.job-card__aside .small:empty {
+  margin-left: calc(-1 * var(--s2));
+}
+.icon-button.hide-job {
+  width: var(--control);
+  height: var(--control);
+  margin-left: 0;
+  border: 1px solid;
+  border-color: color-mix(in srgb, var(--line-strong) 55%, var(--line));
+  color: var(--muted);
+}
+.icon-button.hide-job:hover {
+  color: var(--text);
 }
 .job-card__title {
   font-size: 1rem;

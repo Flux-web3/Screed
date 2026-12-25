@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { HideableJob, HideJobButton, HideJobs } from "@/components/HideJobs";
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
+import { SaveJobButton } from "@/components/SaveJobButton";
 import { SaveSearchButton } from "@/components/SaveSearchButton";
 import { ActiveFilters, SearchFilters } from "@/components/SearchFilters";
 import { EmptyState, ErrorState, LoadingList } from "@/components/States";
@@ -86,8 +88,9 @@ export default async function JobsPage({ searchParams }: Props) {
 async function Results({ query }: { query: URLSearchParams }) {
   let page: JobPage | null = null;
   let error: string | null = null;
+  const token = await sessionToken();
   try {
-    page = await searchJobs(query);
+    page = await searchJobs(query, token);
   } catch (caught) {
     error =
       caught instanceof ApiError && caught.status === 422
@@ -98,12 +101,15 @@ async function Results({ query }: { query: URLSearchParams }) {
   const filtered = hasFilters(query);
   // Signed-in visitors see how many of each job's listed skills their
   // profile shows (read-only; the order of results is unchanged).
-  const fits: FitCounts =
-    page && page.items.length && (await sessionToken())
-      ? await me.fitCounts(page.items.map((j) => j.id)).catch(() => ({}) as FitCounts)
-      : {};
+  const [fits, saved]: [FitCounts, Set<string>] =
+    page && page.items.length && token
+      ? await Promise.all([
+          me.fitCounts(page.items.map((j) => j.id)).catch(() => ({}) as FitCounts),
+          me.savedIds(),
+        ])
+      : [{}, new Set()];
   return (
-    <>
+    <HideJobs>
       {error ? <ErrorState message={error} /> : null}
       {page && page.items.length === 0 ? (
         <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>
@@ -123,11 +129,22 @@ async function Results({ query }: { query: URLSearchParams }) {
           </p>
           <ul className="list-plain job-list">
             {page.items.map((job) => (
-              <li key={job.id}>
-                <JobCard job={job} now={now}>
+              <HideableJob key={job.id} id={job.id}>
+                <JobCard
+                  job={job}
+                  now={now}
+                  actions={
+                    token ? (
+                      <>
+                        <SaveJobButton jobId={job.id} initiallySaved={saved.has(job.id)} />
+                        <HideJobButton jobId={job.id} title={job.title} />
+                      </>
+                    ) : null
+                  }
+                >
                   <FitLine counts={fits[job.id]} />
                 </JobCard>
-              </li>
+              </HideableJob>
             ))}
           </ul>
           <Pagination
@@ -146,6 +163,6 @@ async function Results({ query }: { query: URLSearchParams }) {
           />
         </div>
       ) : null}
-    </>
+    </HideJobs>
   );
 }

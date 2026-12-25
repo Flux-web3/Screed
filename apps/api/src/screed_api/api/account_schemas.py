@@ -302,6 +302,30 @@ class SavedJobPage(BaseModel):
     limit: int
 
 
+# --- hidden jobs --------------------------------------------------------------------
+
+
+class HiddenJobOut(BaseModel):
+    job_id: UUID
+    title: str
+    company_name: str | None
+    location_text: str | None
+    hidden_at: datetime
+    #: False when the job page no longer exists.
+    available: bool
+
+
+class HiddenJobPage(BaseModel):
+    items: list[HiddenJobOut]
+    next_cursor: str | None
+    limit: int
+    total: int
+
+
+class HiddenJobState(BaseModel):
+    hidden: bool
+
+
 # --- matches ------------------------------------------------------------------------
 
 
@@ -354,4 +378,6 @@ class RecalculationOut(BaseModel):
     evaluated: int
     stored: int
     removed: int
+    #: Current matches this user sees: hidden jobs are left out.
+    shown: int
     matching: MatchingState

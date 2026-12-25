@@ -99,6 +99,25 @@ def get_principal(
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 
 
+def get_viewer(
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Principal | None:
+    """The signed-in user of a public page, or ``None``. A session that has ended reads
+    the page as a visitor does; it is not an error."""
+    if not authorization:
+        return None
+    try:
+        return get_principal(db, settings, now, authorization)
+    except HTTPException:
+        return None
+
+
+ViewerDep = Annotated[Principal | None, Depends(get_viewer)]
+
+
 def throttle(request: Request, name: str, key: str, limit: int, period_seconds: float) -> None:
     """Shared (all API instances) limit for a sensitive operation; 429 with Retry-After.
 

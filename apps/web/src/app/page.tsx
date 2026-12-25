@@ -17,7 +17,10 @@ export const metadata = { alternates: { canonical: "/" } };
 
 async function latestJobs(): Promise<JobSummary[] | null> {
   try {
-    const page = await searchJobs(new URLSearchParams({ sort: "recent", limit: "5" }));
+    const page = await searchJobs(
+      new URLSearchParams({ sort: "recent", limit: "5" }),
+      await sessionToken(),
+    );
     return page.items;
   } catch {
     return null;

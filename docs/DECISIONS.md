@@ -564,3 +564,13 @@ One slow source used to hold up all the others. A batch now starts with the due 
 
 ### D-147 — Two extracts of one advert are merged without comparing their words
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
+
+### D-150 — "Not interested" hides a job, and its copies, for one user
+The X on a job card, and "Not interested" on the job page, remove the job from that user's search results, matches, open-job counts, bot answers and alerts, including alerts already queued. Saved jobs, applications and the job's own page are never filtered. The filter is part of the database query (`catalogue.hidden`), so pages stay full and no job is skipped or repeated.
+
+- **Copies.** A job the hidden one was merged into is hidden with it. So is a job from another source with the same employer and title and nothing that contradicts it in country, city, work mode or employment type. An operator's "distinct" decision wins.
+- **Two vacancies of one source stay apart.** The exception is one that first appears after the hidden job closed or left the catalogue: that is the same vacancy posted or imported again.
+- **No link to the catalogue.** `hidden_jobs.job_id` is not a foreign key, so hiding a job does not protect it from being removed, and the stored description of the vacancy still recognises it when it returns.
+- "Show again" on any copy brings all of them back.
+
+The numbers D-148 and D-149 are left free for work in progress elsewhere. (2026-12-25)

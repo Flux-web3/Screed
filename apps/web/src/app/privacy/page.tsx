@@ -39,8 +39,8 @@ export default function PrivacyPage() {
             preferred locations, job criteria and alert settings.
           </li>
           <li>
-            <strong>Saved jobs and match results:</strong> the jobs you save and the scores SCREED
-            calculates against your preferences.
+            <strong>Saved jobs, hidden jobs and match results:</strong> the jobs you save, the jobs
+            you mark as not interesting, and the scores SCREED calculates against your preferences.
           </li>
           <li>
             <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and
@@ -151,7 +151,7 @@ export default function PrivacyPage() {
           <li>Sign out every device at once from the account page.</li>
           <li>
             Delete your account permanently from the account page: your account, profile,
-            preferences, saved jobs, matches, Telegram link and alert history are deleted
+            preferences, saved and hidden jobs, matches, Telegram link and alert history are deleted
             immediately. Copies may persist in database backups until those expire.
           </li>
         </ul>

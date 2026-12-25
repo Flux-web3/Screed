@@ -16,6 +16,7 @@ catalogue never has to be loaded into memory:
 * the job is genuine (``is_synthetic = false``), ``open``, not past
   ``closes_at``, listed within ``NOTIFY_MAX_JOB_AGE_DAYS``, and has at least
   one listing still present at its source (so an apply link exists);
+* the user did not hide the job or a copy of it (``catalogue.hidden``);
 * no notification exists yet for the same (user, job, episode).
 
 Episodes: ``first`` for a job's first listing period, ``reopen:<time>`` after
@@ -67,6 +68,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from sqlalchemy.types import Uuid
 
+from screed_api.catalogue.hidden import HIDDEN_JOBS
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
@@ -78,7 +80,8 @@ from screed_api.notifications.service import log_transitions
 WATERMARK_OVERLAP = timedelta(hours=1)
 
 CANDIDATES = text(
-    """
+    f"""
+    WITH hidden AS ({HIDDEN_JOBS})
     SELECT DISTINCT ON (m.user_id, m.job_id)
         m.id AS match_id, m.user_id, m.job_id, m.preference_id, m.score, m.category,
         m.explanation -> 'matched' AS matched, m.computed_at,
@@ -107,6 +110,7 @@ CANDIDATES = text(
       AND m.score >= coalesce((p.notifications ->> 'min_score')::int, s.min_score, :default_min)
       AND j.status = 'open'
       AND NOT j.is_synthetic
+      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM hidden)
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND j.listed_at >= :oldest_listing
       -- Never the backlog (greatest() ignores a NULL reopened_at).
@@ -133,8 +137,8 @@ CANDIDATES = text(
 
 
 UPDATE_CANDIDATES = text(
-    """
-    WITH baseline AS (
+    f"""
+    WITH hidden AS ({HIDDEN_JOBS}), baseline AS (
         SELECT DISTINCT ON (n.user_id, n.job_id)
             n.user_id, n.job_id, n.sent_at, n.job_facts
         FROM notifications n
@@ -170,6 +174,7 @@ UPDATE_CANDIDATES = text(
       AND m.score >= coalesce((p.notifications ->> 'min_score')::int, s.min_score, :default_min)
       AND j.status = 'open'
       AND NOT j.is_synthetic
+      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM hidden)
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND EXISTS (SELECT 1 FROM job_sources js
                   WHERE js.job_id = j.id AND js.missing_since IS NULL)

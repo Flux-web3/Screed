@@ -25,11 +25,11 @@ export function RecalculateButton({
           setBusy(true);
           setMessage(null);
           try {
-            const result = await api<{ stored: number }>(
+            const result = await api<{ shown: number }>(
               `me/preferences/${preferenceId}/recalculate`,
               { method: "POST" },
             );
-            setMessage(`Updated: ${result.stored} match${result.stored === 1 ? "" : "es"}.`);
+            setMessage(`Updated: ${result.shown} match${result.shown === 1 ? "" : "es"}.`);
             router.refresh();
           } catch (caught) {
             setMessage(errorMessage(caught));

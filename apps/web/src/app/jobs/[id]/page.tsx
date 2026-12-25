@@ -7,6 +7,7 @@ import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
+import { HideJobToggle } from "@/components/HideJobToggle";
 import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
 import { NativeAction } from "@/components/NativeAction";
@@ -55,28 +56,38 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 async function savedState(jobId: string): Promise<{
   signedIn: boolean;
   saved: boolean;
+  hidden: boolean;
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
   fit: CareerFit | null;
 }> {
   const token = await sessionToken();
-  if (!token) return { signedIn: false, saved: false, match: null, application: null, fit: null };
-  const [saved, match, applications, fit] = await Promise.all([
+  if (!token)
+    return {
+      signedIn: false,
+      saved: false,
+      hidden: false,
+      match: null,
+      application: null,
+      fit: null,
+    };
+  const [saved, hidden, match, applications, fit] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
+    me.isHidden(jobId).catch(() => false),
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
     me.careerFit(jobId).catch(() => null),
   ]);
-  return { signedIn: true, saved, match, application: applications[0] ?? null, fit };
+  return { signedIn: true, saved, hidden, match, application: applications[0] ?? null, fit };
 }
 
 export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, match, application, fit } = await savedState(job.id);
+  const { signedIn, saved, hidden, match, application, fit } = await savedState(job.id);
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
@@ -128,6 +139,16 @@ export default async function JobPage({ params }: Props) {
             {formatDate(job.earlier_posting_closed_at)}. This may be the same vacancy posted again.
           </p>
         ) : null}
+        {signedIn ? (
+          <div aria-live="polite">
+            {hidden ? (
+              <p className="notice">
+                You are not interested in this job. It stays out of your search, matches and alerts.{" "}
+                <Link href="/hidden">See your hidden jobs</Link>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
@@ -152,6 +173,11 @@ export default async function JobPage({ params }: Props) {
                 application ? { application_id: application.application_id } : { job_id: job.id }
               }
             />
+            <HideJobToggle
+              jobId={job.id}
+              hidden={hidden}
+              className="button button--secondary wide-only"
+            />
             <Pop
               className="pop--end"
               panelClassName="menu"
@@ -168,6 +194,11 @@ export default async function JobPage({ params }: Props) {
                 target={
                   application ? { application_id: application.application_id } : { job_id: job.id }
                 }
+              />
+              <HideJobToggle
+                jobId={job.id}
+                hidden={hidden}
+                className="button button--ghost button--small narrow-only"
               />
               <ReportJobButton jobId={job.id} />
             </Pop>

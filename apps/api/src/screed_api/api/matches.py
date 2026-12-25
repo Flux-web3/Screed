@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from screed_api.api.account_schemas import (
     MatchDetail,
@@ -35,6 +35,7 @@ from screed_api.api.jobs import summary_fields, with_credits
 from screed_api.api.preferences_api import default_profile, matching_state, owned_profile
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
+from screed_api.catalogue.hidden import not_hidden
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job, recalculate
 from screed_api.models import Company, Job, JobMatch, PreferenceProfile
@@ -97,7 +98,11 @@ def recommendations(
         )
         .join(Job, Job.id == JobMatch.job_id)
         .outerjoin(Company, Company.id == Job.company_id)
-        .where(current_match_condition(profile), JobMatch.user_id == principal.user_id)
+        .where(
+            current_match_condition(profile),
+            JobMatch.user_id == principal.user_id,
+            not_hidden(principal.user_id),
+        )
     )
     if not settings.fixture_sources_allowed:
         statement = statement.where(Job.is_synthetic.is_(False))
@@ -237,5 +242,12 @@ def recalculate_profile(
         evaluated=result.evaluated,
         stored=result.stored,
         removed=result.removed,
+        shown=db.scalar(
+            select(func.count())
+            .select_from(JobMatch)
+            .join(Job, Job.id == JobMatch.job_id)
+            .where(current_match_condition(profile), not_hidden(principal.user_id))
+        )
+        or 0,
         matching=matching_state(profile),
     )

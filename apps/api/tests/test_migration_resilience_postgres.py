@@ -54,6 +54,7 @@ REVISIONS = (
     "0014_career_documents",
     "0015_telegram_login",
     "0016_remote_eligibility",
+    "0016a_hidden_jobs",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

@@ -8,19 +8,23 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 
-from screed_api.api.deps import DbDep, SettingsDep
+from screed_api.api.deps import DbDep, SettingsDep, ViewerDep
 from screed_api.api.schemas import CompanyPage, CompanySummary, PublicSource
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
+from screed_api.auth.service import Principal
+from screed_api.catalogue.hidden import not_hidden
 from screed_api.ingestion.approvals import OPEN_PERMISSIONS
 from screed_api.models import Company, Job, Source
 
 router = APIRouter(prefix="/v1", tags=["catalogue"])
 
 
-def _open_jobs(settings_allow_synthetic: bool):  # noqa: ANN202
+def _open_jobs(settings_allow_synthetic: bool, viewer: Principal | None):  # noqa: ANN202
     condition = and_(Job.company_id == Company.id, Job.status == "open")
     if not settings_allow_synthetic:
         condition = and_(condition, Job.is_synthetic.is_(False))
+    if viewer is not None:
+        condition = and_(condition, not_hidden(viewer.user_id))
     return select(func.count()).where(condition).correlate(Company).scalar_subquery()
 
 
@@ -28,11 +32,12 @@ def _open_jobs(settings_allow_synthetic: bool):  # noqa: ANN202
 def list_companies(
     db: DbDep,
     settings: SettingsDep,
+    viewer: ViewerDep,
     q: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> CompanyPage:
-    open_jobs = _open_jobs(settings.fixture_sources_allowed).label("open_jobs")
+    open_jobs = _open_jobs(settings.fixture_sources_allowed, viewer).label("open_jobs")
     statement = select(Company.id, Company.name, Company.website_url, open_jobs)
     if q:
         escaped = q.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -60,13 +65,15 @@ def list_companies(
 
 
 @router.get("/companies/{company_id}", response_model=CompanySummary, summary="Company details")
-def get_company(company_id: UUID, db: DbDep, settings: SettingsDep) -> CompanySummary:
+def get_company(
+    company_id: UUID, db: DbDep, settings: SettingsDep, viewer: ViewerDep
+) -> CompanySummary:
     row = db.execute(
         select(
             Company.id,
             Company.name,
             Company.website_url,
-            _open_jobs(settings.fixture_sources_allowed).label("open_jobs"),
+            _open_jobs(settings.fixture_sources_allowed, viewer).label("open_jobs"),
         ).where(Company.id == company_id)
     ).one_or_none()
     if row is None:

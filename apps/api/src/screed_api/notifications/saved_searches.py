@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, aliased
 
 from screed_api.api.saved_searches import to_params
 from screed_api.api.search import build_search
+from screed_api.catalogue.hidden import not_hidden
 from screed_api.config import Settings
 from screed_api.models import Job, JobSource, Notification, SavedSearch
 
@@ -67,6 +68,7 @@ def saved_search_values(
             func.greatest(Job.first_seen_at, Job.reopened_at) >= new_since[search.user_id],
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),
+            not_hidden(search.user_id),
             ~exists().where(Notification.user_id == search.user_id, Notification.job_id == Job.id),
             # Nor about a vacancy the user was alerted to under a merged duplicate.
             ~exists().where(
