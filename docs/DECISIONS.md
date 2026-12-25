@@ -604,7 +604,7 @@ On a touch screen, a swipe to the left hides a job and a swipe to the right open
 A job whose page a signed-in user opens leaves that user's search results, matches, dashboard, open-job counts and bot lists, and is on the page "Viewed jobs" (Discover), the latest first. "Put back" returns one job to the lists and "Put all back" returns all of them.
 
 - **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, the job stays in the lists.
-- **Copies** go and come back with it, by the rule of D-150: otherwise the same advert from another board would stand in its place.
+- **Copies** go and come back with it, by the rule of D-150: otherwise the same advert from another board would stand in its place. They are found through an index on the employer and the title, because users open far more jobs than they hide.
 - **"Back"** shows a list from the browser's memory, so the opened job is taken out there too and the next job fills the place. The first time, a message says where opened jobs go.
 - **Not filtered:** saved jobs, applications and the job's own page, as for hidden jobs, and also alerts: a new salary or a closing date matters for a job the user has looked at.
 - **Hidden wins.** A job hidden after it was opened is listed under "Hidden jobs" only.
