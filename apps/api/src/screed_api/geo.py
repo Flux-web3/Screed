@@ -202,6 +202,144 @@ def country_code(name: str) -> str | None:
     return _BY_NAME.get(text) or _BY_NAME.get(re.sub(r"\s*\([^)]*\)", "", text))
 
 
+#: Codes of states of the USA that are no country's code.
+_US_ONLY = frozenset(
+    "AK AP CT DC FL HI IA KS MI NH NJ NM NV NY OH OK OR RI TX UT VT WA WI WV WY".split()
+)
+#: Large cities of states whose code is also a country's: "Nashville, TN" is not in Tunisia.
+#: Where the city is not listed, the code is read as the country it stands for.
+_US_CITIES = {
+    "AL": "birmingham, montgomery, huntsville, mobile",
+    "AR": "little rock, bentonville, fayetteville",
+    "AZ": "phoenix, tucson, scottsdale, tempe, chandler, mesa",
+    "CA": "los angeles, san francisco, san diego, san jose, sacramento, oakland, palo alto, "
+    "irvine, mountain view, sunnyvale, santa clara, santa monica, berkeley, fremont, "
+    "long beach, menlo park, redwood city, san mateo, pasadena, burbank, el segundo, "
+    "fresno, cupertino, culver city",
+    "CO": "denver, boulder, colorado springs, aurora, fort collins",
+    "DE": "wilmington, dover, newark",
+    "GA": "atlanta, savannah, alpharetta, augusta",
+    "ID": "boise",
+    "IL": "chicago, springfield, evanston, naperville, schaumburg",
+    "IN": "indianapolis, bloomington, fort wayne",
+    "KY": "louisville, lexington, frankfort",
+    "LA": "new orleans, baton rouge",
+    "MA": "boston, cambridge, somerville, waltham, worcester",
+    "MD": "baltimore, bethesda, rockville, annapolis, columbia, silver spring, fort meade",
+    "ME": "portland, augusta",
+    "MN": "minneapolis, saint paul, st. paul, rochester",
+    "MO": "saint louis, st. louis, kansas city, jefferson city",
+    "MS": "jackson",
+    "MT": "billings, bozeman, missoula, helena",
+    "NC": "charlotte, raleigh, durham, greensboro, cary",
+    "NE": "omaha, lincoln",
+    "PA": "philadelphia, pittsburgh, harrisburg",
+    "SC": "charleston, columbia, greenville",
+    "SD": "sioux falls",
+    "TN": "nashville, memphis, knoxville, chattanooga, franklin",
+    "VA": "arlington, chantilly, reston, mclean, richmond, alexandria, herndon, sterling, "
+    "fairfax, vienna, norfolk, virginia beach, ashburn",
+}  # fmt: skip
+_US_PLACES = frozenset(
+    (city.strip(), state) for state, cities in _US_CITIES.items() for city in cities.split(",")
+)
+
+
+def is_us_place(city: str, code: str) -> bool:
+    """Whether "city, code" names a city and state of the USA rather than a country."""
+    return code in _US_ONLY or (city.strip().casefold(), code) in _US_PLACES
+
+
+#: States of Nigeria whose name alone means nothing else to a job board. The others
+#: (Delta, Edo, Imo, Niger, Plateau, Rivers) need "State" or one of their towns.
+_NG_STATES = frozenset(
+    "abia, adamawa, akwa ibom, anambra, bauchi, bayelsa, benue, borno, cross river, ebonyi, "
+    "ekiti, enugu, gombe, jigawa, kaduna, kano, katsina, kebbi, kogi, kwara, lagos, nasarawa, "
+    "ogun, ondo, osun, oyo, sokoto, taraba, yobe, zamfara, fct, federal capital territory".split(
+        ", "
+    )
+)
+_NG_STATES_WITH_WORD = _NG_STATES | {"delta", "edo", "imo", "niger", "plateau", "rivers"}
+#: Towns by country, to read "Asaba, DE" and "Minna, Niger" as Nigeria, not as Germany and
+#: Niger. Only towns without a well-known namesake.
+_AFRICAN_TOWNS = {
+    town: code
+    for code, towns in {
+        "NG": "lagos, abuja, ikeja, lekki, ikorodu, victoria island, ibadan, ogbomoso, abeokuta, "
+        "ijebu ode, sagamu, sango ota, akure, ado ekiti, ado-ekiti, osogbo, ile-ife, ile ife, "
+        "ilesa, ilorin, lokoja, benin city, auchi, asaba, warri, ughelli, sapele, "
+        "port harcourt, bonny island, yenagoa, uyo, eket, calabar, owerri, umuahia, awka, "
+        "onitsha, nnewi, enugu, nsukka, abakaliki, makurdi, gboko, jos, lafia, keffi, minna, "
+        "bida, suleja, kontagora, kaduna, zaria, kano, katsina, dutse, birnin kebbi, sokoto, "
+        "gusau, bauchi, gombe, yola, jalingo, maiduguri, damaturu",
+        "GH": "accra, kumasi, tema, takoradi, sekondi, tamale, cape coast, koforidua, sunyani",
+        "KE": "nairobi, mombasa, kisumu, nakuru, eldoret, thika, kiambu, machakos",
+        "ZA": "johannesburg, cape town, durban, pretoria, sandton, midrand, centurion, "
+        "gqeberha, port elizabeth, bloemfontein, stellenbosch, polokwane, mbombela",
+        "UG": "kampala, entebbe, mbarara, gulu, jinja",
+        "TZ": "dar es salaam, dodoma, arusha, mwanza",
+        "RW": "kigali",
+        "ET": "addis ababa",
+        "ZM": "lusaka, ndola, kitwe",
+        "ZW": "harare, bulawayo",
+        "SN": "dakar",
+        "CI": "abidjan",
+        "CM": "douala, yaounde, yaoundé",
+        "EG": "cairo, giza",
+        "BJ": "cotonou, porto-novo",
+        "NE": "niamey, agadez, zinder",
+    }.items()
+    for town in towns.split(", ")
+}
+_TOWN_AREA = re.compile(r"\s+(?:state|island|mainland|metropolis)$")
+
+
+def country_of_place(text: str | None) -> str | None:
+    """The country that "City, Region, Country" names, or ``None`` when it is not certain.
+
+    A country written out counts, except where the town shows that a state is meant
+    ("Minna, Niger"). A town counts before a two-letter code, because boards also
+    shorten states ("Lagos, LA", "Asaba, DE"). Several places count when all of them
+    are in one country."""
+    places_named = [
+        p
+        for p in re.split(r"\s*[;|/]\s*|\s+or\s+", text or "")
+        if p.strip() and p.strip().casefold() not in ("remote", "hybrid", "on-site", "onsite")
+    ]
+    if len(places_named) > 1:
+        found = {country_of_place(p) for p in places_named}
+        return found.pop() if len(found) == 1 else None
+    text = places_named[0] if places_named else ""
+    parts = [" ".join(p.split()) for p in text.split(",") if p.strip()]
+    if not parts:
+        return None
+    names = [p.casefold() for p in parts]
+    towns = {
+        code
+        for name in names
+        if (code := _AFRICAN_TOWNS.get(name) or _AFRICAN_TOWNS.get(_TOWN_AREA.sub("", name)))
+    }
+    town = towns.pop() if len(towns) == 1 else None
+    if town == "NG" and names[-1] == "niger":
+        return town
+    if names[-1] == "georgia" and names[0] not in ("tbilisi", "batumi", "kutaisi"):
+        return "US" if (names[0], "GA") in _US_PLACES else None
+    if code := country_code(parts[-1]):
+        return code
+    if town:
+        return town
+    if names[-1] in _NG_STATES or (
+        names[-1].endswith(" state") and names[-1].removesuffix(" state") in _NG_STATES_WITH_WORD
+    ):
+        return "NG"
+    if re.fullmatch(r"[A-Z]{2}", parts[-1]):
+        if len(parts) == 2 and is_us_place(*parts):
+            return "US"
+        if parts[-1] in _COUNTRY_NAMES:
+            return parts[-1]
+    return None
+
+
 def country_list(names: Iterable[str]) -> Eligibility:
     """Scope for a source field that lists eligible countries by name. A name
     SCREED does not know makes it ``unspecified``, as in :func:`parse_label`."""

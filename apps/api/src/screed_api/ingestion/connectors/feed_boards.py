@@ -213,9 +213,7 @@ def _place(text: str | None) -> Item:
     if not text:
         return {}
     parts = [p.strip() for p in text.split(",") if p.strip()]
-    code = geo.country_code(parts[-1]) if parts else None
-    if code is None and parts and re.fullmatch(r"[A-Z]{2}", parts[-1]):
-        code = parts[-1] if geo.country_name(parts[-1]) != parts[-1] else None
+    code = geo.country_of_place(text)
     found: Item = {"location_text": text[:500]}
     if code:
         found["country_code"] = code
@@ -433,6 +431,9 @@ def _vuejobs(item: Item) -> Item:
     said = dict(_LABELLED.findall(text[:600]))
     places = [p.strip() for p in said.get("Location", "").split("|") if p.strip()]
     where = _place(places[0]) if len(places) == 1 else {"location_text": ", ".join(places)[:500]}
+    countries = {_place(place).get("country_code") for place in places}
+    if len(places) > 1 and len(countries) == 1:
+        where["country_code"] = countries.pop()
     if work_mode_from_label(said.get("Location")) is WorkMode.REMOTE:
         where |= {"work_mode": WorkMode.REMOTE, "remote_scope": geo.UNSPECIFIED}
     return where | {
@@ -506,14 +507,37 @@ def _devit_page(client: HttpJsonClient, board: Board, page: int) -> tuple[list[A
     return [j for j in jobs if not (isinstance(j, dict) and j.get("isPaused"))], False
 
 
-def _devit(country: str, currency: str, host: str) -> Callable[[Item], Item]:
+#: South, north, west and east end of the country: these boards also list jobs abroad and do
+#: not say so. The one for the USA says "Canada" where it names the state.
+_DEVIT_BOUNDS = {
+    "GB": (49.8, 61.0, -8.7, 2.1),
+    "DE": (47.2, 55.1, 5.8, 15.1),
+    "CH": (45.8, 47.9, 5.9, 10.6),
+}
+
+
+def _devit_country(job: Item, home: str) -> str | None:
+    """Where the job is: the board's own country unless the job says otherwise."""
+    if home == "US" and job.get("stateCategory") == "Canada":
+        return "CA"
+    south, north, west, east = _DEVIT_BOUNDS.get(home, (-90, 90, -180, 180))
+    latitude, longitude = job.get("latitude"), job.get("longitude")
+    if latitude and isinstance(latitude, int | float) and isinstance(longitude, int | float):
+        if not (south <= latitude <= north and west <= longitude <= east):
+            return None
+    return home
+
+
+def _devit(home: str, currency: str, host: str) -> Callable[[Item], Item]:
     def read(job: Item) -> Item:
+        country = _devit_country(job, home)
         mode = _DEVIT_MODES.get(str(job.get("workplace")))
         city = single_line(job.get("actualCity"), 160)
         low = amount(job.get("annualSalaryFrom"), field_name="annualSalaryFrom")
         high = amount(job.get("annualSalaryTo"), field_name="annualSalaryTo")
         pay: Item = {}
-        if high and (low is None or low <= high):
+        # Pay is shown without a currency: abroad it could be another one.
+        if country == home and high and (low is None or low <= high):
             pay = {
                 "salary_min": low or None,
                 "salary_max": high,
@@ -522,6 +546,9 @@ def _devit(country: str, currency: str, host: str) -> Callable[[Item], Item]:
             }
         where: Item = {"country_code": country}
         if mode is WorkMode.REMOTE:
+            open_to = str(job.get("remoteType"))
+            if country is None and open_to == "onlycountry":
+                open_to = ""
             where = {
                 "onlycountry": {
                     "country_code": country,
@@ -529,7 +556,7 @@ def _devit(country: str, currency: str, host: str) -> Callable[[Item], Item]:
                     "eligible_countries": (country,),
                 },
                 "anywhere": {"country_code": country, "remote_scope": geo.WORLDWIDE},
-            }.get(str(job.get("remoteType")), where | {"remote_scope": geo.UNSPECIFIED})
+            }.get(open_to, where | {"remote_scope": geo.UNSPECIFIED})
         skills = [s for s in job.get("technologies") or [] if isinstance(s, str)]
         return (
             pay
@@ -537,7 +564,9 @@ def _devit(country: str, currency: str, host: str) -> Callable[[Item], Item]:
             | {
                 "title": single_line(job.get("name")) or "",
                 "company_name": single_line(job.get("company"), 240),
-                "location_text": ", ".join(filter(None, (city, geo.country_name(country)))),
+                "location_text": ", ".join(
+                    filter(None, (city, geo.country_name(country) if country else None))
+                ),
                 "city": city,
                 "work_mode": mode,
                 "employment_type": employment_type(job.get("jobType")),
@@ -726,7 +755,8 @@ def _devitjobs(key: str, name: str, host: str, country: str, currency: str) -> B
     return Board(
         key, name, f"https://{host}/api/jobsLight", _devit_page,
         _devit(country, currency, page_host), page_host,
-        f"Developer jobs in {geo.country_name(country)}",
+        "Developer jobs in the USA and Canada" if country == "US"
+        else f"Developer jobs in {geo.country_name(country)}",
         "Not confirmed: the terms page has no text that can be read without its scripts",
         terms_url=f"https://{host}/terms", id_field="_id", hours=12, family="devitjobs",
     )  # fmt: skip

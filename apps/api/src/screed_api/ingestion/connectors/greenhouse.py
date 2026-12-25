@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from screed_api import geo
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
@@ -43,6 +44,7 @@ from screed_api.ingestion.contracts import (
     SourceKind,
     SourcePage,
     SourcePolicy,
+    WorkMode,
 )
 
 API_HOST = "boards-api.greenhouse.io"
@@ -140,6 +142,10 @@ class GreenhouseConnector(SourceConnector):
         work_mode = work_mode_from_label(location_name)
         if work_mode is not None:
             fields["work_mode"] = "location.name (explicit 'Remote'/'Hybrid')"
+        country = geo.country_of_place(location_name)
+        if country is not None:
+            fields["country_code"] = "location.name (names the country or a town in it)"
+        remote = work_mode is WorkMode.REMOTE
         if published is not None:
             fields["published_at"] = "first_published"
         return JobCandidate(
@@ -148,7 +154,11 @@ class GreenhouseConnector(SourceConnector):
             company_name=self.board.company,
             description=html_to_text(job.get("content"), unescape_first=True),
             location_text=location_name,
+            country_code=country,
             work_mode=work_mode,
+            # "Remote, Nigeria" says who may apply; "Remote" alone does not.
+            remote_scope=(geo.COUNTRIES if country else geo.UNSPECIFIED) if remote else None,
+            eligible_countries=(country,) if remote and country else (),
             published_at=published,
             original_url=url,
             source_metadata={

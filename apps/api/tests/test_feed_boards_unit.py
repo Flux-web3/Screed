@@ -11,6 +11,7 @@ import httpx
 import pytest
 from feed_board_answers import POSTER, answer, devit, rss, singapore
 
+from screed_api import geo
 from screed_api.config import Settings
 from screed_api.ingestion.approvals import OPEN_PERMISSIONS, WITHHELD_SOURCES
 from screed_api.ingestion.connectors.common import html_to_text
@@ -378,3 +379,43 @@ def test_boards_that_show_only_their_newest_jobs_do_not_hide_the_others() -> Non
         if descriptor.policy.feed_window_days
     }
     assert newest == {"teachingvacancies", "nhsjobs", "mycareersfuture", "vacancymail"}
+
+
+def test_devitjobs_abroad_are_not_put_in_the_boards_own_country() -> None:
+    canada = only("devitjobs-us", [{**devit("")[0], "stateCategory": "Canada"}])
+    assert (canada.country_code, canada.location_text) == ("CA", "Leeds, Canada")
+    assert canada.eligible_countries == ("CA",)
+    assert (canada.salary_max, canada.salary_currency) == (None, None)
+    vienna = {**devit("")[0], "actualCity": "Vienna", "latitude": 48.2, "longitude": 16.4}
+    job = only("devitjobs-de", [vienna])
+    assert (job.country_code, job.location_text) == (None, "Vienna")
+    assert (job.remote_scope, job.salary_max) == ("unspecified", None)
+
+
+@pytest.mark.parametrize(
+    ("text", "country"),
+    [
+        # Nigeria: states, towns and the short forms boards use for them.
+        *((place, "NG") for place in (
+            "Lagos", "Lagos State", "Lagos, Nigeria", "Remote, Lagos, Nigeria", "Lagos, LA",
+            "Victoria Island, Lagos", "Ikeja", "Abuja, FCT", "FCT", "Benin City", "Benin City, Edo",
+            "Edo State", "Niger State", "Minna, Niger", "Asaba, DE", "Asaba, Delta", "Jos, PL",
+            "Delta State", "Rivers State", "Port Harcourt, RI", "Uyo, AK", "Kano, KN",
+            "Kaduna, KD", "Cross River", "Rivers, Nigeria", "North Central, Nigeria",
+            "Lagos; Abuja", "Lagos, Nigeria / Remote", "Nigeria (Remote)",
+        )),
+        # Its neighbours and namesakes stay what they are.
+        ("Niger", "NE"), ("Niamey, Niger", "NE"), ("Benin", "BJ"), ("Cotonou, Benin", "BJ"),
+        ("Lagos, Portugal", "PT"), ("Accra, GA", "GH"), ("Nairobi, KE", "KE"),
+        ("Durban, KZN", "ZA"), ("Lagos, Nigeria; Nairobi, Kenya", None),
+        ("Lagos, Nigeria or London, United Kingdom", None),
+        # Not certain, so no country.
+        ("Delta", None), ("Rivers", None), ("Plateau", None), ("Edo", None), ("Remote", None),
+        ("Georgia", None), ("", None), (None, None),
+        # Elsewhere, as before.
+        ("Atlanta, Georgia", "US"), ("Tbilisi, Georgia", "GE"), ("Nashville, TN", "US"),
+        ("Wilmington, DE", "US"), ("Berlin, DE", "DE"), ("Bratislava, SK", "SK"),
+    ],
+)  # fmt: skip
+def test_a_place_gets_its_own_country_or_none(text: str | None, country: str | None) -> None:
+    assert geo.country_of_place(text) == country

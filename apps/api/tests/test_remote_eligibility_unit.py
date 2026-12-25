@@ -101,10 +101,14 @@ def test_relocating_user_sees_the_job_but_never_as_strong() -> None:
     assert any("Not rated a strong match" in note for note in result.notes)
 
 
-def test_country_without_a_stated_scope_is_capped_not_excluded() -> None:
+def test_country_without_a_stated_scope_is_for_that_country() -> None:
+    """The job names another country and does not open itself to anyone else (D-126)."""
     listing = job(country_code="US", remote_scope=None)
     result = evaluate(listing, nigerian(), NOW)
-    assert result.category == "partial" and result.score <= 74
+    assert result.category == "ineligible"
+    assert [f.code for f in result.hard_failures] == ["remote_eligibility"]
+    moving = evaluate(listing, nigerian(willing_to_relocate=True), NOW)
+    assert moving.category == "partial" and moving.score <= 74
 
 
 def test_unspecified_is_unknown_not_a_match_or_refusal() -> None:

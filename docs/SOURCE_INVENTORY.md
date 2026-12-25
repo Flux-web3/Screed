@@ -44,7 +44,7 @@ Every source below is off until an operator switches it on. Only Jobicy is on in
 Sources marked `*` can run if the owner decides so without the publisher's answer, with an explicit acknowledgement. The others cannot run at all: the switch refuses them until a reviewed code change approves them.
 
 - **DevITjobs UK**`*` (Developer jobs in UK): Not confirmed: the terms page has no text that can be read without its scripts.
-- **DevITjobs US**`*` (Developer jobs in USA): Not confirmed: the terms page has no text that can be read without its scripts.
+- **DevITjobs US**`*` (Developer jobs in the USA and Canada): Not confirmed: the terms page has no text that can be read without its scripts.
 - **EURAXESS**`*` (Research jobs in Europe; the newest 20): Not confirmed: Commission content may be reused, adverts belong to third parties.
 - **GermanTechJobs**`*` (Developer jobs in Germany): Not confirmed: the terms page has no text that can be read without its scripts.
 - **Golangprojects**`*` (Go jobs, many of them remote): Not confirmed: the terms do not mention the feed.
@@ -345,7 +345,7 @@ Sources marked `*` can run if the owner decides so without the publisher's answe
 | Enabled | Not enabled |
 | Permission | Publisher must confirm or agree |
 | Finding | Not confirmed: the terms page has no text that can be read without its scripts. |
-| Coverage | Developer jobs in USA |
+| Coverage | Developer jobs in the USA and Canada |
 | Access | Public feed or API |
 | Cost | Free |
 | Authentication | None |

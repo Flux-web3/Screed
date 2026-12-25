@@ -264,7 +264,8 @@ def test_greenhouse_normalizes_only_stated_facts() -> None:
     assert job.company_name == "Example Corp"
     assert job.description == "Build payment APIs.\n\n• Python\n• PostgreSQL"
     assert job.location_text == "Lagos, Nigeria"
-    assert job.work_mode is None and job.country_code is None and job.city is None
+    # The location names its country (D-139); the city stays part of the text.
+    assert job.work_mode is None and job.country_code == "NG" and job.city is None
     assert job.published_at == datetime(2026, 12, 10, 9, tzinfo=UTC)
     assert job.salary_min is None and job.employment_type is None
     meta = job.source_metadata

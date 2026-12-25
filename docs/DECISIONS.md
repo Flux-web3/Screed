@@ -306,7 +306,7 @@ Accepted by the owner's merge of this change. Jobicy's published terms allow com
 ### D-069 — Who may apply to a remote job is a fact, not a guess
 A remote job's eligibility is stored as a scope: `worldwide`, `countries`, `regions` or `unspecified`, with the countries and regions the source names (migration 0016, `screed_api.geo`). A label with any part SCREED does not recognise is `unspecified`: a partial reading could wrongly exclude someone. All 150 labels in a full Jobicy pass (1,590 jobs, 2026-12-22) are recognised. Regions are read broadly (Europe is the continent), so a borderline country is shown the job.
 
-Matching (`match-2026.12.2`): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
+Matching (since `match-2026.12.2`; for a job that names only its own country see D-126): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
 
 ### D-070 — Closed jobs nobody touched can be removed; off by default
 A job is removable only when it has been closed and unseen for `JOB_RETENTION_DAYS` (30) **and** nothing refers to it: no save (even if later unsaved), application, notification, report, preparation plan, document, decided duplicate review or other job. Any foreign key to `jobs` added later protects the job automatically. Its own listings, match scores and undecided duplicate suggestions go with it. The rule is checked again inside the DELETE, under a row lock, so a save made at that moment wins. Until the owner sets `SCREED_JOB_RETENTION_ENABLED=true`, the daily prune only counts what it would remove (`job_retention` in the task run).
@@ -455,6 +455,15 @@ The connectors from pull requests #35, #47 and #48 are rebuilt on the rules of D
 
 ### D-111 — Small boards share one connector, and an open question is not an approval
 Boards that offer a plain feed or API without a key are records in one connector (`feed_boards.py`), not a class each. All of them can be built and tested before the publisher has answered, because building shows nobody anything. Only a published licence, with data good enough to show, puts a key in `APPROVED_SOURCES`; the Python Job Board has the first and not the second, so it is not approved. The others stay in `OPEN_PERMISSIONS`, are not scheduled while off, and need the owner's stated acknowledgement to run. (2026-12-24)
+
+### D-126 — A remote job that names only another country is not offered
+Replaces one part of D-069: until now such a job stayed listed, capped, with "check whether you are eligible". A remote job based in a country outside the user's, which does not say that it takes candidates from elsewhere, is `ineligible` for that user's matches and alerts. Most such jobs hire at home, and the user had named their countries. It stays in the search, and the reason says what is known and what is not. Someone willing to relocate still sees it, capped at 74. A job that states no country at all stays "unknown". (2026-12-25)
+
+### D-136 — A job abroad is not put in the country of its board
+46% of the listings of DevITjobs US were in Canada and were stored as jobs in the USA, with their pay as US dollars. The feed says "Canada" where it names the state, and that is read now. The other boards of the publisher do not say it, so a job whose coordinates lie outside the country gets no country. Pay abroad is left out, because the feed names no currency. In the same way "Nashville, TN" is no longer in Tunisia: a state code of the USA beside a large city of that state is not a country. Anything else stays as the source wrote it. The feeds are not switched on in production, so no stored production job is affected. (2026-12-25)
+
+### D-139 — A town decides the country before an abbreviation does
+Boards shorten states: read as country codes, "Lagos, LA" was in Laos, "Asaba, DE" in Germany, "Jos, PL" in Poland and "Minna, Niger" in Niger. `geo.country_of_place` knows the larger towns of Nigeria and 15 other African countries and lets them win over a two-letter code; a country that is written out still counts ("Lagos, Portugal"). Names with several meanings give no country. Greenhouse boards, which only have a location text, get a country this way for the first time: without one, their jobs in Nigeria would be missing from a search for Nigeria. (2026-12-25)
 
 ### D-101 — Health is never "ok" while no source can bring jobs
 The source checks looked only at sources that are switched on. With none on, all of them passed.
