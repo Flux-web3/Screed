@@ -31,8 +31,8 @@
 #   and Neon Free allows 100 compute hours a month. GitHub starts scheduled runs
 #   late or not at all under load (5-10 hours apart in December 2026). No job is
 #   lost: every due task runs at the next start and Jobicy's feed covers 7 days.
-# - The worker refuses a database whose schema is behind its code (exit 3), so
-#   a run during a deploy waits for the migration instead of failing tasks.
+# - The worker refuses a database whose schema is behind its code (exit 3), and
+#   the run fails without starting a task. It never applies migrations itself.
 name: Scheduled worker
 
 on:
@@ -94,12 +94,12 @@ jobs:
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
-          python -m screed_api.worker.cli batch --max-seconds 780
-          code=$?
+          code=0  # GitHub runs this with `bash -e`: a bare failure would end it here
+          python -m screed_api.worker.cli batch --max-seconds 780 || code=$?
           case "$code" in
             0) ;;
-            1) echo "::error::one or more tasks failed (they retry with backoff on the next run)";;
-            3) echo "::warning::database schema is behind this code; run the deploy workflow"; code=0;;
+            1) echo "::error::one or more tasks failed and retry on a later run, or the worker stopped with an error: see the log above";;
+            3) echo "::error::database schema is behind this code, so no task ran; the owner applies the migrations (docs/PRODUCTION_LAUNCH.md section 4), the worker never does";;
             4) echo "::error::WORKER_DATABASE_URL has owner-level privileges; use the screed_app role";;
             5) echo "::error::database unavailable after bounded retries";;
           esac

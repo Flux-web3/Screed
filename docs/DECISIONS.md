@@ -214,6 +214,7 @@ Accepted in Batch 8. `migrations/env.py` takes `pg_advisory_xact_lock` inside th
 
 ### D-054 — The worker refuses a schema that is behind its code
 Accepted in Batch 8. `screed-worker run` and `once` check the migration state before doing anything and exit with code 3 (`schema_not_ready`) when the database is `pending` or `not_migrated`.
+- **The scheduled run fails too** (owner decision, 24 December): `batch` exits with 3 and the workflow keeps that code. A run that did no work is not a success. The worker never applies migrations; that stays a separate, approved step.
 - A database that is `ahead` (a rolled-back release) only logs a warning, because migrations are additive.
 - Readiness and the worker share `db/migration_state.py`. It also finds `migrations/` from the working directory, so a non-editable install (Render) no longer reports `unknown`.
 
