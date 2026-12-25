@@ -424,7 +424,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   expect(await held()).toEqual([]);
 
   expect(await signedIn(page)).toBe(200);
-  const other = await (await browser.newContext()).newPage();
+  const other = await browser.newPage();
   expect(await signedIn(other)).toBe(200);
   const exported = await proxy(page, "me/export");
   expect(exported.body.account).toMatchObject({ email: null, has_password: false });
@@ -443,7 +443,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   // The other device still holds its cookie, and is asked to sign in, not sent in circles.
   await other.goto("/account");
   await other.waitForURL("**/login?next=%2Faccount");
-  await other.context().close();
+  await other.close();
 });
 
 test("not interested: a hidden job leaves search and matches of that account only", async ({
@@ -1014,4 +1014,37 @@ test("a support contact the owner adds is public until it is switched off", asyn
   await visitor.reload();
   await expect(visitor.getByRole("link", { name: "Chat with us" })).toHaveCount(0);
   await visitor.context().close();
+});
+
+test("an opened job moves from the lists to Viewed jobs, for that user only", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "viewer");
+  await page.goto("/jobs");
+  const first = page.locator(".job-card__title a").first();
+  const title = await first.innerText();
+  const id = (await first.getAttribute("href"))!.split("/").pop()!;
+  const recorded = page.waitForResponse(
+    (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
+  );
+  await first.click();
+  expect((await recorded).status()).toBe(204);
+  await page.goBack();
+  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(0);
+
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  await other.goto("/jobs");
+  await expect(other.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(1);
+  await other.close();
+
+  await page.goto("/viewed");
+  await expect(page.locator(".rows .item__title")).toHaveText([title]);
+  await page.getByRole("button", { name: `Put back ${title}` }).click();
+  await expect(page.getByRole("heading", { name: "No viewed jobs" })).toBeVisible();
+  await page.goto("/jobs");
+  await expect(page.locator(`.job-card__title a[href="/jobs/${id}"]`)).toHaveCount(1);
 });
