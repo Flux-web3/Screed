@@ -43,7 +43,7 @@
 #   a run during a deploy waits for the migration instead of failing tasks.
 name: Scheduled worker
 run-name: >-
-  ${{ github.event_name == 'schedule' && 'Scheduled worker (GitHub schedule)'
+  ${{ github.event_name == 'schedule' && format('Scheduled worker (GitHub schedule {0})', github.event.schedule)
   || inputs.execution_id && format('Scheduled worker (Vercel schedule {0})', inputs.execution_id)
   || 'Scheduled worker (manual)' }}
 
@@ -133,6 +133,7 @@ jobs:
           WEB3CAREER_API_TOKEN: ${{ secrets.WEB3CAREER_API_TOKEN }}
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
           USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
+          TRIGGER_GITHUB_CRON: ${{ github.event.schedule }}
           TRIGGER_EXECUTION_ID: ${{ inputs.execution_id }}
           TRIGGER_SCHEDULED_AT: ${{ inputs.scheduled_at }}
           TRIGGER_RECEIVED_AT: ${{ inputs.received_at }}

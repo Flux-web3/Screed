@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 GITHUB_SCHEDULE = "github_schedule"
@@ -27,6 +27,8 @@ MANUAL = "manual"
 #: Same rule as ``EXECUTION_ID`` in apps/web/src/lib/worker-dispatch.ts.
 EXECUTION_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 RUN_ID = re.compile(r"[0-9]{1,20}")
+#: The only shape ``worker.yml`` uses: one start a day per line.
+DAILY_CRON = re.compile(r"([0-5]?[0-9]) ([01]?[0-9]|2[0-3]) \* \* \*")
 
 
 def _timestamp(value: str | None) -> str | None:
@@ -40,14 +42,29 @@ def _timestamp(value: str | None) -> str | None:
     return parsed.astimezone(UTC).isoformat() if parsed.tzinfo else None
 
 
+def _slot(cron: str | None, now: datetime) -> str | None:
+    """The start a late GitHub event was meant for: the last one its cron line asked for.
+
+    GitHub names the line but not the day, so a start over 24 hours late would be counted
+    for the next day. The latest seen here was 7.5 hours late.
+    """
+    match = DAILY_CRON.fullmatch(cron or "")
+    if match is None:
+        return None
+    minute, hour = int(match[1]), int(match[2])
+    slot = now.astimezone(UTC).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return (slot if slot <= now else slot - timedelta(days=1)).isoformat()
+
+
 @dataclass(frozen=True)
 class TriggerContext:
     origin: str
     github_event: str
     github_run_id: str
     github_run_attempt: str
-    #: Only for ``vercel_schedule``: GitHub does not reveal the slot its own schedule meant.
+    #: Only for ``vercel_schedule``, like ``received_at``.
     execution_id: str | None = None
+    #: The start that was asked for, so late and missed ones can be counted.
     scheduled_at: str | None = None
     received_at: str | None = None
 
@@ -59,7 +76,7 @@ class TriggerContext:
         return f"gha-{self.github_run_id}-{self.github_run_attempt}:{uuid4().hex[:6]}"
 
 
-def trigger_from_env(env: Mapping[str, str]) -> TriggerContext | None:
+def trigger_from_env(env: Mapping[str, str], now: datetime | None = None) -> TriggerContext | None:
     """The trigger of this GitHub Actions run, or None outside GitHub Actions."""
     run_id = env.get("GITHUB_RUN_ID", "")
     if env.get("GITHUB_ACTIONS") != "true" or not RUN_ID.fullmatch(run_id):
@@ -72,7 +89,8 @@ def trigger_from_env(env: Mapping[str, str]) -> TriggerContext | None:
         "github_run_attempt": attempt if RUN_ID.fullmatch(attempt) else "1",
     }
     if event == "schedule":
-        return TriggerContext(origin=GITHUB_SCHEDULE, **run)
+        slot = _slot(env.get("TRIGGER_GITHUB_CRON"), now or datetime.now(UTC))
+        return TriggerContext(origin=GITHUB_SCHEDULE, scheduled_at=slot, **run)
     execution_id = env.get("TRIGGER_EXECUTION_ID", "")
     if event == "workflow_dispatch" and EXECUTION_ID.fullmatch(execution_id):
         return TriggerContext(

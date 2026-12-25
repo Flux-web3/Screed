@@ -53,7 +53,7 @@ Measured from 20 to 24 December 2026:
 |---|---|---|
 | Defined in | `apps/web/vercel.json`, `schedules.production-worker` | `.github/workflows/worker.yml`, `on.schedule` |
 | Expression | `10 */2 * * *` UTC; Vercel starts it up to 15 minutes later on Hobby | Twelve lines, `34 1 * * *` to `34 23 * * *`: one start every odd hour. GitHub starts each hours late |
-| Run name | `Scheduled worker (Vercel schedule <execution ID>)` | `Scheduled worker (GitHub schedule)` |
+| Run name | `Scheduled worker (Vercel schedule <execution ID>)` | `Scheduled worker (GitHub schedule <cron line>)` |
 | GitHub event | `workflow_dispatch` | `schedule` |
 | Recorded origin | `vercel_schedule` | `github_schedule` |
 
@@ -142,6 +142,22 @@ SELECT started_at, task_key, status,
        details->'trigger'->>'github_run_id' AS github_run_id,
        details->>'inserted' AS inserted, details->>'updated' AS updated
 FROM task_runs WHERE task_key LIKE 'ingest:%' ORDER BY started_at DESC LIMIT 20;
+```
+
+**Late and missed GitHub starts.** GitHub names the cron line that started a run. The run name shows it, and `scheduled_at` holds the start that was meant. Runs started by hand have none, so they never count. A slot of the last two days without a row is either still waiting or lost; call it missed after 24 hours. Starts from before this was recorded show as missed, so read it from two days after the deployment:
+
+```sql
+WITH slots AS (
+  SELECT generate_series(date_trunc('day', now() AT TIME ZONE 'UTC') - interval '47 hours' + interval '34 minutes',
+                         now() AT TIME ZONE 'UTC', interval '2 hours') AT TIME ZONE 'UTC' AS slot
+), runs AS (
+  SELECT (details->'trigger'->>'scheduled_at')::timestamptz AS slot, min(started_at) AS started
+  FROM task_runs WHERE details->'trigger'->>'origin' = 'github_schedule' GROUP BY 1
+)
+SELECT slot, started, started - slot AS late,
+       CASE WHEN started IS NOT NULL THEN 'started'
+            WHEN slot < now() - interval '24 hours' THEN 'missed' ELSE 'waiting' END AS state
+FROM slots LEFT JOIN runs USING (slot) ORDER BY slot;
 ```
 
 A run with nothing due leaves no task run; its GitHub summary and its row in `worker_heartbeats` are the record.
