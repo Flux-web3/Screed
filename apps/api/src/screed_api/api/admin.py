@@ -22,10 +22,15 @@ from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
-from screed_api.ingestion.approvals import authorization_for
+from screed_api.ingestion.approvals import (
+    OPEN_PERMISSIONS,
+    WITHHELD_SOURCES,
+    authorization_for,
+    may_run,
+)
 from screed_api.ingestion.attention import sources_needing_attention
 from screed_api.ingestion.connectors import build_default_registry
-from screed_api.ingestion.contracts import AuthorizationStatus
+from screed_api.ingestion.contracts import AuthorizationStatus, SourceKind
 from screed_api.ingestion.readiness import ReadinessState, source_readiness, unsynced_source
 from screed_api.ingestion.registry import not_runnable_reason
 from screed_api.ingestion.runs import SourceAnswerUnknown, answer_unknown, earliest_start
@@ -324,6 +329,8 @@ class SourceStatusChange(BaseModel):
     enabled: bool
     #: Required when disabling: why (shown to other operators).
     reason: str | None = Field(default=None, min_length=3, max_length=500)
+    #: Needed to enable a source whose publisher has not confirmed the use.
+    acknowledge_open_permission: bool = False
 
 
 @router.post(
@@ -337,12 +344,36 @@ def admin_set_source_status(
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Source not found")
     if body.enabled:
-        if source.source_kind == "live" and source.authorization_status != "approved":
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Only approved live sources can be enabled; approval is a reviewed code change "
-                "(docs/SOURCES.md)",
+        current = authorization_for(source_key)
+
+        def refuse(code: str, detail: str) -> HTTPException:
+            logger.warning(
+                "source enable refused",
+                extra={
+                    "source_key": source_key,
+                    "reason": code,
+                    "acknowledged": body.acknowledge_open_permission,
+                },
             )
+            return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+        if source.source_kind == "live" and not may_run(source_key, current):
+            withheld = WITHHELD_SOURCES.get(source_key)
+            raise refuse(
+                "source_not_approved",
+                "Only approved live sources can be enabled; approval is a reviewed code change "
+                "(docs/SOURCES.md)"
+                + (f". Withheld: {withheld} No acknowledgement changes this." if withheld else ""),
+            )
+        question = OPEN_PERMISSIONS.get(source_key)
+        if question and current is not AuthorizationStatus.APPROVED:
+            if not body.acknowledge_open_permission:
+                raise refuse(
+                    "permission_open",
+                    f"The publisher has not confirmed this use: {question} To run it anyway, "
+                    "the owner's decision must be stated with acknowledge_open_permission=true",
+                )
+            logger.warning("source enabled with open permission", extra={"source_key": source_key})
         source.is_enabled = True
         source.disabled_reason = None
     else:
@@ -611,7 +642,7 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
     docs/RECOVERY.md, retention), so its exact count is reported separately.
     """
     return {
-        "database_bytes": db.scalar(text(f"SELECT {capacity.TOTAL_BYTES}")),
+        "database_bytes": capacity.database_bytes(db),
         "large_objects": db.scalar(LARGE_OBJECTS),
         "largest_tables": [
             {"table": name, "bytes": size, "rows_estimate": rows}
@@ -729,7 +760,7 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
     # Defence in depth for the authorization gate (Batch 10): the pipeline refuses
     # these, so any hit means the gate or the data was bypassed (e.g. by SQL).
     def unapproved(key: str) -> bool:
-        return authorization_for(key) is not AuthorizationStatus.APPROVED
+        return not may_run(key, authorization_for(key))
 
     enabled_live = db.scalars(
         select(Source.source_key).where(Source.source_kind == "live", Source.is_enabled.is_(True))
@@ -805,6 +836,12 @@ def admin_health(db: DbDep, request: Request, settings: SettingsDep, now: NowDep
             "stale_enabled_sources": stale_sources,
             "disabled_sources": disabled_sources,
             "enabled_without_approval": enabled_unapproved,
+            "enabled_with_open_permission": sorted(
+                k
+                for k in enabled_live
+                if k in OPEN_PERMISSIONS
+                and authorization_for(k) is not AuthorizationStatus.APPROVED
+            ),
             "unapproved_runs_24h": unapproved_ran,
             "fixture_runs_24h": fixture_ran,
         },
@@ -1107,6 +1144,10 @@ def admin_run_task_now(
         registry = build_default_registry(settings)
         if source.source_key in registry.keys():
             descriptor = registry.descriptor(source.source_key)
+            if descriptor.kind is SourceKind.LIVE and not may_run(
+                descriptor.source_key, descriptor.authorization_status
+            ):  # switched on in the data, e.g. by a restore: the worker would refuse it
+                raise HTTPException(status.HTTP_409_CONFLICT, "Source is not approved")
             earliest = earliest_start(source, descriptor.min_start_interval_seconds)
             if earliest is not None and earliest <= now:
                 earliest = None

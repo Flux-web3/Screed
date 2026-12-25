@@ -339,7 +339,8 @@ def test_worker_refuses_a_database_that_is_behind_the_code() -> None:
         alembic(url, "upgrade", "head")
         ran = worker_cli(url)
         assert ran.returncode == 0, ran.stderr
-        assert len(json.loads(ran.stdout)["ran"]) == 10  # includes approved-but-off Jobicy
+        # Seven maintenance tasks, two fixtures, five approved-but-off live sources.
+        assert len(json.loads(ran.stdout)["ran"]) == 13
 
 
 def test_database_ahead_of_the_code_is_reported_and_tolerated() -> None:

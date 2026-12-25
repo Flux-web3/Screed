@@ -113,6 +113,7 @@ export function detail(summary) {
         missing_since: null,
         attribution: "Listing via Example Board (test data)",
         attribution_url: "https://jobs.example.com",
+        follow_links: summary.title === "DevOps Engineer",
         structured_data_allowed: true,
       },
     ],

@@ -4345,6 +4345,11 @@
             "title": "First Seen At",
             "type": "string"
           },
+          "follow_links": {
+            "default": false,
+            "title": "Follow Links",
+            "type": "boolean"
+          },
           "last_seen_at": {
             "format": "date-time",
             "title": "Last Seen At",
@@ -7000,6 +7005,8 @@
           "awaiting_approval",
           "approved_blocked",
           "approved_disabled",
+          "permission_open",
+          "enabled_permission_open",
           "enabled"
         ],
         "title": "ReadinessState",
@@ -8482,6 +8489,11 @@
       "SourceStatusChange": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_open_permission": {
+            "default": false,
+            "title": "Acknowledge Open Permission",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"

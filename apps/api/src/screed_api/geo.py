@@ -16,6 +16,7 @@ a borderline country is shown the job rather than wrongly told it cannot apply.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -42,13 +43,32 @@ _APAC = frozenset(
     "AU NZ JP KR KP CN HK MO TW MN IN PK BD LK NP BT MV AF SG MY ID PH TH VN KH LA MM BN TL PG FJ "
     "SB VU WS TO KI TV NR PW FM MH NC PF GU KZ KG TJ TM UZ".split()
 )
+_OCEANIA = frozenset(
+    "AU NZ PG FJ SB VU WS TO KI TV NR PW FM MH NC PF GU AS CK NU TK WF MP NF PN".split()
+)
+_ASIA = (_APAC - _OCEANIA) | _MIDDLE_EAST - {"EG"} | {"AM", "AZ", "GE", "CY"}
+_NORTH_AMERICA = frozenset({"US", "CA", "MX"})
 #: region code → (label, member countries)
 REGION_COUNTRIES: dict[str, tuple[str, frozenset[str]]] = {
     "africa": ("Africa", _AFRICA),
     "apac": ("APAC", _APAC),
+    "asia": ("Asia", _ASIA),
     "emea": ("EMEA", _EUROPE | _MIDDLE_EAST | _AFRICA),
     "europe": ("Europe", _EUROPE),
     "latam": ("LATAM", _LATAM),
+    "middle_east": ("Middle East", _MIDDLE_EAST),
+    "north_america": ("North America", _NORTH_AMERICA),
+    "oceania": ("Oceania", _OCEANIA),
+}
+#: Other spellings job sources use for the regions above.
+_REGION_ALIASES = {
+    "asia pacific": "apac",
+    "asia-pacific": "apac",
+    "eu": "europe",
+    "european union": "europe",
+    "latin america": "latam",
+    "middle east": "middle_east",
+    "north america": "north_america",
 }
 
 #: Country labels as job sources write them (casefolded) → ISO 3166-1 alpha-2.
@@ -69,10 +89,74 @@ COUNTRY_LABELS: dict[str, str] = {
     "switzerland": "CH", "thailand": "TH", "türkiye": "TR", "turkey": "TR", "uae": "AE",
     "uk": "GB", "ukraine": "UA", "usa": "US", "vietnam": "VN",
 }  # fmt: skip
-_COUNTRY_NAMES = {
-    code: label.upper() if label in ("uae", "uk", "usa") else label.title()
-    for label, code in reversed(COUNTRY_LABELS.items())
-}
+#: Official (ISO 3166-1) short names, for sources that name countries in a field
+#: that can only hold countries. Used by :func:`country_code`, not by
+#: :func:`parse_label`, because some names are ambiguous in free text.
+_ISO_NAMES = (
+    "AF Afghanistan|AX Åland Islands|AL Albania|DZ Algeria|AS American Samoa|AD Andorra|AO Angola|"
+    "AI Anguilla|AQ Antarctica|AG Antigua and Barbuda|AR Argentina|AM Armenia|AW Aruba|"
+    "AU Australia|AT Austria|AZ Azerbaijan|BS Bahamas|BH Bahrain|BD Bangladesh|BB Barbados|"
+    "BY Belarus|BE Belgium|BZ Belize|BJ Benin|BM Bermuda|BT Bhutan|BO Bolivia|"
+    "BQ Bonaire, Sint Eustatius and Saba|BA Bosnia and Herzegovina|BW Botswana|BV Bouvet Island|"
+    "BR Brazil|IO British Indian Ocean Territory|BN Brunei Darussalam|BG Bulgaria|"
+    "BF Burkina Faso|BI Burundi|CV Cabo Verde|KH Cambodia|CM Cameroon|CA Canada|"
+    "KY Cayman Islands|CF Central African Republic|TD Chad|CL Chile|CN China|CX Christmas Island|"
+    "CC Cocos (Keeling) Islands|CO Colombia|KM Comoros|CG Congo|"
+    "CD Congo, The Democratic Republic of the|CK Cook Islands|CR Costa Rica|CI Côte d'Ivoire|"
+    "HR Croatia|CU Cuba|CW Curaçao|CY Cyprus|CZ Czechia|DK Denmark|DJ Djibouti|DM Dominica|"
+    "DO Dominican Republic|EC Ecuador|EG Egypt|SV El Salvador|GQ Equatorial Guinea|ER Eritrea|"
+    "EE Estonia|SZ Eswatini|ET Ethiopia|FK Falkland Islands (Malvinas)|FO Faroe Islands|FJ Fiji|"
+    "FI Finland|FR France|GF French Guiana|PF French Polynesia|TF French Southern Territories|"
+    "GA Gabon|GM Gambia|GE Georgia|DE Germany|GH Ghana|GI Gibraltar|GR Greece|GL Greenland|"
+    "GD Grenada|GP Guadeloupe|GU Guam|GT Guatemala|GG Guernsey|GN Guinea|GW Guinea-Bissau|"
+    "GY Guyana|HT Haiti|HM Heard Island and McDonald Islands|VA Holy See (Vatican City State)|"
+    "HN Honduras|HK Hong Kong|HU Hungary|IS Iceland|IN India|ID Indonesia|IR Iran|IQ Iraq|"
+    "IE Ireland|IM Isle of Man|IL Israel|IT Italy|JM Jamaica|JP Japan|JE Jersey|JO Jordan|"
+    "KZ Kazakhstan|KE Kenya|KI Kiribati|XK Kosovo|KW Kuwait|KG Kyrgyzstan|"
+    "LA Lao People's Democratic Republic|LV Latvia|LB Lebanon|LS Lesotho|LR Liberia|LY Libya|"
+    "LI Liechtenstein|LT Lithuania|LU Luxembourg|MO Macao|MG Madagascar|MW Malawi|MY Malaysia|"
+    "MV Maldives|ML Mali|MT Malta|MH Marshall Islands|MQ Martinique|MR Mauritania|MU Mauritius|"
+    "YT Mayotte|MX Mexico|FM Micronesia, Federated States of|MD Moldova|MC Monaco|MN Mongolia|"
+    "ME Montenegro|MS Montserrat|MA Morocco|MZ Mozambique|MM Myanmar|NA Namibia|NR Nauru|"
+    "NP Nepal|NL Netherlands|NC New Caledonia|NZ New Zealand|NI Nicaragua|NE Niger|NG Nigeria|"
+    "NU Niue|NF Norfolk Island|KP North Korea|MK North Macedonia|MP Northern Mariana Islands|"
+    "NO Norway|OM Oman|PK Pakistan|PW Palau|PS Palestine, State of|PA Panama|PG Papua New Guinea|"
+    "PY Paraguay|PE Peru|PH Philippines|PN Pitcairn|PL Poland|PT Portugal|PR Puerto Rico|"
+    "QA Qatar|RE Réunion|RO Romania|RU Russian Federation|RW Rwanda|BL Saint Barthélemy|"
+    "SH Saint Helena, Ascension and Tristan da Cunha|KN Saint Kitts and Nevis|LC Saint Lucia|"
+    "MF Saint Martin (French part)|PM Saint Pierre and Miquelon|"
+    "VC Saint Vincent and the Grenadines|WS Samoa|SM San Marino|ST Sao Tome and Principe|"
+    "SA Saudi Arabia|SN Senegal|RS Serbia|SC Seychelles|SL Sierra Leone|SG Singapore|"
+    "SX Sint Maarten (Dutch part)|SK Slovakia|SI Slovenia|SB Solomon Islands|SO Somalia|"
+    "ZA South Africa|GS South Georgia and the South Sandwich Islands|KR South Korea|"
+    "SS South Sudan|ES Spain|LK Sri Lanka|SD Sudan|SR Suriname|SJ Svalbard and Jan Mayen|"
+    "SE Sweden|CH Switzerland|SY Syrian Arab Republic|TW Taiwan|TJ Tajikistan|TZ Tanzania|"
+    "TH Thailand|TL Timor-Leste|TG Togo|TK Tokelau|TO Tonga|TT Trinidad and Tobago|TN Tunisia|"
+    "TR Turkey|TM Turkmenistan|TC Turks and Caicos Islands|TV Tuvalu|UG Uganda|UA Ukraine|"
+    "AE United Arab Emirates|GB United Kingdom|US United States|"
+    "UM United States Minor Outlying Islands|UY Uruguay|UZ Uzbekistan|VU Vanuatu|VE Venezuela|"
+    "VN Vietnam|VG Virgin Islands, British|VI Virgin Islands, U.S.|WF Wallis and Futuna|"
+    "EH Western Sahara|YE Yemen|ZM Zambia|ZW Zimbabwe"
+)
+_ISO = {item[:2]: item[3:] for item in _ISO_NAMES.split("|")}
+_ISO_ALIASES = {
+    "brunei": "BN", "cape verde": "CV", "czech republic": "CZ", "east timor": "TL",
+    "democratic republic of the congo": "CD", "dr congo": "CD", "ivory coast": "CI",
+    "congo (democratic republic of the)": "CD", "iran (islamic republic of)": "IR",
+    "korea (democratic people's republic of)": "KP", "korea (republic of)": "KR",
+    "laos": "LA", "macau": "MO", "macedonia": "MK", "palestine": "PS", "russia": "RU",
+    "swaziland": "SZ", "syria": "SY", "tanzania, united republic of": "TZ", "u.s.": "US",
+    "u.k.": "GB", "us": "US", "united states of america": "US", "viet nam": "VN",
+    "united kingdom of great britain and northern ireland": "GB",
+    "virgin islands (british)": "VG", "virgin islands (u.s.)": "VI",
+}  # fmt: skip
+#: Names left out of free-text labels: also a US state, a river, a first name…
+_AMBIGUOUS_LABELS = frozenset({"georgia", "jersey", "jordan", "chad", "congo", "guinea", "niger"})
+_BY_NAME = {name.casefold(): code for code, name in _ISO.items()} | _ISO_ALIASES | COUNTRY_LABELS
+for _name, _code in _BY_NAME.items():
+    if _name not in _AMBIGUOUS_LABELS:
+        COUNTRY_LABELS.setdefault(_name, _code)
+_COUNTRY_NAMES = dict(_ISO) | {"AE": "UAE", "GB": "UK", "TR": "Türkiye", "US": "USA"}
 _WORLDWIDE_LABELS = frozenset({"anywhere", "worldwide"})
 
 
@@ -97,8 +181,8 @@ def parse_label(label: str | None) -> Eligibility:
     for part in parts:
         if part in _WORLDWIDE_LABELS:
             worldwide = True
-        elif part in REGION_COUNTRIES:
-            regions.append(part)
+        elif part in REGION_COUNTRIES or part in _REGION_ALIASES:
+            regions.append(_REGION_ALIASES.get(part, part))
         elif part in COUNTRY_LABELS:
             countries.append(COUNTRY_LABELS[part])
         else:
@@ -110,6 +194,21 @@ def parse_label(label: str | None) -> Eligibility:
         tuple(sorted(set(countries))),
         tuple(sorted(set(regions))),
     )
+
+
+def country_code(name: str) -> str | None:
+    """ISO code for a value known to be a country name (never a guess)."""
+    text = " ".join(name.split()).casefold()
+    return _BY_NAME.get(text) or _BY_NAME.get(re.sub(r"\s*\([^)]*\)", "", text))
+
+
+def country_list(names: Iterable[str]) -> Eligibility:
+    """Scope for a source field that lists eligible countries by name. A name
+    SCREED does not know makes it ``unspecified``, as in :func:`parse_label`."""
+    codes = [country_code(name) for name in names]
+    if not codes or None in codes:
+        return Eligibility(UNSPECIFIED)
+    return Eligibility(COUNTRIES, tuple(sorted({code for code in codes if code})))
 
 
 def country_name(code: str) -> str:

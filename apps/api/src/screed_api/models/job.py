@@ -256,8 +256,9 @@ class JobSource(Base):
 class JobDuplicateCandidate(Base):
     """A suspected cross-provider duplicate awaiting (or after) operator review.
 
-    Fuzzy evidence never merges vacancies on its own: a pair is only merged by
-    an operator decision, recorded here with who decided, when and why.
+    A pair is merged by an operator, or by the detector when it is near certain
+    (``catalogue.duplicates.is_certain``; ``decided_by`` starts with ``system:``).
+    Who decided, when and why is recorded here.
     ``job_a_id`` is always the smaller UUID, so a pair is stored once.
     """
 

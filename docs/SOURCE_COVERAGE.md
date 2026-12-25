@@ -59,7 +59,10 @@ See D-060 for the reasoning and the open question about per-operator identities.
 | `synthetic_fixture` | Development data. Never coverage. |
 | `not_registered` | A stored source that is no longer configured. |
 | `rejected` / `suspended` | Code-level decision against the source. |
-| `awaiting_approval` | Not in `APPROVED_SOURCES`. This is the state of every live source today. |
+| `awaiting_approval` | Not in `APPROVED_SOURCES`. The state of a source nobody has approved. |
+| `awaiting_approval`, reason `approval_withheld` | Built, and withheld by the owner (`WITHHELD_SOURCES`). Nothing can switch it on. |
+| `permission_open` | Built and off. The publisher has not clearly allowed the use (`OPEN_PERMISSIONS`). |
+| `enabled_permission_open` | The same, running by the owner's stated decision. |
 | `approved_blocked` | Approved, but an activation requirement or missing credentials remain. |
 | `approved_disabled` | Approved and complete, but the kill switch is off. Approval never enables a source; `sync_source` registers live sources disabled. |
 | `enabled` | Approved, complete, enabled and runnable. |

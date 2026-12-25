@@ -89,6 +89,8 @@ class SourcePolicy:
     review_reference: str | None = None
     #: Link the attribution text must point to, when the provider requires one.
     attribution_url: str | None = None
+    #: The provider requires a followed credit link (no ``rel="nofollow"``).
+    attribution_follow: bool = False
     #: Whether the provider's terms allow republishing listings as schema.org
     #: structured data for search engines (JobPosting JSON-LD). Default: no.
     structured_data_allowed: bool = False
@@ -96,6 +98,10 @@ class SourcePolicy:
     #: listing leaving it says nothing about the job. While the source's own
     #: closing date is ahead, such a job stays open (``catalogue.lifecycle``).
     feed_window_days: int | None = None
+    #: ``False`` for a feed that returns only part of the source's jobs: a job it
+    #: stops returning leaves the search as ``possibly_stale`` but is closed only
+    #: at its own closing date, never for its absence.
+    close_when_unseen: bool = True
     #: Date the provider's terms were last reviewed (YYYY-MM-DD).
     terms_reviewed_on: str | None = None
 
@@ -113,9 +119,11 @@ class SourcePolicy:
             "store_raw_payload": self.store_raw_payload,
             "review_reference": self.review_reference,
             "attribution_url": self.attribution_url,
+            "attribution_follow": self.attribution_follow,
             "structured_data_allowed": self.structured_data_allowed,
             "terms_reviewed_on": self.terms_reviewed_on,
             "feed_window_days": self.feed_window_days,
+            "close_when_unseen": self.close_when_unseen,
         }
 
 

@@ -41,7 +41,9 @@ def build_engine(url: str, **overrides: Any) -> Engine:
     """
     normalized_url = normalize_postgres_url(url)
     parsed_url = make_url(normalized_url)
-    options: dict[str, Any] = {"pool_pre_ping": True, "future": True}
+    # hide_parameters: a database error must not copy stored text (adverts, users'
+    # data) into the logs; the worker's logs are public.
+    options: dict[str, Any] = {"pool_pre_ping": True, "future": True, "hide_parameters": True}
 
     if parsed_url.get_backend_name() == "postgresql":
         options.update(

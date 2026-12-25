@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from screed_api.config import Settings
+from screed_api.ingestion.approvals import OPEN_PERMISSIONS, WITHHELD_SOURCES
 from screed_api.ingestion.contracts import AuthorizationStatus, ConnectorDescriptor, SourceKind
 from screed_api.ingestion.registry import not_runnable_reason
 
@@ -43,6 +44,8 @@ class ReadinessState(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"  # pending_review: no owner approval in code
     APPROVED_BLOCKED = "approved_blocked"  # approved, but something else prevents a run
     APPROVED_DISABLED = "approved_disabled"  # approved and ready; the kill switch is off
+    PERMISSION_OPEN = "permission_open"  # built, off; the publisher has not confirmed
+    ENABLED_PERMISSION_OPEN = "enabled_permission_open"  # runs by the owner's decision
     ENABLED = "enabled"  # approved, enabled and runnable
 
 
@@ -197,6 +200,85 @@ PROVIDERS: dict[str, ProviderReadiness] = {
         ),
         evidence_required=("Owner acceptance of Jobicy's attribution and apply-link terms",),
     ),
+    "himalayas": ProviderReadiness(
+        family="himalayas",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, Himalayas Remote Jobs API",
+        credential_settings=(),
+        commercial_use=Requirement(Known.NO, "API terms: 'You do not need to ask us first.'"),
+        employer_permission=Requirement(
+            Known.NO, "API terms cover showing the jobs on own sites and apps."
+        ),
+        attribution=Requirement(Known.YES, "Name Himalayas as the source with a visible link."),
+        application_link=Requirement(
+            Known.YES, "Every Apply action must use the API applicationLink."
+        ),
+        structured_data_allowed=Known.NO,
+        geography="Remote jobs worldwide; SCREED reads worldwide jobs and the configured countries.",
+        country_basis="`locationRestrictions`, only when it names exactly one country",
+        rate_limits="Shared allowance without a key (429 honoured); SCREED: about 35 requests every 4 h.",
+        evidence_required=(
+            "Owner acceptance of the API terms (credit, applicationLink, no redistribution)",
+        ),
+    ),
+    "remoteok": ProviderReadiness(
+        family="remoteok",
+        classification="Publisher must confirm",
+        review_reference="docs/SOURCES.md, Remote OK API",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.UNKNOWN,
+            "The API notice sets conditions (link, mention) and does not restrict commercial use.",
+        ),
+        employer_permission=Requirement(Known.NO, "Aggregated feed; no per-employer permission."),
+        attribution=Requirement(
+            Known.YES, "Followed link to the job on Remote OK and mention of Remote OK; no logo."
+        ),
+        application_link=Requirement(Known.YES, "Links must go to the job URL on Remote OK."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Remote jobs, mostly for the United States.",
+        country_basis="`location`, only when it names exactly one country",
+        rate_limits="Not published; one request per run, at most every 2 h.",
+        evidence_required=("Written confirmation from Remote OK that covers this use",),
+    ),
+    "jobsly": ProviderReadiness(
+        family="jobsly",
+        classification="Terms permit use",
+        review_reference="docs/SOURCES.md, jobs.ly feeds",
+        credential_settings=(),
+        commercial_use=Requirement(
+            Known.NO, "The XML feed is published for job-board aggregators."
+        ),
+        employer_permission=Requirement(
+            Known.NO, "Employers can opt out; the feed already leaves those jobs out."
+        ),
+        attribution=Requirement(Known.YES, "Show where the jobs come from ('Jobs from jobs.ly')."),
+        application_link=Requirement(Known.YES, "Every job must link to its page on jobs.ly."),
+        structured_data_allowed=Known.UNKNOWN,
+        geography="Libya.",
+        country_basis="`country`",
+        rate_limits="120 requests/minute, cached 15 minutes; one request per run, at most every 2 h.",
+        evidence_required=("Owner acceptance of the fair-use rules",),
+    ),
+    "platsbanken": ProviderReadiness(
+        family="platsbanken",
+        classification="Open data (CC0)",
+        review_reference="docs/SOURCES.md, Platsbanken JobSearch API",
+        credential_settings=(),
+        commercial_use=Requirement(Known.NO, "'Ads are licensed under CC0.'"),
+        employer_permission=Requirement(
+            Known.NO, "Published by the Swedish public employment service."
+        ),
+        attribution=Requirement(
+            Known.NO, "Not required by CC0; SCREED credits Platsbanken anyway."
+        ),
+        application_link=Requirement(Known.YES, "Applicants go to the advert on Platsbanken."),
+        structured_data_allowed=Known.YES,
+        geography="Sweden; adverts are mostly in Swedish.",
+        country_basis="`workplace_address.country`",
+        rate_limits="Not published; at most 21 requests every 6 h.",
+        evidence_required=("None beyond owner approval (CC0)",),
+    ),
 }
 
 UNKNOWN_PROVIDER = ProviderReadiness(
@@ -221,6 +303,7 @@ RUN_BLOCKERS = {
     "fixture_not_allowed": "Synthetic fixtures are not allowed in this environment",
     "source_not_approved": "No owner approval in code (APPROVED_SOURCES)",
     "credentials_missing": "Required credentials are not configured",
+    "permission_open": "The publisher has not confirmed this use",
     "source_disabled": "Disabled by the operator kill switch",
 }
 
@@ -247,7 +330,11 @@ def readiness_state(
     if authorization == AuthorizationStatus.SUSPENDED.value:
         return ReadinessState.SUSPENDED
     if authorization != AuthorizationStatus.APPROVED.value:
-        return ReadinessState.AWAITING_APPROVAL
+        if descriptor.source_key not in OPEN_PERMISSIONS:
+            return ReadinessState.AWAITING_APPROVAL
+        if run_blocker is None:
+            return ReadinessState.ENABLED_PERMISSION_OPEN
+        return ReadinessState.PERMISSION_OPEN
     if run_blocker == "source_disabled" and not provider.activation_blockers:
         return ReadinessState.APPROVED_DISABLED
     if run_blocker is None and not provider.activation_blockers:
@@ -284,6 +371,12 @@ def source_readiness(
             {"code": "activation_requirement", "detail": text}
             for text in provider.activation_blockers
         )
+        question = OPEN_PERMISSIONS.get(source.source_key)
+        if question and authorization != AuthorizationStatus.APPROVED.value:
+            blockers.append({"code": "permission_open", "detail": question})
+        withheld = WITHHELD_SOURCES.get(source.source_key)
+        if withheld and authorization != AuthorizationStatus.APPROVED.value:
+            blockers.append({"code": "approval_withheld", "detail": withheld})
         if authorization != AuthorizationStatus.APPROVED.value:
             blockers.extend(
                 {"code": "evidence_required", "detail": text} for text in provider.evidence_required

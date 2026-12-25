@@ -89,6 +89,8 @@ class Listing(BaseModel):
     attribution: str | None
     #: Where the attribution must link, when the provider requires a link.
     attribution_url: str | None = None
+    #: The provider requires links to it to be followed (no ``rel="nofollow"``).
+    follow_links: bool = False
     #: Whether the provider's terms allow schema.org JobPosting structured data.
     structured_data_allowed: bool = False
 

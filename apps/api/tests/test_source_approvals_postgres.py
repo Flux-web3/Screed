@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from conftest import SHIPPED_APPROVALS
+from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.config import EmployerBoard, Settings
 from screed_api.ingestion import approvals
+from screed_api.ingestion.approvals import authorization_for, may_run
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.ingestion.connectors.jobicy import jobicy_connectors
 from screed_api.ingestion.contracts import AuthorizationStatus
@@ -32,15 +33,19 @@ def shipped(monkeypatch: pytest.MonkeyPatch, no_source_approvals: None) -> Setti
     )
 
 
-def test_only_jobicy_is_approved(shipped: Settings) -> None:
-    assert SHIPPED_APPROVALS == frozenset({"jobicy"})
+def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
+    reviewed = ["himalayas", "jobicy", "jobsly", "platsbanken"]
+    assert SHIPPED_OPEN_PERMISSIONS == {}
+    assert set(approvals.WITHHELD_SOURCES) == {"remoteok"}  # built; nothing in writing
+    assert not may_run("remoteok", authorization_for("remoteok"))
+    assert SHIPPED_APPROVALS == frozenset(reviewed)
     registry = build_default_registry(shipped)
     approved = [
         key
         for key in registry.keys()
         if registry.descriptor(key).authorization_status is AuthorizationStatus.APPROVED
     ]
-    assert approved == ["jobicy"]
+    assert approved == reviewed
 
 
 @pytest.mark.postgres
