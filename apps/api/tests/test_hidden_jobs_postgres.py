@@ -221,6 +221,13 @@ def test_the_bot_leaves_out_hidden_jobs(env: NotifyEnv) -> None:
     env.message("/jobs data analyst")
     assert "Data Analyst" in env.telegram.texts()[-1]
     best = recommendations(env, ada)["items"][0]["job"]
+    with env.factory() as session, session.begin():
+        # The bot shows five, the latest first: without this the ids decide which.
+        session.execute(
+            update(JobMatch)
+            .where(JobMatch.job_id == UUID(best["id"]))
+            .values(first_matched_at=JobMatch.first_matched_at + timedelta(minutes=1))
+        )
     for command in ("/recommendations", "/top"):
         env.message(command)
         assert best["title"] in env.telegram.texts()[-1]
