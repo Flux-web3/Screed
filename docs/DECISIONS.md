@@ -584,7 +584,7 @@ The matches page starts with the jobs that came since the user's previous visit:
 - **No job twice on the page.** The ranked list leaves out the jobs shown above it, on every page; the others keep their order. `GET /v1/me/recommendations` does this only when asked (`without_new`), so the dashboard and the Telegram bot are as before.
 - A first visit shows the ranked list alone. A list narrowed with filters shows exactly what was asked for, without the section. (2026-12-25)
 
-### D-156 — Matches by location, and regions in the profile
+### D-160 — Matches by location, and regions in the profile
 The matches page has a location filter: remote jobs by region, and countries, with a search and the number of matches beside each. "Add to my profile" makes the ticked places part of the matching.
 
 - **A choice means what the listing says.** "Worldwide" finds only jobs that say so. A region finds remote jobs open to all of it: "Africa" also finds EMEA jobs, but "EMEA" does not find jobs for Europe only. A country finds jobs located there and remote jobs that name it. "Location not stated" finds the remote jobs that say nothing. Several choices are joined with "or". SCREED stores no time zones, so regions stand for them.
@@ -592,7 +592,7 @@ The matches page has a location filter: remote jobs by region, and countries, wi
 - **`remote_areas`** says which regions' remote jobs the user can take, beside the user's countries. When it is set, remote jobs limited to other places are left out, even if the profile names no country. Jobs open worldwide always stay. Jobs limited to a single country of the region stay out: that country's rules decide who may work there. Office jobs are not affected.
 - **Nothing changes for profiles without it:** same stored document, fingerprint, scores and scoring version. It is a column of its own because older code refuses unknown keys in `criteria`, and must still run on this schema. (2026-12-25)
 
-### D-157 — A job card can be swiped
+### D-161 — A job card can be swiped
 On a touch screen, a swipe to the left hides a job and a swipe to the right opens it, in every list of job cards.
 
 - It is a second way to do what the X and the title do, with the same request, the same "Undo" and the same message when it fails. The buttons stay, so a mouse, a keyboard and a screen reader lose nothing.
@@ -600,7 +600,7 @@ On a touch screen, a swipe to the left hides a job and a swipe to the right open
 - Nothing on the screen shows that a card can be swiped, so on a touch screen the message after pressing the X says it.
 - A visitor who is not signed in can swipe to open, and has no list to clear. (2026-12-25)
 
-### D-158 — An opened job moves to "Viewed jobs"
+### D-162 — An opened job moves to "Viewed jobs"
 A job whose page a signed-in user opens leaves that user's search results, matches, dashboard, open-job counts and bot lists, and is on the page "Viewed jobs" (Discover), the latest first. "Put back" returns one job to the lists and "Put all back" returns all of them.
 
 - **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, the job stays in the lists.
