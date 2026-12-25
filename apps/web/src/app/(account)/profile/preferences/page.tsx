@@ -5,6 +5,7 @@ import { PageHead, Panel } from "@/components/ui";
 import { me } from "@/lib/api/server";
 import { EMPLOYMENT_TYPE_LABELS, SENIORITY_LABELS, WORK_MODE_LABELS } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
+import { countryName, REMOTE_AREA_LABELS } from "@/lib/places";
 
 export const metadata = { title: "Career preferences" };
 
@@ -12,6 +13,7 @@ type Criteria = {
   titles?: string[];
   alternative_titles?: string[];
   countries?: string[];
+  remote_areas?: string[];
   locations?: string[];
   work_modes?: string[];
   employment_types?: string[];
@@ -60,7 +62,8 @@ export default async function CareerPreferencesPage() {
                 label="Target titles"
                 values={[...(c.titles ?? []), ...(c.alternative_titles ?? [])]}
               />
-              <Line label="Countries" values={c.countries ?? []} />
+              <Line label="Countries" values={(c.countries ?? []).map(countryName)} />
+              <Line label="Remote, open to" values={label(REMOTE_AREA_LABELS, c.remote_areas)} />
               <Line label="Locations" values={c.locations ?? []} />
               <Line label="Work mode" values={label(WORK_MODE_LABELS, c.work_modes)} />
               <Line

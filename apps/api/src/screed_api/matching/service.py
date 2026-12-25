@@ -35,7 +35,7 @@ from screed_api.config import Settings
 from screed_api.intelligence import description_to_text
 from screed_api.matching.engine import DEFAULT_CONFIG, JobFacts, ScoringConfig, evaluate
 from screed_api.models import Job, JobMatch, PreferenceProfile, User
-from screed_api.preferences import Criteria, load_criteria
+from screed_api.preferences import Criteria, profile_criteria
 
 FULL_REFRESH_AFTER = timedelta(hours=24)
 WATERMARK_OVERLAP = timedelta(hours=1)
@@ -102,7 +102,7 @@ def candidate_query(
     conditions = [Job.listed_at >= now - timedelta(days=settings.match_candidate_window_days)]
     if changed_since is None:
         conditions.append(Job.status.in_(("open", "possibly_stale")))
-        if criteria.countries and not criteria.willing_to_relocate:
+        if (criteria.countries or criteria.remote_areas) and not criteria.willing_to_relocate:
             # Pure pre-filter for a hard constraint, so jobs the user cannot take
             # never use up the MATCH_MAX_CANDIDATES budget.
             conditions.append(
@@ -113,7 +113,7 @@ def candidate_query(
                         or_(Job.remote_scope.is_(None), Job.remote_scope == geo.UNSPECIFIED),
                         or_(Job.country_code.is_(None), Job.country_code.in_(criteria.countries)),
                     ),
-                    open_to(criteria.countries),
+                    open_to(criteria.countries, criteria.remote_areas),
                 )
             )
     else:
@@ -183,7 +183,7 @@ def recalculate(
         profile.matches_requested_at = None
         return RecalculationResult(profile.id, "cleared", removed=removed)
 
-    criteria = load_criteria(profile.criteria)
+    criteria = profile_criteria(profile)
     full = force_full or needs_full_recalculation(profile, now, config)
     changed_since = None
     if not full:

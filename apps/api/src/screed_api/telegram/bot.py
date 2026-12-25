@@ -52,7 +52,7 @@ from screed_api.notifications.render import (
     job_detail,
     salary_text,
 )
-from screed_api.preferences import AlertSettingsUpdate, load_criteria
+from screed_api.preferences import AlertSettingsUpdate, profile_criteria
 from screed_api.telegram import identity
 
 LIST_LIMIT = 5
@@ -1167,7 +1167,7 @@ def _on_callback(
                 )
             else:
                 explanation = evaluate(
-                    facts_for_job(job), load_criteria(profile.criteria), now
+                    facts_for_job(job), profile_criteria(profile), now
                 ).explanation()
                 card = load_cards(session, [job.id])[job.id]
                 ctx.say(explanation_text(card, explanation))

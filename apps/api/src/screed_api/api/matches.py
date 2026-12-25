@@ -9,6 +9,8 @@
   presented as current.
 * ``GET /v1/me/recommendations/new`` lists the ones that are new since the previous
   visit (``matching.visits``); ``POST /v1/me/matches/visit`` records a visit.
+* ``GET /v1/me/recommendations/places`` counts the current matches by location, for the
+  ``place`` filter of the list.
 * ``GET /v1/me/matches/{job_id}`` evaluates one job against a profile now and
   returns the full explanation, plus the stored record (with its score
   history fields) and whether that record is current.
@@ -19,6 +21,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -27,8 +30,11 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import Select, and_, func, or_, select
 
+from screed_api import geo
 from screed_api.api.account_schemas import (
     MatchDetail,
+    MatchPlace,
+    MatchPlaces,
     MatchSummary,
     MatchVisitIn,
     NewMatches,
@@ -41,12 +47,13 @@ from screed_api.api.jobs import summary_fields, with_credits
 from screed_api.api.preferences_api import default_profile, matching_state, owned_profile
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
+from screed_api.catalogue.eligibility import UNSTATED, in_places, is_place, places_of
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job, recalculate
 from screed_api.models import Company, Job, JobMatch, PreferenceProfile
-from screed_api.preferences import load_criteria
+from screed_api.preferences import profile_criteria
 
 router = APIRouter(prefix="/v1/me", tags=["matching"])
 
@@ -55,6 +62,7 @@ LISTED_STATUSES = ("open", "possibly_stale")
 #: The order of the list by score.
 BEST_FIRST = (JobMatch.score.desc(), JobMatch.job_id.desc())
 _NEW = "new"
+_AREA_LABELS = {geo.WORLDWIDE: "Worldwide", UNSTATED: "Location not stated"}
 
 
 def _profile(db: DbDep, user_id: UUID, preference_id: UUID | None) -> PreferenceProfile:
@@ -101,6 +109,16 @@ def _new_matches(
     )
 
 
+def _narrowed(
+    statement: Select[Any], category: Sequence[str] | None, min_score: int | None
+) -> Select[Any]:
+    if category:
+        statement = statement.where(JobMatch.category.in_(category))
+    if min_score is not None:
+        statement = statement.where(JobMatch.score >= min_score)
+    return statement
+
+
 def _summaries(db: DbDep, rows: Sequence[Any]) -> list[MatchSummary]:
     items = [
         MatchSummary(
@@ -138,6 +156,13 @@ def recommendations(
     sort: Literal["score", "recent"] = "score",
     category: Annotated[list[Category] | None, Query(max_length=4)] = None,
     min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    place: Annotated[
+        list[str] | None,
+        Query(
+            max_length=40,
+            description="Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them",
+        ),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
     without_new: Annotated[
@@ -165,10 +190,11 @@ def recommendations(
                 above.with_only_columns(JobMatch.job_id).order_by(*BEST_FIRST).limit(without_new)
             ).all()
             statement = statement.where(JobMatch.job_id.not_in(ids))
-    if category:
-        statement = statement.where(JobMatch.category.in_(category))
-    if min_score is not None:
-        statement = statement.where(JobMatch.score >= min_score)
+    statement = _narrowed(statement, category, min_score)
+    if place:
+        if unknown := [p for p in place if not is_place(p)]:
+            raise HTTPException(422, f"Unknown place: {unknown[0][:40]}")
+        statement = statement.where(in_places(place))
 
     key_column: Any = JobMatch.score if sort == "score" else JobMatch.first_matched_at
     if cursor:
@@ -200,6 +226,63 @@ def recommendations(
         sort=sort,
         limit=limit,
     )
+
+
+@router.get(
+    "/recommendations/places",
+    response_model=MatchPlaces,
+    summary="Locations to narrow the matches by, with how many each finds",
+)
+def match_places(
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    preference_id: UUID | None = None,
+    category: Annotated[list[Category] | None, Query(max_length=4)] = None,
+    min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+) -> MatchPlaces:
+    """Areas first, then all countries: those with matches first, then by name."""
+    profile = _profile(db, principal.user_id, preference_id)
+    counts: Counter[str] = Counter()
+    if profile.is_active:
+        facts = (
+            Job.work_mode,
+            Job.remote_scope,
+            Job.country_code,
+            Job.eligible_countries,
+            Job.eligible_regions,
+        )
+        matches = _narrowed(_listed(profile, settings), category, min_score)
+        for *row, count in db.execute(
+            matches.with_only_columns(*facts, func.count()).group_by(*facts)
+        ):
+            for value in places_of(*row):
+                counts[value] += count
+    criteria = profile_criteria(profile)
+    areas = [
+        MatchPlace(
+            value=area,
+            label=_AREA_LABELS.get(area) or geo.places((), [area]),
+            name=_AREA_LABELS.get(area) or geo.places((), [area]),
+            kind="area",
+            count=counts[area],
+            in_profile=area in criteria.remote_areas,
+        )
+        for area in (*geo.AREAS, UNSTATED)
+    ]
+    countries = [
+        MatchPlace(
+            value=code,
+            label=geo.country_name(code),
+            name=name,
+            kind="country",
+            count=counts[code],
+            in_profile=code in criteria.countries,
+        )
+        for code, name in geo.country_names().items()
+    ]
+    countries.sort(key=lambda place: (-place.count, place.label))
+    return MatchPlaces(places=[*areas, *countries])
 
 
 @router.get(
@@ -285,7 +368,7 @@ def match_detail(
     if job is None or (job.is_synthetic and not settings.fixture_sources_allowed):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     company_name = db.scalar(select(Company.name).where(Company.id == job.company_id))
-    result = evaluate(facts_for_job(job), load_criteria(profile.criteria), now)
+    result = evaluate(facts_for_job(job), profile_criteria(profile), now)
     stored_row = db.scalar(
         select(JobMatch).where(JobMatch.preference_id == profile.id, JobMatch.job_id == job.id)
     )

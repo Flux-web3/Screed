@@ -290,6 +290,14 @@ class PreferenceOut(BaseModel):
     matching: MatchingState
 
 
+class ProfilePlacesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    places: list[Annotated[str, Field(max_length=20)]] = Field(
+        min_length=1, max_length=40, description="Country codes and remote areas"
+    )
+
+
 # --- saved jobs ---------------------------------------------------------------------
 
 
@@ -352,6 +360,22 @@ class RecommendationPage(BaseModel):
     next_cursor: str | None
     sort: str
     limit: int
+
+
+class MatchPlace(BaseModel):
+    """One choice of the location filter. ``value`` goes into ``place``."""
+
+    value: str
+    label: str
+    #: The official name, when the label is short for it.
+    name: str
+    kind: Literal["area", "country"]
+    count: int = Field(description="Current matches this choice finds")
+    in_profile: bool
+
+
+class MatchPlaces(BaseModel):
+    places: list[MatchPlace]
 
 
 class NewMatches(BaseModel):

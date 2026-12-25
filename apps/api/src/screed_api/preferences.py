@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from screed_api import geo
 from screed_api.intelligence import taxonomy
 
 CRITERIA_SCHEMA_VERSION = 1
@@ -42,12 +43,26 @@ JobFunction = Literal[
     "legal",
     "writing",
 ]
+#: Where remote jobs the user can take may hire from ("emea": all of EMEA).
+RemoteArea = Literal[
+    "worldwide",
+    "emea",
+    "africa",
+    "europe",
+    "middle_east",
+    "apac",
+    "asia",
+    "oceania",
+    "north_america",
+    "latam",
+]
 SalaryPeriod = Literal["year", "month", "week", "day", "hour"]
 
 assert set(Seniority.__args__) == set(taxonomy.SENIORITY_LEVELS)  # type: ignore[attr-defined]
 assert set(EmploymentType.__args__) == set(taxonomy.EMPLOYMENT_TYPES)  # type: ignore[attr-defined]
 assert set(WorkMode.__args__) == set(taxonomy.WORK_MODES)  # type: ignore[attr-defined]
 assert set(JobFunction.__args__) == set(taxonomy.JOB_FUNCTIONS)  # type: ignore[attr-defined]
+assert RemoteArea.__args__ == geo.AREAS  # type: ignore[attr-defined]
 assert set(SalaryPeriod.__args__) == set(taxonomy.SALARY_PERIODS)  # type: ignore[attr-defined]
 
 _SPACE = re.compile(r"\s+")
@@ -139,6 +154,9 @@ class Criteria(BaseModel):
         default_factory=list, max_length=20
     )
     countries: list[str] = Field(default_factory=list, max_length=30)
+    #: Beside ``countries``: remote jobs limited to one of these areas are fine too.
+    #: Remote jobs limited to other places are not. Jobs open worldwide always are.
+    remote_areas: list[RemoteArea] = Field(default_factory=list, max_length=10)
     locations: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
         default_factory=list, max_length=20
     )
@@ -167,7 +185,7 @@ class Criteria(BaseModel):
     def _employment_aliases(cls, value: Any) -> Any:
         return _alias_list(value, taxonomy.EMPLOYMENT_TYPE_ALIASES)
 
-    @field_validator("work_modes", "job_functions", mode="before")
+    @field_validator("work_modes", "job_functions", "remote_areas", mode="before")
     @classmethod
     def _lower_values(cls, value: Any) -> Any:
         if isinstance(value, list):
@@ -324,7 +342,28 @@ class AlertSettingsUpdate(BaseModel):
 
 
 def criteria_document(criteria: Criteria) -> dict[str, Any]:
-    return criteria.model_dump(mode="json")
+    document = criteria.model_dump(mode="json")
+    if not criteria.remote_areas:
+        # Profiles without it keep the document and fingerprint they always had.
+        del document["remote_areas"]
+    return document
+
+
+def store_criteria(profile: Any, criteria: Criteria) -> None:
+    document = criteria_document(criteria)
+    profile.remote_areas = document.pop("remote_areas", [])
+    profile.criteria = document
+    profile.fingerprint = fingerprint(criteria)
+
+
+def profile_document(profile: Any) -> dict[str, Any]:
+    """The criteria of a stored profile as one document."""
+    areas = {"remote_areas": profile.remote_areas} if profile.remote_areas else {}
+    return {**profile.criteria, **areas}
+
+
+def profile_criteria(profile: Any) -> Criteria:
+    return load_criteria(profile_document(profile))
 
 
 def fingerprint(criteria: Criteria) -> str:

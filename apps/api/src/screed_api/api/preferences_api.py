@@ -13,14 +13,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
+from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from screed_api import geo
 from screed_api.api.account_schemas import (
     MatchingState,
     PreferenceCreate,
     PreferenceOut,
     PreferenceReplace,
+    ProfilePlacesIn,
 )
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.matching.engine import DEFAULT_CONFIG
@@ -29,8 +32,9 @@ from screed_api.models import PreferenceProfile, User
 from screed_api.preferences import (
     Criteria,
     NotificationSettings,
-    criteria_document,
-    fingerprint,
+    profile_criteria,
+    profile_document,
+    store_criteria,
 )
 
 router = APIRouter(prefix="/v1/me/preferences", tags=["preferences"])
@@ -43,7 +47,7 @@ def preference_out(profile: PreferenceProfile) -> PreferenceOut:
         is_default=profile.is_default,
         is_active=profile.is_active,
         version=profile.version,
-        criteria=profile.criteria,
+        criteria=profile_document(profile),
         notifications=profile.notifications,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -99,9 +103,8 @@ def _set_default(db: DbDep, user_id: UUID, profile: PreferenceProfile) -> None:
 def _apply(
     profile: PreferenceProfile, criteria: Criteria, notifications: NotificationSettings
 ) -> None:
-    profile.criteria = criteria_document(criteria)
+    store_criteria(profile, criteria)
     profile.notifications = notifications.model_dump(mode="json")
-    profile.fingerprint = fingerprint(criteria)
 
 
 def _bump(profile: PreferenceProfile, now) -> None:  # noqa: ANN001
@@ -196,6 +199,43 @@ def replace_preference(
         raise _name_conflict() from None
     commit(db, settings)
     db.refresh(profile)
+    return preference_out(profile)
+
+
+@router.post(
+    "/{profile_id}/places",
+    response_model=PreferenceOut,
+    summary="Add countries and remote areas to a profile",
+)
+def add_places(
+    profile_id: UUID,
+    body: ProfilePlacesIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> PreferenceOut:
+    """Everything else in the profile stays as it is. Adding what is there changes nothing."""
+    names = geo.country_names()
+    if unknown := [p for p in body.places if p not in names and p not in geo.AREAS]:
+        raise HTTPException(422, f"Not a country or area: {', '.join(unknown)}")
+    profile = owned_profile(db, principal.user_id, profile_id, lock=True)
+    before = profile_criteria(profile)
+    document = before.model_dump()
+    for key, wanted in (
+        ("countries", [p for p in body.places if p in names]),
+        ("remote_areas", [p for p in body.places if p not in names]),
+    ):
+        document[key] = list(dict.fromkeys([*document[key], *wanted]))
+    try:
+        criteria = Criteria.model_validate(document)
+    except ValidationError:
+        raise HTTPException(422, "A profile can hold at most 30 countries") from None
+    if criteria != before:
+        store_criteria(profile, criteria)
+        _bump(profile, now)
+        commit(db, settings)
+        db.refresh(profile)
     return preference_out(profile)
 
 

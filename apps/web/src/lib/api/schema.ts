@@ -1577,6 +1577,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/preferences/{profile_id}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add countries and remote areas to a profile
+         * @description Everything else in the profile stays as it is. Adding what is there changes nothing.
+         */
+        post: operations["add_places_v1_me_preferences__profile_id__places_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/preferences/{profile_id}/recalculate": {
         parameters: {
             query?: never;
@@ -2079,6 +2099,26 @@ export interface paths {
         };
         /** Matches that are new since the previous visit, best first */
         get: operations["new_recommendations_v1_me_recommendations_new_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/recommendations/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Locations to narrow the matches by, with how many each finds
+         * @description Areas first, then all countries: those with matches first, then by name.
+         */
+        get: operations["match_places_v1_me_recommendations_places_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3093,6 +3133,8 @@ export interface components {
             locations?: string[];
             /** Preferred Skills */
             preferred_skills?: string[];
+            /** Remote Areas */
+            remote_areas?: ("worldwide" | "emea" | "africa" | "europe" | "middle_east" | "apac" | "asia" | "oceania" | "north_america" | "latam")[];
             /** Required Skills */
             required_skills?: string[];
             salary?: components["schemas"]["SalaryPreference"] | null;
@@ -3945,6 +3987,35 @@ export interface components {
              */
             preference_id: string;
             stored: components["schemas"]["StoredMatch"] | null;
+        };
+        /**
+         * MatchPlace
+         * @description One choice of the location filter. ``value`` goes into ``place``.
+         */
+        MatchPlace: {
+            /**
+             * Count
+             * @description Current matches this choice finds
+             */
+            count: number;
+            /** In Profile */
+            in_profile: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "area" | "country";
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+        };
+        /** MatchPlaces */
+        MatchPlaces: {
+            /** Places */
+            places: components["schemas"]["MatchPlace"][];
         };
         /** MatchSummary */
         MatchSummary: {
@@ -4805,6 +4876,14 @@ export interface components {
             work_authorization_countries: string[];
             /** Years Experience */
             years_experience: number | null;
+        };
+        /** ProfilePlacesIn */
+        ProfilePlacesIn: {
+            /**
+             * Places
+             * @description Country codes and remote areas
+             */
+            places: string[];
         };
         /**
          * ProfileUpdate
@@ -9352,6 +9431,43 @@ export interface operations {
             };
         };
     };
+    add_places_v1_me_preferences__profile_id__places_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfilePlacesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recalculate_profile_v1_me_preferences__profile_id__recalculate_post: {
         parameters: {
             query?: never;
@@ -10743,6 +10859,8 @@ export interface operations {
                 sort?: "score" | "recent";
                 category?: ("strong" | "partial" | "weak" | "insufficient_information")[] | null;
                 min_score?: number | null;
+                /** @description Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them */
+                place?: string[] | null;
                 limit?: number;
                 cursor?: string | null;
                 /** @description Leave out the first this many of the new matches */
@@ -10798,6 +10916,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewMatches"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_places_v1_me_recommendations_places_get: {
+        parameters: {
+            query?: {
+                preference_id?: string | null;
+                category?: ("strong" | "partial" | "weak" | "insufficient_information")[] | null;
+                min_score?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchPlaces"];
                 };
             };
             /** @description Validation Error */

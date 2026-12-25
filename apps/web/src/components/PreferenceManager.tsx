@@ -19,6 +19,7 @@ import {
   payloadFromForm,
   type PreferenceForm,
 } from "@/lib/preferences";
+import { REMOTE_AREAS, REMOTE_AREA_LABELS } from "@/lib/places";
 import { EMPLOYMENT_TYPES, JOB_FUNCTIONS, SENIORITIES, WORK_MODES } from "@/lib/search";
 
 import { Status } from "./States";
@@ -256,6 +257,7 @@ function ProfileSummary({ profile }: { profile: PreferenceOut }) {
     ["Type", named(form.employment_types, EMPLOYMENT_TYPE_LABELS)],
     ["Arrangement", named(form.work_modes, WORK_MODE_LABELS)],
     ["Where", [form.locations, form.countries].filter(Boolean).join(", ")],
+    ["Remote, open to", named(form.remote_areas, REMOTE_AREA_LABELS)],
     ["Required skills", form.required_skills],
     ["Avoid", [form.excluded_skills, form.excluded_keywords].filter(Boolean).join(", ")],
     [
@@ -294,7 +296,7 @@ function PreferenceEditor({
   const set = <K extends keyof PreferenceForm>(key: K, value: PreferenceForm[K]) =>
     onChange({ ...form, [key]: value });
   const toggle = (
-    key: "job_functions" | "seniorities" | "employment_types" | "work_modes",
+    key: "job_functions" | "seniorities" | "employment_types" | "work_modes" | "remote_areas",
     value: string,
   ) =>
     set(
@@ -319,7 +321,7 @@ function PreferenceEditor({
     </div>
   );
   const group = (
-    key: "job_functions" | "seniorities" | "employment_types" | "work_modes",
+    key: "job_functions" | "seniorities" | "employment_types" | "work_modes" | "remote_areas",
     title: string,
     options: readonly string[],
     labels: Record<string, string>,
@@ -359,8 +361,15 @@ function PreferenceEditor({
       {group("seniorities", "Seniority", SENIORITIES, SENIORITY_LABELS)}
       {group("employment_types", "Employment type", EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABELS)}
       {group("work_modes", "Work arrangement", WORK_MODES, WORK_MODE_LABELS)}
+      <div>
+        {group("remote_areas", "Remote jobs open to", REMOTE_AREAS, REMOTE_AREA_LABELS)}
+        <p className="hint places-hint">
+          Tick every region whose remote jobs you can take. Remote jobs limited to other places are
+          then left out. Your own countries always count, and so do jobs open worldwide.
+        </p>
+      </div>
       <div className="grid-2">
-        {text("countries", "Countries", "Two-letter codes, comma-separated, e.g. NG, GH")}
+        {text("countries", "Countries", "Where you may work, comma-separated, e.g. Nigeria, Ghana")}
         {text("locations", "Cities or regions")}
         {text("required_skills", "Required skills")}
         {text("preferred_skills", "Nice-to-have skills")}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { HideJobs } from "@/components/HideJobs";
 import { MatchList } from "@/components/MatchList";
 import { Pagination } from "@/components/Pagination";
+import { PlaceFilter } from "@/components/PlaceFilter";
 import { Pop } from "@/components/Pop";
 import { RecalculateButton } from "@/components/RecalculateButton";
 import { RecordVisit } from "@/components/RecordVisit";
@@ -11,7 +12,7 @@ import { PageHead } from "@/components/ui";
 import { When } from "@/components/When";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
-import type { NewMatches, PreferenceOut, RecommendationPage } from "@/lib/api/types";
+import type { MatchPlace, NewMatches, PreferenceOut, RecommendationPage } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
@@ -63,8 +64,15 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   if (Number.isInteger(minScore) && minScore >= 0 && minScore <= 100 && first(raw.min_score)) {
     query.set("min_score", String(minScore));
   }
+  // Values of the location filter only: a mistyped address must not lose the whole page.
+  const chosen = [...new Set(([] as string[]).concat(raw.place ?? []))]
+    .filter((place) => /^(?:[A-Z]{2}|[a-z_]{4,20})$/.test(place))
+    .slice(0, 40);
   const cursor = first(raw.cursor);
   if (cursor && cursor.length <= 500) query.set("cursor", cursor);
+
+  const counted = new URLSearchParams(query);
+  for (const key of ["limit", "sort", "cursor"]) counted.delete(key);
 
   if (first(raw.view) === "new") {
     return <AllNew preferenceId={selected.id} cursor={query.get("cursor")} />;
@@ -74,9 +82,16 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   let page: RecommendationPage | null = null;
   let fresh: NewMatches | null = null;
   let error: string | null = null;
+  const places: MatchPlace[] = await me
+    .matchPlaces(counted)
+    .then((all) => all.places)
+    .catch(() => []);
+  const known = new Map(places.map((place) => [place.value, place]));
+  const ticked = places.length ? chosen.filter((place) => known.has(place)) : chosen;
+  for (const place of ticked) query.append("place", place);
   try {
     // A list narrowed by hand shows exactly what was asked for.
-    if (narrowed) page = await me.recommendations(query);
+    if (narrowed || ticked.length) page = await me.recommendations(query);
     else {
       const above = new URLSearchParams({
         preference_id: selected.id,
@@ -183,6 +198,16 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
             <RecalculateButton preferenceId={selected.id} className="phone-only" />
           ) : null}
         </Pop>
+        {places.length ? (
+          <PlaceFilter
+            key={[selected.id, ...ticked].join()}
+            places={places}
+            chosen={ticked}
+            preferenceId={selected.id}
+          />
+        ) : (
+          ticked.map((place) => <input key={place} type="hidden" name="place" value={place} />)
+        )}
         {preferences.length > 1 ? (
           <button className="button button--secondary button--small" type="submit">
             Show
@@ -197,6 +222,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
         </p>
       </form>
 
+      {ticked.length ? <ChosenPlaces query={query} chosen={ticked} known={known} /> : null}
       {error ? <ErrorState message={error} /> : null}
       {fresh?.seen_through ? (
         <RecordVisit preferenceId={selected.id} seenThrough={isFirst ? fresh.seen_through : null} />
@@ -226,7 +252,9 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
           <p>
             {state.status === "never_calculated"
               ? "Calculate matches to see jobs ranked for this profile."
-              : "No open jobs match this profile and these filters. Try broadening your preferences."}
+              : ticked.length
+                ? "None of your matches are in these locations. A job limited to places outside your profile is never matched, so add the locations you can work from to your profile."
+                : "No open jobs match this profile and these filters. Try broadening your preferences."}
           </p>
           <Link href="/preferences">Edit preferences</Link>
         </EmptyState>
@@ -245,6 +273,44 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
         </>
       ) : null}
     </HideJobs>
+  );
+}
+
+/** The locations the list is narrowed to, each removable with one tap. */
+function ChosenPlaces({
+  query,
+  chosen,
+  known,
+}: {
+  query: URLSearchParams;
+  chosen: string[];
+  known: Map<string, MatchPlace>;
+}) {
+  const without = (gone: string[]) => {
+    const rest = new URLSearchParams(query);
+    rest.delete("place");
+    for (const place of chosen) if (!gone.includes(place)) rest.append("place", place);
+    return pageHref("/matches", rest, null);
+  };
+  return (
+    <div className="row chosen-places">
+      <ul className="chips" aria-label="Chosen locations">
+        {chosen.map((place) => (
+          <li key={place}>
+            <Link href={without([place])}>
+              <span className="visually-hidden">Remove location: </span>
+              {known.get(place)?.label ?? place}
+              <span aria-hidden="true"> ×</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {chosen.length > 1 ? (
+        <Link className="small" href={without(chosen)}>
+          Clear all
+        </Link>
+      ) : null}
+    </div>
   );
 }
 

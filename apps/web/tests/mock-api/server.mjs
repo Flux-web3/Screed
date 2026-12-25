@@ -243,6 +243,7 @@ const server = createServer(async (req, res) => {
     return ((user(body.email).newMatches = body.count), send(res, 204));
   if (path === "/__mock/fail-new-matches")
     return ((state.failNewMatches = body.fail), send(res, 204));
+  if (path === "/__mock/fail-places") return ((state.failPlaces = body.fail), send(res, 204));
   if (path === "/__mock/visits") return send(res, 200, { count: user(body.email).visits ?? 0 });
   if (path === "/__mock/fail-hide") return ((state.failHide = body.fail), send(res, 204));
   if (path === "/__mock/email-delivery")
@@ -441,6 +442,16 @@ const server = createServer(async (req, res) => {
       for (const p of u.preferences) p.is_default = p === pref;
       return send(res, 200, pref);
     }
+    if (action === "places" && method === "POST") {
+      const areas = body.places.filter((p) => p.length > 2);
+      const codes = body.places.filter((p) => p.length === 2);
+      const c = pref.criteria;
+      c.countries = [...new Set([...(c.countries ?? []), ...codes])];
+      c.remote_areas = [...new Set([...(c.remote_areas ?? []), ...areas])];
+      pref.version += 1;
+      pref.matching = F.matching("stale");
+      return send(res, 200, pref);
+    }
     if (action === "recalculate") {
       pref.matching = F.matching("current");
       return send(res, 200, {
@@ -475,20 +486,44 @@ const server = createServer(async (req, res) => {
       seen_through: F.NOW,
     });
   }
+  const inPlace = ({ job }, place) => {
+    const at = job.remote_eligibility;
+    if (place === "worldwide") return at?.scope === "worldwide";
+    return (
+      job.country_code === place || (at?.countries ?? []).concat(at?.regions ?? []).includes(place)
+    );
+  };
+  const ranked = () =>
+    shownTo(
+      req,
+      F.JOBS.slice(0, 4).filter((j) => j.status !== "closed"),
+    ).map((j, i) => F.recommendation(j, 90 - i * 15));
+  if (method === "GET" && path === "/v1/me/recommendations/places") {
+    if (state.failPlaces) return error(res, 500, "Internal Server Error");
+    const pref =
+      u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
+    const all = [...allNew, ...ranked()];
+    return send(
+      res,
+      200,
+      F.places(pref, (place) => all.filter((r) => inPlace(r, place)).length),
+    );
+  }
   if (method === "GET" && path === "/v1/me/recommendations") {
     if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
     const pref =
       u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
-    const known = shownTo(
-      req,
-      F.JOBS.slice(0, 4).filter((j) => j.status !== "closed"),
-    ).map((j, i) => F.recommendation(j, 90 - i * 15));
+    const known = ranked();
     const above = Number(url.searchParams.get("without_new") || 0);
     const scored = [...allNew.slice(above), ...known];
     const min = Number(url.searchParams.get("min_score") || 0);
     const categories = url.searchParams.getAll("category");
+    const chosen = url.searchParams.getAll("place");
     const items = scored.filter(
-      (r) => r.score >= min && (!categories.length || categories.includes(r.category)),
+      (r) =>
+        r.score >= min &&
+        (!categories.length || categories.includes(r.category)) &&
+        (!chosen.length || chosen.some((place) => inPlace(r, place))),
     );
     return send(res, 200, {
       items,

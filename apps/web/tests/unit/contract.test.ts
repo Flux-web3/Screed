@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import * as F from "../mock-api/fixtures.mjs";
 import { STATUSES as APPLICATION_STATUSES } from "@/lib/applications";
+import { REMOTE_AREAS } from "@/lib/places";
 import { payloadFromForm, emptyForm } from "@/lib/preferences";
 import { EMPLOYMENT_TYPES, JOB_FUNCTIONS, SENIORITIES, SORTS, WORK_MODES } from "@/lib/search";
 
@@ -97,6 +98,12 @@ describe("frontend constants match the API contract", () => {
     expect(schema.additionalProperties).toBe(false);
   });
 
+  it("the profile form offers exactly the areas the API knows", () => {
+    expect(REMOTE_AREAS).toEqual(
+      openapi.components.schemas.Criteria.properties.remote_areas.items.enum,
+    );
+  });
+
   it("preference payloads built by the form satisfy PreferenceCreate", () => {
     const form = {
       ...emptyForm(),
@@ -104,7 +111,8 @@ describe("frontend constants match the API contract", () => {
       titles: "Backend Engineer, Platform Engineer",
       job_functions: ["engineering"],
       work_modes: ["remote"],
-      countries: "ng, gh",
+      countries: "ng, Ghana",
+      remote_areas: ["worldwide", "apac"],
       salary_minimum: "500000",
       salary_currency: "ngn",
       alert_min_score: "70",
@@ -123,6 +131,7 @@ describe("mock API fixtures conform to the OpenAPI schemas", () => {
     ["AccountOut", [F.account("ada@example.com")]],
     ["ProfileOut", [F.profile()]],
     ["PreferenceOut", [F.preference("00000000-0000-4000-d000-000000000001", { name: "x" })]],
+    ["MatchPlaces", [F.places(F.preference("p", {}), () => 1)]],
     ["MatchSummary", [F.recommendation(job, 88)]],
     ["MatchDetail", [F.matchDetail(job, "00000000-0000-4000-d000-000000000001")]],
     ["AlertSettingsOut", [F.alertSettings()]],

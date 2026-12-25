@@ -583,3 +583,11 @@ The matches page starts with the jobs that came since the user's previous visit:
 - **New** means matched for the first time after that calculation and imported at about that time or later. So edited preferences, a new score or a reopened job make nothing new. Jobs the user hid, saved or applied to are left out, and so are likely copies of a job already listed.
 - **No job twice on the page.** The ranked list leaves out the jobs shown above it, on every page; the others keep their order. `GET /v1/me/recommendations` does this only when asked (`without_new`), so the dashboard and the Telegram bot are as before.
 - A first visit shows the ranked list alone. A list narrowed with filters shows exactly what was asked for, without the section. (2026-12-25)
+
+### D-156 — Matches by location, and regions in the profile
+The matches page has a location filter: remote jobs by region, and countries, with a search and the number of matches beside each. "Add to my profile" makes the ticked places part of the matching.
+
+- **A choice means what the listing says.** "Worldwide" finds only jobs that say so. A region finds remote jobs open to all of it: "Africa" also finds EMEA jobs, but "EMEA" does not find jobs for Europe only. A country finds jobs located there and remote jobs that name it. "Location not stated" finds the remote jobs that say nothing. Several choices are joined with "or". SCREED stores no time zones, so regions stand for them.
+- **The filter narrows, the profile decides.** The filter is part of the address, changes no score and no order, and leaves out the section with new jobs (D-154). A job limited to places outside the profile is never matched, so no filter can find it. That is why a profile can now hold regions.
+- **`remote_areas`** says which regions' remote jobs the user can take, beside the user's countries. When it is set, remote jobs limited to other places are left out, even if the profile names no country. Jobs open worldwide always stay. Jobs limited to a single country of the region stay out: that country's rules decide who may work there. Office jobs are not affected.
+- **Nothing changes for profiles without it:** same stored document, fingerprint, scores and scoring version. It is a column of its own because older code refuses unknown keys in `criteria`, and must still run on this schema. (2026-12-25)
