@@ -22,6 +22,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0016a_hidden_jobs` (additive) | New table `hidden_jobs`: the jobs a user marked "Not interested" (D-150). `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, hidden_at, id)`. `job_id` is not a foreign key and the row stores title, company, place, work mode, employment type and source ids, so hiding never keeps a job in the catalogue and is not forgotten when a job is dropped and imported again. No existing table changes and older code still runs; the downgrade drops only this table. |
 | `0016b_owner_dashboard` (additive) | New table `user_roles` (`user_id` → users ON DELETE CASCADE, `role` checked to be `owner`, `granted_at`; primary key `(user_id, role)`). New table `apply_clicks`: one row per press on a link to a job's original advert (D-152), with the job's and source's names at the time and a visitor key that changes daily; indexes on `clicked_at` and on visitor, job, source and time. It has no foreign key. No existing table changes and older code still runs; the downgrade drops both tables. |
 | `0016c_support_contacts` (additive) | New table `support_contacts` (`kind` checked to be email, whatsapp, phone, telegram or other; `label`, `value`, `note`, `active` default false, `position`, timestamps) for the public Support page (D-153). No existing table changes and older code still runs; the downgrade drops only this table. |
+| `0016d_match_visits` (additive) | New table `match_visits`: when a user last looked at the matches of a preference profile (D-154). `preference_id` (primary key) → preference_profiles and `user_id` → users, both ON DELETE CASCADE; `last_seen_at`, `seen_through`, `previous_seen_at`, `new_after`; index on `user_id`. No existing table changes and older code still runs; the downgrade drops only this table. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -84,6 +85,7 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | user_roles | Roles an operator gave to an account; only `owner` exists (D-152) |
 | apply_clicks | Presses on links to original adverts, without naming a person (D-152) |
 | support_contacts | Ways to reach support, edited by the owner (D-153) |
+| match_visits | When a user last looked at the matches of a profile (D-154) |
 | applications | User-managed application pipeline |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |

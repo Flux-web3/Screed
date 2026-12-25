@@ -239,6 +239,11 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/clicks") return send(res, 200, state.clicks);
   if (path === "/__mock/fail-clicks") return ((state.failClicks = body.fail), send(res, 204));
   if (path === "/__mock/owner-presses") return ((state.ownerPresses = body.any), send(res, 204));
+  if (path === "/__mock/new-matches")
+    return ((user(body.email).newMatches = body.count), send(res, 204));
+  if (path === "/__mock/fail-new-matches")
+    return ((state.failNewMatches = body.fail), send(res, 204));
+  if (path === "/__mock/visits") return send(res, 200, { count: user(body.email).visits ?? 0 });
   if (path === "/__mock/fail-hide") return ((state.failHide = body.fail), send(res, 204));
   if (path === "/__mock/email-delivery")
     return ((state.emailDelivery = body.email_delivery), send(res, 204));
@@ -449,14 +454,37 @@ const server = createServer(async (req, res) => {
       });
     }
   }
+  if (method === "POST" && path === "/v1/me/matches/visit") {
+    if (body.seen_through) u.visits = (u.visits ?? 0) + 1;
+    return send(res, 204);
+  }
+  // A test decides what is new with /__mock/new-matches; before that it is a first visit.
+  const allNew = shownTo(req, F.JOBS.slice(4, 4 + (u.newMatches ?? 0))).map((j, i) =>
+    F.recommendation(j, 95 - i),
+  );
+  if (method === "GET" && path === "/v1/me/recommendations/new") {
+    if (state.failNewMatches) return error(res, 500, "Internal Server Error");
+    const limit = Number(url.searchParams.get("limit") || 5);
+    const { slice, next } = page(allNew, url, limit);
+    return send(res, 200, {
+      since: u.newMatches === undefined ? null : F.NOW,
+      total: allNew.length,
+      items: slice,
+      next_cursor: next,
+      limit,
+      seen_through: F.NOW,
+    });
+  }
   if (method === "GET" && path === "/v1/me/recommendations") {
     if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
     const pref =
       u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
-    const scored = shownTo(
+    const known = shownTo(
       req,
       F.JOBS.slice(0, 4).filter((j) => j.status !== "closed"),
     ).map((j, i) => F.recommendation(j, 90 - i * 15));
+    const above = Number(url.searchParams.get("without_new") || 0);
+    const scored = [...allNew.slice(above), ...known];
     const min = Number(url.searchParams.get("min_score") || 0);
     const categories = url.searchParams.getAll("category");
     const items = scored.filter(

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from screed_api.api.schemas import JobSummary
 from screed_api.models.account import EDUCATION_LEVELS
@@ -352,6 +352,26 @@ class RecommendationPage(BaseModel):
     next_cursor: str | None
     sort: str
     limit: int
+
+
+class NewMatches(BaseModel):
+    """Matches the user has not had the chance to see. ``since`` is the end of the previous
+    visit; it is empty for a first visit, and then nothing is called new."""
+
+    since: datetime | None
+    total: int
+    items: list[MatchSummary]
+    next_cursor: str | None
+    limit: int
+    #: Send this back with ``POST /v1/me/matches/visit`` once the list is on the screen.
+    seen_through: datetime | None
+
+
+class MatchVisitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preference_id: UUID
+    seen_through: AwareDatetime | None = None
 
 
 class StoredMatch(BaseModel):

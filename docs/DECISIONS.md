@@ -574,3 +574,12 @@ The owner adds, edits, orders, switches and deletes contacts at `/owner/contacts
 - The API checks each value for its kind and makes the link itself: `mailto:`, `tel:`, `https://wa.me/`, `https://t.me/`, or an `https://` address without a user name or port. Nothing the owner types becomes a link as it stands.
 - Only the stored role (D-152) opens the editor, and the API decides it on every request. Every change is a security event.
 - The page reads the list afresh each time, so a contact that is switched off is gone at once. There can be 20 contacts. (2026-12-25)
+
+### D-154 — "New since your last visit" stands above the ranked matches
+The matches page starts with the jobs that came since the user's previous visit: the best five, and a link to all of them. The ranked list follows under it. Scores and order do not change.
+
+- **A visit** belongs to one preference profile and is stored on the server, so all devices and the Mini App agree. It ends after 30 minutes without looking at the matches. During a visit the section stays, so opening a job and going back does not lose it. At the next visit those jobs are not new again.
+- **Reading is not a visit.** The page reports itself once it is on the screen, with the time of the calculation it showed. A page loaded ahead of time counts for nothing, and a job calculated in between stays new.
+- **New** means matched for the first time after that calculation and imported at about that time or later. So edited preferences, a new score or a reopened job make nothing new. Jobs the user hid, saved or applied to are left out, and so are likely copies of a job already listed.
+- **No job twice on the page.** The ranked list leaves out the jobs shown above it, on every page; the others keep their order. `GET /v1/me/recommendations` does this only when asked (`without_new`), so the dashboard and the Telegram bot are as before.
+- A first visit shows the ranked list alone. A list narrowed with filters shows exactly what was asked for, without the section. (2026-12-25)

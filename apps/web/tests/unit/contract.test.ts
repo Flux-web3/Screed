@@ -67,6 +67,8 @@ describe("frontend constants match the API contract", () => {
       ["/v1/me/preferences/{profile_id}/default", "post"],
       ["/v1/me/preferences/{profile_id}/recalculate", "post"],
       ["/v1/me/recommendations", "get"],
+      ["/v1/me/recommendations/new", "get"],
+      ["/v1/me/matches/visit", "post"],
       ["/v1/me/matches/{job_id}", "get"],
       ["/v1/me/hidden-jobs", "get"],
       ["/v1/me/hidden-jobs", "delete"],

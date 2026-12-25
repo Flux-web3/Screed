@@ -4656,3 +4656,25 @@ figure {
     display: none !important;
   }
 }
+
+/* Matches: what is new since the last visit, above the ranked list */
+.new-matches {
+  display: grid;
+  gap: var(--s3);
+  margin: var(--s5) 0 var(--s6);
+}
+.new-matches__none {
+  margin: var(--s4) 0;
+}
+.new-matches__count {
+  display: inline-block;
+  min-width: 1.75em;
+  margin-left: var(--s1);
+  padding: 0.1em 0.5em;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  text-align: center;
+  vertical-align: 0.1em;
+}

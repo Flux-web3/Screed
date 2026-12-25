@@ -1,23 +1,25 @@
 import Link from "next/link";
 
-import { HideableJob, HideJobButton, HideJobs } from "@/components/HideJobs";
-import { JobCard } from "@/components/JobCard";
-import { Explanation, MatchBadge } from "@/components/MatchPanel";
+import { HideJobs } from "@/components/HideJobs";
+import { MatchList } from "@/components/MatchList";
 import { Pagination } from "@/components/Pagination";
 import { Pop } from "@/components/Pop";
 import { RecalculateButton } from "@/components/RecalculateButton";
-import { SaveJobButton } from "@/components/SaveJobButton";
+import { RecordVisit } from "@/components/RecordVisit";
 import { EmptyState, ErrorState } from "@/components/States";
 import { PageHead } from "@/components/ui";
 import { When } from "@/components/When";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
-import type { PreferenceOut, RecommendationPage } from "@/lib/api/types";
+import type { NewMatches, PreferenceOut, RecommendationPage } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
 import { pageHref, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Matches" };
+
+/** New jobs above the list. The rest are one press away and also in their place below. */
+const NEW_ABOVE = 5;
 
 const CATEGORIES = ["strong", "partial", "weak", "insufficient_information"] as const;
 
@@ -64,17 +66,39 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   const cursor = first(raw.cursor);
   if (cursor && cursor.length <= 500) query.set("cursor", cursor);
 
+  if (first(raw.view) === "new") {
+    return <AllNew preferenceId={selected.id} cursor={query.get("cursor")} />;
+  }
+  const narrowed = categories.length + (query.has("min_score") ? 1 : 0);
+
   let page: RecommendationPage | null = null;
+  let fresh: NewMatches | null = null;
   let error: string | null = null;
   try {
-    page = await me.recommendations(query);
+    // A list narrowed by hand shows exactly what was asked for.
+    if (narrowed) page = await me.recommendations(query);
+    else {
+      const above = new URLSearchParams({
+        preference_id: selected.id,
+        limit: String(NEW_ABOVE),
+      });
+      const below = new URLSearchParams(query);
+      below.set("without_new", String(NEW_ABOVE));
+      [fresh, page] = await Promise.all([
+        me.newMatches(above).catch(() => null),
+        me.recommendations(below),
+      ]);
+      // Without the section above, nothing may be missing below.
+      if (!fresh) page = await me.recommendations(query);
+    }
   } catch (caught) {
     error = caught instanceof ApiError ? caught.message : "Recommendations could not be loaded.";
   }
-  const saved = page?.items.length ? await me.savedIds() : new Set<string>();
+  const isFirst = !query.has("cursor");
+  const news = isFirst && fresh?.since ? fresh : null;
+  const saved = page?.items.length || news?.items.length ? await me.savedIds() : new Set<string>();
   const now = new Date();
   const state = page?.matching ?? selected.matching;
-  const narrowed = categories.length + (query.has("min_score") ? 1 : 0);
   return (
     <HideJobs>
       <PageHead
@@ -174,7 +198,30 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
       </form>
 
       {error ? <ErrorState message={error} /> : null}
-      {page && page.items.length === 0 ? (
+      {fresh?.seen_through ? (
+        <RecordVisit preferenceId={selected.id} seenThrough={isFirst ? fresh.seen_through : null} />
+      ) : null}
+      {news?.items.length ? (
+        <section className="new-matches" aria-labelledby="new-matches">
+          <div className="section-head">
+            <h2 id="new-matches">
+              New since your last visit <span className="new-matches__count">{news.total}</span>
+            </h2>
+            {news.total > news.items.length ? (
+              <Link href={`/matches?view=new&preference_id=${selected.id}`}>
+                Show all {news.total} new jobs
+              </Link>
+            ) : null}
+          </div>
+          <MatchList items={news.items} saved={saved} now={now} />
+        </section>
+      ) : news && page?.items.length ? (
+        <p className="small muted new-matches__none">
+          No new jobs since your last visit (<When mid iso={news.since} />
+          ).
+        </p>
+      ) : null}
+      {page && page.items.length === 0 && !news?.items.length ? (
         <EmptyState title="No matches yet">
           <p>
             {state.status === "never_calculated"
@@ -186,54 +233,65 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
       ) : null}
       {page && page.items.length > 0 ? (
         <>
-          <ul className="list-plain job-list">
-            {page.items.map((match) => (
-              <HideableJob key={match.job.id} id={match.job.id}>
-                <JobCard
-                  job={match.job}
-                  now={now}
-                  actions={
-                    <>
-                      <SaveJobButton
-                        jobId={match.job.id}
-                        initiallySaved={saved.has(match.job.id)}
-                      />
-                      <HideJobButton jobId={match.job.id} title={match.job.title} />
-                    </>
-                  }
-                  match={
-                    <>
-                      <MatchBadge score={match.score} category={match.category} />
-                      {match.previous_score != null && match.previous_score !== match.score ? (
-                        <span className="small muted">was {match.previous_score}</span>
-                      ) : null}
-                    </>
-                  }
-                >
-                  {match.matched.length ? (
-                    <p className="small job-card__why">{match.matched.slice(0, 2).join(" · ")}</p>
-                  ) : null}
-                  <details>
-                    <summary>Why this match?</summary>
-                    <div className="stack">
-                      <p className="small">{match.summary}</p>
-                      <Explanation
-                        evaluation={{
-                          matched: match.matched,
-                          unmatched: match.unmatched,
-                          missing_information: match.missing_information,
-                        }}
-                      />
-                    </div>
-                  </details>
-                </JobCard>
-              </HideableJob>
-            ))}
-          </ul>
+          {news?.items.length ? (
+            <h2>{sort === "score" ? "Best matches" : "Most recent matches"}</h2>
+          ) : null}
+          <MatchList items={page.items} saved={saved} now={now} />
           <Pagination
-            isFirst={!query.has("cursor")}
+            isFirst={isFirst}
             firstHref={pageHref("/matches", query, null)}
             nextHref={page.next_cursor ? pageHref("/matches", query, page.next_cursor) : null}
+          />
+        </>
+      ) : null}
+    </HideJobs>
+  );
+}
+
+/** Every new job, best first. */
+async function AllNew({ preferenceId, cursor }: { preferenceId: string; cursor: string | null }) {
+  const query = new URLSearchParams({ preference_id: preferenceId, limit: "20" });
+  if (cursor) query.set("cursor", cursor);
+  let fresh: NewMatches | null = null;
+  let error: string | null = null;
+  try {
+    fresh = await me.newMatches(query);
+  } catch (caught) {
+    error = caught instanceof ApiError ? caught.message : "The new jobs could not be loaded.";
+  }
+  const saved = fresh?.items.length ? await me.savedIds() : new Set<string>();
+  const page = new URLSearchParams({ view: "new", preference_id: preferenceId });
+  const all = `/matches?preference_id=${preferenceId}`;
+  return (
+    <HideJobs>
+      <PageHead
+        title="New since your last visit"
+        crumbs={[{ href: all, label: "Matches" }]}
+        lede={
+          fresh?.since && fresh.total ? (
+            <>
+              {fresh.total} {fresh.total === 1 ? "job" : "jobs"} since{" "}
+              <When mid iso={fresh.since} />, best first.
+            </>
+          ) : undefined
+        }
+      />
+      {error ? <ErrorState message={error} /> : null}
+      {fresh?.seen_through ? (
+        <RecordVisit preferenceId={preferenceId} seenThrough={cursor ? null : fresh.seen_through} />
+      ) : null}
+      {fresh && !fresh.items.length ? (
+        <EmptyState title="Nothing new right now">
+          <Link href={all}>See all matches</Link>
+        </EmptyState>
+      ) : null}
+      {fresh?.items.length ? (
+        <>
+          <MatchList items={fresh.items} saved={saved} now={new Date()} />
+          <Pagination
+            isFirst={!cursor}
+            firstHref={pageHref("/matches", page, null)}
+            nextHref={fresh.next_cursor ? pageHref("/matches", page, fresh.next_cursor) : null}
           />
         </>
       ) : null}

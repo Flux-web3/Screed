@@ -49,6 +49,7 @@ from screed_api.models.personal import (
     HiddenJob,
     JobMatch,
     JobReport,
+    MatchVisit,
     PreferenceProfile,
     SavedJob,
     SavedSearch,
@@ -68,6 +69,7 @@ from screed_api.models.support import SupportContact
 from screed_api.models.worker import ScheduledTask, TaskRun, WorkerHeartbeat
 
 __all__ = [
+    "MatchVisit",
     "SupportContact",
     "ApplyClick",
     "UserRole",
