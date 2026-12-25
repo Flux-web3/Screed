@@ -146,7 +146,7 @@ The other sources that were read again brought nothing new.
 
 ### What this means for each source
 - `teachingvacancies` had 8,328 open jobs and SCREED reads the newest 500 every 12 hours, so its coverage grows over days. Such a job stays in the search until its stated end.
-- **`pythonorg`** was not approved in this release, because 3 of the 20 jobs in its feed led to missing pages and it gives no dates. Since D-151 its connector reads the job pages, and it is approved.
+- **`pythonorg`** was not approved in this release, because 3 of the 20 jobs in its feed led to missing pages and it gives no dates. Since D-157 its connector reads the job pages, and it is approved.
 - **`teachingvacancies` says whether another page follows.** If it ever stops saying so, the jobs it sent are kept, the run ends as `partial` with `incomplete_feed`, and no job is closed.
 - Jobs without a category are common outside technology (76 to 92% of `nycjobs`, `teachingvacancies`, `platsbanken`, `nhsjobs`): SCREED has no category for health or teaching yet. Search finds them; the category filter does not.
 - Some feeds give no job text; SCREED then shows none and links to the original.

@@ -66,7 +66,7 @@ The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC,
 | `workable-kuda` | Nigeria | 2 / 2 | Yes | Yes | Owner's decision | Release, then a separate approval to switch it on |
 | `workingnomads` | Remote, worldwide | 37 / 37 | Yes | Yes | No | The publisher's agreement |
 
-The boards and employers of D-151 are in the table below. Of the 39 sources above, 11 are approved after a review of the terms and 10 on the owner's decision alone (D-140, D-151). All ready sources except `jobicy` wait for the release. The eight Nigerian sources were read on 25 December.
+The boards and employers of D-157 are in the table below. Of the 39 sources above, 11 are approved after a review of the terms and 10 on the owner's decision alone (D-140, D-157). All ready sources except `jobicy` wait for the release. The eight Nigerian sources were read on 25 December.
 
 **What stops a source that is not approved**
 | Sources | Switch, without the acknowledgement | With it | Schedule, retry, "run now", command line, a row switched on in the data |
@@ -79,7 +79,7 @@ Each refused request is logged with the source and the reason, not with a person
 ## What is still needed
 - **`usajobs`:** a free API key and the e-mail address it was issued to, requested by the owner at developer.usajobs.gov. Then `USAJOBS_API_KEY` and `USAJOBS_EMAIL` as secrets of the GitHub environment `production-worker`.
 - **`web3career`:** a free API token from an account at web3.career, as `WEB3CAREER_API_TOKEN` in the same place.
-- **We Work Remotely:** ask which of its two pages holds. It is listed on the owner's decision meanwhile, without its text (D-151).
+- **We Work Remotely:** ask which of its two pages holds. It is listed on the owner's decision meanwhile, without its text (D-157).
 - **LinkedIn:** its job API lets approved partners publish jobs and does not search them, and LinkedIn says it takes no new partners for it. **X:** reading posts is charged by use, and there is no feed of jobs. Neither is planned.
 
 ### Africa

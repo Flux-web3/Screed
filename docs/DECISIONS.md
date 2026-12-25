@@ -536,7 +536,7 @@ On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing it
 
 The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
 
-### D-151 — The held-back boards, more career pages and four more boards
+### D-157 — The held-back boards, more career pages and four more boards
 On 25 December 2026 the owner approved the three boards that were built and refused, the employer career pages, and the sources without a connector. This records the owner's decision; **no publisher or employer has agreed**, and the earlier decision to withhold Remote OK is replaced. Everything stays off until an operator switches it on.
 
 - **Remote OK, We Work Remotely, Authentic Jobs and CryptoJobsList** join `OWNER_DECISIONS`. We Work Remotely's API terms forbid storing its data and CryptoJobsList reserves all rights, so of these two only facts and the link are kept, no text.
