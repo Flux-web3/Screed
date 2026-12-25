@@ -592,7 +592,7 @@ The matches page has a location filter: remote jobs by region, and countries, wi
 - **`remote_areas`** says which regions' remote jobs the user can take, beside the user's countries. When it is set, remote jobs limited to other places are left out, even if the profile names no country. Jobs open worldwide always stay. Jobs limited to a single country of the region stay out: that country's rules decide who may work there. Office jobs are not affected.
 - **Nothing changes for profiles without it:** same stored document, fingerprint, scores and scoring version. It is a column of its own because older code refuses unknown keys in `criteria`, and must still run on this schema. (2026-12-25)
 
-### D-157 — A job card can be swiped
+### D-161 — A job card can be swiped
 On a touch screen, a swipe to the left hides a job and a swipe to the right opens it, in every list of job cards.
 
 - It is a second way to do what the X and the title do, with the same request, the same "Undo" and the same message when it fails. The buttons stay, so a mouse, a keyboard and a screen reader lose nothing.
