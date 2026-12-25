@@ -2422,6 +2422,13 @@ tbody tr:last-child > * {
 .job-bar .menu .button {
   font-size: var(--fs-sm);
 }
+/* At the right end also when the bar breaks into two lines: what it opens grows to the left,
+   and would end up under the side menu. */
+@media (min-width: 900px) {
+  .job-bar > .pop {
+    margin-left: auto;
+  }
+}
 .job-bar .pop > summary {
   min-height: var(--control);
 }

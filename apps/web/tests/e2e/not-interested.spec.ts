@@ -263,17 +263,21 @@ test("job page: the menu of the action bar stays in reach at every width and in 
   page,
 }) => {
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
-  const report = page.locator("#main").getByRole("button", { name: "Report a problem" });
+  const bar = page.locator(".job-bar");
   const usable = async (state: string) => {
     for (const width of [800, 900, 1024, 1280, 1600]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.locator(".job-bar summary").click();
-      // Fails when something lies over the menu, such as the side menu.
-      await report.click({ trial: true, timeout: 3000 }).catch(() => {
-        throw new Error(`the menu is covered at ${width}, ${state}`);
+      await page.reload();
+      await bar.locator("summary").click();
+      await bar.getByRole("button", { name: "Report a problem" }).click();
+      const send = bar.getByRole("button", { name: "Send report" });
+      await expect(send).toBeVisible();
+      // Fails when something lies over the form, such as the side menu.
+      await send.click({ trial: true, timeout: 3000 }).catch(() => {
+        throw new Error(`the form is covered at ${width}, ${state}`);
       });
-      await page.locator(".job-bar summary").click();
     }
+    await page.reload();
   };
   await usable("no state");
   await page.getByRole("button", { name: "Not interested", exact: true }).click();
