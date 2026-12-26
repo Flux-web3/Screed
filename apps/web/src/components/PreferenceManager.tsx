@@ -29,20 +29,34 @@ type Editing = { id: string | null; version?: number; form: PreferenceForm } | n
 export function PreferenceManager({
   profiles,
   startOpen = false,
+  startWith = null,
 }: {
   profiles: PreferenceOut[];
   /** Setup opens the form at once: there is nothing to list yet. */
   startOpen?: boolean;
+  /** The profile whose form is open at once, for a link that says "Edit". */
+  startWith?: PreferenceOut | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(
-    startOpen ? { id: null, form: emptyForm() } : null,
+    startWith
+      ? { id: startWith.id, version: startWith.version, form: formFromProfile(startWith) }
+      : startOpen
+        ? { id: null, form: emptyForm() }
+        : null,
   );
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<PreferenceOut | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const atLimit = profiles.length >= MAX_PROFILES;
+
+  const close = () => {
+    setEditing(null);
+    // The address that opened the form would open it again on a reload.
+    if (window.location.pathname === "/preferences" && window.location.search)
+      window.history.replaceState(null, "", "/preferences");
+  };
 
   const act = async (work: () => Promise<unknown>, success: string) => {
     setBusy(true);
@@ -77,7 +91,7 @@ export function PreferenceManager({
             }),
       editing.id ? "Profile updated. Recalculate to refresh its matches." : "Profile created.",
     );
-    if (ok) setEditing(null);
+    if (ok) close();
   };
 
   return (
@@ -109,7 +123,7 @@ export function PreferenceManager({
           editing={editing}
           busy={busy}
           onChange={(form) => setEditing({ ...editing, form })}
-          onCancel={() => setEditing(null)}
+          onCancel={close}
           onSubmit={onSave}
         />
       ) : null}

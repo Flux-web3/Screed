@@ -4593,7 +4593,9 @@ figure {
   }
 
   /* Links and switches as tall as a fingertip, without moving what is around them. */
-  :is(.section-head > a, .crumbs a, .item__title, .job-hero p > a, .rows a, .panel p > a) {
+  :is(.section-head > a, .crumbs a, .item__title, .job-hero p > a, .rows a, .panel p > a):not(
+    .button
+  ) {
     display: inline-block;
     padding-block: 11px;
     margin-block: -11px;

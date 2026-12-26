@@ -162,7 +162,7 @@ test("job page and search results show profile evidence; insights explain gaps",
 
 test("career preferences reuse the existing preference profile", async ({ page }) => {
   await signIn(page, "ada@example.com", "/profile/preferences");
-  await expect(page.getByText("there is one set of preferences")).toBeVisible();
+  await expect(page.getByText("You have no preferences yet.")).toBeVisible();
   await page.getByLabel("When could you start?").selectOption("one_month");
   await page.getByLabel(/Countries where you can work/).fill("gb, ie");
   await page.getByRole("button", { name: "Save availability" }).click();

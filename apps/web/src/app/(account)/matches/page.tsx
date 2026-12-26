@@ -256,7 +256,9 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
                 ? "None of your matches are in these locations. A job limited to places outside your profile is never matched, so add the locations you can work from to your profile."
                 : "No open jobs match this profile and these filters. Try broadening your preferences."}
           </p>
-          <Link href="/preferences">Edit preferences</Link>
+          <Link className="button button--secondary" href={`/preferences?edit=${selected.id}`}>
+            Edit preferences
+          </Link>
         </EmptyState>
       ) : null}
       {page && page.items.length > 0 ? (

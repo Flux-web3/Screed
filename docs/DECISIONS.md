@@ -639,6 +639,12 @@ A job whose page a signed-in user opens is recorded as viewed. It stays in that 
 - **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching.
 - **Speed.** Hidden jobs are found through an index on the employer and the title (migration 0016g). Before, PostgreSQL worked out the title of every job on each list of a user with some fifty hidden jobs. (2026-12-25)
 
+### D-163 — Preference profiles are easy to find
+Owner request: people did not notice that they can keep several preference profiles. The limit stays at five (D-025, `MATCH_MAX_PREFERENCE_PROFILES`).
+
+- "Career preferences" lists every profile with "Edit", and has the button "Add another profile" while there is room.
+- "Edit preferences" is a button, and it opens the form of that profile directly instead of the list. (2026-12-25)
+
 ### D-164 — Viewed, Hidden and Not interested are three separate states
 The owner decided (2026-12-25) that a job can be in any combination of the three, and that setting or clearing one never changes another:
 
