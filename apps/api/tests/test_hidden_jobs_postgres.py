@@ -17,7 +17,7 @@ from test_saved_searches_postgres import backdate, linked_user
 from test_search_api_postgres import ingest
 
 from screed_api.catalogue import duplicates as dup
-from screed_api.catalogue import marks
+from screed_api.catalogue import hidden, marks
 from screed_api.catalogue.hidden import HIDDEN_JOBS
 from screed_api.models import (
     HiddenJob,
@@ -26,6 +26,7 @@ from screed_api.models import (
     JobMatch,
     JobSource,
     Notification,
+    SavedJob,
 )
 
 pytestmark = pytest.mark.postgres
@@ -454,6 +455,74 @@ def test_the_hidden_list_pages_and_shows_all_again(env: NotifyEnv) -> None:
     assert listed(env, bob)["total"] == 1
 
 
+def test_a_job_leaves_the_page_after_three_days_and_does_not_come_back(env: NotifyEnv) -> None:
+    ada = env.user("ada@example.com")
+    everything = search(env)
+    first, second = everything[0], everything[2]
+    hide(env, ada, first)
+    env.clock.advance(days=1)
+    hide(env, ada, second)
+    env.clock.advance(days=2, seconds=-1)
+    assert listed(env, ada)["total"] == 2
+    env.clock.advance(seconds=1)  # three days for the first one
+    ada = {"Authorization": f"Bearer {env.login('ada@example.com').json()['access_token']}"}
+    page = listed(env, ada)
+    assert ([i["job_id"] for i in page["items"]], page["total"]) == ([second], 1)
+    with env.factory() as session, session.begin():
+        assert hidden.delete_cleared(session, env.clock()) == 0  # both are still offered
+    left = [i for i in everything if i not in (first, second)]
+    assert search(env, ada) == left
+
+    # "Show all again" is about what the page lists.
+    assert env.client.delete("/v1/me/hidden-jobs", headers=ada).status_code == 204
+    assert search(env, ada) == [i for i in everything if i != first]
+    # The page of the job can still show it again.
+    assert is_hidden(env, ada, first)
+    show(env, ada, first)
+    assert search(env, ada) == everything
+
+
+@pytest.mark.parametrize("ended", ["closed", "aged_out", "dropped"])
+def test_the_record_is_deleted_once_the_job_is_not_offered(env: NotifyEnv, ended: str) -> None:
+    ada = env.user("ada@example.com")
+    target = by_external(env, "A-1003")
+    hide(env, ada, target)
+    env.client.put(f"/v1/me/saved-jobs/{by_external(env, 'A-1006')}", headers=ada)
+    match ended:
+        case "closed":
+            change(env, target, status="closed", closed_at=env.clock())
+        case "aged_out":
+            change(env, target, published_at=env.clock() - timedelta(days=31))
+        case "dropped":
+            with env.factory() as session, session.begin():
+                session.execute(delete(Job).where(Job.id == UUID(target)))
+
+    def cleared() -> int:
+        with env.factory() as session, session.begin():
+            return hidden.delete_cleared(session, env.clock())
+
+    env.clock.advance(days=2, hours=23)
+    assert cleared() == 0  # still on the page
+    env.clock.advance(hours=1)
+    assert cleared() == 1
+    with env.factory() as session:
+        assert session.scalar(select(func.count()).select_from(HiddenJob)) == 0
+        assert session.scalar(select(func.count()).select_from(SavedJob)) == 1
+
+
+def test_the_record_stays_while_a_copy_is_offered(env: NotifyEnv) -> None:
+    ada = env.user("ada@example.com")
+    a, b = by_external(env, "A-1002"), by_external(env, "B-80")
+    hide(env, ada, a)
+    change(env, a, status="closed", closed_at=env.clock())
+    env.clock.advance(days=4)
+    with env.factory() as session, session.begin():
+        assert hidden.delete_cleared(session, env.clock()) == 0
+    change(env, b, status="closed", closed_at=env.clock())
+    with env.factory() as session, session.begin():
+        assert hidden.delete_cleared(session, env.clock()) == 1
+
+
 def test_export_and_account_deletion_cover_hidden_jobs(env: NotifyEnv) -> None:
     ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
     target = by_external(env, "A-1002")
@@ -494,7 +563,7 @@ def test_the_title_key_is_the_one_duplicate_review_uses(env: NotifyEnv) -> None:
     ]
     with env.factory() as session:
         for title in titles:
-            key = session.scalar(text(f"SELECT {marks._title_key(':t')}"), {"t": title})
+            key = session.scalar(text(f"SELECT {marks.title_key_sql(':t')}"), {"t": title})
             assert key == dup.title_key(title), title
 
 

@@ -2,8 +2,7 @@
 
 Only a mark: an opened job stays in every list, with the label "Viewed", and keeps its
 match score. The page "Viewed jobs" lists them. The mark has nothing to do with hiding a job
-(``catalogue.hidden``) or "Not interested" (``catalogue.not_interested``): each can be set
-and removed without the others.
+(``catalogue.hidden``): each can be set and removed without the other.
 
 A job counts as opened when it was opened itself, or when the one opened was merged into
 it. A copy on another board that is still a job of its own is another advert, not opened.

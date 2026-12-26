@@ -31,23 +31,7 @@ export const markAllUnviewed = (ids: string[]) =>
   viewed.set(new Map([...viewed.entries().keys(), ...ids].map((id) => [id, false])));
 export const forgetViewed = () => viewed.set(new Map());
 
-const notInterested = tabMemory();
-export const notInterestedHere = notInterested.get;
-export const onNotInterestedChange = notInterested.listen;
-/**
- * This mark also covers copies of the job, which only the server knows. So what was
- * remembered the other way round may be out of date: a copy may have changed with it.
- */
-export const markNotInterested = (id: string, on: boolean) =>
-  notInterested.set(
-    new Map([...[...notInterested.entries()].filter(([, was]) => was === on), [id, on]]),
-  );
-export const markNoneNotInterested = (ids: string[]) =>
-  notInterested.set(new Map([...notInterested.entries().keys(), ...ids].map((id) => [id, false])));
-export const forgetNotInterested = () => notInterested.set(new Map());
-
 /** On signing in or out: the next person on this tab must not see this one's labels. */
 export function forgetLabels() {
   forgetViewed();
-  forgetNotInterested();
 }

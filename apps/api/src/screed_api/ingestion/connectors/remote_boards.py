@@ -202,6 +202,7 @@ class HimalayasConnector(SourceConnector):
             salary_currency=currency,
             salary_period=period,
             published_at=_epoch(job.get("pubDate"), "pubDate"),
+            published_at_unverified=True,  # Documented as "when the job was last updated".
             closes_at=_epoch(job.get("expiryDate"), "expiryDate"),
             original_url=url,
             source_metadata={
@@ -217,7 +218,7 @@ class HimalayasConnector(SourceConnector):
                     description="description (HTML converted to text)",
                     remote_eligibility="locationRestrictions (empty means worldwide)",
                     salary="minSalary/maxSalary/currency/salaryPeriod",
-                    published_at="pubDate (when last updated)",
+                    published_at="pubDate (when last updated: not used as publication date)",
                     closes_at="expiryDate",
                     original_url="applicationLink (required by Himalayas' terms)",
                 ),

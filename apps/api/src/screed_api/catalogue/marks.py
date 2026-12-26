@@ -1,7 +1,6 @@
 """Marks a user puts on a vacancy, whichever of its adverts they saw.
 
-"Hidden" and "Not interested" are separate marks with one rule for what they cover: the
-job itself and its copies. A copy is a job that
+"Hidden" covers the job itself and its copies. A copy is a job that
 
 * the marked job was merged into, or
 * has the same employer and title, nothing that contradicts it (country, city, work mode,
@@ -20,13 +19,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, TextClause, Uuid, column, delete, select, text
+from sqlalchemy import ColumnElement, Select, TextClause, Uuid, column, delete, select, text
 from sqlalchemy.orm import Session
 
 from screed_api.models import Job
 
 
-def _title_key(title: str) -> str:
+def title_key_sql(title: str) -> str:
     """SQL twin of ``duplicates.title_key``; a title without Latin letters is its own key."""
     ascii_only = f"lower(regexp_replace(normalize({title}, NFKD), '[^ -~]', '', 'g'))"
     words = f"regexp_replace({ascii_only}, '[^a-z0-9]+', ' ', 'g')"
@@ -71,24 +70,24 @@ def _copy(at: str) -> str:
 
 
 def _marked_jobs(table: str, at: str) -> str:
-    """``(user_id, job_id)`` of every job the users ``:user_ids`` marked, starting from the
+    """``(user_id, job_id, mark_id)`` of every job the users ``:user_ids`` marked, starting from the
     marks. ``OFFSET 0`` makes PostgreSQL look up the index ``ix_jobs_company_title_key`` for
     each of them. It thinks working out a title costs nothing, and would rather do so for
     every job."""
     return f"""
-    SELECT h.user_id, h.job_id
+    SELECT h.user_id, h.job_id, h.id AS mark_id
     FROM {table} h WHERE h.user_id = ANY(:user_ids)
     UNION ALL
-    SELECT h.user_id, merged.duplicate_of_job_id
+    SELECT h.user_id, merged.duplicate_of_job_id, h.id
     FROM {table} h JOIN jobs merged ON merged.id = h.job_id
     WHERE h.user_id = ANY(:user_ids) AND merged.duplicate_of_job_id IS NOT NULL
     UNION ALL
-    SELECT h.user_id, j.id
+    SELECT h.user_id, j.id, h.id
     FROM {table} h
     JOIN companies c ON c.normalized_name = h.company_key
     CROSS JOIN LATERAL (
         SELECT id, country_code, city, work_mode, employment_type, first_seen_at FROM jobs
-        WHERE jobs.company_id = c.id AND {_title_key("jobs.title")} = h.title_key
+        WHERE jobs.company_id = c.id AND {title_key_sql("jobs.title")} = h.title_key
         OFFSET 0
     ) j
     WHERE h.user_id = ANY(:user_ids) AND {_copy(at)}
@@ -101,7 +100,7 @@ def _marks_on(table: str, at: str) -> str:
     return f"""
     WITH shown AS MATERIALIZED (
         SELECT j.id, j.country_code, j.city, j.work_mode, j.employment_type, j.first_seen_at,
-            c.normalized_name AS company_key, {_title_key("j.title")} AS title_key
+            c.normalized_name AS company_key, {title_key_sql("j.title")} AS title_key
         FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ANY(:job_ids)
     )
     SELECT h.id AS mark_id, h.job_id
@@ -127,7 +126,7 @@ def remember(table: str, at: str, *, again: str) -> TextClause:
         user_id, job_id, title, title_key, company_name, company_key, location_text,
         country_code, city, work_mode, employment_type, source_ids, {at}
     )
-    SELECT :user_id, j.id, j.title, {_title_key("j.title")}, c.name, c.normalized_name,
+    SELECT :user_id, j.id, j.title, {title_key_sql("j.title")}, c.name, c.normalized_name,
         j.location_text, j.country_code, j.city, j.work_mode, j.employment_type,
         coalesce(
             (SELECT jsonb_agg(DISTINCT js.source_id) FROM job_sources js WHERE js.job_id = j.id),
@@ -147,7 +146,7 @@ class CopyMark:
     def __init__(self, model: Any, at: str) -> None:
         self.model = model
         table = model.__tablename__
-        #: ``(user_id, job_id)`` for the users ``:user_ids``, for statements written in SQL.
+        #: ``(user_id, job_id, mark_id)`` for the users ``:user_ids``, for statements written in SQL.
         self.jobs = _marked_jobs(table, at)
         self._on = text(_marks_on(table, at))
         self._set = remember(table, at, again="DO NOTHING")
@@ -156,9 +155,14 @@ class CopyMark:
         return (
             text(self.jobs)
             .bindparams(user_ids=list(user_ids))
-            .columns(column("user_id", Uuid()), column("job_id", Uuid()))
+            .columns(column("user_id", Uuid()), column("job_id", Uuid()), column("mark_id", Uuid()))
             .subquery(self.model.__tablename__ + "_copies")
         )
+
+    def marks_on(self, user_ids: Collection[UUID], *jobs: ColumnElement[bool]) -> Select[Any]:
+        """The ids of these users' marks that cover a job for which ``jobs`` holds."""
+        pairs = self._pairs(user_ids)
+        return select(pairs.c.mark_id).join(Job, Job.id == pairs.c.job_id).where(*jobs)
 
     def absent(self, user_id: UUID) -> ColumnElement[bool]:
         """SQL condition on ``Job``: this user did not mark it, nor a copy of it."""
@@ -191,5 +195,5 @@ class CopyMark:
             .execution_options(synchronize_session=False)
         )
 
-    def clear_all(self, session: Session, *, user_id: UUID) -> None:
-        session.execute(delete(self.model).where(self.model.user_id == user_id))
+    def clear_all(self, session: Session, *only: ColumnElement[bool], user_id: UUID) -> None:
+        session.execute(delete(self.model).where(self.model.user_id == user_id, *only))

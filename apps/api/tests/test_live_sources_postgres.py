@@ -360,7 +360,7 @@ def test_every_job_surface_credits_jobicy(harness: Harness) -> None:
     )
 
     with harness.factory() as session:
-        card = load_cards(session, [job_id])[job_id]
+        card = load_cards(session, [job_id], harness.time)[job_id]
     link = 'via <a href="https://jobicy.com">Jobicy</a>'
     alert = AlertItem(job=card, score=80, category="strong")
     assert link in job_detail(card).text

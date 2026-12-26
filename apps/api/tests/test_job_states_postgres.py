@@ -1,9 +1,8 @@
-"""Viewed, Hidden and Not interested: three marks that never touch each other.
+"""Viewed and Hidden: two marks that never touch each other.
 
 * Viewed: stays in every list, keeps its score, still alerts.
-* Not interested: stays in every list, keeps its score, no more alerts.
-* Hidden: leaves the lists and gets no alerts; its own page and the pages of the other
-  marks still have it.
+* Hidden: leaves the lists and gets no alerts; its own page and the page
+  "Viewed jobs" still have it. This is undone with "Show again".
 """
 
 from __future__ import annotations
@@ -11,27 +10,18 @@ from __future__ import annotations
 from datetime import timedelta
 from itertools import product
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import text
 from test_accounts_postgres import PASSWORD
-from test_hidden_jobs_postgres import by_external, change, clone, fill_catalogue, search
+from test_hidden_jobs_postgres import search
 from test_match_visits_postgres import arrive as arrive_unlisted
 from test_match_visits_postgres import look, new
 from test_matching_postgres import recalc, recommendations
 from test_notifications_postgres import NotifyEnv, change_job, devops_subscriber, rescore
 from test_notifications_postgres import env as notify_env
 from test_saved_searches_postgres import backdate, linked_user
-from test_search_api_postgres import ingest
-
-from screed_api.catalogue import duplicates as dup
-from screed_api.catalogue.not_interested import SILENCED_JOBS
-from screed_api.models import (
-    Job,
-    JobDuplicateCandidate,
-    NotInterestedJob,
-)
 
 pytestmark = pytest.mark.postgres
 
@@ -39,11 +29,11 @@ env = pytest.fixture(name="env")(notify_env.__wrapped__)
 
 Headers = dict[str, str]
 
-VIEWED, HIDDEN, UNWANTED = STATES = ("viewed", "hidden", "not_interested")
-#: Every combination, from none of the three to all of them.
+VIEWED, HIDDEN = STATES = ("viewed", "hidden")
+#: Every combination, from neither to both.
 COMBINATIONS = [
     frozenset(s for s, on in zip(STATES, flags, strict=True) if on)
-    for flags in product((False, True), repeat=3)
+    for flags in product((False, True), repeat=2)
 ]
 
 
@@ -73,7 +63,7 @@ def page(env: NotifyEnv, headers: Headers, state: str, **params: Any) -> dict[st
 
 
 def states_of(env: NotifyEnv, headers: Headers, job_id: str) -> frozenset[str]:
-    """The states of a job, read from the three pages, which must agree on the others."""
+    """The states of a job, read from both pages, which must agree on the other."""
     found, told = set(), []
     for state in STATES:
         for item in page(env, headers, state, limit=100)["items"]:
@@ -84,10 +74,11 @@ def states_of(env: NotifyEnv, headers: Headers, job_id: str) -> frozenset[str]:
     return frozenset(found)
 
 
-def labels(env: NotifyEnv, headers: Headers | None = None) -> dict[str, tuple[Any, Any]]:
-    """Job id → its two labels in the search."""
+def labels(env: NotifyEnv, headers: Headers | None = None) -> dict[str, Any]:
+    """Job id → its label in the search."""
     items = env.client.get("/v1/jobs", headers=headers or {}, params={"limit": 50}).json()["items"]
-    return {job["id"]: (job["viewed"], job["not_interested"]) for job in items}
+    assert all("not_interested" not in job for job in items)
+    return {job["id"]: job["viewed"] for job in items}
 
 
 def arrive(env: NotifyEnv, like: str, **values: Any) -> str:
@@ -101,12 +92,12 @@ def queued(env: NotifyEnv, **where: Any) -> set[str]:
     return {str(n.job_id) for n in env.notifications(**where)}
 
 
-# --- the eight combinations ------------------------------------------------------------------
+# --- the four combinations ------------------------------------------------------------------
 
 
 @pytest.fixture
-def eight(env: NotifyEnv) -> tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]:
-    """Ada with alerts on, eight new matches, one in each combination of the states."""
+def four(env: NotifyEnv) -> tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]:
+    """Ada with alerts on, four new matches, one in each combination of the states."""
     ada = env.subscriber()
     profile = env.client.get("/v1/me/preferences", headers=ada).json()[0]["id"]
     best = recommendations(env, ada)["items"][0]["job"]["id"]
@@ -134,11 +125,11 @@ def eight(env: NotifyEnv) -> tuple[Headers, dict[str, frozenset[str]], dict[str,
 
 
 def test_lists_scores_order_and_pages(
-    env: NotifyEnv, eight: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
+    env: NotifyEnv, four: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
 ) -> None:
-    ada, jobs, before = eight
+    ada, jobs, before = four
     gone = {job_id for job_id, states in jobs.items() if HIDDEN in states}
-    assert len(gone) == 4
+    assert len(gone) == 2
     # Same order, full pages (``search`` checks them), nothing skipped or repeated.
     assert search(env, ada) == [i for i in before["search"] if i not in gone]
     assert search(env, ada, q="data analyst") == [i for i in before["keyword"] if i not in gone]
@@ -159,54 +150,48 @@ def test_lists_scores_order_and_pages(
     assert [(m["job"]["id"], m["score"]) for m in fresh["items"]] == [
         m for m in before["new"] if m[0] not in gone
     ]
-    assert fresh["total"] == 4
+    assert fresh["total"] == 2
     # Calculating again changes no score either.
     recalc(env, ada, before["profile"])
     assert [(m["job"]["id"], m["score"]) for m in recommendations(env, ada)["items"]] == matches
 
-    # Each list says which labels the job has; a hidden one is on no list.
-    want = {
-        job_id: (VIEWED in states, UNWANTED in states)
-        for job_id, states in jobs.items()
-        if job_id not in gone
-    }
+    # Each list says whether the job was viewed; a hidden one is on no list.
+    want = {job_id: VIEWED in states for job_id, states in jobs.items() if job_id not in gone}
     assert {i: marks for i, marks in labels(env, ada).items() if i in jobs} == want
     for listed in (recommendations(env, ada, limit=50), fresh):
-        marks = {m["job"]["id"]: (m["job"]["viewed"], m["job"]["not_interested"])
-                 for m in listed["items"]}  # fmt: skip
+        marks = {m["job"]["id"]: m["job"]["viewed"] for m in listed["items"]}
         assert {i: m for i, m in marks.items() if i in jobs} == want
-    assert set(labels(env).values()) == {(None, None)}
+    assert set(labels(env).values()) == {None}
 
     # The number of open jobs leaves out only hidden ones.
     company = f"/v1/companies/{before['company']}"
     everyone = env.client.get(company).json()["open_jobs"]
-    assert env.client.get(company, headers=ada).json()["open_jobs"] == everyone - 4
+    assert env.client.get(company, headers=ada).json()["open_jobs"] == everyone - 2
 
 
-def test_the_three_pages_and_the_single_states(
-    env: NotifyEnv, eight: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
+def test_both_pages_and_the_single_state(
+    env: NotifyEnv, four: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
 ) -> None:
-    ada, jobs, _ = eight
+    ada, jobs, _ = four
     for state in STATES:
         listed = page(env, ada, state)
-        assert listed["total"] == 4
+        assert listed["total"] == 2
         assert {i["job_id"] for i in listed["items"]} == {
             job_id for job_id, states in jobs.items() if state in states
         }
     for job_id, states in jobs.items():
         assert states_of(env, ada, job_id) == states
-        for state in (HIDDEN, UNWANTED):
-            answer = env.client.get(f"{path(state)}/{job_id}", headers=ada).json()
-            assert answer == {state: state in states}
+        answer = env.client.get(f"{path(HIDDEN)}/{job_id}", headers=ada).json()
+        assert answer == {HIDDEN: HIDDEN in states}
 
 
 def test_alerts(
-    env: NotifyEnv, eight: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
+    env: NotifyEnv, four: tuple[Headers, dict[str, frozenset[str]], dict[str, Any]]
 ) -> None:
-    ada, jobs, _ = eight
+    ada, jobs, _ = four
     env.generate()
     assert queued(env) & set(jobs) == {
-        job_id for job_id, states in jobs.items() if not states & {HIDDEN, UNWANTED}
+        job_id for job_id, states in jobs.items() if HIDDEN not in states
     }
     assert {jobs[i] for i in queued(env) & set(jobs)} == {frozenset(), frozenset({VIEWED})}
 
@@ -245,25 +230,25 @@ def test_bot_saved_search_and_queued_alerts(env: NotifyEnv, states: frozenset[st
         else:
             (line,) = lines
             assert ("· Viewed" in line) == (VIEWED in states)
-            assert ("· Not interested" in line) == (UNWANTED in states)
+            assert "interested" not in line
 
     with env.factory() as session, session.begin():
         session.execute(text("UPDATE user_notification_settings SET enabled = true"))
     env.generate()
-    silent = bool(states & {HIDDEN, UNWANTED})
+    silent = HIDDEN in states
     bob_id = env.user_id("bob@example.com")
     assert (job_id in queued(env, user_id=bob_id, kind="saved_search")) == (not silent)
     env.deliver()
     (mine,) = [n for n in env.notifications(user_id=env_ada) if str(n.job_id) == job_id]
     if silent:
         assert mine.status == "cancelled"
-        assert mine.status_reason == ("job_hidden" if HIDDEN in states else "job_not_interested")
+        assert mine.status_reason == "job_hidden"
     else:
         assert mine.status == "sent"
 
 
 @pytest.mark.parametrize("states", COMBINATIONS, ids=name)
-def test_setting_and_clearing_one_state_leaves_the_other_two(
+def test_setting_and_clearing_one_state_leaves_the_other(
     env: NotifyEnv, states: frozenset[str]
 ) -> None:
     ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
@@ -289,7 +274,7 @@ def test_setting_and_clearing_one_state_leaves_the_other_two(
 
 
 @pytest.mark.parametrize("state", STATES)
-def test_clearing_a_whole_page_leaves_the_other_two(env: NotifyEnv, state: str) -> None:
+def test_clearing_a_whole_page_leaves_the_other(env: NotifyEnv, state: str) -> None:
     ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
     chosen = search(env)[:3]
     for headers in (ada, bob):
@@ -311,9 +296,9 @@ def test_clearing_makes_later_changes_alert_again(env: NotifyEnv) -> None:
     env.clock.advance(hours=1)
     change_job(env, first.job_id, closes_at=env.clock() + timedelta(days=30))
     rescore(env, ada)
-    put(env, ada, UNWANTED, job_id)
+    put(env, ada, HIDDEN, job_id)
     assert env.generate().created == 0
-    clear(env, ada, UNWANTED, job_id)
+    clear(env, ada, HIDDEN, job_id)
     assert env.generate().by_kind == {"job_updated": 1}
 
 
@@ -331,92 +316,14 @@ def test_clearing_sends_no_backlog(env: NotifyEnv) -> None:
     old = [arrive(env, best) for _ in range(4)]
     recalc(env, ada, profile)
     for job_id in old:
-        put(env, ada, UNWANTED, job_id)
+        put(env, ada, HIDDEN, job_id)
     env.generate()
     env.clock.advance(hours=30)
-    assert env.client.delete(path(UNWANTED), headers=ada).status_code == 204
+    assert env.client.delete(path(HIDDEN), headers=ada).status_code == 204
     fresh = arrive(env, best)
     recalc(env, ada, profile)
     env.generate()
     assert queued(env) & {*old, fresh} == {fresh}
-
-
-# --- copies and imports ------------------------------------------------------------------------
-
-
-def test_a_copy_on_another_board_has_the_label_and_no_alert(env: NotifyEnv) -> None:
-    ada = linked_user(env)
-    a, b = by_external(env, "A-1002"), by_external(env, "B-80")
-    created = env.client.post(
-        "/v1/me/saved-searches", headers=ada, json={"name": "D", "query": {"q": "data analyst"}}
-    )
-    assert created.status_code == 201
-    backdate(env)
-    put(env, ada, UNWANTED, a)
-    everyone = search(env)
-    assert search(env, ada) == everyone
-    marked = labels(env, ada)
-    assert (marked[a], marked[b]) == ((False, True), (False, True))
-    assert sum(unwanted for _, unwanted in marked.values()) == 2
-    assert page(env, ada, UNWANTED)["total"] == 1
-    env.generate()
-    assert queued(env) == set()
-    # Taking it back from the copy's page takes it off both.
-    clear(env, ada, UNWANTED, b)
-    assert not any(unwanted for _, unwanted in labels(env, ada).values())
-    assert page(env, ada, UNWANTED)["total"] == 0
-
-
-def test_an_operators_distinct_decision_is_respected(env: NotifyEnv) -> None:
-    ada = env.user("ada@example.com")
-    a, b = by_external(env, "A-1002"), by_external(env, "B-80")
-    with env.factory() as session, session.begin():
-        dup.detect(session, now=env.clock(), changed_since=None)
-        session.execute(update(JobDuplicateCandidate).values(status="distinct"))
-    put(env, ada, UNWANTED, a)
-    assert (labels(env, ada)[a][1], labels(env, ada)[b][1]) == (True, False)
-
-
-def test_merging_copies_keeps_every_state(env: NotifyEnv) -> None:
-    ada = env.user("ada@example.com")
-    pair = (by_external(env, "A-1002"), by_external(env, "B-80"))
-    words = " ".join(f"word{i}" for i in range(80))
-    for job_id in pair:
-        change(env, job_id, description=words, published_at=env.clock())
-        for state in (VIEWED, UNWANTED):
-            put(env, ada, state, job_id)
-    assert dup.sweep(env.factory, now=env.clock(), changed_since=None)["merged"] == 1
-    with env.factory() as session, session.begin():
-        canonical = str(session.scalar(select(JobDuplicateCandidate.canonical_job_id)))
-        # Only the merge links them now, not the title.
-        session.execute(delete(NotInterestedJob).where(NotInterestedJob.job_id == UUID(canonical)))
-        session.execute(update(Job).where(Job.id == UUID(canonical)).values(title="Renamed"))
-    assert labels(env, ada)[canonical] == (True, True)
-    clear(env, ada, UNWANTED, canonical)
-    assert labels(env, ada)[canonical] == (True, False)
-    assert page(env, ada, UNWANTED)["total"] == 0
-
-
-def test_the_state_survives_imports_and_a_new_posting(env: NotifyEnv) -> None:
-    ada = env.user("ada@example.com")
-    target = by_external(env, "A-1002")
-    put(env, ada, UNWANTED, target)
-    env.clock.advance(hours=6)
-    ingest(env.factory, "fixture_board_a", at=env.clock())
-    assert labels(env, ada)[target] == (False, True)
-    # Closed and posted again by the same source under a new id.
-    change(env, target, status="closed", closed_at=env.clock())
-    again = clone(
-        env, target, source_of=target, status="open", closed_at=None, first_seen_at=env.clock()
-    )
-    assert labels(env, ada)[again] == (False, True)
-    # The catalogue drops the job; the mark did not keep it there.
-    with env.factory() as session, session.begin():
-        session.execute(delete(Job).where(Job.id == UUID(target)))
-    assert labels(env, ada)[again] == (False, True)
-    (item,) = page(env, ada, UNWANTED)["items"]
-    assert (item["job_id"], item["available"]) == (target, False)
-    assert "Data Analyst" in item["title"]
 
 
 # --- the account ------------------------------------------------------------------------------
@@ -425,20 +332,19 @@ def test_the_state_survives_imports_and_a_new_posting(env: NotifyEnv) -> None:
 def test_states_belong_to_one_user_and_survive_signing_in_again(env: NotifyEnv) -> None:
     ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
     target = search(env)[0]
-    for state in (VIEWED, UNWANTED):
-        put(env, ada, state, target)
-        clear(env, bob, state, target)  # no effect on Ada
+    put(env, ada, VIEWED, target)
+    clear(env, bob, VIEWED, target)  # no effect on Ada
     token = env.login("ada@example.com").json()["access_token"]
-    assert labels(env, {"Authorization": f"Bearer {token}"})[target] == (True, True)
-    assert labels(env, bob)[target] == (False, False)
-    assert labels(env)[target] == (None, None)
+    assert labels(env, {"Authorization": f"Bearer {token}"})[target] is True
+    assert labels(env, bob)[target] is False
+    assert labels(env)[target] is None
     public = env.client.get(f"/v1/jobs/{target}", headers=ada).json()
-    assert (public["viewed"], public["not_interested"]) == (None, None)
+    assert public["viewed"] is None
     for method in ("GET", "PUT", "DELETE"):
-        assert env.client.request(method, f"{path(UNWANTED)}/{target}").status_code == 401
-    assert env.client.get(path(UNWANTED)).status_code == 401
+        assert env.client.request(method, f"{path(HIDDEN)}/{target}").status_code == 401
+    assert env.client.get(path(HIDDEN)).status_code == 401
     missing = "00000000-0000-4000-8000-000000000000"
-    assert env.client.put(f"{path(UNWANTED)}/{missing}", headers=ada).status_code == 404
+    assert env.client.put(f"{path(HIDDEN)}/{missing}", headers=ada).status_code == 404
 
 
 def test_saved_jobs_and_applications_are_not_touched(env: NotifyEnv) -> None:
@@ -454,65 +360,40 @@ def test_saved_jobs_and_applications_are_not_touched(env: NotifyEnv) -> None:
             (saved,) = env.client.get("/v1/me/saved-jobs", headers=ada).json()["items"]
             assert saved["job"]["id"] == target
             assert env.client.get("/v1/me/applications", headers=ada).json() == before
-        assert saved["job"]["not_interested"] is (act is put)
+        assert saved["job"]["viewed"] is (act is put)
 
 
-def test_the_page_is_newest_first_in_full_pages(env: NotifyEnv) -> None:
-    ada = env.user("ada@example.com")
-    chosen = [i for i in search(env) if i != by_external(env, "B-80")][:5]
-    for job_id in [*chosen, chosen[0]]:  # the first one twice: it keeps the first time
-        env.clock.advance(seconds=1)
-        put(env, ada, UNWANTED, job_id)
-    found: list[str] = []
-    params: dict[str, Any] = {"limit": 2}
-    while True:
-        part = page(env, ada, UNWANTED, **params)
-        assert part["total"] == 5
-        found += [item["job_id"] for item in part["items"]]
-        if not part["next_cursor"]:
-            break
-        assert len(part["items"]) == 2
-        params["cursor"] = part["next_cursor"]
-    assert found == chosen[::-1]
-    # A cursor of another list is refused.
-    put(env, ada, HIDDEN, chosen[0])
-    put(env, ada, HIDDEN, chosen[1])
-    foreign = page(env, ada, HIDDEN, limit=1)["next_cursor"]
-    for cursor in (foreign, "garbage"):
-        bad = env.client.get(path(UNWANTED), headers=ada, params={"cursor": cursor})
-        assert bad.status_code == 422
+def test_nothing_of_not_interested_is_left_but_its_table(env: NotifyEnv) -> None:
+    """D-165: no route, no field. Rows of the old table hide nothing and stop no alert."""
+    ada = env.subscriber()
+    listed = search(env, ada)
+    target = listed[0]
+    for method in ("GET", "PUT", "DELETE"):
+        for url in ("/v1/me/not-interested-jobs", f"/v1/me/not-interested-jobs/{target}"):
+            assert env.client.request(method, url, headers=ada).status_code == 404
+    spec = env.client.app.openapi()  # type: ignore[attr-defined]
+    assert "interested" not in str(spec).lower()
 
-
-def test_export_and_account_deletion_cover_the_state(env: NotifyEnv) -> None:
-    ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
-    target = by_external(env, "A-1002")
-    put(env, ada, UNWANTED, target)
-    put(env, bob, UNWANTED, target)
-    export = env.client.get("/v1/me/export", headers=ada).json()
-    (row,) = export["not_interested_jobs"]
-    assert export["hidden_jobs"] == export["viewed_jobs"] == []
-    assert row["job_id"] == target and row["title"] and row["not_interested_at"]
-    assert "title_key" not in row and "source_ids" not in row
+    every_match = [m["job"]["id"] for m in recommendations(env, ada, limit=50)["items"]]
+    with env.factory() as session, session.begin():
+        session.execute(
+            text(
+                """
+                INSERT INTO not_interested_jobs (
+                    user_id, job_id, title, title_key, source_ids, not_interested_at
+                )
+                SELECT :user_id, id, title, title, '[]', now() FROM jobs
+                """
+            ),
+            {"user_id": env.user_id("ada@example.com")},
+        )
+    assert search(env, ada) == listed
+    assert [m["job"]["id"] for m in recommendations(env, ada, limit=50)["items"]] == every_match
+    assert page(env, ada, HIDDEN)["total"] == 0
+    env.generate()
+    assert queued(env)
+    # Deleting the account still deletes them.
     gone = env.client.request("DELETE", "/v1/me", headers=ada, json={"password": PASSWORD})
     assert gone.status_code == 204
     with env.factory() as session:
-        assert session.scalar(select(func.count()).select_from(NotInterestedJob)) == 1
-
-
-# --- speed --------------------------------------------------------------------------------------
-
-
-def test_alerts_look_copies_up_through_the_index(env: NotifyEnv) -> None:
-    """Otherwise PostgreSQL works out the title of every job there is, for each mark."""
-    ada = env.user("ada@example.com")
-    target = search(env)[0]
-    for state in (HIDDEN, UNWANTED):
-        put(env, ada, state, target)
-    with env.factory() as session:
-        fill_catalogue(session, target)
-        user_id = session.scalar(select(NotInterestedJob.user_id))
-        plan = "\n".join(
-            session.scalars(text("EXPLAIN " + SILENCED_JOBS).bindparams(user_ids=[user_id]))
-        )
-    assert plan.count("ix_jobs_company_title_key on jobs") == 2
-    assert "Seq Scan on jobs" not in plan
+        assert session.scalar(text("SELECT count(*) FROM not_interested_jobs")) == 0

@@ -122,7 +122,7 @@ def singapore(text: str) -> dict[str, Any]:
                 "salary": {"minimum": 3200, "maximum": 4000, "type": {"salaryType": "Monthly"}},
                 "metadata": {
                     "createdBy": POSTER,
-                    "newPostingDate": "2026-12-24",
+                    "originalPostingDate": "2026-12-24",
                     "expiryDate": "2027-01-23",
                     "jobDetailsUrl": "https://www.mycareersfuture.gov.sg/job/food/cook-u1",
                 },

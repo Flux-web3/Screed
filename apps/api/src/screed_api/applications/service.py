@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from screed_api.catalogue.freshness import availability
 from screed_api.config import Settings
 from screed_api.models import (
     Application,
@@ -600,19 +601,27 @@ def cancel_reminder(
 # --- overview and analytics ----------------------------------------------------------------
 
 
-def job_states(session: Session, job_ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
-    """Whether each linked vacancy is still active, expired or removed."""
+def job_states(session: Session, job_ids: list[UUID], now: datetime) -> dict[UUID, dict[str, Any]]:
+    """Whether each linked vacancy is still offered, and if not, why."""
     if not job_ids:
         return {}
     rows = session.execute(
-        select(Job.id, Job.status, Job.closed_reason, Job.closes_at, Job.duplicate_of_job_id).where(
-            Job.id.in_(job_ids)
-        )
+        select(
+            Job.id,
+            Job.status,
+            Job.closed_reason,
+            Job.closes_at,
+            Job.duplicate_of_job_id,
+            Job.published_at,
+            Job.original_published_at,
+            Job.recruited_at,
+            Job.open_confirmed_at,
+        ).where(Job.id.in_(job_ids))
     ).all()
     states: dict[UUID, dict[str, Any]] = {}
     for row in rows:
         if row.status != "closed":
-            state = "active"
+            state = availability(row, now)
         elif row.closed_reason == "expired":
             state = "expired"
         elif row.closed_reason == "duplicate":

@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/States";
 import { Meter, PageHead, Panel, Stage } from "@/components/ui";
 import { When } from "@/components/When";
 import { me } from "@/lib/api/server";
+import { isOffered } from "@/lib/availability";
 import { careerMap } from "@/lib/career-map";
 import { formatDate } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -250,7 +251,7 @@ export default async function DashboardPage({
                       {job.title}
                     </Link>
                     <div className="muted">
-                      {[job.company?.name, job.status === "closed" ? "closed" : null]
+                      {[job.company?.name, isOffered(job) ? null : "no longer active"]
                         .filter(Boolean)
                         .join(", ")}
                     </div>

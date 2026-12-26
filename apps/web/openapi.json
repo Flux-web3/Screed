@@ -3326,6 +3326,29 @@
         "title": "EvidenceOut",
         "type": "object"
       },
+      "EvidenceWithdrawal": {
+        "additionalProperties": false,
+        "properties": {
+          "operator": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "reason"
+        ],
+        "title": "EvidenceWithdrawal",
+        "type": "object"
+      },
       "ExtractionOut": {
         "properties": {
           "applied_record_id": {
@@ -3451,10 +3474,6 @@
             ],
             "title": "Location Text"
           },
-          "not_interested": {
-            "title": "Not Interested",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3472,7 +3491,6 @@
           "available",
           "viewed",
           "hidden",
-          "not_interested",
           "hidden_at"
         ],
         "title": "HiddenJobOut",
@@ -3955,6 +3973,17 @@
             ],
             "title": "Apply Url"
           },
+          "availability": {
+            "description": "Only an active job is in search, matches and alerts. aged_out: first published more than 30 days ago. undated: the source gives no publication date.",
+            "enum": [
+              "active",
+              "closed",
+              "aged_out",
+              "undated"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
           "city": {
             "anyOf": [
               {
@@ -4137,17 +4166,18 @@
             ],
             "title": "Location Text"
           },
-          "not_interested": {
+          "open_confirmed_at": {
             "anyOf": [
               {
-                "type": "boolean"
+                "format": "date-time",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
-            "title": "Not Interested"
+            "description": "When the employer last confirmed that applications are open",
+            "title": "Open Confirmed At"
           },
           "preferred_qualifications": {
             "items": {
@@ -4166,6 +4196,7 @@
                 "type": "null"
               }
             ],
+            "description": "When the vacancy was first published. Refreshing the advert or posting it again unchanged does not change it.",
             "title": "Published At"
           },
           "quality_flags": {
@@ -4185,6 +4216,19 @@
               }
             ],
             "title": "Quality Score"
+          },
+          "recruiting_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start of a later recruitment round the employer confirmed",
+            "title": "Recruiting Since"
           },
           "remote_eligibility": {
             "anyOf": [
@@ -4307,6 +4351,7 @@
           "salary",
           "published_at",
           "listed_at",
+          "availability",
           "closes_at",
           "status",
           "quality_score",
@@ -4446,6 +4491,8 @@
           "state": {
             "enum": [
               "active",
+              "aged_out",
+              "undated",
               "expired",
               "removed",
               "merged"
@@ -4466,6 +4513,17 @@
       },
       "JobSummary": {
         "properties": {
+          "availability": {
+            "description": "Only an active job is in search, matches and alerts. aged_out: first published more than 30 days ago. undated: the source gives no publication date.",
+            "enum": [
+              "active",
+              "closed",
+              "aged_out",
+              "undated"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
           "city": {
             "anyOf": [
               {
@@ -4558,17 +4616,18 @@
             ],
             "title": "Location Text"
           },
-          "not_interested": {
+          "open_confirmed_at": {
             "anyOf": [
               {
-                "type": "boolean"
+                "format": "date-time",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
-            "title": "Not Interested"
+            "description": "When the employer last confirmed that applications are open",
+            "title": "Open Confirmed At"
           },
           "published_at": {
             "anyOf": [
@@ -4580,6 +4639,7 @@
                 "type": "null"
               }
             ],
+            "description": "When the vacancy was first published. Refreshing the advert or posting it again unchanged does not change it.",
             "title": "Published At"
           },
           "quality_score": {
@@ -4592,6 +4652,19 @@
               }
             ],
             "title": "Quality Score"
+          },
+          "recruiting_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start of a later recruitment round the employer confirmed",
+            "title": "Recruiting Since"
           },
           "remote_eligibility": {
             "anyOf": [
@@ -4688,6 +4761,7 @@
           "salary",
           "published_at",
           "listed_at",
+          "availability",
           "closes_at",
           "status",
           "quality_score",
@@ -5215,126 +5289,6 @@
           "seen_through"
         ],
         "title": "NewMatches",
-        "type": "object"
-      },
-      "NotInterestedJobOut": {
-        "properties": {
-          "available": {
-            "title": "Available",
-            "type": "boolean"
-          },
-          "company_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Company Name"
-          },
-          "hidden": {
-            "title": "Hidden",
-            "type": "boolean"
-          },
-          "job_id": {
-            "format": "uuid",
-            "title": "Job Id",
-            "type": "string"
-          },
-          "location_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Location Text"
-          },
-          "not_interested": {
-            "title": "Not Interested",
-            "type": "boolean"
-          },
-          "not_interested_at": {
-            "format": "date-time",
-            "title": "Not Interested At",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "viewed": {
-            "title": "Viewed",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "job_id",
-          "title",
-          "company_name",
-          "location_text",
-          "available",
-          "viewed",
-          "hidden",
-          "not_interested",
-          "not_interested_at"
-        ],
-        "title": "NotInterestedJobOut",
-        "type": "object"
-      },
-      "NotInterestedJobPage": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/NotInterestedJobOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "limit",
-          "total"
-        ],
-        "title": "NotInterestedJobPage",
-        "type": "object"
-      },
-      "NotInterestedState": {
-        "properties": {
-          "not_interested": {
-            "title": "Not Interested",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "not_interested"
-        ],
-        "title": "NotInterestedState",
         "type": "object"
       },
       "NotificationDetail": {
@@ -7958,6 +7912,94 @@
         "title": "RecordOut",
         "type": "object"
       },
+      "RecruitmentEvidence": {
+        "additionalProperties": false,
+        "description": "What the employer said, where, and when that was checked (``catalogue.evidence``).",
+        "properties": {
+          "basis": {
+            "enum": [
+              "employer_statement",
+              "employer_careers_page",
+              "employer_announcement"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "applications_open",
+              "new_round"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "operator": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 2048,
+            "minLength": 3,
+            "title": "Reference",
+            "type": "string"
+          },
+          "round_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Label"
+          },
+          "round_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Started At"
+          },
+          "source": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Source",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Statement",
+            "type": "string"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "title": "Verified At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "basis",
+          "source",
+          "reference",
+          "statement",
+          "verified_at",
+          "operator"
+        ],
+        "title": "RecruitmentEvidence",
+        "type": "object"
+      },
       "RegisterRequest": {
         "additionalProperties": false,
         "properties": {
@@ -10379,10 +10421,6 @@
             ],
             "title": "Location Text"
           },
-          "not_interested": {
-            "title": "Not Interested",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -10405,7 +10443,6 @@
           "available",
           "viewed",
           "hidden",
-          "not_interested",
           "viewed_at"
         ],
         "title": "ViewedJobOut",
@@ -11036,6 +11073,136 @@
         ]
       }
     },
+    "/v1/admin/jobs/{job_id}/recruitment-evidence": {
+      "get": {
+        "operationId": "admin_recruitment_evidence_v1_admin_jobs__job_id__recruitment_evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Recruitment Evidence V1 Admin Jobs  Job Id  Recruitment Evidence Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A job's dates and the evidence that it is still open",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "admin_record_evidence_v1_admin_jobs__job_id__recruitment_evidence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecruitmentEvidence"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Record Evidence V1 Admin Jobs  Job Id  Recruitment Evidence Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record that the employer confirmed an opening or started a new round",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/jobs/{job_id}/withdraw": {
       "post": {
         "operationId": "admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post",
@@ -11495,6 +11662,77 @@
         "summary": "Take the owner's role away",
         "tags": [
           "owner"
+        ]
+      }
+    },
+    "/v1/admin/recruitment-evidence/{evidence_id}/withdraw": {
+      "post": {
+        "operationId": "admin_withdraw_evidence_v1_admin_recruitment_evidence__evidence_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceWithdrawal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Withdraw Evidence V1 Admin Recruitment Evidence  Evidence Id  Withdraw Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw a record; the job follows the ones that remain",
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -13319,13 +13557,14 @@
             }
           },
           {
+            "description": "By the publication date, or the start of a confirmed new round. Jobs without one are left out. Leave it away for every job on offer.",
             "in": "query",
             "name": "posted_within_days",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maximum": 365,
+                  "maximum": 30,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -13333,6 +13572,7 @@
                   "type": "null"
                 }
               ],
+              "description": "By the publication date, or the start of a confirmed new round. Jobs without one are left out. Leave it away for every job on offer.",
               "title": "Posted Within Days"
             }
           },
@@ -16026,7 +16266,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show every hidden job again",
+        "summary": "Show every listed job again",
         "tags": [
           "hidden jobs"
         ]
@@ -16102,7 +16342,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List hidden jobs, newest first",
+        "summary": "Jobs hidden in the last 3 days",
         "tags": [
           "hidden jobs"
         ]
@@ -16399,290 +16639,6 @@
         "summary": "Explain one job's match",
         "tags": [
           "matching"
-        ]
-      }
-    },
-    "/v1/me/not-interested-jobs": {
-      "delete": {
-        "operationId": "clear_all_not_interested_v1_me_not_interested_jobs_delete",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Take the mark off every job",
-        "tags": [
-          "not interested jobs"
-        ]
-      },
-      "get": {
-        "operationId": "list_not_interested_jobs_v1_me_not_interested_jobs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 500,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotInterestedJobPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List jobs marked \"Not interested\", newest first",
-        "tags": [
-          "not interested jobs"
-        ]
-      }
-    },
-    "/v1/me/not-interested-jobs/{job_id}": {
-      "delete": {
-        "operationId": "clear_not_interested_v1_me_not_interested_jobs__job_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Take the mark off a job and its copies (idempotent)",
-        "tags": [
-          "not interested jobs"
-        ]
-      },
-      "get": {
-        "operationId": "get_not_interested_state_v1_me_not_interested_jobs__job_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotInterestedState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Whether this job, or a copy of it, is marked \"Not interested\"",
-        "tags": [
-          "not interested jobs"
-        ]
-      },
-      "put": {
-        "operationId": "mark_not_interested_v1_me_not_interested_jobs__job_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotInterestedState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Mark a job \"Not interested\" (idempotent)",
-        "tags": [
-          "not interested jobs"
         ]
       }
     },
@@ -20238,14 +20194,17 @@
             }
           },
           {
+            "description": "Best match, newest match, or latest date posted first",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "default": "score",
+              "description": "Best match, newest match, or latest date posted first",
               "enum": [
                 "score",
-                "recent"
+                "recent",
+                "posted"
               ],
               "title": "Sort",
               "type": "string"
@@ -20293,6 +20252,26 @@
                 }
               ],
               "title": "Min Score"
+            }
+          },
+          {
+            "description": "By publication date; leave away for every current match",
+            "in": "query",
+            "name": "posted_within_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "By publication date; leave away for every current match",
+              "title": "Posted Within Days"
             }
           },
           {
@@ -20564,6 +20543,26 @@
                 }
               ],
               "title": "Min Score"
+            }
+          },
+          {
+            "description": "By publication date; leave away for every current match",
+            "in": "query",
+            "name": "posted_within_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "By publication date; leave away for every current match",
+              "title": "Posted Within Days"
             }
           },
           {
@@ -21066,6 +21065,42 @@
         "operationId": "list_saved_jobs_v1_me_saved_jobs_get",
         "parameters": [
           {
+            "description": "Saved last, or latest date posted first",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "saved",
+              "description": "Saved last, or latest date posted first",
+              "enum": [
+                "saved",
+                "posted"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "By publication date",
+            "in": "query",
+            "name": "posted_within_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "By publication date",
+              "title": "Posted Within Days"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -21133,7 +21168,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List saved jobs, newest first",
+        "summary": "List saved jobs",
         "tags": [
           "saved jobs"
         ]

@@ -1,7 +1,7 @@
 /**
  * schema.org JobPosting for genuine listings only.
  *
- * Emitted only when the job is not synthetic, is open, has a description, a
+ * Emitted only when the job is not synthetic, is open and still offered, has a description, a
  * source publication date, a hiring organization and a location or remote
  * arrangement — the facts Google requires. Every value comes from the API;
  * nothing is inferred, and optional properties are omitted when unknown.
@@ -30,7 +30,7 @@ const UNITS: Record<string, string> = {
 };
 
 export function jobPostingJsonLd(job: JobDetail, pageUrl: string): Record<string, unknown> | null {
-  if (job.is_synthetic || job.status !== "open") return null;
+  if (job.is_synthetic || job.status !== "open" || job.availability !== "active") return null;
   if (!job.description || !job.published_at || !job.company) return null;
   const present = job.listings.filter((listing) => !listing.missing_since);
   if (!present.length || !present.every((listing) => listing.structured_data_allowed)) return null;
@@ -43,7 +43,7 @@ export function jobPostingJsonLd(job: JobDetail, pageUrl: string): Record<string
     "@type": "JobPosting",
     title: job.title,
     description: job.description,
-    datePosted: job.published_at,
+    datePosted: job.recruiting_since ?? job.published_at,
     hiringOrganization: { "@type": "Organization", name: job.company.name },
     identifier: { "@type": "PropertyValue", name: "SCREED", value: job.id },
     url: pageUrl,

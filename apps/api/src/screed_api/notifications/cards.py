@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from screed_api import geo
+from screed_api.catalogue.freshness import availability, original_date_of
 from screed_api.catalogue.links import shown_listings
 from screed_api.models import Company, Job
 from screed_api.notifications.render import JobCard
 
 
-def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]:
+def load_cards(session: Session, job_ids: Iterable[UUID], now: datetime) -> dict[UUID, JobCard]:
     """Job cards keyed by id, with the Apply link and credit of ``catalogue.links``."""
     ids = list(dict.fromkeys(job_ids))
     if not ids:
@@ -42,7 +44,10 @@ def load_cards(session: Session, job_ids: Iterable[UUID]) -> dict[UUID, JobCard]
             salary_max=job.salary_max,
             salary_currency=job.salary_currency,
             salary_period=job.salary_period,
-            published_at=job.published_at,
+            published_at=original_date_of(job),
+            recruiting_since=job.recruited_at,
+            open_confirmed_at=job.open_confirmed_at,
+            availability=availability(job, now),
             apply_url=shown[job.id].apply_url if job.id in shown else None,
             status=job.status,
             source_credit=shown[job.id].credit if job.id in shown else None,

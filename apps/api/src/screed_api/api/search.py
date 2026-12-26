@@ -16,7 +16,7 @@ import binascii
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -25,6 +25,7 @@ from sqlalchemy import Select, and_, any_, case, cast, func, literal, or_, selec
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
 from screed_api.catalogue.eligibility import open_to
+from screed_api.catalogue.freshness import is_fresh, posted_within
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.models import Company, Job
@@ -119,6 +120,9 @@ LIST_COLUMNS = (
     Job.salary_annual_min,
     Job.salary_annual_max,
     Job.published_at,
+    Job.original_published_at,
+    Job.recruited_at,
+    Job.open_confirmed_at,
     Job.listed_at,
     Job.closes_at,
     Job.status,
@@ -137,7 +141,7 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     """Return (statement fetching limit+1 rows, sort, offset)."""
     sort = params.effective_sort
     statuses = ("open", "possibly_stale") if params.include_stale else ("open",)
-    conditions: list[Any] = [Job.status.in_(statuses)]
+    conditions: list[Any] = [Job.status.in_(statuses), is_fresh(now)]
     if not params.include_synthetic:
         conditions.append(Job.is_synthetic.is_(False))
     if params.viewer_id is not None:
@@ -177,7 +181,7 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     elif params.currency:
         conditions.append(Job.salary_currency == params.currency)
     if params.posted_within_days is not None:
-        conditions.append(Job.listed_at >= now - timedelta(days=params.posted_within_days))
+        conditions.append(posted_within(now, params.posted_within_days))
 
     rank = None
     if params.q:

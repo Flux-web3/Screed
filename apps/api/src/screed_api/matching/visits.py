@@ -19,6 +19,7 @@ from sqlalchemy import and_, exists, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue.freshness import is_fresh
 from screed_api.models import (
     Application,
     Job,
@@ -54,7 +55,7 @@ def since_last_visit(session: Session, preference_id: UUID, now: datetime) -> Si
     return Since(visit.previous_seen_at, visit.new_after)
 
 
-def is_new(profile: PreferenceProfile, since: Since) -> Any:
+def is_new(profile: PreferenceProfile, since: Since, now: datetime) -> Any:
     """SQL condition on ``Job`` joined to ``JobMatch``, on top of the ones for the list."""
     other, other_match = aliased(Job), aliased(JobMatch)
     pair = JobDuplicateCandidate
@@ -66,6 +67,7 @@ def is_new(profile: PreferenceProfile, since: Since) -> Any:
         ),
         tuple_(other.first_seen_at, other.id) < tuple_(Job.first_seen_at, Job.id),
         other.status.in_(("open", "possibly_stale")),
+        is_fresh(now, other),
         other_match.job_id == other.id,
         other_match.preference_id == profile.id,
     )

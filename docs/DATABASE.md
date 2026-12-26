@@ -26,7 +26,8 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0016e_remote_areas` (additive) | New column `preference_profiles.remote_areas` (JSONB, NOT NULL, default `[]`): regions whose remote jobs the user can take, beside the countries in `criteria` (D-160). It is a column because older code refuses keys in `criteria` that it does not know. Older code still runs and ignores it; the downgrade drops only this column. |
 | `0016f_viewed_jobs` (additive) | New table `viewed_jobs`: the jobs a user has opened (D-162), with the columns of `hidden_jobs` and `viewed_at` in place of `hidden_at`. The lists read only `user_id` and `job_id`. `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, viewed_at, id)`. No existing table changes and older code still runs; the downgrade drops only this table. |
 | `0016g_copy_index` (additive) | New index `ix_jobs_company_title_key` on `jobs (company_id, title key)`, where the title key is the expression in `catalogue.marks`. It finds the copies of hidden and "Not interested" jobs (D-150, D-162, D-164). About 2.5 MB for 40,000 jobs. Creating it holds back writes to `jobs` for the second or so it takes. Older code still runs and does not need it. |
-| `0016h_not_interested_jobs` (additive) | New table `not_interested_jobs`: the jobs a user wants no alerts about (D-164), with the columns of `hidden_jobs` and `not_interested_at` in place of `hidden_at`. `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, not_interested_at, id)`. No row is copied: every hidden job stays hidden, as it is. No existing table changes. Older code still runs and ignores the table, so after a rollback these jobs can bring alerts again until the new code is back; the downgrade drops only this table, with the marks in it. |
+| `0016h_not_interested_jobs` (additive) | New table `not_interested_jobs`: the jobs a user wants no alerts about (D-164), with the columns of `hidden_jobs` and `not_interested_at` in place of `hidden_at`. `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, not_interested_at, id)`. No row is copied: every hidden job stays hidden, as it is. No existing table changes. Older code still runs and ignores the table, so after a rollback these jobs can bring alerts again until the new code is back; the downgrade drops only this table, with the marks in it. **Deprecated by D-165:** no code reads or writes it any more. The table and its rows stay until a separately reviewed migration removes them. |
+| `0017_job_freshness` (additive) | For the 30-day rule (D-165). New nullable columns on `jobs`: `original_published_at` (date of an earlier advert with the same text), `recruited_at` (start of a confirmed new round), `open_confirmed_at` (the employer confirmed that applications are open). New table `job_recruitment_evidence`: what the employer said, where, when it was verified and by whom, the round, the original publication date, and who withdrew it and why. `job_id` → jobs ON DELETE RESTRICT, so a job with evidence cannot be deleted by accident. No row is rewritten and older code still runs; the downgrade drops the table, with its records, and the three columns. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -46,7 +47,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 ### Account and matching query patterns (Batch 3)
 - Session lookup is one indexed query on `auth_sessions.token_hash` joined to `users`; `last_used_at` is written at most every 5 minutes per session.
 - Saved jobs and recommendations use keyset pagination (`(saved_at, id)`, `(score, job_id)` / `(first_matched_at, job_id)`) joined to `jobs`/`companies` for card columns in a single query (no N+1).
-- Recalculation reads candidates in one query (open/possibly-stale jobs listed within `MATCH_CANDIDATE_WINDOW_DAYS`, at most `MATCH_MAX_CANDIDATES`), scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
+- Recalculation reads candidates in one query (open/possibly-stale jobs that the 30-day rule of D-165 still offers, at most `MATCH_MAX_CANDIDATES`), scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
 - Downgrading 0004 drops all account tables (account data is lost by design) and `jobs.content_changed_at`; catalogue data is preserved (verified in CI).
 
 ### Notification query patterns (Batch 4)
@@ -85,8 +86,9 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | job_history | Material changes to a job |
 | saved_searches | User-owned search and alert rules |
 | saved_jobs | User bookmarks (implemented, Batch 3) |
-| hidden_jobs | Jobs a user hid from their lists (D-150) |
-| not_interested_jobs | Jobs a user wants no alerts about (D-164) |
+| hidden_jobs | Jobs a user hid from their lists (D-150, D-166) |
+| job_recruitment_evidence | What an employer said that keeps an older job in discovery (D-165) |
+| not_interested_jobs | Deprecated, not used (D-165) |
 | viewed_jobs | Jobs a user has opened, with the last time (D-162) |
 | user_roles | Roles an operator gave to an account; only `owner` exists (D-152) |
 | apply_clicks | Presses on links to original adverts, without naming a person (D-152) |

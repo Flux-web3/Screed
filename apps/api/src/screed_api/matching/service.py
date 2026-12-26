@@ -9,8 +9,8 @@ A profile's matches are recalculated
   than the profile's watermark (minus ``WATERMARK_OVERLAP``, because ingestion
   stamps changes with its observation time, which can precede its commit).
 
-Candidates are open or possibly-stale jobs listed within
-``MATCH_CANDIDATE_WINDOW_DAYS`` (at most ``MATCH_MAX_CANDIDATES``, newest
+Candidates are open or possibly-stale jobs recent enough to be offered
+(``catalogue.freshness``; at most ``MATCH_MAX_CANDIDATES``, newest
 first), never synthetic jobs where fixtures are not allowed. Results with a
 category of ``ineligible`` or a score below ``MATCH_MIN_STORED_SCORE`` are not
 stored. Each call runs in the caller's transaction; scoring happens in memory
@@ -25,12 +25,13 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, case, delete, exists, or_, select
+from sqlalchemy import Select, and_, case, delete, exists, false, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api import geo
 from screed_api.catalogue.eligibility import open_to
+from screed_api.catalogue.freshness import is_fresh
 from screed_api.config import Settings
 from screed_api.intelligence import description_to_text
 from screed_api.matching.engine import DEFAULT_CONFIG, JobFacts, ScoringConfig, evaluate
@@ -99,7 +100,7 @@ def candidate_query(
     columns: list[Any] = list(_FACT_COLUMNS)
     if criteria.excluded_keywords:
         columns.append(Job.description)
-    conditions = [Job.listed_at >= now - timedelta(days=settings.match_candidate_window_days)]
+    conditions = [is_fresh(now)]
     if changed_since is None:
         conditions.append(Job.status.in_(("open", "possibly_stale")))
         if (criteria.countries or criteria.remote_areas) and not criteria.willing_to_relocate:
@@ -233,9 +234,7 @@ def recalculate(
                 session, JobMatch.preference_id == profile.id, JobMatch.job_id.in_(chunk)
             )
         # Jobs that aged out of the candidate window are no longer matches.
-        aged = select(Job.id).where(
-            Job.listed_at < now - timedelta(days=settings.match_candidate_window_days)
-        )
+        aged = select(Job.id).where(~func.coalesce(is_fresh(now), false()))
         removed += _delete(session, JobMatch.preference_id == profile.id, JobMatch.job_id.in_(aged))
         result.removed = removed
     _mark(profile, now, config, watermark=now)
@@ -291,7 +290,7 @@ def _upsert(session: Session, rows: list[dict[str, Any]]) -> int:
 
 
 def current_match_condition(
-    profile: PreferenceProfile, config: ScoringConfig = DEFAULT_CONFIG
+    profile: PreferenceProfile, now: datetime, config: ScoringConfig = DEFAULT_CONFIG
 ) -> Any:
     """SQL condition for stored matches that still reflect live inputs."""
     return and_(
@@ -302,6 +301,8 @@ def current_match_condition(
         # Possibly-stale jobs remain listable (their status is shown); closed
         # jobs never count as current matches.
         Job.status.in_(("open", "possibly_stale")),
+        # Between two calculations a job can pass the age limit.
+        is_fresh(now),
     )
 
 

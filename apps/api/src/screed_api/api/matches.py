@@ -48,6 +48,7 @@ from screed_api.api.preferences_api import default_profile, matching_state, owne
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.eligibility import UNSTATED, in_places, is_place, places_of
+from screed_api.catalogue.freshness import availability, posted_within
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
@@ -58,10 +59,13 @@ from screed_api.preferences import profile_criteria
 router = APIRouter(prefix="/v1/me", tags=["matching"])
 
 Category = Literal["strong", "partial", "weak", "insufficient_information"]
-LISTED_STATUSES = ("open", "possibly_stale")
 #: The order of the list by score.
 BEST_FIRST = (JobMatch.score.desc(), JobMatch.job_id.desc())
 _NEW = "new"
+PostedWithin = Annotated[
+    int | None,
+    Query(ge=1, le=30, description="By publication date; leave away for every current match"),
+]
 _AREA_LABELS = {geo.WORLDWIDE: "Worldwide", UNSTATED: "Location not stated"}
 
 
@@ -74,7 +78,7 @@ def _profile(db: DbDep, user_id: UUID, preference_id: UUID | None) -> Preference
     return profile
 
 
-def _listed(profile: PreferenceProfile, settings: SettingsDep) -> Select[Any]:
+def _listed(profile: PreferenceProfile, settings: SettingsDep, now: datetime) -> Select[Any]:
     """The profile's current matches that its owner has not hidden, in no order yet."""
     statement = (
         select(
@@ -90,7 +94,7 @@ def _listed(profile: PreferenceProfile, settings: SettingsDep) -> Select[Any]:
         .join(Job, Job.id == JobMatch.job_id)
         .outerjoin(Company, Company.id == Job.company_id)
         .where(
-            current_match_condition(profile),
+            current_match_condition(profile, now),
             JobMatch.user_id == profile.user_id,
             not_hidden(profile.user_id),
         )
@@ -105,24 +109,32 @@ def _new_matches(
 ) -> Select[Any] | None:
     since = visits.since_last_visit(db, profile.id, now) if profile.is_active else None
     return (
-        None if since is None else _listed(profile, settings).where(visits.is_new(profile, since))
+        None
+        if since is None
+        else _listed(profile, settings, now).where(visits.is_new(profile, since, now))
     )
 
 
 def _narrowed(
-    statement: Select[Any], category: Sequence[str] | None, min_score: int | None
+    statement: Select[Any],
+    category: Sequence[str] | None,
+    min_score: int | None,
+    posted_within_days: int | None,
+    now: datetime,
 ) -> Select[Any]:
     if category:
         statement = statement.where(JobMatch.category.in_(category))
     if min_score is not None:
         statement = statement.where(JobMatch.score >= min_score)
+    if posted_within_days is not None:
+        statement = statement.where(posted_within(now, posted_within_days))
     return statement
 
 
-def _summaries(db: DbDep, rows: Sequence[Any], user_id: UUID) -> list[MatchSummary]:
+def _summaries(db: DbDep, rows: Sequence[Any], user_id: UUID, now: datetime) -> list[MatchSummary]:
     items = [
         MatchSummary(
-            job=JobSummary(**summary_fields(row, row.company_name)),
+            job=JobSummary(**summary_fields(row, row.company_name, now)),
             score=row.score,
             category=row.category,
             summary=row.explanation.get("summary", ""),
@@ -153,9 +165,13 @@ def recommendations(
     settings: SettingsDep,
     now: NowDep,
     preference_id: UUID | None = None,
-    sort: Literal["score", "recent"] = "score",
+    sort: Annotated[
+        Literal["score", "recent", "posted"],
+        Query(description="Best match, newest match, or latest date posted first"),
+    ] = "score",
     category: Annotated[list[Category] | None, Query(max_length=4)] = None,
     min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    posted_within_days: PostedWithin = None,
     place: Annotated[
         list[str] | None,
         Query(
@@ -181,7 +197,7 @@ def recommendations(
             sort=sort,
             limit=limit,
         )
-    statement = _listed(profile, settings)
+    statement = _listed(profile, settings, now)
     if without_new:
         # Shown above the list already. The others keep their order and their pages.
         above = _new_matches(db, profile, settings, now)
@@ -190,13 +206,14 @@ def recommendations(
                 above.with_only_columns(JobMatch.job_id).order_by(*BEST_FIRST).limit(without_new)
             ).all()
             statement = statement.where(JobMatch.job_id.not_in(ids))
-    statement = _narrowed(statement, category, min_score)
+    statement = _narrowed(statement, category, min_score, posted_within_days, now)
     if place:
         if unknown := [p for p in place if not is_place(p)]:
             raise HTTPException(422, f"Unknown place: {unknown[0][:40]}")
         statement = statement.where(in_places(place))
 
-    key_column: Any = JobMatch.score if sort == "score" else JobMatch.first_matched_at
+    key_name = {"score": "score", "recent": "first_matched_at", "posted": "listed_at"}[sort]
+    key_column: Any = getattr(Job if sort == "posted" else JobMatch, key_name)
     if cursor:
         try:
             payload = decode_cursor(cursor, sort)  # type: ignore[arg-type]
@@ -215,9 +232,10 @@ def recommendations(
     if len(rows) > limit:
         rows = rows[:limit]
         last = rows[-1]
-        key = last.score if sort == "score" else last.first_matched_at.isoformat()
+        key = getattr(last, key_name)
+        key = key if sort == "score" else key.isoformat()
         next_cursor = encode_cursor({"s": sort, "k": key, "i": str(last.id)})
-    items = _summaries(db, rows, principal.user_id)
+    items = _summaries(db, rows, principal.user_id, now)
     return RecommendationPage(
         preference_id=profile.id,
         matching=state,
@@ -237,9 +255,11 @@ def match_places(
     principal: PrincipalDep,
     db: DbDep,
     settings: SettingsDep,
+    now: NowDep,
     preference_id: UUID | None = None,
     category: Annotated[list[Category] | None, Query(max_length=4)] = None,
     min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    posted_within_days: PostedWithin = None,
 ) -> MatchPlaces:
     """Areas first, then all countries: those with matches first, then by name."""
     profile = _profile(db, principal.user_id, preference_id)
@@ -252,7 +272,9 @@ def match_places(
             Job.eligible_countries,
             Job.eligible_regions,
         )
-        matches = _narrowed(_listed(profile, settings), category, min_score)
+        matches = _narrowed(
+            _listed(profile, settings, now), category, min_score, posted_within_days, now
+        )
         for *row, count in db.execute(
             matches.with_only_columns(*facts, func.count()).group_by(*facts)
         ):
@@ -330,7 +352,7 @@ def new_recommendations(
     if len(rows) > limit:
         rows = rows[:limit]
         page.next_cursor = encode_cursor({"s": _NEW, "k": rows[-1].score, "i": str(rows[-1].id)})
-    page.items = _summaries(db, rows, principal.user_id)
+    page.items = _summaries(db, rows, principal.user_id, now)
     return page
 
 
@@ -383,14 +405,14 @@ def match_detail(
                 and stored_row.model_version == DEFAULT_CONFIG.version
                 and stored_row.preference_fingerprint == profile.fingerprint
                 and stored_row.job_version == job.content_changed_at
-                and job.status in LISTED_STATUSES
+                and availability(job, now) == "active"
             ),
             first_matched_at=stored_row.first_matched_at,
             computed_at=stored_row.computed_at,
             previous_score=stored_row.previous_score,
             score_changed_at=stored_row.score_changed_at,
         )
-    summary = with_credits(db, [JobSummary(**summary_fields(job, company_name))])
+    summary = with_credits(db, [JobSummary(**summary_fields(job, company_name, now))])
     return MatchDetail(
         job=with_marks(db, summary, principal.user_id)[0],
         preference_id=profile.id,
@@ -433,7 +455,7 @@ def recalculate_profile(
             select(func.count())
             .select_from(JobMatch)
             .join(Job, Job.id == JobMatch.job_id)
-            .where(current_match_condition(profile), not_hidden(principal.user_id))
+            .where(current_match_condition(profile, now), not_hidden(principal.user_id))
         )
         or 0,
         matching=matching_state(profile),

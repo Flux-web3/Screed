@@ -123,7 +123,7 @@ class ReminderIn(BaseModel):
 
 
 class JobState(BaseModel):
-    state: Literal["active", "expired", "removed", "merged"]
+    state: Literal["active", "aged_out", "undated", "expired", "removed", "merged"]
     job_status: str
     closed_reason: str | None
     closes_at: datetime | None
@@ -284,7 +284,7 @@ def _conflict(error: ApplicationError) -> JSONResponse:
 
 
 def _outs(db: DbDep, apps: list[Application], now: datetime) -> list[ApplicationOut]:
-    states = service.job_states(db, [a.job_id for a in apps if a.job_id])
+    states = service.job_states(db, [a.job_id for a in apps if a.job_id], now)
     nexts = (
         dict(
             db.execute(

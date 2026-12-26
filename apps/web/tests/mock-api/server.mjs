@@ -39,7 +39,6 @@ function user(email) {
       saved: new Map(),
       hidden: new Map(),
       viewed: new Map(),
-      not_interested: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -74,8 +73,8 @@ async function readBody(req) {
 }
 
 /**
- * Jobs the signed-in caller did not hide, each saying whether they opened it or are not
- * interested in it. Copies of a job count as in the API (same title and company).
+ * Jobs the signed-in caller did not hide, each saying whether they opened it.
+ * Copies of a job count as in the API (same title and company).
  */
 function shownTo(req, jobs) {
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
@@ -90,9 +89,10 @@ const marked = (u, mark, job) =>
 const labelled = (u, job) => ({
   ...job,
   viewed: u.viewed.has(job.id),
-  not_interested: marked(u, "not_interested", job),
 });
-/** An entry on one of the three pages, with the other two marks. */
+const newestFirst = (a, b) =>
+  String(b.job.published_at ?? "").localeCompare(String(a.job.published_at ?? ""));
+/** An entry on one of the two pages, with the other mark. */
 const listedMark = (u, job, at) => ({
   job_id: job.id,
   title: job.title,
@@ -102,7 +102,6 @@ const listedMark = (u, job, at) => ({
   available: true,
   viewed: u.viewed.has(job.id),
   hidden: marked(u, "hidden", job),
-  not_interested: marked(u, "not_interested", job),
 });
 
 function page(items, url, limit) {
@@ -231,6 +230,8 @@ const server = createServer(async (req, res) => {
     let jobs = shownTo(req, F.JOBS).filter((j) => j.status !== "closed");
     const q = url.searchParams.get("q")?.toLowerCase();
     if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
+    const days = Number(url.searchParams.get("posted_within_days") || 0);
+    jobs = jobs.filter((j) => F.postedWithin(j, days));
     const modes = url.searchParams.getAll("work_mode");
     if (modes.length) jobs = jobs.filter((j) => modes.includes(j.work_mode));
     const company = url.searchParams.get("company_id");
@@ -246,7 +247,7 @@ const server = createServer(async (req, res) => {
   }
   let m;
   if (method === "GET" && (m = path.match(/^\/v1\/jobs\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
+    const found = F.findJob(m[1]);
     return found ? send(res, 200, F.detail(found)) : error(res, 404, "Job not found");
   }
   if (method === "GET" && (m = path.match(/^\/v1\/companies\/([0-9a-f-]{36})$/))) {
@@ -544,12 +545,15 @@ const server = createServer(async (req, res) => {
     const min = Number(url.searchParams.get("min_score") || 0);
     const categories = url.searchParams.getAll("category");
     const chosen = url.searchParams.getAll("place");
+    const days = Number(url.searchParams.get("posted_within_days") || 0);
     const items = scored.filter(
       (r) =>
+        F.postedWithin(r.job, days) &&
         r.score >= min &&
         (!categories.length || categories.includes(r.category)) &&
         (!chosen.length || chosen.some((place) => inPlace(r, place))),
     );
+    if (url.searchParams.get("sort") === "posted") items.sort(newestFirst);
     return send(res, 200, {
       items,
       next_cursor: null,
@@ -636,14 +640,15 @@ const server = createServer(async (req, res) => {
     }
   }
   if (method === "GET" && path === "/v1/me/saved-jobs") {
-    const items = [...u.saved.values()].map((saved) => ({
-      ...saved,
-      job: labelled(u, saved.job),
-    }));
+    const days = Number(url.searchParams.get("posted_within_days") || 0);
+    const items = [...u.saved.values()]
+      .filter((saved) => F.postedWithin(saved.job, days))
+      .map((saved) => ({ ...saved, job: labelled(u, saved.job) }));
+    if (url.searchParams.get("sort") === "posted") items.sort(newestFirst);
     return send(res, 200, { items, next_cursor: null, limit: 100 });
   }
   if ((m = path.match(/^\/v1\/me\/saved-jobs\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
+    const found = F.findJob(m[1]);
     if (!found) return error(res, 404, "Job not found");
     if (method === "PUT") {
       if (!u.saved.has(found.id)) u.saved.set(found.id, { job: found, saved_at: F.NOW });
@@ -662,7 +667,7 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
   }
   if ((m = path.match(/^\/v1\/me\/viewed-jobs\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
+    const found = F.findJob(m[1]);
     if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
     if (method === "PUT" && !found) return error(res, 404, "Job not found");
     u.viewed.delete(m[1]);
@@ -677,32 +682,15 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
   }
   if ((m = path.match(/^\/v1\/me\/hidden-jobs\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
+    const found = F.findJob(m[1]);
     if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
     if (method === "DELETE") return (u.hidden.delete(m[1]), send(res, 204));
     if (!found) return error(res, 404, "Job not found");
     if (method === "PUT") u.hidden.set(found.id, { job: found });
     return send(res, 200, { hidden: u.hidden.has(found.id) });
   }
-  if (path === "/v1/me/not-interested-jobs") {
-    if (method === "DELETE") return (u.not_interested.clear(), send(res, 204));
-    const all = [...u.not_interested.values()]
-      .reverse()
-      .map(({ job }) => listedMark(u, job, "not_interested_at"));
-    const limit = Number(url.searchParams.get("limit") || 20);
-    const { slice, next } = page(all, url, limit);
-    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
-  }
-  if ((m = path.match(/^\/v1\/me\/not-interested-jobs\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
-    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
-    if (method === "DELETE") return (u.not_interested.delete(m[1]), send(res, 204));
-    if (!found) return error(res, 404, "Job not found");
-    if (method === "PUT") u.not_interested.set(found.id, { job: found });
-    return send(res, 200, { not_interested: u.not_interested.has(found.id) });
-  }
   if ((m = path.match(/^\/v1\/me\/matches\/([0-9a-f-]{36})$/))) {
-    const found = F.JOBS.find((j) => j.id === m[1]);
+    const found = F.findJob(m[1]);
     if (!u.preferences.length) return error(res, 404, "No preference profile; create one first");
     return found
       ? send(res, 200, F.matchDetail(found, u.preferences[0].id))

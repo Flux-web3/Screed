@@ -43,8 +43,17 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.catalogue import evidence
 from screed_api.ingestion.approvals import OWNER_DECISIONS
-from screed_api.models import Application, Job, JobDuplicateCandidate, JobSource, SavedJob, Source
+from screed_api.models import (
+    Application,
+    Job,
+    JobDuplicateCandidate,
+    JobRecruitmentEvidence,
+    JobSource,
+    SavedJob,
+    Source,
+)
 
 DETECTOR_VERSION = "dup-v2"
 AUTO_ACTOR = f"system:{DETECTOR_VERSION}"
@@ -554,6 +563,17 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
     if canonical.first_seen_at > duplicate.first_seen_at:
         canonical.first_seen_at = duplicate.first_seen_at
     canonical.last_seen_at = max(canonical.last_seen_at, duplicate.last_seen_at)
+    # One vacancy: it is as old as its first advert, and what was confirmed holds for both.
+    for name in ("published_at", "original_published_at"):
+        dates = [d for d in (getattr(canonical, name), getattr(duplicate, name)) if d]
+        setattr(canonical, name, min(dates, default=None))
+    session.execute(
+        update(JobRecruitmentEvidence)
+        .where(JobRecruitmentEvidence.job_id == duplicate_id)
+        .values(job_id=canonical_id)
+    )
+    session.flush()
+    evidence.apply(session, canonical, now)
     canonical.updated_at = now
     duplicate.status = "closed"
     duplicate.closed_reason = "duplicate"

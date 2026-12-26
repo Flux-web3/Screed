@@ -131,7 +131,7 @@ class SavedJob(Base):
 
 
 class _JobMark:
-    """What describes a vacancy that a user hid, opened or is not interested in.
+    """What describes a vacancy that a user hid or opened.
 
     ``job_id`` is deliberately not a foreign key, and the row carries what describes the
     vacancy: it must neither keep the job in the catalogue nor be forgotten when the
@@ -177,7 +177,12 @@ class HiddenJob(_JobMark, Base):
 
 
 class NotInterestedJob(_JobMark, Base):
-    """A job this user wants no alerts about (``catalogue.not_interested``)."""
+    """Deprecated since D-165: nothing reads or writes this table.
+
+    It stays, with its rows, until a cleanup is reviewed on its own. The rows are not
+    "hidden" jobs and must not be turned into them. The class is kept so that the schema
+    check knows the table and deleting an account still deletes its rows (``user_id``).
+    """
 
     __tablename__ = "not_interested_jobs"
     __table_args__ = (

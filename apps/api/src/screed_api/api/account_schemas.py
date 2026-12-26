@@ -316,7 +316,7 @@ class SavedJobPage(BaseModel):
 
 
 class MarkedJob(BaseModel):
-    """A job on one of the lists of marks. The three marks are independent of each other."""
+    """A job on one of the lists of marks. The two marks are independent of each other."""
 
     job_id: UUID
     title: str
@@ -325,9 +325,8 @@ class MarkedJob(BaseModel):
     #: False when the job page no longer exists.
     available: bool
     viewed: bool
-    #: This job or a copy of it, like ``not_interested``.
+    #: This job or a copy of it.
     hidden: bool
-    not_interested: bool
 
 
 class HiddenJobOut(MarkedJob):
@@ -343,21 +342,6 @@ class HiddenJobPage(BaseModel):
 
 class HiddenJobState(BaseModel):
     hidden: bool
-
-
-class NotInterestedJobOut(MarkedJob):
-    not_interested_at: datetime
-
-
-class NotInterestedJobPage(BaseModel):
-    items: list[NotInterestedJobOut]
-    next_cursor: str | None
-    limit: int
-    total: int
-
-
-class NotInterestedState(BaseModel):
-    not_interested: bool
 
 
 class ViewedJobOut(MarkedJob):

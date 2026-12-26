@@ -786,7 +786,11 @@ def _singapore(job: Item) -> Item:
         "location_text": "Singapore",
         "country_code": "SG",
         "employment_type": known.pop() if len(known) == 1 else None,
-        "published_at": _singapore_day(facts.get("newPostingDate"), "newPostingDate"),
+        "published_at": _singapore_day(
+            # newPostingDate moves when the employer reposts the advert.
+            facts.get("originalPostingDate"),
+            "originalPostingDate",
+        ),
         "closes_at": _end_of(_singapore_day(facts.get("expiryDate"), "expiryDate")),
         "original_url": facts.get("jobDetailsUrl"),
     }

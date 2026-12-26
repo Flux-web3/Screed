@@ -231,6 +231,7 @@ def test_every_reference_to_a_job_is_classified() -> None:
     assert names == {
         "applications.job_id",
         "career_documents.job_id",
+        "job_recruitment_evidence.job_id",
         "job_reports.job_id",
         "notifications.job_id",
         "prep_plans.job_id",
