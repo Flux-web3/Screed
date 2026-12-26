@@ -54,11 +54,12 @@ def load_dataset(name: str) -> tuple[dict[str, Any], ...]:
 
 
 def recent_dataset(name: str, now: datetime) -> list[dict[str, Any]]:
-    """The dataset as if its newest record was published yesterday: jobs older than 30 days
+    """The dataset as if its newest record was published in the last two days: jobs older than 30 days
     are not offered, and the bundled dates never change. Dates that are wrong on purpose stay."""
     records = load_dataset(name)
     dates = [date for r in records if (date := _published(r)) is not None]
-    moved = now - timedelta(days=1) - max(dates)
+    # Whole days only, so that a second import finds the same dates.
+    moved = timedelta(days=(now - max(dates)).days - 1)
     return [
         {**r, "published_at": (date + moved).isoformat()}
         if (date := _published(r)) is not None
