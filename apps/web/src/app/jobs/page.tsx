@@ -69,20 +69,36 @@ export default async function JobsPage({ searchParams }: Props) {
         <p className="small muted">Every job links to the original posting, where you apply.</p>
         {countries.length === 0 || countries.includes("NG") ? (
           <p className="small muted">
-            Looking in Nigeria? Jobberman does not let other sites list its jobs. You can also{" "}
-            <a
-              href="https://www.jobberman.com/jobs"
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-            >
-              search on Jobberman
-            </a>
-            .
+            Looking in Nigeria? You can also search these boards directly:{" "}
+            {nigerianBoards(query.get("q")).map(({ name, href }, index) => (
+              <span key={name}>
+                {index > 0 ? " · " : null}
+                <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+                  {name}
+                </a>
+              </span>
+            ))}
           </p>
         ) : null}
       </div>
     </>
   );
+}
+
+/** Links to these boards' own search, with the visitor's keywords. */
+function nigerianBoards(keywords: string | null): { name: string; href: string }[] {
+  const words = keywords?.trim();
+  const search = words ? encodeURIComponent(words) : null;
+  return [
+    {
+      name: "Jobberman",
+      href: `https://www.jobberman.com/jobs${search ? `?q=${search}` : ""}`,
+    },
+    {
+      name: "MyJobNigeria",
+      href: `https://www.myjobnigeria.com/${search ? `?s=${search}` : ""}`,
+    },
+  ];
 }
 
 async function Results({ query }: { query: URLSearchParams }) {
