@@ -689,3 +689,21 @@ Owner decision (2026-12-26). The page "Hidden jobs" lists a job for 3 days. Afte
 
 - "Show again" and "Show all again" work on the jobs that are still listed. Later, only the job's own page can show it again, for someone who has its address.
 - A small record has to stay while the job is still offered, because otherwise the job would return to the lists. The worker's lifecycle task deletes it as soon as the job and its copies are no longer offered, which D-165 makes 30 days at most without new evidence from the employer.
+
+### D-169 — From a shared job to a tracked application
+Owner decision (2026-12-26).
+
+- **Sharing.** "Share" on a job's page gives a link to the bot, `t.me/<bot>?start=job_<id>`. The bot shows the job; a newcomer gets an account at once. The link holds the job and nothing about who shares it. Without a configured bot it is the page's own address.
+- **Profile first.** A signed-in user whose required setup steps are not done is led to them by "Apply", and back to the job afterwards. The original advert stays readable. A visitor of the website who is not signed in can still open the advert: they have no profile to finish. This is a guide on the pages, not an access rule.
+- **Documents before applying.** The job's page makes the tailored resume and cover letter, with the same generator as an application's page.
+- **Tracked by itself.** Opening the original advert with "Apply", or making documents, starts an application (`POST /v1/me/applications/start`), once per job. Its status is `started`, shown as "To apply". SCREED cannot see whether a form on another site was sent, so it asks "Did you apply?", and only the answer makes it "Applied", with that day's date. Until then it does not count in the analytics.
+- **The bot's "Apply"** opens the job's page in the Mini App, where all of this happens, because Telegram does not tell a bot that a link was opened. The list of several jobs in one message links to the pages only.
+- **Schema.** `0018_started_applications` allows the status and adds two empty columns to `users`. The downgrade is refused while an application has that status.
+
+### D-170 — A reminder to review applications, morning and evening
+Owner decision (2026-12-26). Who has open applications and did not look at them or change them all day gets one Telegram message that evening, and one the next morning if the whole day passed that way.
+
+- Evening is 19:00 to 23:00 and morning 08:00 to 12:00 in the user's time zone. The worker runs every two hours at best, so each is a range, and only one message is sent in it.
+- Looking means opening the list or an application, on the website, in the Mini App or with `/applications`.
+- It follows the user's switch for application reminders, their pause and quiet hours.
+- Off until `APPLICATION_REMINDERS_ENABLED` and `APPLICATION_REVIEW_REMINDERS_ENABLED` are both on.

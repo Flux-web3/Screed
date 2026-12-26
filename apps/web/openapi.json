@@ -663,6 +663,7 @@
           "status": {
             "default": "applied",
             "enum": [
+              "started",
               "applied",
               "assessment",
               "interview",
@@ -1480,6 +1481,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "started",
                   "applied",
                   "assessment",
                   "interview",
@@ -9717,6 +9719,21 @@
         "title": "StarAnswerUpdate",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
       "StoredMatch": {
         "properties": {
           "category": {
@@ -13989,6 +14006,7 @@
                 {
                   "items": {
                     "enum": [
+                      "started",
                       "applied",
                       "assessment",
                       "interview",
@@ -14414,6 +14432,109 @@
           }
         },
         "summary": "Workspace overview",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/reviewed": {
+      "post": {
+        "description": "No reminder to review them is sent for the rest of the day.",
+        "operationId": "applications_reviewed_v1_me_applications_reviewed_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The user is looking at their applications",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/start": {
+      "post": {
+        "description": "Used when the user opens the original advert to apply, or makes documents for the job. An application that exists already is returned unchanged.",
+        "operationId": "start_application_v1_me_applications_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobApplicationStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Track a job the user is about to apply to",
         "tags": [
           "applications"
         ]

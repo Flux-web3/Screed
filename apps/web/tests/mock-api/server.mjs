@@ -149,6 +149,10 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
 
+  // Every setup step done, as if the user had filled in the profile.
+  if (path === "/__mock/finish-profile") return ((user(body.email).ready = true), send(res, 204));
+  if (path === "/__mock/reviewed") return send(res, 200, { times: user(body.email).reviewed ?? 0 });
+
   if (path === "/__mock/coverage-measurable")
     return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
 

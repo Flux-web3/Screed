@@ -739,7 +739,7 @@ def test_no_daily_cap_and_everything_due_arrives_in_one_message(env: NotifyEnv) 
     (text,) = env.telegram.texts()
     assert text.startswith("<b>📬 6 new matches</b>")
     titles = [n.eligibility for n in env.notifications()]
-    assert len(titles) == 6 and text.count(">Apply</a>") == 6 and text.count(">Details</a>") == 6
+    assert len(titles) == 6 and text.count(">Details</a>") == 6
     scores = [int(m) for m in re.findall(r"· (\d+)/100", text)]
     assert scores == sorted(scores, reverse=True) and len(set(scores)) > 1  # best first
     # Pages opened before the change still send the old field: accepted, ignored.
@@ -799,7 +799,7 @@ def test_each_part_of_a_split_alert_records_its_own_outcome(env: NotifyEnv) -> N
     assert env.deliver().sent == result.retrying
     assert env.statuses() == {"sent": 6}
     everything = "".join(delivered + env.telegram.texts()[len(delivered) :])
-    assert everything.count(">Apply</a>") + everything.count("🆕") == 6  # each job exactly once
+    assert everything.count(">Details</a>") + everything.count("🆕") == 6  # each job exactly once
 
 
 def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:

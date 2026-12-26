@@ -5,6 +5,9 @@ import { cache } from "react";
 
 import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
+import { ApplyPanel } from "@/components/ApplyPanel";
+import { ShareJobButton } from "@/components/ShareJobButton";
+import { setupLeft } from "@/lib/onboarding";
 import { CareerFitPanel } from "@/components/CareerFitPanel";
 import type { CareerFit } from "@/lib/profile";
 import { CountApplyClicks } from "@/components/CountApplyClicks";
@@ -19,9 +22,9 @@ import { SaveJobButton } from "@/components/SaveJobButton";
 import { PrepStartButton } from "@/components/PrepStartButton";
 import { TrackApplicationButton } from "@/components/TrackApplicationButton";
 import { SyntheticBadge } from "@/components/SyntheticBadge";
-import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
+import { apiJson, capabilities, getJob, me, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
-import type { JobApplicationStatus, JobDetail, MatchDetail } from "@/lib/api/types";
+import type { CareerDocument, JobApplicationStatus, JobDetail, MatchDetail } from "@/lib/api/types";
 import { isOffered } from "@/lib/availability";
 import { siteUrl } from "@/lib/config";
 import { JOB_FUNCTION_LABELS, formatDate, freshness, label } from "@/lib/format";
@@ -62,6 +65,8 @@ async function savedState(jobId: string): Promise<{
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
   fit: CareerFit | null;
+  setup: { done: number; total: number } | null;
+  documents: CareerDocument[];
 }> {
   const token = await sessionToken();
   if (!token)
@@ -72,8 +77,10 @@ async function savedState(jobId: string): Promise<{
       match: null,
       application: null,
       fit: null,
+      setup: null,
+      documents: [],
     };
-  const [saved, hidden, match, applications, fit] = await Promise.all([
+  const [saved, hidden, match, applications, fit, setup] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
@@ -81,14 +88,22 @@ async function savedState(jobId: string): Promise<{
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
     me.careerFit(jobId).catch(() => null),
+    // Nobody is kept from applying because this could not be read.
+    me
+      .completeness()
+      .then((c) => setupLeft(c.sections))
+      .catch(() => null),
   ]);
+  const application = applications[0] ?? null;
   return {
     signedIn: true,
     saved,
     hidden,
     match,
-    application: applications[0] ?? null,
+    application,
     fit,
+    setup,
+    documents: application ? await me.documents(application.application_id).catch(() => []) : [],
   };
 }
 
@@ -96,7 +111,11 @@ export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, hidden, match, application, fit } = await savedState(job.id);
+  const [state, caps] = await Promise.all([savedState(job.id), capabilities()]);
+  const { signedIn, saved, hidden, match, application, fit, setup, documents } = state;
+  const bot = caps?.telegram_bot_username?.replace(/^@/, "");
+  // Opens the job in SCREED on Telegram. It says nothing about who shares it.
+  const shareUrl = bot ? `https://t.me/${bot}?start=job_${job.id}` : `${siteUrl()}/jobs/${job.id}`;
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
   const offered = isOffered(job);
@@ -117,9 +136,15 @@ export default async function JobPage({ params }: Props) {
       ) : null}
       <CountApplyClicks jobId={job.id} />
       <header className="job-hero">
-        <p className="crumbs">
-          <Link href="/jobs">All jobs</Link>
-        </p>
+        <div className="row row--between">
+          <p className="crumbs">
+            <Link href="/jobs">All jobs</Link>
+          </p>
+          <ShareJobButton
+            url={shareUrl}
+            text={`${job.title}${job.company ? ` at ${job.company.name}` : ""}`}
+          />
+        </div>
         <div className="job-hero__title">
           <span className="monogram" aria-hidden="true">
             {monogram(job.company?.name)}
@@ -179,7 +204,13 @@ export default async function JobPage({ params }: Props) {
       </header>
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
-        {job.apply_url && offered ? (
+        {job.apply_url && offered && setup ? (
+          <Link id="job-apply" className="button" href={`/onboarding?job=${job.id}`}>
+            <span>
+              Apply<span className="job-bar__long"> after finishing your profile</span>
+            </span>
+          </Link>
+        ) : job.apply_url && offered ? (
           <a
             id="job-apply"
             className="button"
@@ -195,7 +226,11 @@ export default async function JobPage({ params }: Props) {
           </a>
         ) : null}
         {job.apply_url && offered ? (
-          <NativeAction target="job-apply" text="Apply on the original posting" />
+          <NativeAction
+            key={String(setup === null)}
+            target="job-apply"
+            text={setup ? "Finish your profile to apply" : "Apply on the original posting"}
+          />
         ) : null}
         {signedIn ? (
           <>
@@ -243,6 +278,10 @@ export default async function JobPage({ params }: Props) {
           </Link>
         )}
       </div>
+
+      {signedIn && job.apply_url && offered ? (
+        <ApplyPanel jobId={job.id} application={application} documents={documents} setup={setup} />
+      ) : null}
 
       <div className="job-layout" data-fit={Boolean(match || fit)}>
         {match || fit ? (
