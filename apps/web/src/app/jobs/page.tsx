@@ -113,6 +113,20 @@ function nigerianBoards(keywords: string | null): { name: string; href: string }
   ];
 }
 
+/** The way to the wider search, for someone who looked through the jobs with that title. */
+function WholeAdverts({ query }: { query: URLSearchParams }) {
+  if (!query.has("q") || query.has("search_in")) return null;
+  const wider = new URLSearchParams(query);
+  wider.set("search_in", "advert");
+  return (
+    <p className="small">
+      <Link href={pageHref("/jobs", wider, null)}>
+        Also show jobs that only mention these words
+      </Link>
+    </p>
+  );
+}
+
 async function Results({ query }: { query: URLSearchParams }) {
   let page: JobPage | null = null;
   let error: string | null = null;
@@ -143,9 +157,12 @@ async function Results({ query }: { query: URLSearchParams }) {
         <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>
           <p>
             {filtered
-              ? "Try removing a filter or searching for a broader term."
+              ? query.has("q")
+                ? "A search finds the jobs that are this role or close to it. Try fewer words, or remove a filter."
+                : "Try removing a filter."
               : "No job source is live yet. Check back soon."}
           </p>
+          <WholeAdverts query={query} />
           {filtered ? <Link href="/jobs">Clear all filters</Link> : null}
         </EmptyState>
       ) : null}
@@ -180,6 +197,7 @@ async function Results({ query }: { query: URLSearchParams }) {
             firstHref={pageHref("/jobs", query, null)}
             nextHref={page.next_cursor ? pageHref("/jobs", query, page.next_cursor) : null}
           />
+          {page.next_cursor ? null : <WholeAdverts query={query} />}
         </>
       ) : null}
       {page && filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (

@@ -70,6 +70,8 @@ export function jobQuery(raw: RawParams, pageSize = 20): URLSearchParams {
   const query = new URLSearchParams();
   // Never cut to the allowed number: the page says when there are too many.
   for (const q of distinct(values(raw, "q"))) query.append("q", q.slice(0, 200));
+  // Only with words to look for: a link that keeps it alone would mean nothing.
+  if (query.has("q") && values(raw, "search_in")[0] === "advert") query.set("search_in", "advert");
   // `location` is looked for as written (older links and saved searches); `place` is what the
   // page sends, where a country or region also finds the remote jobs open there.
   for (const text of distinct(values(raw, "location")))
@@ -113,7 +115,7 @@ export function pageHref(basePath: string, query: URLSearchParams, cursor: strin
 }
 
 export function hasFilters(query: URLSearchParams): boolean {
-  return [...query.keys()].some((k) => k !== "limit" && k !== "cursor" && k !== "sort");
+  return [...query.keys()].some((k) => !["limit", "cursor", "sort", "search_in"].includes(k));
 }
 
 export type Fitted = { query: URLSearchParams; extra: { q: string[]; place: string[] } };
@@ -144,6 +146,7 @@ export function savedSearchQuery(query: URLSearchParams): Record<string, unknown
     if (items.length === 1) out[param] = items[0];
     else if (items.length) out[field] = items;
   }
+  if (query.get("search_in")) out.search_in = query.get("search_in");
   const lists: Record<string, string> = {
     place: "places",
     country: "countries",
@@ -197,6 +200,7 @@ export function describeSearch(saved: Record<string, unknown>): string {
       return [];
     if (key === "salary_min")
       return [`from ${String(saved.currency ?? "")} ${String(value)}`.trim()];
+    if (key === "search_in") return ["anywhere in the advert"];
     if (key === "q") return [`“${String(value)}”`];
     if (key === "roles" && Array.isArray(value)) return value.map((role) => `“${String(role)}”`);
     return (Array.isArray(value) ? value : [value]).map((v) => String(v).replace(/_/g, " "));
@@ -235,7 +239,9 @@ export function activeFilters(query: URLSearchParams): ActiveFilter[] {
             ? value === "1"
               ? "Last 24 hours"
               : `Last ${value} days`
-            : value;
+            : key === "search_in"
+              ? "Anywhere in the advert"
+              : value;
     out.push({ key, value, text, without: pageHref("/jobs", rest, null) });
   }
   return out;

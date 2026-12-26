@@ -234,7 +234,9 @@ const server = createServer(async (req, res) => {
       if (terms.length) jobs = jobs.filter((j) => terms.some((t) => text(j).includes(t)));
       return terms.length <= 5;
     };
-    if (!any(["q"], (j) => j.title.toLowerCase())) return error(res, 422, "too many");
+    const advert = url.searchParams.get("search_in") === "advert";
+    const words = (j) => (advert ? F.detail(j).description : j.title).toLowerCase();
+    if (!any(["q"], words)) return error(res, 422, "too many");
     const place = (j) => (j.location_text ?? "").toLowerCase();
     if (!any(["location", "place"], place)) return error(res, 422, "too many");
     const modes = url.searchParams.getAll("work_mode");

@@ -5460,6 +5460,8 @@ export interface components {
             roles?: string[];
             /** Salary Min */
             salary_min?: number | string | null;
+            /** Search In */
+            search_in?: "advert" | null;
             /** Seniorities */
             seniorities?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[];
             /** Skills */
@@ -7523,6 +7525,8 @@ export interface operations {
             query?: {
                 /** @description Words to look for; repeatable. A job matches any of them. */
                 q?: string[] | null;
+                /** @description `title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert. */
+                search_in?: "title" | "advert";
                 /** @description ISO 3166-1 alpha-2 code; repeatable */
                 country?: string[] | null;
                 /** @description Text in the job's location, as written; repeatable. */

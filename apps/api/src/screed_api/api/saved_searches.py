@@ -42,6 +42,8 @@ class SearchQuery(BaseModel):
     #: so an earlier release can still run every search that does not need several.
     q: str | None = Field(default=None, max_length=200)
     roles: list[Role] = Field(default_factory=list, max_length=MAX_TERMS)
+    #: Only stored when the whole advert is searched.
+    search_in: Literal["advert"] | None = None
     countries: list[str] = Field(default_factory=list, max_length=_MAX_VALUES)
     location: str | None = Field(default=None, max_length=100)
     locations: list[PlaceText] = Field(default_factory=list, max_length=MAX_TERMS)
@@ -121,6 +123,7 @@ def to_params(query: dict[str, Any], *, limit: int, include_synthetic: bool) -> 
     return SearchParams(
         q=parsed.q,
         roles=tuple(parsed.roles),
+        search_in=parsed.search_in or "title",
         countries=tuple(parsed.countries),
         location=parsed.location,
         locations=tuple(parsed.locations),

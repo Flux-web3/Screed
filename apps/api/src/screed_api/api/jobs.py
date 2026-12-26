@@ -28,6 +28,7 @@ from screed_api.api.schemas import (
 from screed_api.api.search import (
     MAX_TERMS,
     InvalidCursor,
+    SearchIn,
     SearchParams,
     build_search,
     distinct,
@@ -163,6 +164,13 @@ def search_jobs(
         list[Role] | None,
         Query(description="Words to look for; repeatable. A job matches any of them."),
     ] = None,
+    search_in: Annotated[
+        SearchIn,
+        Query(
+            description="`title`: the words must fit the job's title, a tool among its skills "
+            "or the employer's name. `advert`: they can be anywhere in the advert."
+        ),
+    ] = "title",
     country: Annotated[
         list[str] | None, Query(description="ISO 3166-1 alpha-2 code; repeatable")
     ] = None,
@@ -214,6 +222,7 @@ def search_jobs(
         raise HTTPException(_UNPROCESSABLE, f"at most {MAX_TERMS} places and locations")
     params = SearchParams(
         roles=tuple(roles),
+        search_in=search_in,
         countries=tuple(dict.fromkeys(c.upper() for c in countries)),
         locations=tuple(locations),
         places=tuple(places),

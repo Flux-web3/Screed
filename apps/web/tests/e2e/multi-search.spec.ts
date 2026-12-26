@@ -146,3 +146,21 @@ test.describe("without JavaScript", () => {
     await expect(chips(page)).toHaveText([/frontend/, /EMEA/, /Nigeria/, /Ghana/]);
   });
 });
+
+test("a search finds the role; the whole adverts are searched only when asked", async ({
+  page,
+}) => {
+  await page.goto("/jobs?q=services");
+  await expect(page.getByRole("heading", { name: "No jobs match these filters" })).toBeVisible();
+  await expect(page.getByText("that are this role or close to it")).toBeVisible();
+  await page.getByRole("link", { name: "Also show jobs that only mention these words" }).click();
+  await expect(page).toHaveURL(/search_in=advert/);
+  await expect(page.locator(".job-list > li")).toHaveCount(20);
+  await expect(chips(page)).toHaveText([/services/, /Anywhere in the advert/]);
+  // Another role keeps the choice, and one tap takes it back.
+  await page.getByLabel("Keywords").fill("designer");
+  await search(page);
+  await expect(page).toHaveURL(/q=designer.*search_in=advert/);
+  await page.getByRole("link", { name: "Remove filter: Anywhere in the advert" }).click();
+  await expect(page).not.toHaveURL(/search_in/);
+});

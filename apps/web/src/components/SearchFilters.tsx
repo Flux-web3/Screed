@@ -61,7 +61,7 @@ function Limit({ id, what }: { id: string; what: string }) {
   );
 }
 
-const TERMS: readonly string[] = ["q", "location", "place"];
+const TERMS: readonly string[] = ["q", "location", "place", "search_in"];
 
 /**
  * The search, in one place: words, place, and filters that open when needed.

@@ -22,17 +22,34 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import Select, and_, any_, case, cast, func, literal, or_, select, tuple_
+from sqlalchemy import (
+    Select,
+    and_,
+    any_,
+    case,
+    cast,
+    false,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
 
 from screed_api.catalogue.eligibility import open_to
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.catalogue.places import in_place, written
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
+from screed_api.intelligence import roles
 from screed_api.models import Company, Job
 
 MAX_OFFSET = 1000
 SortName = Literal["relevance", "recent", "salary"]
+#: Where the words of a search must be: in the job's title (or its skills, or the
+#: employer's name), or anywhere in the advert.
+SearchIn = Literal["title", "advert"]
 
 
 #: Roles, and places, in one search.
@@ -57,6 +74,7 @@ class SearchParams:
     #: What to look for: a job matches when it matches any of these.
     q: str | None = None
     roles: tuple[str, ...] = ()
+    search_in: SearchIn = "title"
     countries: tuple[str, ...] = ()
     #: Where: a job matches when it is in any of these. ``location`` and ``locations`` are
     #: looked for as written; ``places`` are understood (``catalogue.places``).
@@ -151,27 +169,123 @@ LIST_COLUMNS = (
 #: PostgreSQL would read it as "without the next word". "-python" still excludes.
 _SPACED_DASH = re.compile(r"(?<!\S)-+(?!\S)")
 _EXCLUSION = re.compile(r"(?<!\S)-\S")
+_EXCLUDED = re.compile(r'(?<!\S)-(?:"[^"]+"|\S+)')
 
 
-def _matches(q: str, *, one_of_many: bool) -> tuple[Any, Any]:
-    """The jobs one query finds, and how well each fits it."""
+_QUOTED = re.compile(r'"([^"]+)"')
+_EITHER = re.compile(r"\s+or\s+", re.I)
+_LEVELS = {"senior": "senior", "junior": "junior", "intern": "intern"}
+
+
+def _employers(query: Any) -> Any:
+    name = func.to_tsvector(cast(literal(SEARCH_CONFIG), REGCONFIG), Company.name)
+    # Looked up once, however often the statement needs the answer.
+    found = select(Company.id).where(name.op("@@")(query)).cte().prefix_with("MATERIALIZED")
+    # An array, not IN: PostgreSQL can then combine it with other indexes.
+    return Job.company_id == any_(func.array(select(found.c.id).scalar_subquery()))
+
+
+def _parsed(words: str) -> Any:
+    return func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), words)
+
+
+def _in_advert(q: str) -> tuple[Any, Any]:
+    """The jobs with the words anywhere in the advert, for whoever asks for that."""
     words = _SPACED_DASH.sub(" ", q)
-    query = func.websearch_to_tsquery(cast(literal(SEARCH_CONFIG), REGCONFIG), words)
+    query = _parsed(words)
     in_text = JOBS_SEARCH_VECTOR.op("@@")(query)
     rank = func.ts_rank_cd(JOBS_SEARCH_VECTOR, query)
     if _EXCLUSION.search(words):
         # An employer's name cannot show that the job text lacks the excluded word.
         return in_text, rank
-    name = func.to_tsvector(cast(literal(SEARCH_CONFIG), REGCONFIG), Company.name)
-    found = select(Company.id).where(name.op("@@")(query))
-    if one_of_many:
-        # Looked up once for each role, however often the statement needs the answer.
-        found = select(found.cte().prefix_with("MATERIALIZED").c.id)
-    employers = found.scalar_subquery()
-    # An array, not IN: PostgreSQL can then combine both indexes.
-    by_employer = Job.company_id == any_(func.array(employers))
+    by_employer = _employers(query)
     # An employer's own jobs come before jobs that only mention it.
     return or_(in_text, by_employer), rank + case((by_employer, 1.0), else_=0.0)
+
+
+def _role(text: str) -> tuple[Any, Any] | None:
+    """The jobs that are this role, or one close to it (D-168), and how well they fit:
+    5 the words in this order, 4 the employer's name, 3 all words in the title, 2 with a
+    skill, level or place, 1.5 a related role whose advert has the words, 1 a related role."""
+    phrases = _QUOTED.findall(text)
+    plain = roles.search_words(_QUOTED.sub(" ", text))
+    if not plain and not phrases:
+        return None
+    alone = len(plain) == 1 and not phrases
+    patterns = [roles.spellings(word, alone=alone) for word in plain]
+    in_title = [Job.title.op("~*")(roles.whole(pattern)) for pattern in patterns]
+    fits, elsewhere = [], []
+    for word, titled in zip(plain, in_title, strict=True):
+        other = []
+        if skill := roles.tool(word):
+            other.append(cast(Job.skills, JSONB).op("?")(skill))
+        if not alone:
+            # "remote designer", "junior accountant", "data analyst Berlin"
+            if word == "remote":
+                other.append(Job.work_mode == "remote")
+            if word in _LEVELS:
+                other.append(Job.seniority == _LEVELS[word])
+            place = roles.whole(re.escape(word))
+            other.append(func.concat_ws(" ", Job.city, Job.location_text).op("~*")(place))
+            elsewhere.append(titled if not roles.tool(word) else or_(titled, other[0]))
+        fits.append(or_(titled, *other) if other else titled)
+    if elsewhere:
+        fits.append(or_(*elsewhere))  # A place alone does not make it the role.
+    quoted = [
+        Job.title.op("~*")(roles.in_order([re.escape(w) for w in phrase.split()]))
+        for phrase in phrases
+    ]
+    match = and_(*fits, *quoted)
+    ordered = Job.title.op("~*")(roles.in_order(patterns)) if patterns else and_(*quoted)
+    by_employer = _employers(_parsed(text))
+    near = [] if phrases else [_related(role, others, plain, fits) for role, others in
+                               roles.related_roles(text)]  # fmt: skip
+    rank = case(
+        (ordered, 5.0),
+        (by_employer, 4.0),
+        (and_(*in_title, *quoted), 3.0),
+        (match, 2.0),
+        (JOBS_SEARCH_VECTOR.op("@@")(_parsed(text)), 1.5),
+        else_=1.0,
+    )
+    return or_(match, by_employer, *near), rank
+
+
+def _related(role: str, others: tuple[str, ...], words: list[str], fits: list[Any]) -> Any:
+    """Titles that name a role close to this one. What else was typed must fit as well."""
+    named = roles.role_words(role) | roles.POSITIONS
+    more = [
+        fit for word, fit in zip(words, fits, strict=False) if not roles.role_words(word) & named
+    ]
+    return and_(Job.title.op("~*")(roles.title_pattern(others)), *more)
+
+
+def _matches(q: str, search_in: SearchIn) -> tuple[Any, Any]:
+    """The jobs one query finds, and how well each fits it."""
+    if search_in == "advert":
+        # The same jobs first, then those that only mention the words.
+        role, fit = _matches(q, "title")
+        mentioned, rank = _in_advert(q)
+        return or_(role, mentioned), case((role, 1000 + fit), else_=rank)
+    text = _SPACED_DASH.sub(" ", q).replace("“", '"').replace("”", '"')
+    without = [each.group()[1:] for each in _EXCLUDED.finditer(text)]
+    text = _EXCLUDED.sub(" ", text)
+    found = [role for part in _EITHER.split(text) if (role := _role(part))]
+    if not found:
+        return false(), literal(0.0)
+    matches, ranks = zip(*found, strict=True)
+    match = or_(*matches)
+    if without:
+        advert = JOBS_SEARCH_VECTOR.op("@@")(_parsed(" or ".join(without)))
+        match = and_(match, not_(advert))
+        if tools := [tool for word in without if (tool := roles.tool(word.casefold()))]:
+            has = cast(Job.skills, JSONB).op("?|")(cast(tools, ARRAY(TEXT)))
+            match = and_(match, not_(has))
+    if len(found) == 1:
+        return match, ranks[0]
+    return match, func.greatest(
+        *(case((m, r), else_=0.0) for m, r in zip(matches, ranks, strict=True))
+    )
 
 
 def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], SortName, int]:
@@ -219,7 +333,7 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     rank = None
     if queries := params.queries:
         several = len(queries) > 1
-        found = [_matches(query, one_of_many=several) for query in queries]
+        found = [_matches(query, params.search_in) for query in queries]
         matches, ranks = zip(*found, strict=True)
         conditions.append(or_(*matches))
         if not several:

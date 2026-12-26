@@ -8886,6 +8886,18 @@
             ],
             "title": "Salary Min"
           },
+          "search_in": {
+            "anyOf": [
+              {
+                "const": "advert",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search In"
+          },
           "seniorities": {
             "items": {
               "enum": [
@@ -13110,6 +13122,22 @@
               ],
               "description": "Words to look for; repeatable. A job matches any of them.",
               "title": "Q"
+            }
+          },
+          {
+            "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+            "in": "query",
+            "name": "search_in",
+            "required": false,
+            "schema": {
+              "default": "title",
+              "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+              "enum": [
+                "title",
+                "advert"
+              ],
+              "title": "Search In",
+              "type": "string"
             }
           },
           {

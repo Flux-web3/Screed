@@ -158,7 +158,7 @@ def test_title_alone_cannot_produce_a_strong_match() -> None:
     assert result.notes
 
 
-def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
+def test_unrelated_role_is_left_out_even_when_context_matches() -> None:
     wanted = dict(
         FULL,
         titles=["Data Analyst"],
@@ -167,8 +167,39 @@ def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
         preferred_skills=[],
     )
     result = evaluate(job(), criteria(**wanted), NOW)
-    assert result.score <= DEFAULT_CONFIG.no_relevance_cap
-    assert result.category == "weak"
+    assert (result.score, result.category) == (0, "ineligible")
+    assert [f.code for f in result.hard_failures] == ["unrelated_role"]
+
+
+@pytest.mark.parametrize(
+    ("facts", "wanted", "relevant"),
+    [
+        # The function is broad: it does not make a data engineer a product manager.
+        ({"title": "Data Engineer", "job_function": "data"}, {"job_functions": ["data"]}, False),
+        (
+            {"title": "Associate PM", "job_function": "product"},
+            {"job_functions": ["product"]},
+            False,
+        ),
+        # Another name for the work: the function and most of the skills say so.
+        (
+            {"title": "Associate PM", "job_function": "product", "skills": ("figma", "jira")},
+            {"job_functions": ["product"], "required_skills": ["figma", "jira", "sql"]},
+            True,
+        ),
+        ({"title": "Senior Product Manager", "job_function": None, "skills": ()}, {}, True),
+        ({"title": "Product Marketing Lead"}, {}, True),
+        ({"title": "Project Manager"}, {}, True),
+        ({"title": "Executive Assistant"}, {}, True),
+        ({"title": "Marketing Manager"}, {}, False),
+        ({"title": "Product Designer"}, {}, False),
+    ],
+)
+def test_a_match_is_a_role_the_user_asked_for(
+    facts: dict[str, Any], wanted: dict[str, Any], relevant: bool
+) -> None:
+    result = evaluate(job(**facts), criteria(titles=["Product Manager"], **wanted), NOW)
+    assert (result.category != "ineligible") is relevant
 
 
 def test_required_skills_weigh_more_than_preferred() -> None:
