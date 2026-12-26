@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { alert, expectAccessible, jobId, mock, signIn } from "./helpers";
+import { alert, buildSearch, expectAccessible, jobId, mock, signIn } from "./helpers";
 
 /**
  * The real telegram-web-app.js is blocked; a stub WebApp object provides
@@ -126,6 +126,15 @@ test("a website session and a Mini App session never coexist, and sign-out ends 
   expect(status).toBe(200);
   expect(await sessions(context)).toEqual([]);
   expect(await mock("tokens")).toEqual([]);
+});
+
+test("the Mini App builds a search one entry at a time @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "jobs");
+  await expect(page).toHaveURL(/\/jobs/);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await buildSearch(page);
+  }
 });
 
 test("sign-out works inside Telegram Web, where SCREED is a cross-site iframe", async ({

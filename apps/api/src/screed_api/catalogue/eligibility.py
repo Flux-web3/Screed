@@ -15,7 +15,7 @@ from screed_api.models import Job
 UNSTATED = "unstated"
 
 
-def _overlaps(column: Any, values: Sequence[str]) -> Any:
+def overlaps(column: Any, values: Sequence[str]) -> Any:
     if not values:
         return false()
     return cast(column, JSONB).op("?|")(cast(list(values), ARRAY(TEXT)))
@@ -30,8 +30,8 @@ def open_to(countries: Sequence[str], areas: Sequence[str] = ()) -> Any:
         Job.work_mode == "remote",
         or_(
             Job.remote_scope == geo.WORLDWIDE,
-            _overlaps(Job.eligible_countries, countries),
-            _overlaps(Job.eligible_regions, regions),
+            overlaps(Job.eligible_countries, countries),
+            overlaps(Job.eligible_regions, regions),
         ),
     )
 
@@ -49,7 +49,7 @@ def in_places(places: Sequence[str]) -> Any:
     """
     names = geo.country_names()
     countries = [place for place in places if place in names]
-    remote = [_overlaps(Job.eligible_regions, geo.regions_covering(places))]
+    remote = [overlaps(Job.eligible_regions, geo.regions_covering(places))]
     if geo.WORLDWIDE in places:
         remote.append(Job.remote_scope == geo.WORLDWIDE)
     if UNSTATED in places:
@@ -59,7 +59,7 @@ def in_places(places: Sequence[str]) -> Any:
                 Job.country_code.is_(None),
             )
         )
-    remote.append(_overlaps(Job.eligible_countries, countries))
+    remote.append(overlaps(Job.eligible_countries, countries))
     return or_(
         and_(Job.work_mode == "remote", or_(*remote)),
         Job.country_code.in_(countries) if countries else false(),

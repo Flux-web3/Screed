@@ -1,0 +1,20 @@
+[
+  ["Nigeria, Ghana", ["Nigeria", "Ghana"]],
+  ["Nigeria,Ghana ,  Kenya", ["Nigeria", "Ghana", "Kenya"]],
+  ["Lagos, Nigeria", ["Lagos, Nigeria"]],
+  ["Lagos, Nigeria, Accra, Ghana", ["Lagos, Nigeria", "Accra, Ghana"]],
+  ["Lagos, Abuja, Ghana", ["Lagos", "Abuja, Ghana"]],
+  ["Austin, TX", ["Austin, TX"]],
+  ["Austin, TX, London", ["Austin, TX", "London"]],
+  ["London, Paris", ["London", "Paris"]],
+  ["Berlin, Europe", ["Berlin, Europe"]],
+  ["EMEA, Lagos", ["EMEA", "Lagos"]],
+  ["emea,  Middle  East , latin america", ["emea", "Middle East", "latin america"]],
+  ["Minna, Niger", ["Minna, Niger"]],
+  ["Atlanta, Georgia; Jordan", ["Atlanta, Georgia", "Jordan"]],
+  ["Côte d'Ivoire, Türkiye", ["Côte d'Ivoire", "Türkiye"]],
+  ["Lagos; Lagos, lagos", ["Lagos"]],
+  ["Worldwide, uk", ["Worldwide", "uk"]],
+  [" , ;, ", []],
+  ["Remote", ["Remote"]]
+]

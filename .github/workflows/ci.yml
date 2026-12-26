@@ -164,6 +164,7 @@ jobs:
           tests/test_ingestion_unit.py tests/test_ingestion_postgres.py
           tests/test_intelligence_unit.py tests/test_api_unit.py
           tests/test_search_api_postgres.py tests/test_lifecycle_worker_postgres.py
+          tests/test_multi_search_unit.py tests/test_multi_search_postgres.py
           src/screed_api/recovery.py src/screed_api/db/migration_state.py migrations/env.py
           src/screed_api/backup_scope.py src/screed_api/after_restore.py
           tests/test_backup_scope_postgres.py tests/test_after_restore_postgres.py
@@ -195,6 +196,7 @@ jobs:
           src/screed_api/catalogue/marks.py src/screed_api/catalogue/hidden.py src/screed_api/catalogue/not_interested.py
           src/screed_api/api/job_marks.py src/screed_api/api/hidden_jobs.py src/screed_api/api/not_interested_jobs.py
           tests/test_source_expansion_unit.py tests/test_source_approvals_postgres.py
+          src/screed_api/intelligence/roles.py tests/test_roles_unit.py tests/test_role_search_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

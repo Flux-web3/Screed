@@ -28,8 +28,10 @@ gave nothing to judge relevance by, or when unknown data carries at least
 ``insufficient_unknown_share`` of the applicable preference weight;
 ``ineligible`` on any hard-constraint failure. A title match alone cannot make
 a strong match: without a function or skills signal the score is capped at
-``title_only_cap``; with no title, function or skill overlap at all (where
-the user stated any) the score is capped at ``no_relevance_cap`` (weak).
+``title_only_cap``; a job of another kind than the user asked for is
+``ineligible`` (D-168). With target titles, the job's title must be such a role
+(``intelligence.roles``), or both its function and at least half of the skills must fit;
+without them, the function or a skill must.
 
 Remote eligibility (``screed_api.geo``): a remote job the source limits to
 countries or regions outside the user's countries is ``ineligible``. So is one that
@@ -50,12 +52,12 @@ from decimal import Decimal
 from typing import Any
 
 from screed_api import geo
-from screed_api.intelligence import taxonomy
+from screed_api.intelligence import roles, taxonomy
 from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.3"
+MODEL_BASE_VERSION = "match-2026.12.4"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -78,12 +80,16 @@ class ScoringConfig:
     strong_threshold: int = 75
     partial_threshold: int = 50
     title_only_cap: int = 74
-    no_relevance_cap: int = 49
+    #: A job with another title is still the user's kind of work when the function fits
+    #: and at least this share of the skills.
+    other_title_min_skills: float = 0.5
     #: A remote job whose country evidence is against the user, but does not rule
     #: them out, is never a strong match.
     location_conflict_cap: int = 74
     insufficient_unknown_share: float = 0.4
     alternative_title_factor: float = 0.8
+    #: For a role close to a target title ("Project Manager" for a product manager).
+    related_title_score: float = 0.5
     required_skill_weight: float = 2.0
     preferred_skill_weight: float = 1.0
     freshness_full_days: int = 3
@@ -291,13 +297,20 @@ def _title(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
         return Dimension("title", "Job title", w, "not_applicable", None, "No title preference")
     best, best_title, alternative = 0.0, None, False
     for preferred in c.titles:
-        s = title_similarity(preferred, job.title)
+        s = roles.similarity(preferred, job.title)
         if s > best:
             best, best_title, alternative = s, preferred, False
     for preferred in c.alternative_titles:
-        s = title_similarity(preferred, job.title) * cfg.alternative_title_factor
+        s = roles.similarity(preferred, job.title) * cfg.alternative_title_factor
         if s > best:
             best, best_title, alternative = s, preferred, True
+    if best < 0.4:
+        close = next((t for t in c.titles if roles.is_related(t, job.title)), None)
+        if close:
+            message = f"Close to your target role “{close}”"
+            return Dimension(
+                "title", "Job title", w, "partial", cfg.related_title_score, message
+            )  # fmt: skip
     score = round(best, 4)
     if score >= 0.8:
         message = f"Strong title match with “{best_title}”"
@@ -727,6 +740,15 @@ def _quality(job: JobFacts, cfg: ScoringConfig) -> Dimension:
 # --- evaluation ------------------------------------------------------------------
 
 
+def _is_relevant(by_key: dict[str, Dimension], config: ScoringConfig) -> bool:
+    """Whether this is the kind of role the user asked for (D-168)."""
+    fits = {k for k in RELEVANCE_DIMENSIONS if by_key[k].status in ("matched", "partial")}
+    if by_key["title"].status == "not_applicable" or "title" in fits:
+        return bool(fits)
+    skills = by_key["skills"].score or 0.0
+    return "job_function" in fits and skills >= config.other_title_min_skills
+
+
 def evaluate(
     job: JobFacts, criteria: Criteria, now: datetime, config: ScoringConfig = DEFAULT_CONFIG
 ) -> MatchResult:
@@ -779,11 +801,9 @@ def evaluate(
     relevance = [
         by_key[key] for key in RELEVANCE_DIMENSIONS if by_key[key].status != "not_applicable"
     ]
-    if relevance and not any(d.status in ("matched", "partial") for d in relevance):
+    if relevance and not _is_relevant(by_key, config):
         # Location, salary and the like cannot make an unrelated role relevant.
-        if score > config.no_relevance_cap:
-            score = config.no_relevance_cap
-            notes.append("Neither the title, function nor skills match your preferences")
+        hard.append(HardFailure("unrelated_role", "Not one of the roles you are looking for"))
 
     if by_key["location"].details.get("conflict") and score > config.location_conflict_cap:
         score = config.location_conflict_cap
