@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
+from screed_api.applications import review as application_review
 from screed_api.auth.service import prune_auth_records
 from screed_api.catalogue import capacity, duplicates, freshness, hidden, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
@@ -317,6 +318,17 @@ def notifications_maintenance(ctx: TaskContext, params: dict[str, Any]) -> dict[
 
 def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Send due application reminders (follow-ups, interviews) through Telegram."""
+    return _send_reminders(ctx, params, application_reminders.deliver)
+
+
+def application_review_deliver(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
+    """Ask users who did not look at their applications today to review them."""
+    return _send_reminders(ctx, params, application_review.deliver)
+
+
+def _send_reminders(
+    ctx: TaskContext, params: dict[str, Any], deliver: Callable[..., Any]
+) -> dict[str, Any]:
     client = (
         ctx.telegram_factory()
         if ctx.telegram_factory
@@ -335,7 +347,7 @@ def application_reminders_deliver(ctx: TaskContext, params: dict[str, Any]) -> d
         params.get("time_budget_seconds", ctx.settings.notify_delivery_time_budget_seconds)
     )
     try:
-        result = application_reminders.deliver(
+        result = deliver(
             ctx.session_factory,
             ctx.settings,
             client,
@@ -365,6 +377,7 @@ HANDLERS: dict[str, Handler] = {
     "notifications_deliver": notifications_deliver,
     "notifications_maintenance": notifications_maintenance,
     "application_reminders": application_reminders_deliver,
+    "application_review": application_review_deliver,
 }
 
 
@@ -470,4 +483,6 @@ def plan_schedules(
                     {},
                 )
             )
+            if settings.application_review_reminders_enabled:
+                specs.append(TaskSpec("applications:review", "application_review", 900, {}))
     return specs

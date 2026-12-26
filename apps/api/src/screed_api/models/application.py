@@ -33,7 +33,15 @@ from sqlalchemy.types import Uuid
 from screed_api.db.base import Base
 from screed_api.db.types import JSONDocument
 
-APPLICATION_STATUSES = ("applied", "assessment", "interview", "offer", "rejected", "withdrawn")
+APPLICATION_STATUSES = (
+    "started",  # the advert was opened or documents were made; not confirmed as sent (D-170)
+    "applied",
+    "assessment",
+    "interview",
+    "offer",
+    "rejected",
+    "withdrawn",
+)
 #: Statuses after which reminders stop (the process is over for this application).
 CLOSED_STATUSES = ("rejected", "withdrawn")
 INTERVIEW_KINDS = ("phone", "video", "onsite", "technical", "assessment", "other")

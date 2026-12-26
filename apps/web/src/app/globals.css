@@ -1707,6 +1707,9 @@ a.item__title:hover {
   clip-path: var(--hex);
   background: var(--stage, var(--stage-closed));
 }
+[data-stage="started"] {
+  --stage: var(--stage-closed);
+}
 [data-stage="applied"] {
   --stage: var(--stage-applied);
 }
@@ -2481,6 +2484,9 @@ tbody tr:last-child > * {
     padding-inline: 8px;
   }
 }
+.apply-panel {
+  margin-bottom: var(--s5);
+}
 /* Why it fits comes before the description on phones, and beside it on desktop. */
 .job-layout {
   display: grid;
@@ -2918,6 +2924,9 @@ tbody tr:last-child > * {
   list-style: none;
   padding: 0;
 }
+.stage-strip__open:has([data-stage="started"]) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .stage-strip__open :is(a, span[data-stage]) {
   position: relative;
   z-index: 0;
@@ -2985,13 +2994,21 @@ tbody tr:last-child > * {
     padding: 0 4px 4px 14px;
     font-size: var(--fs-xs);
   }
+  /* What is still to be sent stands above the stages, on a line of its own. */
+  .stage-strip__open:has([data-stage="started"]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .stage-strip__open > li:has([data-stage="started"]) {
+    grid-column: 1 / -1;
+  }
   .stage-strip__open :is(a, span[data-stage])::before {
     --slant: 10px;
   }
 }
 @media (max-width: 479px) {
   /* Equal while they fit; a longer label takes the room it needs. */
-  .stage-strip__open {
+  .stage-strip__open,
+  .stage-strip__open:has([data-stage="started"]) {
     grid-template-columns: repeat(4, minmax(max-content, 1fr));
   }
   .stage-strip__open :is(a, span[data-stage]) {
@@ -3013,7 +3030,7 @@ tbody tr:last-child > * {
 }
 .board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(196px, 1fr)) minmax(176px, 0.85fr);
+  grid-template-columns: repeat(5, minmax(148px, 1fr)) minmax(148px, 0.85fr);
   gap: var(--s2);
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -3035,7 +3052,7 @@ tbody tr:last-child > * {
 }
 /* Closed applications share the last column: they are an outcome, not a stage. */
 .board > .board__col:is([data-stage="rejected"], [data-stage="withdrawn"]) {
-  grid-area: 1 / 5;
+  grid-area: 1 / 6;
   min-height: 146px;
 }
 .board > .board__col[data-stage="withdrawn"] {

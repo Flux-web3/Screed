@@ -91,6 +91,14 @@ export function setupProgress(steps: SetupStep[]) {
   return { done, total: required.length, complete: done === required.length };
 }
 
+/** The steps left before the profile can be used to apply, or null when it is ready. */
+export function setupLeft(sections: SetupFacts["sections"]) {
+  const { done, total, complete } = setupProgress(
+    setupSteps({ sections, resumes: 0, alertsOn: false }),
+  );
+  return complete ? null : { done, total };
+}
+
 /** The requested step, or the first unfinished required one. */
 export function currentStep(steps: SetupStep[], requested?: string): SetupStep {
   return (
@@ -103,4 +111,9 @@ export function currentStep(steps: SetupStep[], requested?: string): SetupStep {
 export function neighbours(steps: SetupStep[], key: StepKey) {
   const index = steps.findIndex((s) => s.key === key);
   return { previous: steps[index - 1] ?? null, next: steps[index + 1] ?? null };
+}
+
+/** A step's address. It keeps the job the user came from, to go back to. */
+export function onboardingPath(step: StepKey, job: string | null = null): string {
+  return `/onboarding?step=${step}${job ? `&job=${job}` : ""}`;
 }

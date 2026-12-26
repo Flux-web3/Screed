@@ -196,6 +196,8 @@ jobs:
           src/screed_api/api/job_marks.py src/screed_api/api/hidden_jobs.py
           tests/test_source_expansion_unit.py tests/test_source_approvals_postgres.py
           migrations/versions/0017_job_freshness.py tests/test_job_freshness_postgres.py
+          src/screed_api/applications/review.py tests/test_apply_flow_postgres.py
+          migrations/versions/0018_started_applications.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

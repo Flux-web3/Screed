@@ -29,6 +29,7 @@ from screed_api.models import (
     Job,
     JobSource,
     SavedJob,
+    User,
     UserNotificationSettings,
 )
 from screed_api.models.application import ACTIVE_REMINDER_STATUSES, CLOSED_STATUSES
@@ -252,6 +253,17 @@ def create(
     return app
 
 
+def start(session: Session, settings: Settings, user_id: UUID, job: Job, now: datetime) -> UUID:
+    """Track a job the user is about to apply to. Asking again changes nothing."""
+    session.get(User, user_id, with_for_update=True)  # two presses at once track it once
+    existing = session.scalar(
+        select(Application.id).where(Application.user_id == user_id, Application.job_id == job.id)
+    )
+    if existing is not None:
+        return existing
+    return create(session, settings, user_id, NewApplication(status="started"), now, job=job).id
+
+
 def create_from_saved(
     session: Session,
     settings: Settings,
@@ -318,6 +330,8 @@ def update_application(
     if "status" in changes and changes["status"] != app.status:
         previous, app.status = app.status, changes["status"]
         app.status_changed_at = now
+        if previous == "started" and "applied_on" not in changes:
+            app.applied_on = now.date()  # until now it was the day the advert was opened
         if app.first_response_at is None and app.status in RESPONSE_STATUSES:
             app.first_response_at = now
         if app.status in INTERVIEW_OR_LATER:
@@ -393,7 +407,7 @@ def add_interview(
         at=interview.scheduled_at.isoformat(),
         type=interview.kind,
     )
-    if app.status in ("applied", "assessment"):
+    if app.status in ("started", "applied", "assessment"):
         update_application(
             session, settings, app, {"status": "interview"}, now, actor=actor, via=via
         )
@@ -723,7 +737,7 @@ def analytics(
     ``MIN_RATE_SAMPLE`` applications, so a single application never shows as
     "100%". Definitions are returned with the numbers.
     """
-    conditions = [Application.user_id == user_id]
+    conditions = [Application.user_id == user_id, Application.status != "started"]
     if start:
         conditions.append(Application.applied_on >= start)
     if end:
@@ -779,6 +793,7 @@ def analytics(
             "already answered; withdrawn applications without an answer are excluded.",
             "average_days_to_response": "Mean days from the application date to the first "
             "employer response; shown once at least 3 responses are recorded.",
+            "included": "Applications you have sent. Those still at “To apply” are left out.",
             "minimum_sample": f"Rates need at least {MIN_RATE_SAMPLE} applications.",
         },
     }

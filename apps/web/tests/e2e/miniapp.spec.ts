@@ -387,6 +387,7 @@ for (const [name, older] of [
 }
 
 test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page }) => {
+  await mock("finish-profile", { email: "ada@example.com" });
   await signIn(page);
   await lateTelegram(page);
   await page.goto(`/jobs/${jobId(1)}`);

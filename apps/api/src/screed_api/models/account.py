@@ -77,6 +77,9 @@ class User(Base):
     )
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: When the user last looked at their applications, and was last reminded to (D-170).
+    applications_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applications_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
