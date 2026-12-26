@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from screed_api.api.account_schemas import SavedJobOut, SavedJobPage
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.api.jobs import summary_fields, with_credits
+from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.models import Company, Job, SavedJob
@@ -87,7 +87,7 @@ def list_saved_jobs(
             {"s": _SORT, "t": last.saved_at.isoformat(), "i": str(last.saved_id)}
         )
     items = [_out(row) for row in rows]
-    with_credits(db, [item.job for item in items])
+    with_marks(db, with_credits(db, [item.job for item in items]), principal.user_id)
     return SavedJobPage(items=items, next_cursor=next_cursor, limit=limit)
 
 
@@ -103,7 +103,7 @@ def get_saved_job(
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved job not found")
     out = _out(row)
-    with_credits(db, [out.job])
+    with_marks(db, with_credits(db, [out.job]), principal.user_id)
     return out
 
 

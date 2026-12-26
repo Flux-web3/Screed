@@ -5,8 +5,11 @@ import type { JobSummary } from "@/lib/api/types";
 import { freshness } from "@/lib/format";
 
 import { JobFacts } from "./JobFacts";
+import { NotInterestedButton } from "./NotInterestedButton";
+import { NotInterestedLabel } from "./NotInterestedLabel";
 import { SourceCredit } from "./SourceCredit";
 import { SyntheticBadge } from "./SyntheticBadge";
+import { ViewedLabel } from "./ViewedLabel";
 
 export function monogram(name: string | undefined): string {
   const letters = (name ?? "")
@@ -39,6 +42,7 @@ export function JobCard({
   headingLevel?: 2 | 3;
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
+  const marked = job.not_interested ?? null; // `null`: a visitor.
   const posted = freshness(job.published_at, now);
   return (
     <article className="job-card" aria-labelledby={`job-${job.id}`} data-compact={compact}>
@@ -53,6 +57,8 @@ export function JobCard({
           {job.company ? (
             <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
           ) : null}
+          <ViewedLabel jobId={job.id} viewed={job.viewed ?? null} />
+          {marked === null ? null : <NotInterestedLabel jobId={job.id} marked={marked} />}
           {posted ? <span>{posted}</span> : null}
           {job.source_credit ? (
             <span>
@@ -86,6 +92,16 @@ export function JobCard({
         <div className="job-card__aside">
           {match}
           {actions ? <div className="row">{actions}</div> : null}
+          {actions && marked !== null ? (
+            <div className="job-card__more">
+              <NotInterestedButton
+                jobId={job.id}
+                title={job.title}
+                marked={marked}
+                className="job-card__mark"
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </article>

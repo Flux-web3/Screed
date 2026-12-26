@@ -1369,6 +1369,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/not-interested-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List jobs marked "Not interested", newest first */
+        get: operations["list_not_interested_jobs_v1_me_not_interested_jobs_get"];
+        put?: never;
+        post?: never;
+        /** Take the mark off every job */
+        delete: operations["clear_all_not_interested_v1_me_not_interested_jobs_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/not-interested-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this job, or a copy of it, is marked "Not interested" */
+        get: operations["get_not_interested_state_v1_me_not_interested_jobs__job_id__get"];
+        /** Mark a job "Not interested" (idempotent) */
+        put: operations["mark_not_interested_v1_me_not_interested_jobs__job_id__put"];
+        post?: never;
+        /** Take the mark off a job and its copies (idempotent) */
+        delete: operations["clear_not_interested_v1_me_not_interested_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -2357,6 +2394,42 @@ export interface paths {
         /** Start linking a Telegram account */
         post: operations["start_telegram_link_v1_me_telegram_link_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/viewed-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List viewed jobs, newest first */
+        get: operations["list_viewed_jobs_v1_me_viewed_jobs_get"];
+        put?: never;
+        post?: never;
+        /** Mark every job as unviewed */
+        delete: operations["unview_all_jobs_v1_me_viewed_jobs_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/viewed-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record that a job was opened */
+        put: operations["view_job_v1_me_viewed_jobs__job_id__put"];
+        post?: never;
+        /** Mark a job as unviewed (idempotent) */
+        delete: operations["unview_job_v1_me_viewed_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3592,6 +3665,8 @@ export interface components {
             available: boolean;
             /** Company Name */
             company_name: string | null;
+            /** Hidden */
+            hidden: boolean;
             /**
              * Hidden At
              * Format: date-time
@@ -3604,8 +3679,12 @@ export interface components {
             job_id: string;
             /** Location Text */
             location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
             /** Title */
             title: string;
+            /** Viewed */
+            viewed: boolean;
         };
         /** HiddenJobPage */
         HiddenJobPage: {
@@ -3810,6 +3889,11 @@ export interface components {
             listings: components["schemas"]["Listing"][];
             /** Location Text */
             location_text: string | null;
+            /**
+             * Not Interested
+             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             */
+            not_interested?: boolean | null;
             /** Preferred Qualifications */
             preferred_qualifications: string[];
             /** Published At */
@@ -3835,6 +3919,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Viewed
+             * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
+             */
+            viewed?: boolean | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -3905,6 +3994,11 @@ export interface components {
             listed_at: string;
             /** Location Text */
             location_text: string | null;
+            /**
+             * Not Interested
+             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             */
+            not_interested?: boolean | null;
             /** Published At */
             published_at: string | null;
             /** Quality Score */
@@ -3920,6 +4014,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Viewed
+             * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
+             */
+            viewed?: boolean | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -4112,6 +4211,49 @@ export interface components {
             since: string | null;
             /** Total */
             total: number;
+        };
+        /** NotInterestedJobOut */
+        NotInterestedJobOut: {
+            /** Available */
+            available: boolean;
+            /** Company Name */
+            company_name: string | null;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Location Text */
+            location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
+            /**
+             * Not Interested At
+             * Format: date-time
+             */
+            not_interested_at: string;
+            /** Title */
+            title: string;
+            /** Viewed */
+            viewed: boolean;
+        };
+        /** NotInterestedJobPage */
+        NotInterestedJobPage: {
+            /** Items */
+            items: components["schemas"]["NotInterestedJobOut"][];
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+        };
+        /** NotInterestedState */
+        NotInterestedState: {
+            /** Not Interested */
+            not_interested: boolean;
         };
         /** NotificationDetail */
         NotificationDetail: {
@@ -5817,6 +5959,44 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ViewedJobOut */
+        ViewedJobOut: {
+            /** Available */
+            available: boolean;
+            /** Company Name */
+            company_name: string | null;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Location Text */
+            location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
+            /** Title */
+            title: string;
+            /** Viewed */
+            viewed: boolean;
+            /**
+             * Viewed At
+             * Format: date-time
+             */
+            viewed_at: string;
+        };
+        /** ViewedJobPage */
+        ViewedJobPage: {
+            /** Items */
+            items: components["schemas"]["ViewedJobOut"][];
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
         };
         /** Withdrawal */
         Withdrawal: {
@@ -8900,6 +9080,166 @@ export interface operations {
             };
         };
     };
+    list_not_interested_jobs_v1_me_not_interested_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedJobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_all_not_interested_v1_me_not_interested_jobs_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_not_interested_state_v1_me_not_interested_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_not_interested_v1_me_not_interested_jobs__job_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_not_interested_v1_me_not_interested_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_notifications_v1_me_notifications_get: {
         parameters: {
             query?: {
@@ -11655,6 +11995,131 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TelegramLink"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_viewed_jobs_v1_me_viewed_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewedJobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unview_all_jobs_v1_me_viewed_jobs_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    view_job_v1_me_viewed_jobs__job_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unview_job_v1_me_viewed_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

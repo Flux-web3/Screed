@@ -50,9 +50,11 @@ from screed_api.models.personal import (
     JobMatch,
     JobReport,
     MatchVisit,
+    NotInterestedJob,
     PreferenceProfile,
     SavedJob,
     SavedSearch,
+    ViewedJob,
 )
 from screed_api.models.prep import (
     PracticeResponse,
@@ -111,6 +113,8 @@ __all__ = [
     "StarAnswer",
     "RateLimitCounter",
     "HiddenJob",
+    "NotInterestedJob",
+    "ViewedJob",
     "SavedJob",
     "SavedSearch",
     "JobReport",

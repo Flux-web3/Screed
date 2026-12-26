@@ -566,6 +566,8 @@ One slow source used to hold up all the others. A batch now starts with the due 
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
 
 ### D-150 — "Not interested" hides a job, and its copies, for one user
+**Changed by D-164:** the button that does this is now called "Hide". "Not interested" is a mark of its own and hides nothing.
+
 The X on a job card, and "Not interested" on the job page, remove the job from that user's search results, matches, open-job counts, bot answers and alerts, including alerts already queued. Saved jobs, applications and the job's own page are never filtered. The filter is part of the database query (`catalogue.hidden`), so pages stay full and no job is skipped or repeated.
 
 - **Copies.** A job the hidden one was merged into is hidden with it. So is a job from another source with the same employer and title and nothing that contradicts it in country, city, work mode or employment type. An operator's "distinct" decision wins.
@@ -625,3 +627,34 @@ On a touch screen, a swipe to the left hides a job and a swipe to the right open
 - A swipe must be clearly sideways and go a third of the card, or be short and fast. Anything else is scrolling or a press. A swipe that starts at the left edge of the screen belongs to the browser's "back".
 - Nothing on the screen shows that a card can be swiped, so on a touch screen the message after pressing the X says it.
 - A visitor who is not signed in can swipe to open, and has no list to clear. (2026-12-25)
+
+### D-162 — An opened job is marked "Viewed" and stays where it is
+A job whose page a signed-in user opens is recorded as viewed. It stays in that user's search results, matches and every other list, in the same place and with the same score, with the label "Viewed". The page "Viewed jobs" (Discover) lists the opened jobs, the latest first. "Mark as unviewed", there and on the job's own page, removes the mark; "Mark all as unviewed" removes all.
+
+- **What counts as opening.** The job page on the screen, from whichever list, page or link, or the job opened in the bot. The browser reports it, not the server that prepares the page, because pages are loaded ahead of time. If the report fails, there is no label.
+- **Separate from hiding.** "Hide" (D-150, called "Not interested" until D-164) is what hides a job. Viewing never hides one. A viewed job that is hidden stays on both pages and has its label again after "Show again"; marking it as unviewed does not bring a hidden job back.
+- **Copies.** The label is on the job that was opened, and on the job it was merged into. A copy on another board that is still a job of its own has no label: the user has not opened that advert.
+- **"Back"** shows a list from the browser's memory, so the label is also set there, without asking the server. Signing in or out forgets it.
+- **For the user only.** The API says `viewed` in the lists of a signed-in user; for a visitor, and on the public job page, it is `null`.
+- **Privacy.** What was opened is personal data: it is in the account export, is deleted with the account, is named in the privacy notice and is not used for matching.
+- **Speed.** Hidden jobs are found through an index on the employer and the title (migration 0016g). Before, PostgreSQL worked out the title of every job on each list of a user with some fifty hidden jobs. (2026-12-25)
+
+### D-164 — Viewed, Hidden and Not interested are three separate states
+The owner decided (2026-12-25) that a job can be in any combination of the three, and that setting or clearing one never changes another:
+
+| | Viewed | Hidden | Not interested |
+|---|---|---|---|
+| Set by | opening the job | "Hide": the X, the swipe, the job page | "Not interested" on the card and the job page |
+| Search, matches, new matches, bot, counts | stays, labelled | left out | stays in its place, labelled |
+| Match score | unchanged | unchanged | unchanged |
+| Alerts | unchanged | none | none |
+| Own page | Viewed jobs | Hidden jobs | Not interested |
+| Undone by | "Mark as unviewed" | "Show again" | "Remove “Not interested”" |
+
+- **One rule in one place.** `catalogue.not_interested` names the states that stop alerts (`SILENCING`). New alerts, alerts about changes, saved searches and alerts already waiting all use it. Only `catalogue.hidden` takes jobs out of lists.
+- **Hidden wins in lists.** A hidden job that is also viewed or not interesting is on none of them, but is on all three pages, and each page shows its other states. After "Show again" its other labels are back.
+- **Copies.** "Not interested" covers the same copies as "Hide" (D-150, now `catalogue.marks`): otherwise the same vacancy would bring an alert from another board. Taking it back on any copy takes it off all. "Viewed" still covers only the advert that was opened (D-162).
+- **Taking it back sends no backlog.** From then on the job is treated like any other: it can bring an alert if it was found in the last day, or changes later. Older ones stay unsent.
+- **Existing records keep their meaning.** Until now the button said "Not interested" and hid the job. What those users got was hiding, so every such record stays hidden, and none became "Not interested". They are on the page "Hidden jobs".
+- Saved jobs, applications and reminders do not depend on any of the three.
+- **Speed.** Lists ask about the jobs of their page only. Finding the marks of a user who has 5,000 in each state takes about 2 ms a page of 20, in a catalogue of 40,000 jobs. (2026-12-25)

@@ -1668,6 +1668,18 @@ a.item__title:hover {
   background: var(--surface-2);
   color: var(--muted);
 }
+/* Outlined: a card under the pointer has the background of the other badges. */
+.badge--mark {
+  align-self: center;
+  min-height: 20px;
+  padding-block: 0;
+  border: 1px solid var(--line-strong);
+  background: none;
+}
+/* Its place is kept, so nothing moves when the browser has reported the opening. */
+.viewed-note {
+  min-height: 24px;
+}
 .badge--synthetic,
 .badge--warn {
   background: var(--warn-soft);
@@ -2240,6 +2252,34 @@ tbody tr:last-child > * {
 .icon-button.hide-job:hover {
   color: var(--text);
 }
+.job-card__more {
+  display: grid;
+  justify-items: end;
+}
+/* Quieter than "Save job" and the X, and always in words. */
+.job-card__mark {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+.job-card__mark:hover {
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .job-card__mark {
+    min-height: 44px;
+  }
+}
 .job-card__title {
   font-size: 1rem;
 }
@@ -2381,6 +2421,13 @@ tbody tr:last-child > * {
 }
 .job-bar .menu .button {
   font-size: var(--fs-sm);
+}
+/* At the right end also when the bar breaks into two lines: what it opens grows to the left,
+   and would end up under the side menu. */
+@media (min-width: 900px) {
+  .job-bar > .pop {
+    margin-left: auto;
+  }
 }
 .job-bar .pop > summary {
   min-height: var(--control);

@@ -68,6 +68,16 @@ class JobSummary(BaseModel):
     )
     #: Credit for the primary source when its terms require attribution.
     source_credit: SourceCredit | None = None
+    viewed: bool | None = Field(
+        default=None,
+        description="In lists: whether the signed-in user has opened the job. "
+        "Null for a visitor and on the public job page.",
+    )
+    not_interested: bool | None = Field(
+        default=None,
+        description="In lists: whether the signed-in user marked the job, or a copy of it, "
+        '"Not interested". Null for a visitor and on the public job page.',
+    )
 
 
 class JobPage(BaseModel):

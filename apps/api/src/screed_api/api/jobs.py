@@ -27,7 +27,9 @@ from screed_api.api.schemas import (
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
 from screed_api.catalogue.duplicates import earlier_posting
 from screed_api.catalogue.links import shown_listings
+from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.takedown import not_taken_down
+from screed_api.catalogue.viewed import viewed_ids
 from screed_api.intelligence import taxonomy
 from screed_api.models import Company, Job, JobSource, Source
 
@@ -83,6 +85,17 @@ def with_credits(db: Session, summaries: list[JobSummary]) -> list[JobSummary]:
     credits = source_credits(db, [s.id for s in summaries])
     for summary in summaries:
         summary.source_credit = credits.get(summary.id)
+    return summaries
+
+
+def with_marks(db: Session, summaries: list[JobSummary], user_id: UUID) -> list[JobSummary]:
+    """Say which of these jobs this user has opened or is not interested in. Only for the
+    user's own answer."""
+    ids = [s.id for s in summaries]
+    opened, unwanted = viewed_ids(db, user_id, ids), NOT_INTERESTED.among(db, user_id, ids)
+    for summary in summaries:
+        summary.viewed = summary.id in opened
+        summary.not_interested = summary.id in unwanted
     return summaries
 
 
@@ -195,10 +208,13 @@ def search_jobs(
     except InvalidCursor as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     rows = db.execute(statement).all()
+    items = with_credits(
+        db, [JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]]
+    )
+    if viewer is not None:
+        with_marks(db, items, viewer.user_id)
     return JobPage(
-        items=with_credits(
-            db, [JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]]
-        ),
+        items=items,
         next_cursor=next_cursor(rows, params, effective_sort, offset),
         sort=effective_sort,
         limit=limit,

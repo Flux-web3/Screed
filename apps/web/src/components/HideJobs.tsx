@@ -205,12 +205,12 @@ export function HideJobButton({ jobId, title }: { jobId: string; title: string }
     <button
       type="button"
       className="icon-button hide-job"
-      title="Not interested"
+      title="Hide"
       data-hide
       onClick={() => hide({ id: jobId, title })}
     >
       <Icon name="close" />
-      <span className="visually-hidden">Not interested in {title}</span>
+      <span className="visually-hidden">Hide {title}</span>
     </button>
   );
 }

@@ -14,7 +14,7 @@ Guarantees and limits
   expires and the row is retried (``lease_expired``), which can duplicate that
   one message. The window is one HTTP round trip plus one short commit.
 * Everything is re-checked at claim time (account active, alerts enabled and
-  not paused, an active channel, the job still open and not hidden by
+  not paused, an active channel, the job still open and not hidden or marked "Not interested" by
   the user, quiet hours) and the channel is re-checked again just before each send, so
   unlinking stops deliveries that are queued or already claimed.
 * Update alerts (``job_updated``) are re-checked further: the material
@@ -43,7 +43,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.types import Uuid
 
-from screed_api.catalogue.hidden import hidden_pairs
+from screed_api.catalogue.not_interested import SILENCING
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
@@ -305,7 +305,7 @@ def claim(
         )
     }
     jobs = {job.id: job for job in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
-    hidden = hidden_pairs(session, user_ids)
+    silenced = [(mark.pairs(session, user_ids), reason) for mark, reason in SILENCING]
     update_pairs = {(n.user_id, n.job_id) for n in due if n.kind == "job_updated"}
     baselines = _baselines(session, update_pairs)
     match_states = _match_states(session, settings, update_pairs)
@@ -348,8 +348,8 @@ def claim(
             or (job.closes_at is not None and job.closes_at <= now)
         ):
             cancel(n, "job_closed")
-        elif (n.user_id, n.job_id) in hidden:
-            cancel(n, "job_hidden")
+        elif reason := next((r for pairs, r in silenced if (n.user_id, n.job_id) in pairs), None):
+            cancel(n, reason)
         elif eff.is_paused(now):
             assert eff.paused_until is not None
             reschedule(n, eff.paused_until, "paused")

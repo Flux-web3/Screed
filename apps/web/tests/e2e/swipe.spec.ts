@@ -93,7 +93,7 @@ test("the X tells a touch screen about swiping", async ({ page }) => {
   await signIn(page, "ada@example.com", "/jobs");
   await items(page)
     .first()
-    .getByRole("button", { name: /^Not interested in/ })
+    .getByRole("button", { name: /^Hide / })
     .tap();
   await expect(page.getByText("Swipe left to hide, right to open.")).toBeVisible();
 });

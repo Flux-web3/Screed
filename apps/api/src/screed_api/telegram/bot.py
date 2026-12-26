@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session
 from screed_api.api.search import SearchParams, build_search
 from screed_api.auth.service import has_password
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.not_interested import NOT_INTERESTED
+from screed_api.catalogue.viewed import view, viewed_ids
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job
@@ -592,14 +594,19 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
     if not rows:
         ctx.say(empty)
         return
-    cards = load_cards(ctx.session, [row.job_id for row in rows])
+    job_ids = [row.job_id for row in rows]
+    cards = load_cards(ctx.session, job_ids)
+    opened = viewed_ids(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
+    unwanted = NOT_INTERESTED.among(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
     lines = [f"<b>{title}</b>"]
     buttons = []
     for index, row in enumerate(rows, start=1):
         card = cards[row.job_id]
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
-        lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}")
+        mark = " · Viewed" if row.job_id in opened else ""
+        mark += " · Not interested" if row.job_id in unwanted else ""
+        lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}{mark}")
         facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
         if facts:
             lines.append(" · ".join(facts))
@@ -1139,6 +1146,7 @@ def _on_callback(
             answer, result.outcome = "This job is no longer available.", "job_missing"
         elif action == "job":
             card = load_cards(session, [job.id])[job.id]
+            view(session, user_id=user.id, job_id=job.id, now=now)
             saved = (
                 session.scalar(
                     select(SavedJob.id).where(

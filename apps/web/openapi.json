@@ -3426,6 +3426,10 @@
             ],
             "title": "Company Name"
           },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "hidden_at": {
             "format": "date-time",
             "title": "Hidden At",
@@ -3447,9 +3451,17 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3457,8 +3469,11 @@
           "title",
           "company_name",
           "location_text",
-          "hidden_at",
-          "available"
+          "available",
+          "viewed",
+          "hidden",
+          "not_interested",
+          "hidden_at"
         ],
         "title": "HiddenJobOut",
         "type": "object"
@@ -4122,6 +4137,18 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
+            "title": "Not Interested"
+          },
           "preferred_qualifications": {
             "items": {
               "type": "string"
@@ -4240,6 +4267,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "viewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
+            "title": "Viewed"
           },
           "work_mode": {
             "anyOf": [
@@ -4519,6 +4558,18 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
+            "title": "Not Interested"
+          },
           "published_at": {
             "anyOf": [
               {
@@ -4597,6 +4648,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "viewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
+            "title": "Viewed"
           },
           "work_mode": {
             "anyOf": [
@@ -5152,6 +5215,126 @@
           "seen_through"
         ],
         "title": "NewMatches",
+        "type": "object"
+      },
+      "NotInterestedJobOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "location_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Text"
+          },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
+          "not_interested_at": {
+            "format": "date-time",
+            "title": "Not Interested At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "company_name",
+          "location_text",
+          "available",
+          "viewed",
+          "hidden",
+          "not_interested",
+          "not_interested_at"
+        ],
+        "title": "NotInterestedJobOut",
+        "type": "object"
+      },
+      "NotInterestedJobPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotInterestedJobOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "limit",
+          "total"
+        ],
+        "title": "NotInterestedJobPage",
+        "type": "object"
+      },
+      "NotInterestedState": {
+        "properties": {
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "not_interested"
+        ],
+        "title": "NotInterestedState",
         "type": "object"
       },
       "NotificationDetail": {
@@ -10157,6 +10340,113 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ViewedJobOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "location_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Text"
+          },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
+          },
+          "viewed_at": {
+            "format": "date-time",
+            "title": "Viewed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "company_name",
+          "location_text",
+          "available",
+          "viewed",
+          "hidden",
+          "not_interested",
+          "viewed_at"
+        ],
+        "title": "ViewedJobOut",
+        "type": "object"
+      },
+      "ViewedJobPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ViewedJobOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "limit",
+          "total"
+        ],
+        "title": "ViewedJobPage",
         "type": "object"
       },
       "Withdrawal": {
@@ -16112,6 +16402,290 @@
         ]
       }
     },
+    "/v1/me/not-interested-jobs": {
+      "delete": {
+        "operationId": "clear_all_not_interested_v1_me_not_interested_jobs_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the mark off every job",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "get": {
+        "operationId": "list_not_interested_jobs_v1_me_not_interested_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedJobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List jobs marked \"Not interested\", newest first",
+        "tags": [
+          "not interested jobs"
+        ]
+      }
+    },
+    "/v1/me/not-interested-jobs/{job_id}": {
+      "delete": {
+        "operationId": "clear_not_interested_v1_me_not_interested_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the mark off a job and its copies (idempotent)",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "get": {
+        "operationId": "get_not_interested_state_v1_me_not_interested_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Whether this job, or a copy of it, is marked \"Not interested\"",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "put": {
+        "operationId": "mark_not_interested_v1_me_not_interested_jobs__job_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark a job \"Not interested\" (idempotent)",
+        "tags": [
+          "not interested jobs"
+        ]
+      }
+    },
     "/v1/me/notifications": {
       "get": {
         "operationId": "list_notifications_v1_me_notifications_get",
@@ -21252,6 +21826,226 @@
         "summary": "Start linking a Telegram account",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/v1/me/viewed-jobs": {
+      "delete": {
+        "operationId": "unview_all_jobs_v1_me_viewed_jobs_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark every job as unviewed",
+        "tags": [
+          "viewed jobs"
+        ]
+      },
+      "get": {
+        "operationId": "list_viewed_jobs_v1_me_viewed_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewedJobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List viewed jobs, newest first",
+        "tags": [
+          "viewed jobs"
+        ]
+      }
+    },
+    "/v1/me/viewed-jobs/{job_id}": {
+      "delete": {
+        "operationId": "unview_job_v1_me_viewed_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark a job as unviewed (idempotent)",
+        "tags": [
+          "viewed jobs"
+        ]
+      },
+      "put": {
+        "operationId": "view_job_v1_me_viewed_jobs__job_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record that a job was opened",
+        "tags": [
+          "viewed jobs"
         ]
       }
     },

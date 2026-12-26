@@ -43,7 +43,7 @@ from screed_api.api.account_schemas import (
     StoredMatch,
 )
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
-from screed_api.api.jobs import summary_fields, with_credits
+from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.preferences_api import default_profile, matching_state, owned_profile
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
@@ -119,7 +119,7 @@ def _narrowed(
     return statement
 
 
-def _summaries(db: DbDep, rows: Sequence[Any]) -> list[MatchSummary]:
+def _summaries(db: DbDep, rows: Sequence[Any], user_id: UUID) -> list[MatchSummary]:
     items = [
         MatchSummary(
             job=JobSummary(**summary_fields(row, row.company_name)),
@@ -136,7 +136,7 @@ def _summaries(db: DbDep, rows: Sequence[Any]) -> list[MatchSummary]:
         )
         for row in rows
     ]
-    with_credits(db, [item.job for item in items])
+    with_marks(db, with_credits(db, [item.job for item in items]), user_id)
     return items
 
 
@@ -217,7 +217,7 @@ def recommendations(
         last = rows[-1]
         key = last.score if sort == "score" else last.first_matched_at.isoformat()
         next_cursor = encode_cursor({"s": sort, "k": key, "i": str(last.id)})
-    items = _summaries(db, rows)
+    items = _summaries(db, rows, principal.user_id)
     return RecommendationPage(
         preference_id=profile.id,
         matching=state,
@@ -330,7 +330,7 @@ def new_recommendations(
     if len(rows) > limit:
         rows = rows[:limit]
         page.next_cursor = encode_cursor({"s": _NEW, "k": rows[-1].score, "i": str(rows[-1].id)})
-    page.items = _summaries(db, rows)
+    page.items = _summaries(db, rows, principal.user_id)
     return page
 
 
@@ -390,8 +390,9 @@ def match_detail(
             previous_score=stored_row.previous_score,
             score_changed_at=stored_row.score_changed_at,
         )
+    summary = with_credits(db, [JobSummary(**summary_fields(job, company_name))])
     return MatchDetail(
-        job=with_credits(db, [JobSummary(**summary_fields(job, company_name))])[0],
+        job=with_marks(db, summary, principal.user_id)[0],
         preference_id=profile.id,
         evaluation=result.explanation(),
         stored=stored,

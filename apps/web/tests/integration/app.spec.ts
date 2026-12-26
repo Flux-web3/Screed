@@ -424,7 +424,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   expect(await held()).toEqual([]);
 
   expect(await signedIn(page)).toBe(200);
-  const other = await (await browser.newContext()).newPage();
+  const other = await browser.newPage();
   expect(await signedIn(other)).toBe(200);
   const exported = await proxy(page, "me/export");
   expect(exported.body.account).toMatchObject({ email: null, has_password: false });
@@ -443,10 +443,10 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   // The other device still holds its cookie, and is asked to sign in, not sent in circles.
   await other.goto("/account");
   await other.waitForURL("**/login?next=%2Faccount");
-  await other.context().close();
+  await other.close();
 });
 
-test("not interested: a hidden job leaves search and matches of that account only", async ({
+test("hide: a hidden job leaves search and matches of that account only", async ({
   page,
   browser,
 }) => {
@@ -466,7 +466,7 @@ test("not interested: a hidden job leaves search and matches of that account onl
   await page
     .locator(".job-list > li")
     .first()
-    .getByRole("button", { name: /^Not interested in/ })
+    .getByRole("button", { name: /^Hide / })
     .click();
   await expect(here).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
@@ -474,7 +474,7 @@ test("not interested: a hidden job leaves search and matches of that account onl
   await page.waitForLoadState("networkidle");
   await page
     .locator(".job-list > li", { has: page.locator(`a[href="${href}"]`) })
-    .getByRole("button", { name: /^Not interested in/ })
+    .getByRole("button", { name: /^Hide / })
     .click();
   await expect(here).toHaveCount(0);
   await page.waitForLoadState("networkidle");
@@ -1014,4 +1014,114 @@ test("a support contact the owner adds is public until it is switched off", asyn
   await visitor.reload();
   await expect(visitor.getByRole("link", { name: "Chat with us" })).toHaveCount(0);
   await visitor.context().close();
+});
+
+test("an opened job stays in the lists with a label, for that user only", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "viewer");
+  await page.goto("/jobs");
+  const first = page.locator(".job-card__title a").first();
+  const title = await first.innerText();
+  const id = (await first.getAttribute("href"))!.split("/").pop()!;
+  const card = (on: typeof page) =>
+    on.locator(".job-card", { has: on.locator(`.job-card__title a[href="/jobs/${id}"]`) });
+  const label = (on: typeof page) => card(on).getByText("Viewed", { exact: true });
+  const recorded = page.waitForResponse(
+    (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
+  );
+  await first.click();
+  expect((await recorded).status()).toBe(204);
+  await page.goBack();
+  await expect(label(page)).toBeVisible();
+  await page.reload();
+  await expect(label(page)).toBeVisible();
+
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  await other.goto("/jobs");
+  await expect(card(other)).toHaveCount(1);
+  await expect(label(other)).toHaveCount(0);
+  await other.close();
+
+  await page.goto("/viewed");
+  await expect(page.locator(".rows .item__title")).toHaveText([title]);
+  await page.getByRole("button", { name: `Mark as unviewed ${title}` }).click();
+  await expect(page.getByRole("heading", { name: "No viewed jobs" })).toBeVisible();
+  await page.goto("/jobs");
+  await expect(card(page)).toHaveCount(1);
+  await expect(label(page)).toHaveCount(0);
+});
+
+test("viewed, hidden and not interested are three separate states, for that user only", async ({
+  page,
+  browser,
+}) => {
+  await newAccount(page, "chooser");
+  await page.goto("/jobs");
+  const first = page.locator(".job-card__title a").first();
+  const title = await first.innerText();
+  const id = (await first.getAttribute("href"))!.split("/").pop()!;
+  const order = await page.locator(".job-card__title").allInnerTexts();
+  const card = (on: typeof page) =>
+    on.locator(".job-card", { has: on.locator(`.job-card__title a[href="/jobs/${id}"]`) });
+  const label = (on: typeof page) => card(on).locator(".badge", { hasText: "Not interested" });
+  const states = async () => {
+    const [viewed, hidden, unwanted] = await Promise.all(
+      ["viewed", "hidden", "not-interested"].map((name) => proxy(page, `me/${name}-jobs`)),
+    );
+    return [viewed!.body.total, hidden!.body.total, unwanted!.body.total];
+  };
+
+  await card(page)
+    .getByRole("button", { name: `Not interested in ${title}` })
+    .click();
+  await expect(label(page)).toBeVisible();
+  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
+  expect(await states()).toEqual([0, 0, 1]);
+  await page.reload();
+  await expect(label(page)).toBeVisible();
+
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  await other.goto("/jobs");
+  await expect(card(other)).toHaveCount(1);
+  await expect(label(other)).toHaveCount(0);
+  expect((await proxy(other, `me/not-interested-jobs/${id}`)).body).toEqual({
+    not_interested: false,
+  });
+  expect((await proxy(other, `me/not-interested-jobs/${id}`, { method: "DELETE" })).status).toBe(
+    204,
+  );
+  await other.close();
+
+  const recorded = page.waitForResponse(
+    (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
+  );
+  await page.goto(`/jobs/${id}`);
+  await recorded;
+  await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
+  await page.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(page.getByText("You hid this job.")).toBeVisible();
+  expect(await states()).toEqual([1, 1, 1]);
+  await page.goto("/jobs");
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+
+  // Each page still has it, says what else it is, and takes back only its own state.
+  for (const [path, name, left] of [
+    ["/hidden", `Show again ${title}`, [1, 0, 1]],
+    ["/not-interested", `Remove “Not interested” ${title}`, [1, 0, 0]],
+    ["/viewed", `Mark as unviewed ${title}`, [0, 0, 0]],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator(".rows .item__title")).toHaveText([title]);
+    await page.getByRole("button", { name }).click();
+    await expect(page.locator(".rows .item__title")).toHaveCount(0);
+    expect(await states()).toEqual(left);
+  }
+  await page.goto("/jobs");
+  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
+  await expect(label(page)).toHaveCount(0);
 });
