@@ -54,6 +54,8 @@ export const EVENT_LABELS: Record<string, string> = {
 
 export const JOB_STATE_LABELS: Record<string, string> = {
   active: "Listing active",
+  aged_out: "Listing no longer active",
+  undated: "Listing no longer active",
   expired: "Listing expired",
   removed: "Listing removed",
   merged: "Listing merged into another",

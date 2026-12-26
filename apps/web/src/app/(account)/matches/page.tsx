@@ -5,6 +5,7 @@ import { MatchList } from "@/components/MatchList";
 import { Pagination } from "@/components/Pagination";
 import { PlaceFilter } from "@/components/PlaceFilter";
 import { Pop } from "@/components/Pop";
+import { PostedWithin } from "@/components/PostedWithin";
 import { RecalculateButton } from "@/components/RecalculateButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { EmptyState, ErrorState } from "@/components/States";
@@ -15,13 +16,14 @@ import { me } from "@/lib/api/server";
 import type { MatchPlace, NewMatches, PreferenceOut, RecommendationPage } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 import { requireLinkedAccount } from "@/lib/guard";
-import { pageHref, type RawParams } from "@/lib/search";
+import { pageHref, postedWithin, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Matches" };
 
 /** New jobs above the list. The rest are one press away and also in their place below. */
 const NEW_ABOVE = 5;
 
+const SORTS = ["score", "posted", "recent"] as const;
 const CATEGORIES = ["strong", "partial", "weak", "insufficient_information"] as const;
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -54,7 +56,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
     preferences[0]!;
 
   const query = new URLSearchParams({ preference_id: selected.id, limit: "20" });
-  const sort = first(raw.sort) === "recent" ? "recent" : "score";
+  const sort = SORTS.find((each) => each === first(raw.sort)) ?? "score";
   query.set("sort", sort);
   const categories = ([] as string[])
     .concat(raw.category ?? [])
@@ -64,6 +66,8 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   if (Number.isInteger(minScore) && minScore >= 0 && minScore <= 100 && first(raw.min_score)) {
     query.set("min_score", String(minScore));
   }
+  const within = postedWithin(raw);
+  if (within) query.set("posted_within_days", String(within));
   // Values of the location filter only: a mistyped address must not lose the whole page.
   const chosen = [...new Set(([] as string[]).concat(raw.place ?? []))]
     .filter((place) => /^(?:[A-Z]{2}|[a-z_]{4,20})$/.test(place))
@@ -77,7 +81,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   if (first(raw.view) === "new") {
     return <AllNew preferenceId={selected.id} cursor={query.get("cursor")} />;
   }
-  const narrowed = categories.length + (query.has("min_score") ? 1 : 0);
+  const narrowed = categories.length + (query.has("min_score") ? 1 : 0) + (within ? 1 : 0);
 
   let page: RecommendationPage | null = null;
   let fresh: NewMatches | null = null;
@@ -186,10 +190,12 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
               <label htmlFor="sort">Sort by</label>
               <select id="sort" name="sort" defaultValue={sort}>
                 <option value="score">Best match</option>
-                <option value="recent">Most recent</option>
+                <option value="posted">Date posted, newest first</option>
+                <option value="recent">Newest matches</option>
               </select>
             </div>
           </div>
+          <PostedWithin chosen={within ? String(within) : null} all="All matches" />
           <button className="button button--small" type="submit">
             Apply filters
           </button>
@@ -264,7 +270,13 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
       {page && page.items.length > 0 ? (
         <>
           {news?.items.length ? (
-            <h2>{sort === "score" ? "Best matches" : "Most recent matches"}</h2>
+            <h2>
+              {sort === "score"
+                ? "Best matches"
+                : sort === "posted"
+                  ? "By date posted"
+                  : "Newest matches"}
+            </h2>
           ) : null}
           <MatchList items={page.items} saved={saved} now={now} />
           <Pagination

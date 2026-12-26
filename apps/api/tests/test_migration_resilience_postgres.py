@@ -62,6 +62,7 @@ REVISIONS = (
     "0016f_viewed_jobs",
     "0016g_copy_index",
     "0016h_not_interested_jobs",
+    "0017_job_freshness",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -232,6 +233,26 @@ def test_hidden_and_viewed_rows_are_not_touched_by_the_not_interested_table(
         alembic(url, "upgrade", "head")
         assert schema(url) == head_schema
         assert rows(url) == before
+
+
+def test_the_freshness_columns_change_no_row(head_schema: dict[str, Any]) -> None:
+    """0017 adds empty columns and a table; marks of the deprecated kind stay as they are."""
+    with scratch_database("screed_fresh") as url:
+        alembic(url, "upgrade", "0016h_not_interested_jobs")
+        seed_at(url, "0016h_not_interested_jobs")
+        execute(url, "INSERT INTO not_interested_jobs " + MARK.format(at="not_interested_at", n=3))
+        before = seeded_rows(url)
+        marks = scalar(url, "SELECT json_agg(t)::text FROM not_interested_jobs t")
+        file = scalar(url, "SELECT pg_relation_filenode('jobs')")
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT pg_relation_filenode('jobs')") == file  # not rewritten
+        assert seeded_rows(url) == before
+        assert scalar(url, "SELECT json_agg(t)::text FROM not_interested_jobs t") == marks
+        assert scalar(url, "SELECT count(*) FROM hidden_jobs") == 0
+        alembic(url, "downgrade", "0016h_not_interested_jobs")
+        assert seeded_rows(url) == before
+        alembic(url, "upgrade", "head")
+        assert schema(url) == head_schema
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

@@ -2,6 +2,7 @@
 
 Hiding is idempotent (``PUT``) and affects this user only. The list is served from what
 was stored when the job was hidden, so it still names jobs the catalogue no longer has.
+It holds a job for three days (``catalogue.hidden``); the job stays out of the lists.
 """
 
 from __future__ import annotations
@@ -16,21 +17,28 @@ from screed_api.api.account_schemas import HiddenJobPage, HiddenJobState
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.api.job_marks import page_of_marks
 from screed_api.api.saved_jobs import _visible_job
-from screed_api.catalogue.hidden import HIDDEN
+from screed_api.catalogue.hidden import HIDDEN, listed
 from screed_api.models import HiddenJob
 
 router = APIRouter(prefix="/v1/me/hidden-jobs", tags=["hidden jobs"])
 
 
-@router.get("", response_model=HiddenJobPage, summary="List hidden jobs, newest first")
+@router.get("", response_model=HiddenJobPage, summary="Jobs hidden in the last 3 days")
 def list_hidden_jobs(
     principal: PrincipalDep,
     db: DbDep,
+    now: NowDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> HiddenJobPage:
     fields = page_of_marks(
-        db, HiddenJob, "hidden_at", principal.user_id, limit=limit, cursor=cursor
+        db,
+        HiddenJob,
+        "hidden_at",
+        principal.user_id,
+        limit=limit,
+        cursor=cursor,
+        only=(listed(now),),
     )
     return HiddenJobPage(**fields)
 
@@ -65,8 +73,10 @@ def show_job(job_id: UUID, principal: PrincipalDep, db: DbDep, settings: Setting
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Show every hidden job again")
-def show_all_jobs(principal: PrincipalDep, db: DbDep, settings: SettingsDep) -> Response:
-    HIDDEN.clear_all(db, user_id=principal.user_id)
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Show every listed job again")
+def show_all_jobs(
+    principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
+) -> Response:
+    HIDDEN.clear_all(db, listed(now), user_id=principal.user_id)
     commit(db, settings)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import {
   EMPLOYMENT_TYPES,
   JOB_FUNCTIONS,
-  POSTED_WITHIN,
   SENIORITIES,
   SORTS,
   WORK_MODES,
@@ -20,6 +19,7 @@ import {
 
 import { FilterFold } from "./FilterFold";
 import { Pop } from "./Pop";
+import { PostedWithin } from "./PostedWithin";
 
 /** What is narrowing the results, each removable with one tap. */
 export function ActiveFilters({ query }: { query: URLSearchParams }) {
@@ -91,9 +91,7 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
         </div>
       </fieldset>,
     );
-  const more = ["country", "skill", "salary_min", "posted_within_days"].filter((key) =>
-    query.has(key),
-  ).length;
+  const more = ["country", "skill", "salary_min"].filter((key) => query.has(key)).length;
   const narrowed =
     activeFilters(query).filter(({ key }) => key !== "q" && key !== "location").length +
     (query.has("sort") ? 1 : 0);
@@ -198,33 +196,23 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
               </div>
               <p className="hint">Salaries are compared in the same currency only.</p>
             </fieldset>
-            <div className="field">
-              <label htmlFor="posted_within_days">Posted within</label>
-              <select
-                id="posted_within_days"
-                name="posted_within_days"
-                defaultValue={query.get("posted_within_days") ?? ""}
-              >
-                <option value="">Any time</option>
-                {POSTED_WITHIN.map((days) => (
-                  <option key={days} value={days}>
-                    {days === 1 ? "24 hours" : `${days} days`}
-                  </option>
-                ))}
-              </select>
-            </div>
           </>,
         )}
+        <PostedWithin className="search__sort" chosen={query.get("posted_within_days")} />
         <div className="search__sort">
           <label htmlFor="sort">Sort by</label>
           <select id="sort" name="sort" defaultValue={query.get("sort") ?? ""}>
-            <option value="">{query.get("q") ? "Best keyword match" : "Newest"}</option>
-            {SORTS.map((sort) => (
+            <option value="">
+              {query.get("q") ? "Best keyword match" : "Date posted, newest first"}
+            </option>
+            {SORTS.filter(
+              (sort) => query.has("q") || sort === "salary" || query.get("sort") === sort,
+            ).map((sort) => (
               <option key={sort} value={sort}>
                 {sort === "relevance"
                   ? "Relevance"
                   : sort === "recent"
-                    ? "Most recent"
+                    ? "Date posted, newest first"
                     : "Highest salary"}
               </option>
             ))}

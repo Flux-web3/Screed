@@ -202,7 +202,6 @@ class Settings(BaseSettings):
 
     # Matching (Batch 3).
     match_max_preference_profiles: int = Field(default=5, ge=1, le=20)
-    match_candidate_window_days: int = Field(default=60, ge=1, le=365)
     match_max_candidates: int = Field(default=5000, ge=100)
     match_min_stored_score: int = Field(default=30, ge=0, le=100)
     match_refresh_interval_minutes: int = Field(default=60, ge=1)

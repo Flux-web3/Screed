@@ -13,7 +13,6 @@ import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
 import { NativeAction } from "@/components/NativeAction";
 import { Pop } from "@/components/Pop";
-import { NotInterestedButton } from "@/components/NotInterestedButton";
 import { RecordView } from "@/components/RecordView";
 import { ReportJobButton } from "@/components/ReportJobButton";
 import { SaveJobButton } from "@/components/SaveJobButton";
@@ -23,6 +22,7 @@ import { SyntheticBadge } from "@/components/SyntheticBadge";
 import { apiJson, getJob, me, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobApplicationStatus, JobDetail, MatchDetail } from "@/lib/api/types";
+import { isOffered } from "@/lib/availability";
 import { siteUrl } from "@/lib/config";
 import { JOB_FUNCTION_LABELS, formatDate, freshness, label } from "@/lib/format";
 import { jobPostingJsonLd, jsonLdScript } from "@/lib/jsonld";
@@ -50,9 +50,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${job.title}${company}`,
     description: job.description?.slice(0, 160) ?? undefined,
     alternates: { canonical: `/jobs/${job.id}` },
-    // Synthetic test data and closed jobs are never offered to search engines.
-    robots:
-      job.is_synthetic || job.status === "closed" ? { index: false, follow: false } : undefined,
+    // Synthetic test data and jobs that are no longer offered are never offered to search engines.
+    robots: job.is_synthetic || !isOffered(job) ? { index: false, follow: false } : undefined,
   };
 }
 
@@ -60,7 +59,6 @@ async function savedState(jobId: string): Promise<{
   signedIn: boolean;
   saved: boolean;
   hidden: boolean;
-  unwanted: boolean;
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
   fit: CareerFit | null;
@@ -71,17 +69,15 @@ async function savedState(jobId: string): Promise<{
       signedIn: false,
       saved: false,
       hidden: false,
-      unwanted: false,
       match: null,
       application: null,
       fit: null,
     };
-  const [saved, hidden, unwanted, match, applications, fit] = await Promise.all([
+  const [saved, hidden, match, applications, fit] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
     me.isHidden(jobId).catch(() => false),
-    me.isNotInterested(jobId).catch(() => false),
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
     me.careerFit(jobId).catch(() => null),
@@ -90,7 +86,6 @@ async function savedState(jobId: string): Promise<{
     signedIn: true,
     saved,
     hidden,
-    unwanted,
     match,
     application: applications[0] ?? null,
     fit,
@@ -101,9 +96,10 @@ export default async function JobPage({ params }: Props) {
   const { id } = await params;
   const job = await loadJob(id);
   if (!job) notFound();
-  const { signedIn, saved, hidden, unwanted, match, application, fit } = await savedState(job.id);
+  const { signedIn, saved, hidden, match, application, fit } = await savedState(job.id);
   const jsonLd = jobPostingJsonLd(job, `${siteUrl()}/jobs/${job.id}`);
   const posted = freshness(job.published_at, new Date());
+  const offered = isOffered(job);
   const presentListings = job.listings.filter((listing) => !listing.missing_since);
   const followApply = presentListings.some(
     (listing) => listing.original_url === job.apply_url && listing.follow_links,
@@ -138,22 +134,33 @@ export default async function JobPage({ params }: Props) {
             </p>
             <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
-            {signedIn ? (
-              <p className="row">
-                <NotInterestedButton jobId={job.id} marked={unwanted} className="job-card__mark" />
-              </p>
-            ) : null}
             {signedIn ? <RecordView jobId={job.id} /> : null}
           </div>
         </div>
-        {job.status !== "open" ? (
+        {job.status !== "open" || !offered ? (
           <p className="notice notice--warning" role="status">
-            {job.status === "closed"
+            {job.availability === "closed"
               ? `This job is closed${job.closed_at ? ` (since ${formatDate(job.closed_at)})` : ""}. It is shown for reference only.`
-              : "This listing has not been re-confirmed recently and may be closed."}
+              : job.availability === "aged_out"
+                ? `This job is no longer active on SCREED: it was first published on ${formatDate(job.published_at)}, more than 30 days ago. It is shown for reference only.`
+                : job.availability === "undated"
+                  ? "This job is no longer active on SCREED: its publication date is not known. It is shown for reference only."
+                  : "This listing has not been re-confirmed recently and may be closed."}
           </p>
         ) : null}
-        {job.status !== "closed" && job.earlier_posting_closed_at ? (
+        {offered && job.recruiting_since ? (
+          <p className="notice">
+            {job.company?.name ?? "This employer"} started recruiting again on{" "}
+            {formatDate(job.recruiting_since)}.
+          </p>
+        ) : null}
+        {offered && job.open_confirmed_at ? (
+          <p className="notice">
+            {job.company?.name ?? "This employer"} confirmed on {formatDate(job.open_confirmed_at)}{" "}
+            that applications are open.
+          </p>
+        ) : null}
+        {offered && job.earlier_posting_closed_at ? (
           <p className="notice">
             {job.company?.name ?? "This employer"} listed a job with this title before, until{" "}
             {formatDate(job.earlier_posting_closed_at)}. This may be the same vacancy posted again.
@@ -167,18 +174,12 @@ export default async function JobPage({ params }: Props) {
                 <Link href="/hidden">See your hidden jobs</Link>
               </p>
             ) : null}
-            {unwanted ? (
-              <p className="notice">
-                You marked this job “Not interested”. You get no alerts about it.{" "}
-                <Link href="/not-interested">See all of them</Link>
-              </p>
-            ) : null}
           </div>
         ) : null}
       </header>
 
       <div className="job-bar" role="group" aria-label="Actions for this job">
-        {job.apply_url && job.status !== "closed" ? (
+        {job.apply_url && offered ? (
           <a
             id="job-apply"
             className="button"
@@ -193,7 +194,7 @@ export default async function JobPage({ params }: Props) {
             </span>
           </a>
         ) : null}
-        {job.apply_url && job.status !== "closed" ? (
+        {job.apply_url && offered ? (
           <NativeAction target="job-apply" text="Apply on the original posting" />
         ) : null}
         {signedIn ? (
@@ -269,7 +270,7 @@ export default async function JobPage({ params }: Props) {
                 </p>
               ) : null}
             </section>
-          ) : job.apply_url && job.status !== "closed" ? (
+          ) : job.apply_url && offered ? (
             <p>
               <a
                 href={job.apply_url}

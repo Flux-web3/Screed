@@ -238,8 +238,10 @@ def delete_me(env: NotifyEnv, headers: dict[str, str], **body: Any) -> Any:
 
 def test_every_user_table_and_column_is_exported_or_has_a_reason() -> None:
     tables = {t.name: t for t in user_tables()}
-    assert set(account_export.SECTIONS) == set(tables)
-    assert len(set(account_export.SECTIONS.values())) == len(tables)
+    assert set(account_export.LEFT_OUT) == {"not_interested_jobs"}
+    assert set(account_export.SECTIONS) | set(account_export.LEFT_OUT) == set(tables)
+    assert not set(account_export.SECTIONS) & set(account_export.LEFT_OUT)
+    assert len(set(account_export.SECTIONS.values())) == len(account_export.SECTIONS)
     for name, columns in account_export.OMITTED.items():
         assert set(columns) <= set(tables[name].c.keys()), name
         assert all(reason.strip() for reason in columns.values()), name
@@ -261,6 +263,9 @@ def test_export_returns_every_stored_field(env: NotifyEnv) -> None:
     assert "content-length" not in response.headers
     export = response.json()
     for table in user_tables():
+        if table.name in account_export.LEFT_OUT:
+            assert table.name not in response.text
+            continue
         records = section(export, account_export.SECTIONS[table.name])
         assert records, f"{table.name} is missing from the export"
         expected = (

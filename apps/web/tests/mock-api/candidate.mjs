@@ -437,7 +437,7 @@ export function handleCandidate(u, method, path, url, body, rawBody, headers, se
     return send(200, item);
   }
   if ((m = path.match(/^\/v1\/me\/career-fit\/jobs\/([\w-]+)$/))) {
-    const job = F.JOBS.find((j) => j.id === m[1]);
+    const job = F.findJob(m[1]);
     if (!job) return error(404, "Job not found");
     const skills = (job.skills ?? []).map((s) => ({
       skill: s,
@@ -463,7 +463,7 @@ export function handleCandidate(u, method, path, url, body, rawBody, headers, se
   if (path === "/v1/me/career-fit") {
     const out = {};
     for (const id of url.searchParams.getAll("job_ids")) {
-      const job = F.JOBS.find((j) => j.id === id);
+      const job = F.findJob(id);
       if (!job) continue;
       const st = (job.skills ?? []).map((s) => status(c, s));
       out[id] = {

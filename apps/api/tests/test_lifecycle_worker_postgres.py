@@ -14,7 +14,7 @@ from support import FakeClock
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
-from screed_api.ingestion.connectors import build_default_registry
+from screed_api.ingestion.connectors import build_default_registry, fixture
 from screed_api.ingestion.connectors.fixture import (
     FixtureConnector,
     fixture_descriptor,
@@ -47,6 +47,13 @@ from screed_api.worker.scheduler import claim_next, complete, sync_schedules
 from screed_api.worker.tasks import plan_schedules
 
 pytestmark = pytest.mark.postgres
+
+
+@pytest.fixture(autouse=True)
+def bundled_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry moves the fixture dates to the real clock; these tests have their own."""
+    monkeypatch.setattr(fixture, "recent_dataset", lambda name, _now: fixture.load_dataset(name))
+
 
 T0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
 STALE = timedelta(hours=72)

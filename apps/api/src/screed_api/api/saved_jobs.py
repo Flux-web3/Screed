@@ -9,7 +9,7 @@ allowed (production), and are hidden from the list there.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -22,11 +22,12 @@ from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
+from screed_api.catalogue.freshness import posted_within
 from screed_api.models import Company, Job, SavedJob
 
 router = APIRouter(prefix="/v1/me/saved-jobs", tags=["saved jobs"])
 
-_SORT = "saved"
+_SORTS: dict[str, Any] = {"saved": SavedJob.saved_at, "posted": Job.listed_at}
 
 
 def _visible_job(db: DbDep, job_id: UUID, fixtures_allowed: bool) -> Job:
@@ -48,52 +49,60 @@ def _saved_statement(user_id: UUID, fixtures_allowed: bool) -> Any:
     return statement
 
 
-def _out(row: Any) -> SavedJobOut:
+def _out(row: Any, now: datetime) -> SavedJobOut:
     return SavedJobOut(
-        job=JobSummary(**summary_fields(row, row.company_name)), saved_at=row.saved_at
+        job=JobSummary(**summary_fields(row, row.company_name, now)), saved_at=row.saved_at
     )
 
 
-@router.get("", response_model=SavedJobPage, summary="List saved jobs, newest first")
+@router.get("", response_model=SavedJobPage, summary="List saved jobs")
 def list_saved_jobs(
     principal: PrincipalDep,
     db: DbDep,
     settings: SettingsDep,
+    now: NowDep,
+    sort: Annotated[
+        Literal["saved", "posted"],
+        Query(description="Saved last, or latest date posted first"),
+    ] = "saved",
+    posted_within_days: Annotated[
+        int | None, Query(ge=1, le=30, description="By publication date")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> SavedJobPage:
     statement = _saved_statement(principal.user_id, settings.fixture_sources_allowed)
+    if posted_within_days is not None:
+        statement = statement.where(posted_within(now, posted_within_days))
+    key = _SORTS[sort]
     if cursor:
         try:
-            payload = decode_cursor(cursor, _SORT)  # type: ignore[arg-type]
+            payload = decode_cursor(cursor, sort)  # type: ignore[arg-type]
             after_at = datetime.fromisoformat(payload["t"])
             after_id = UUID(payload["i"])
         except (InvalidCursor, KeyError, TypeError, ValueError):
             raise HTTPException(422, "Invalid cursor") from None
         statement = statement.where(
             or_(
-                SavedJob.saved_at < after_at,
-                and_(SavedJob.saved_at == after_at, SavedJob.id < after_id),
+                key < after_at,
+                and_(key == after_at, SavedJob.id < after_id),
             )
         )
-    rows = db.execute(
-        statement.order_by(SavedJob.saved_at.desc(), SavedJob.id.desc()).limit(limit + 1)
-    ).all()
+    rows = db.execute(statement.order_by(key.desc(), SavedJob.id.desc()).limit(limit + 1)).all()
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
         last = rows[-1]
-        next_cursor = encode_cursor(
-            {"s": _SORT, "t": last.saved_at.isoformat(), "i": str(last.saved_id)}
-        )
-    items = [_out(row) for row in rows]
+        at = last.saved_at if sort == "saved" else last.listed_at
+        next_cursor = encode_cursor({"s": sort, "t": at.isoformat(), "i": str(last.saved_id)})
+    items = [_out(row, now) for row in rows]
     with_marks(db, with_credits(db, [item.job for item in items]), principal.user_id)
     return SavedJobPage(items=items, next_cursor=next_cursor, limit=limit)
 
 
 @router.get("/{job_id}", response_model=SavedJobOut, summary="One saved job")
 def get_saved_job(
-    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep
+    job_id: UUID, principal: PrincipalDep, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> SavedJobOut:
     row = db.execute(
         _saved_statement(principal.user_id, settings.fixture_sources_allowed).where(
@@ -102,7 +111,7 @@ def get_saved_job(
     ).first()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Saved job not found")
-    out = _out(row)
+    out = _out(row, now)
     with_marks(db, with_credits(db, [out.job]), principal.user_id)
     return out
 
@@ -125,7 +134,7 @@ def save_job(
         )
     )
     commit(db, settings)
-    return get_saved_job(job_id, principal, db, settings)
+    return get_saved_job(job_id, principal, db, settings, now)
 
 
 @router.delete(

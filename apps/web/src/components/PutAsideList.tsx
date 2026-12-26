@@ -7,12 +7,7 @@ import { useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 import { formatDate } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
-import {
-  markAllUnviewed,
-  markNoneNotInterested,
-  markNotInterested,
-  markViewed,
-} from "@/lib/viewed";
+import { markAllUnviewed, markViewed } from "@/lib/viewed";
 
 export type PutAside = {
   job_id: string;
@@ -24,11 +19,10 @@ export type PutAside = {
   at: string;
   viewed: boolean;
   hidden: boolean;
-  not_interested: boolean;
 };
 
-/** The marks are independent: each page says which others a job has. */
-const LABELS = { viewed: "Viewed", not_interested: "Not interested", hidden: "Hidden" };
+/** The marks are independent: each page says whether a job has the other. */
+const LABELS = { viewed: "Viewed", hidden: "Hidden" };
 const MARKS = Object.keys(LABELS) as (keyof typeof LABELS)[];
 
 const WORDS = {
@@ -37,9 +31,9 @@ const WORDS = {
     path: "me/hidden-jobs",
     one: "Show again",
     all: "Show all again",
-    ask: (total: number) => `Show all ${total} hidden jobs again?`,
+    ask: (total: number) => `Show all ${total} listed jobs again?`,
     done: (title: string) => `“${title}” can appear in your lists again.`,
-    allDone: "All your hidden jobs can appear in your lists again.",
+    allDone: "These jobs can appear in your lists again.",
   },
   viewed: {
     when: "viewed",
@@ -50,18 +44,9 @@ const WORDS = {
     done: (title: string) => `“${title}” is marked as unviewed.`,
     allDone: "All your viewed jobs are marked as unviewed.",
   },
-  not_interested: {
-    when: "marked",
-    path: "me/not-interested-jobs",
-    one: "Remove “Not interested”",
-    all: "Remove all",
-    ask: (total: number) => `Remove “Not interested” from all ${total} jobs?`,
-    done: (title: string) => `“${title}” can bring you alerts again.`,
-    allDone: "All these jobs can bring you alerts again.",
-  },
 };
 
-/** The jobs a user hid, opened or is not interested in, each with a button to undo it, and one for all. */
+/** The jobs a user hid or opened, each with a button to undo it, and one for all. */
 export function PutAsideList({
   kind,
   items,
@@ -86,10 +71,6 @@ export function PutAsideList({
       if (kind === "viewed") {
         if (key === "all") markAllUnviewed(ids);
         else markViewed(key, false);
-      }
-      if (kind === "not_interested") {
-        if (key === "all") markNoneNotInterested(ids);
-        else markNotInterested(key, false);
       }
       setGone((before) => new Set([...before, ...ids]));
       setMessage({ text: done });

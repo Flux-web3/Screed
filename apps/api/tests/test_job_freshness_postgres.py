@@ -1,0 +1,702 @@
+"""The 30-day rule (D-165): what is offered, what brings a job back, and what survives."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import IntegrityError
+from test_accounts_postgres import ADMIN_TOKEN
+from test_hidden_jobs_postgres import by_external, change, clone, hide, is_hidden, search
+from test_matching_postgres import create_profile, recalc, recommendations
+from test_notifications_postgres import BROAD, NotifyEnv
+from test_notifications_postgres import env as notify_env
+from test_saved_searches_postgres import backdate, linked_user
+from test_search_api_postgres import ingest
+
+from screed_api.catalogue import duplicates as dup
+from screed_api.catalogue import evidence, freshness
+from screed_api.catalogue.lifecycle import freshness_snapshot
+from screed_api.ingestion.connectors.fixture import load_dataset
+from screed_api.models import Job, JobMatch, JobRecruitmentEvidence, JobSource
+
+env = pytest.fixture(name="env")(notify_env.__wrapped__)
+
+Headers = dict[str, str]
+ADMIN = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+DAY = timedelta(days=1)
+LIMIT = 30 * DAY
+MOMENT = timedelta(microseconds=1)
+NOW = datetime(2026, 12, 26, 12, tzinfo=UTC)
+WORDS = "We look for somebody who keeps our systems running, day and night. " * 5
+
+
+# --- the rule itself -------------------------------------------------------------------------
+
+
+def dated(published: datetime | None, **values: Any) -> SimpleNamespace:
+    fields = {"original_published_at": None, "recruited_at": None, "open_confirmed_at": None}
+    return SimpleNamespace(status="open", published_at=published, **{**fields, **values})
+
+
+@pytest.mark.parametrize(
+    ("job", "expected"),
+    [
+        (dated(NOW), "active"),
+        (dated(NOW - LIMIT + MOMENT), "active"),
+        (dated(NOW - LIMIT), "active"),  # exactly 30 days is not "more than 30 days"
+        (dated(NOW - LIMIT - MOMENT), "aged_out"),
+        # The same moment written in other time zones.
+        (dated((NOW - LIMIT).astimezone(timezone(timedelta(hours=14)))), "active"),
+        (dated((NOW - LIMIT - MOMENT).astimezone(timezone(timedelta(hours=-12)))), "aged_out"),
+        # Only a day is known: its start counts, so noon thirty days later is too late.
+        (dated(datetime(2026, 11, 26, tzinfo=UTC)), "aged_out"),
+        (dated(datetime(2026, 11, 27, tzinfo=UTC)), "active"),
+        (dated(None), "undated"),
+        # An earlier advert of the same vacancy counts, a later one does not.
+        (dated(NOW, original_published_at=NOW - 31 * DAY), "aged_out"),
+        (dated(NOW - 31 * DAY, original_published_at=NOW), "aged_out"),
+        (dated(None, original_published_at=NOW), "undated"),
+        (dated(NOW - 90 * DAY, recruited_at=NOW - LIMIT), "active"),
+        (dated(NOW - 90 * DAY, recruited_at=NOW - LIMIT - MOMENT), "aged_out"),
+        (dated(NOW - 90 * DAY, open_confirmed_at=NOW - LIMIT), "active"),
+        (dated(NOW - 90 * DAY, open_confirmed_at=NOW - LIMIT - MOMENT), "aged_out"),
+        (dated(None, open_confirmed_at=NOW), "active"),
+    ],
+)
+def test_the_boundary(job: SimpleNamespace, expected: str) -> None:
+    assert freshness.availability(job, NOW) == expected
+    job.status = "possibly_stale"
+    assert freshness.availability(job, NOW) == expected
+    job.status = "closed"
+    assert freshness.availability(job, NOW) == "closed"
+
+
+DATES = (None, NOW, NOW - LIMIT, NOW - LIMIT - MOMENT)
+
+
+@pytest.mark.postgres
+def test_the_three_forms_of_the_rule_agree(env: NotifyEnv) -> None:
+    """In Python, in a query, and written in SQL, for every combination of the four dates."""
+    fields = ("published_at", "original_published_at", "recruited_at", "open_confirmed_at")
+    template = by_external(env, "A-1003")
+    with env.factory() as session:
+        row = session.get(Job, UUID(template))
+        columns = {c.key: getattr(row, c.key) for c in Job.__table__.columns if c.computed is None}
+        rows = []
+        for n in range(len(DATES) ** 4):
+            dates = [DATES[n // len(DATES) ** i % len(DATES)] for i in range(4)]
+            rows.append(
+                columns
+                | {"id": uuid4(), "canonical_url": f"https://rule.example/{n}"}
+                | dict(zip(fields, dates, strict=True))
+            )
+        session.execute(delete(JobMatch))
+        session.execute(Job.__table__.insert(), rows)
+        jobs = session.scalars(
+            select(Job).where(Job.canonical_url.like("https://rule.example/%"))
+        ).all()
+        assert len(jobs) == 256
+        expected = {j.id for j in jobs if freshness.availability(j, NOW) == "active"}
+        assert 0 < len(expected) < 256
+        mine = Job.canonical_url.like("https://rule.example/%")
+        assert set(session.scalars(select(Job.id).where(mine, freshness.is_fresh(NOW)))) == expected
+        written = text(
+            f"SELECT j.id FROM jobs j WHERE j.canonical_url LIKE 'https://rule.example/%'"
+            f" AND {freshness.is_fresh_sql('j')}"
+        ).bindparams(oldest_offered=freshness.oldest(NOW))
+        assert set(session.scalars(written)) == expected
+        session.rollback()
+
+
+# --- posted within ----------------------------------------------------------------------------
+
+
+@pytest.mark.postgres
+def test_date_posted_filter_uses_the_publication_date(env: NotifyEnv) -> None:
+    now = env.clock()
+    jobs = search(env)
+    ages = {jobs[0]: 0, jobs[1]: 6.9, jobs[2]: 7.1, jobs[3]: 13.9, jobs[4]: 14.1, jobs[5]: 29.9}
+    ages |= {jobs[6]: 30.1, jobs[7]: 300}
+    for job_id, age in ages.items():
+        # Every other date says "just now", as after a refresh of the source.
+        change(env, job_id, published_at=now - age * DAY, listed_at=now, updated_at=now,
+               last_seen_at=now, first_seen_at=now, last_verified_at=now)  # fmt: skip
+    for job_id in jobs[8:]:
+        change(env, job_id, published_at=None, first_seen_at=now, listed_at=now)
+
+    def within(days: int | None) -> set[str]:
+        return set(search(env, **({} if days is None else {"posted_within_days": days})))
+
+    for days in (7, 14, 30):
+        assert within(days) == {i for i, age in ages.items() if age <= days}, days
+    assert within(None) == within(30)
+    for bad in (0, 31, "x"):
+        assert env.client.get("/v1/jobs", params={"posted_within_days": bad}).status_code == 422
+
+    ada = env.user("ada@example.com")
+    profile = create_profile(env, ada, BROAD)
+    recalc(env, ada, profile["id"])
+    every = {m["job"]["id"] for m in recommendations(env, ada, limit=50)["items"]}
+    assert every and every <= within(None)
+    for days in (7, 14, 30):
+        found = recommendations(env, ada, limit=50, posted_within_days=days)["items"]
+        assert {m["job"]["id"] for m in found} == every & within(days)
+
+
+@pytest.mark.postgres
+def test_matches_and_saved_jobs_sort_by_date_posted(env: NotifyEnv) -> None:
+    now = env.clock()
+    jobs = search(env)
+    for n, job_id in enumerate(jobs):  # an order unlike any other: 0, 7, 2, 9, 4, …
+        change(env, job_id, published_at=now - (n * 7 % 12) * DAY)
+        change(env, job_id, listed_at=now - (n * 7 % 12) * DAY)
+    newest_first = search(env)
+    assert newest_first != jobs
+    ada = env.user("ada@example.com")
+    recalc(env, ada, create_profile(env, ada, BROAD)["id"])
+    for job_id in jobs:
+        env.clock.advance(seconds=1)
+        env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
+
+    def pages(url: str, **params: Any) -> list[str]:
+        found: list[str] = []
+        while True:
+            answer = env.client.get(url, headers=ada, params={"limit": 2, **params})
+            assert answer.status_code == 200, answer.text
+            found += [item["job"]["id"] for item in answer.json()["items"]]
+            if not answer.json()["next_cursor"]:
+                return found
+            params["cursor"] = answer.json()["next_cursor"]
+
+    saved, matches = "/v1/me/saved-jobs", "/v1/me/recommendations"
+    assert pages(saved) == jobs[::-1]
+    assert pages(saved, sort="posted") == newest_first
+    assert pages(saved, sort="posted", posted_within_days=7) == search(env, posted_within_days=7)
+    mine = pages(matches, sort="posted")
+    assert len(mine) > 2 and mine == [i for i in newest_first if i in mine]
+    assert set(mine) == set(pages(matches))
+    # A place in one order is no place in another.
+    cursor = env.client.get(saved, headers=ada, params={"limit": 1}).json()["next_cursor"]
+    wrong = {"sort": "posted", "cursor": cursor}
+    assert env.client.get(saved, headers=ada, params=wrong).status_code == 422
+    # Saved jobs past the limit stay in the list.
+    change(env, jobs[0], published_at=now - 90 * DAY)
+    assert jobs[0] in pages(saved)
+
+
+# --- every active surface ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def aged(env: NotifyEnv) -> tuple[Headers, str]:
+    """Ada, linked with alerts on, matched with one job that is about to pass the limit."""
+    ada = env.subscriber()
+    best = recommendations(env, ada)["items"][0]["job"]["id"]
+    change(env, best, title="Zebra Engineer", published_at=env.clock() - LIMIT)
+    profile = env.client.get("/v1/me/preferences", headers=ada).json()[0]["id"]
+    recalc(env, ada, profile)
+    return ada, best
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("why", ["aged_out", "undated"])
+def test_the_job_leaves_every_active_surface_by_itself(
+    env: NotifyEnv, aged: tuple[Headers, str], why: str
+) -> None:
+    ada, job_id = aged
+    company = env.client.get(f"/v1/jobs/{job_id}").json()["company"]["id"]
+    env.client.post(
+        "/v1/me/saved-searches", headers=ada, json={"name": "Z", "query": {"q": "zebra"}}
+    )
+    backdate(env)
+
+    def surfaces() -> dict[str, Any]:
+        env.telegram.sent.clear()
+        env.message("/jobs zebra")
+        env.message("/recommendations")
+        env.message("/today")
+        return {
+            "search": job_id in search(env),
+            "signed_in": job_id in search(env, ada),
+            "keyword": job_id in search(env, q="zebra"),
+            "stale_too": job_id in search(env, include_stale=True),
+            "company_filter": job_id in search(env, company_id=company),
+            "matches": job_id
+            in [m["job"]["id"] for m in recommendations(env, ada, limit=50)["items"]],
+            "bot": any("Zebra Engineer" in t for t in env.telegram.texts()),
+        }
+
+    def open_jobs() -> int:
+        return env.client.get(f"/v1/companies/{company}").json()["open_jobs"]
+
+    assert all(surfaces().values())
+    before = open_jobs()
+    # Nothing runs, nothing is written: time passes.
+    if why == "aged_out":
+        env.clock.advance(seconds=1)
+    else:
+        change(env, job_id, published_at=None)
+    assert surfaces() == dict.fromkeys(surfaces(), False)
+    assert open_jobs() == before - 1
+    env.generate()
+    assert job_id not in {str(n.job_id) for n in env.notifications()}
+
+    detail = env.client.get(f"/v1/jobs/{job_id}")
+    assert (detail.status_code, detail.json()["availability"]) == (200, why)
+    match = env.client.get(f"/v1/me/matches/{job_id}", headers=ada)
+    if match.status_code == 200:
+        assert match.json()["stored"]["is_current"] is False
+    with env.factory() as session:
+        assert session.get(Job, UUID(job_id)).status == "open"  # as its source says
+        assert freshness_snapshot(session, env.clock())["open_but_not_offered"] == 1
+    # The next calculation drops the match and does not bring it back.
+    profile = env.client.get("/v1/me/preferences", headers=ada).json()[0]["id"]
+    env.clock.advance(minutes=1)
+    recalc(env, ada, profile)
+    with env.factory() as session:
+        assert not session.scalar(select(JobMatch.id).where(JobMatch.job_id == UUID(job_id)))
+
+
+@pytest.mark.postgres
+def test_an_alert_queued_in_time_is_not_sent_afterwards(
+    env: NotifyEnv, aged: tuple[Headers, str]
+) -> None:
+    _, job_id = aged
+    env.generate()
+    assert job_id in {str(n.job_id) for n in env.notifications(status="pending")}
+    env.clock.advance(seconds=1)
+    env.deliver()
+    (mine,) = [n for n in env.notifications() if str(n.job_id) == job_id]
+    assert (mine.status, mine.status_reason) == ("cancelled", "job_aged_out")
+    assert not any("Zebra" in t for t in env.telegram.texts())
+
+
+@pytest.mark.postgres
+def test_the_card_in_the_bot_offers_no_application(
+    env: NotifyEnv, aged: tuple[Headers, str]
+) -> None:
+    ada, job_id = aged
+
+    def card() -> dict[str, Any]:
+        env.telegram.sent.clear()
+        env.telegram.edits.clear()
+        env.callback(f"job:{job_id}")
+        return [*env.telegram.sent, *env.telegram.edits][-1]
+
+    def buttons(message: dict[str, Any]) -> str:
+        return str(message["reply_markup"])
+
+    apply_url = env.client.get(f"/v1/jobs/{job_id}").json()["apply_url"]
+    assert apply_url in buttons(card()) and "No longer active" not in card()["text"]
+    env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
+    env.clock.advance(seconds=1)
+    late = card()
+    assert "No longer active" in late["text"] and apply_url not in buttons(late)
+    env.message("/saved")
+    (line,) = [x for x in env.telegram.texts()[-1].split("\n") if "Zebra" in x]
+    assert "No longer active" in line
+
+
+# --- what belongs to the user -----------------------------------------------------------------
+
+
+@pytest.mark.postgres
+def test_saved_jobs_applications_and_their_history_survive(
+    env: NotifyEnv, aged: tuple[Headers, str]
+) -> None:
+    ada, job_id = aged
+    env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
+    env.client.put(f"/v1/me/viewed-jobs/{job_id}", headers=ada)
+    made = env.client.post(
+        "/v1/me/applications", headers=ada, json={"job_id": job_id, "notes": "Call Tunde"}
+    )
+    assert made.status_code == 201, made.text
+    mine = made.json()["id"]
+    follow = env.client.patch(
+        f"/v1/me/applications/{mine}", headers=ada, json={"follow_up_on": "2026-12-20"}
+    )
+    urls = (
+        "/v1/me/saved-jobs",
+        "/v1/me/viewed-jobs",
+        "/v1/me/applications",
+        f"/v1/me/applications/{mine}",
+        f"/v1/me/applications/{mine}/events",
+        "/v1/me/export",
+    )
+    before = {u: env.client.get(u, headers=ada) for u in urls}
+    env.clock.advance(seconds=1)
+    after = {u: env.client.get(u, headers=ada) for u in urls}
+    assert {u: r.status_code for u, r in after.items()} == {
+        u: r.status_code for u, r in before.items()
+    }
+    (saved,) = after["/v1/me/saved-jobs"].json()["items"]
+    assert (saved["job"]["id"], saved["job"]["availability"]) == (job_id, "aged_out")
+    listed = after[f"/v1/me/applications/{mine}"].json()
+    assert "Call Tunde" in str(listed) and listed["job_state"]["state"] == "aged_out"
+    assert before[f"/v1/me/applications/{mine}"].json()["job_state"]["state"] == "active"
+    if follow.status_code == 200:
+        assert listed["follow_up_on"] == "2026-12-20"
+    # The application can still be worked on.
+    moved = env.client.patch(
+        f"/v1/me/applications/{mine}", headers=ada, json={"notes": "Second call"}
+    )
+    assert moved.status_code == 200, moved.text
+
+
+@pytest.mark.postgres
+def test_viewed_and_hidden_do_not_depend_on_the_age(
+    env: NotifyEnv, aged: tuple[Headers, str]
+) -> None:
+    ada, job_id = aged
+    env.client.put(f"/v1/me/viewed-jobs/{job_id}", headers=ada)
+    hide(env, ada, job_id)
+    env.clock.advance(seconds=1)
+    assert is_hidden(env, ada, job_id)
+    viewed = env.client.get("/v1/me/viewed-jobs", headers=ada).json()["items"]
+    assert [v["job_id"] for v in viewed] == [job_id]
+    env.client.delete(f"/v1/me/hidden-jobs/{job_id}", headers=ada)
+    assert not is_hidden(env, ada, job_id)
+    assert job_id not in search(env, ada)  # showing it again does not make it younger
+
+
+# --- imports ----------------------------------------------------------------------------------
+
+
+@pytest.mark.postgres
+def test_a_refresh_cannot_reset_the_publication_date(env: NotifyEnv) -> None:
+    job_id = by_external(env, "A-1003")
+    with env.factory() as session:
+        first = session.get(Job, UUID(job_id)).published_at
+    for days in (5, 10, 20):
+        env.clock.advance(days=days)
+        records = [
+            {**r, "published_at": (env.clock() - timedelta(hours=1)).isoformat(),
+             "description": f"Edited {days} days later. {WORDS}"}
+            if r["id"] == "A-1003" else r
+            for r in load_dataset("fixture_board_a")
+        ]  # fmt: skip
+        ingest(env.factory, "fixture_board_a", records, at=env.clock())
+    with env.factory() as session:
+        job = session.get(Job, UUID(job_id))
+        assert job.published_at == job.listed_at == first
+        assert job.last_seen_at == env.clock() and "20 days later" in job.description
+        # What the source says now is kept with the listing.
+        stated = session.scalar(
+            select(JobSource.source_published_at).where(JobSource.job_id == job.id)
+        )
+        assert stated is not None
+    assert job_id not in search(env)
+    # An earlier date is believed.
+    records = [
+        {**r, "published_at": (first - 3 * DAY).isoformat()} if r["id"] == "A-1003" else r
+        for r in load_dataset("fixture_board_a")
+    ]
+    ingest(env.factory, "fixture_board_a", records, at=env.clock())
+    with env.factory() as session:
+        assert session.get(Job, UUID(job_id)).published_at == first - 3 * DAY
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("stated", [None, "in an hour"])
+def test_missing_and_slightly_future_dates(env: NotifyEnv, stated: str | None) -> None:
+    now = env.clock()
+    date = None if stated is None else (now + timedelta(hours=1)).isoformat()
+    record = {
+        **load_dataset("fixture_board_a")[2], "id": "N-1", "title": "Night Baker",
+        "url": "https://new.example/1", "published_at": date,
+    }  # fmt: skip
+    ingest(env.factory, "fixture_new", [record], at=now)
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(is_synthetic=False))
+        job = session.scalar(select(Job).where(Job.title == "Night Baker"))
+        assert job.published_at == (None if stated is None else now)
+        job_id = str(job.id)
+    assert (job_id in search(env)) == (stated is not None)
+
+
+def test_himalayas_and_mycareersfuture_dates() -> None:
+    """One states when the advert was last changed, the other gives both dates."""
+    from feed_board_answers import singapore
+
+    from screed_api.ingestion.contracts import JobCandidate
+    from screed_api.ingestion.persistence import publication_date
+
+    assert "originalPostingDate" in str(singapore("Text"))
+    candidate = JobCandidate.model_construct(published_at=NOW - DAY, published_at_unverified=True)
+    assert publication_date(candidate, NOW) is None
+    candidate = JobCandidate.model_construct(published_at=NOW - DAY, published_at_unverified=False)
+    assert publication_date(candidate, NOW) == NOW - DAY
+
+
+@pytest.mark.postgres
+def test_an_advert_posted_again_unchanged_keeps_its_age(env: NotifyEnv) -> None:
+    now = env.clock()
+    old = by_external(env, "A-1003")
+    change(env, old, description=WORDS, published_at=now - 40 * DAY, status="closed",
+           closed_at=now)  # fmt: skip
+    new = {"source_of": old, "published_at": now - DAY, "status": "open", "closed_at": None}
+    same = clone(env, old, **new, description=WORDS.replace(". ", ".\n\n"))
+    edited = clone(env, old, **new, description=WORDS + " Now also at weekends.")
+    elsewhere = clone(env, old, **new, city="Mombasa")
+    short = clone(env, old, **new, description="Baker wanted.")
+    with env.factory() as session, session.begin():
+        assert freshness.inherit_original_dates(session, now) == 1
+        assert freshness.inherit_original_dates(session, now) == 0
+        job = session.get(Job, UUID(same))
+        assert (job.published_at, job.original_published_at) == (now - DAY, now - 40 * DAY)
+        assert job.listed_at == now - 40 * DAY
+    found = set(search(env))
+    assert same not in found and {edited, elsewhere, short} <= found
+    detail = env.client.get(f"/v1/jobs/{same}").json()
+    assert datetime.fromisoformat(detail["published_at"]) == now - 40 * DAY
+
+
+@pytest.mark.postgres
+def test_an_import_dates_what_was_posted_again(env: NotifyEnv) -> None:
+    record = {**load_dataset("fixture_board_a")[2], "description": WORDS}
+    base = {"title": "Lighthouse Keeper"}
+    ingest(env.factory, "fixture_new", [{**record, **base, "id": "N-1", "url": "https://n.example/1"}],
+           at=env.clock())  # fmt: skip
+    env.clock.advance(days=20)
+    again = {**record, **base, "id": "N-2", "url": "https://n.example/2",
+             "published_at": env.clock().isoformat()}  # fmt: skip
+    ingest(env.factory, "fixture_new", [again], at=env.clock())
+    with env.factory() as session:
+        dates = session.execute(
+            select(Job.published_at, Job.original_published_at)
+            .where(Job.title == "Lighthouse Keeper")
+            .order_by(Job.published_at)
+        ).all()
+    assert len(dates) == 2
+    assert dates[0].original_published_at is None
+    assert dates[1].original_published_at == dates[0].published_at
+
+
+@pytest.mark.postgres
+def test_merging_copies_keeps_the_earliest_date_and_the_evidence(env: NotifyEnv) -> None:
+    now = env.clock()
+    a, b = by_external(env, "A-1002"), by_external(env, "B-80")
+    words = " ".join(f"word{i}" for i in range(80))
+    change(env, a, description=words, published_at=now - 2 * DAY)
+    change(env, b, description=words, published_at=now - 4 * DAY)
+    for job_id in (a, b):
+        assert record(env, job_id).status_code == 201
+    assert dup.sweep(env.factory, now=now, changed_since=None)["merged"] == 1
+    with env.factory() as session:
+        (job,) = session.scalars(
+            select(Job).where(Job.id.in_([UUID(a), UUID(b)]), Job.status != "closed")
+        )
+        assert job.published_at == job.listed_at == now - 4 * DAY
+        assert job.open_confirmed_at == now - timedelta(hours=1)
+        kept = session.scalars(select(JobRecruitmentEvidence.job_id)).all()
+        assert kept == [job.id, job.id]
+
+
+# --- evidence ----------------------------------------------------------------------------------
+
+
+def record(env: NotifyEnv, job_id: str, **values: Any) -> Any:
+    body: dict[str, Any] = {
+        "kind": "applications_open",
+        "basis": "employer_careers_page",
+        "source": "Sample Health careers page",
+        "reference": "https://sample-health.example/careers",
+        "statement": "The page lists the vacancy and takes applications.",
+        "verified_at": (env.clock() - timedelta(hours=1)).isoformat(),
+        "operator": "ada",
+        **values,
+    }
+    body = {k: v.isoformat() if isinstance(v, datetime) else v for k, v in body.items()}
+    return env.client.post(
+        f"/v1/admin/jobs/{job_id}/recruitment-evidence",
+        headers=ADMIN,
+        json={k: v for k, v in body.items() if v is not None},
+    )
+
+
+def new_round(env: NotifyEnv, job_id: str, **values: Any) -> Any:
+    fields = {"kind": "new_round", "basis": "employer_announcement", "round_label": "2027 intake",
+              "round_started_at": env.clock() - 2 * DAY}  # fmt: skip
+    return record(env, job_id, **{**fields, **values})
+
+
+@pytest.fixture
+def old(env: NotifyEnv) -> str:
+    job_id = by_external(env, "A-1003")
+    change(env, job_id, published_at=env.clock() - 60 * DAY, listed_at=env.clock() - 60 * DAY)
+    assert job_id not in search(env)
+    return job_id
+
+
+@pytest.mark.postgres
+def test_a_confirmed_opening_brings_the_job_back_but_not_as_new(env: NotifyEnv, old: str) -> None:
+    published = env.clock() - 60 * DAY
+    answer = record(env, old)
+    assert answer.status_code == 201, answer.text
+    entry = answer.json()
+    assert entry["recorded_by"] == "admin:ada" and entry["reference"].startswith("https://")
+    assert datetime.fromisoformat(entry["original_published_at"]) == published
+    assert old in search(env)
+    assert search(env)[-1] == old  # ordered by its real date
+    assert old not in search(env, posted_within_days=30)
+    detail = env.client.get(f"/v1/jobs/{old}").json()
+    assert datetime.fromisoformat(detail["published_at"]) == published
+    assert (detail["availability"], detail["recruiting_since"]) == ("active", None)
+    assert detail["open_confirmed_at"]
+    with env.factory() as session:
+        assert session.get(Job, UUID(old)).reopened_at is None
+    # It holds for 30 days from the check, not for ever.
+    env.clock.advance(days=30, hours=-1)
+    assert old in search(env)
+    env.clock.advance(seconds=1)
+    assert old not in search(env)
+
+
+@pytest.mark.postgres
+def test_a_new_round_counts_as_newly_posted_and_keeps_the_original_date(
+    env: NotifyEnv, old: str
+) -> None:
+    published, started = env.clock() - 60 * DAY, env.clock() - 2 * DAY
+    answer = new_round(env, old)
+    assert answer.status_code == 201, answer.text
+    assert answer.json()["round_label"] == "2027 intake"
+    assert old in search(env, posted_within_days=7) and old not in search(env, posted_within_days=1)
+    detail = env.client.get(f"/v1/jobs/{old}").json()
+    assert datetime.fromisoformat(detail["published_at"]) == published
+    assert datetime.fromisoformat(detail["recruiting_since"]) == started
+    with env.factory() as session:
+        job = session.get(Job, UUID(old))
+        assert (job.published_at, job.listed_at) == (published, started)
+        assert job.reopened_at == env.clock()
+    # An import later changes none of it.
+    ingest(env.factory, "fixture_board_a", at=env.clock())
+    with env.factory() as session:
+        job = session.get(Job, UUID(old))
+        assert (job.published_at, job.recruited_at, job.listed_at) == (published, started, started)
+    env.clock.advance(days=28, seconds=1)
+    assert old not in search(env)
+
+
+@pytest.mark.postgres
+def test_weak_evidence_is_refused(env: NotifyEnv, old: str) -> None:
+    now = env.clock()
+    with env.factory() as session:
+        advert = session.scalar(select(JobSource.original_url).where(JobSource.job_id == UUID(old)))
+    weak = [
+        # The source still lists it, was crawled, or shows a newer "updated" date.
+        {"basis": "source_listing"}, {"basis": "crawl"}, {"kind": "source_refresh"},
+        {"reference": advert}, {"reference": f"{advert}?utm_source=x"},
+        # Nothing to check, or checked too long ago or not yet.
+        {"reference": "somebody said so"}, {"reference": "http://sample-health.example/careers"},
+        {"statement": "open"}, {"source": ""}, {"operator": ""},
+        {"verified_at": now - LIMIT - DAY}, {"verified_at": now + DAY},
+        {"verified_at": "2026-12-01T10:00:00"},  # no time zone
+        # A label or a start belongs to a round.
+        {"round_label": "2027"}, {"round_started_at": now},
+    ]  # fmt: skip
+    for values in weak:
+        assert record(env, old, **values).status_code == 422, values
+    rounds = [
+        {"round_label": None}, {"round_started_at": None},
+        {"round_started_at": now}, {"round_started_at": now - LIMIT - DAY},
+    ]  # fmt: skip
+    for values in rounds:
+        assert new_round(env, old, **values).status_code == 422, values
+    # A "round" no later than the publication is an unchanged repost.
+    recent = by_external(env, "A-1006")
+    change(env, recent, published_at=now - DAY)
+    assert new_round(env, recent).status_code == 422
+    assert old not in search(env)
+    with env.factory() as session:
+        assert session.scalar(select(func.count()).select_from(JobRecruitmentEvidence)) == 0
+    url = f"/v1/admin/jobs/{old}/recruitment-evidence"
+    assert env.client.get(url).status_code == env.client.post(url, json={}).status_code == 401
+    assert record(env, str(uuid4())).status_code == 404
+
+
+@pytest.mark.postgres
+def test_a_written_statement_needs_no_link(env: NotifyEnv, old: str) -> None:
+    said = {"basis": "employer_statement", "reference": "Letter of 1 December, file 12"}
+    assert record(env, old, **said).status_code == 201
+    assert old in search(env)
+
+
+@pytest.mark.postgres
+def test_withdrawing_evidence_takes_its_effect_back_and_keeps_the_record(
+    env: NotifyEnv, old: str
+) -> None:
+    first = record(env, old).json()["id"]
+    second = new_round(env, old).json()["id"]
+    body = {"operator": "ada", "reason": "It was another vacancy"}
+
+    def withdraw(evidence_id: str) -> int:
+        url = f"/v1/admin/recruitment-evidence/{evidence_id}/withdraw"
+        return env.client.post(url, headers=ADMIN, json=body).status_code
+
+    assert withdraw(second) == 200
+    assert old in search(env) and old not in search(env, posted_within_days=30)
+    assert withdraw(first) == 200
+    assert old not in search(env)
+    assert withdraw(first) == 409 and withdraw(str(uuid4())) == 404
+    shown = env.client.get(f"/v1/admin/jobs/{old}/recruitment-evidence", headers=ADMIN).json()
+    assert shown["availability"] == "aged_out" and shown["recruited_at"] is None
+    assert [i["withdrawn_reason"] for i in shown["items"]] == ["It was another vacancy"] * 2
+
+
+@pytest.mark.postgres
+def test_a_job_with_evidence_cannot_be_deleted(env: NotifyEnv, old: str) -> None:
+    record(env, old)
+    with env.factory() as session, pytest.raises(IntegrityError):
+        session.execute(delete(Job).where(Job.id == UUID(old)))
+
+
+@pytest.mark.postgres
+def test_a_new_round_can_alert_again(env: NotifyEnv) -> None:
+    ada = linked_user(env)
+    job_id = by_external(env, "A-1003")
+    created = env.client.post(
+        "/v1/me/saved-searches", headers=ada, json={"name": "D", "query": {"q": "designer"}}
+    )
+    assert created.status_code == 201
+    change(env, job_id, published_at=env.clock() - 60 * DAY, listed_at=env.clock() - 60 * DAY)
+    backdate(env)
+    env.generate()
+    about = lambda: [n for n in env.notifications() if str(n.job_id) == job_id]  # noqa: E731
+    assert about() == []
+    env.clock.advance(minutes=30)
+    assert new_round(env, job_id).status_code == 201
+    env.generate()
+    assert len(about()) == 1
+
+
+@pytest.mark.postgres
+def test_evidence_is_refused_on_a_merged_job(env: NotifyEnv, old: str) -> None:
+    change(env, old, status="closed", closed_reason="duplicate", closed_at=env.clock())
+    with env.factory() as session, pytest.raises(evidence.EvidenceRefused):
+        evidence.record(
+            session, UUID(old), kind="applications_open", basis="employer_statement",
+            source="x", reference="x", statement="x", verified_at=env.clock(),
+            recorded_by="x", now=env.clock(),
+        )  # fmt: skip
+
+
+def test_the_real_clock_decides_without_a_test_clock(pg_session_factory: Any) -> None:
+    """No cache or worker is involved: the request's own time is used."""
+    from test_search_api_postgres import make_client
+
+    ingest(pg_session_factory, "fixture_board_a")
+    client: TestClient = make_client(pg_session_factory)
+    assert client.get("/v1/jobs").json()["items"]
+    client.app.state.clock = lambda: datetime(2031, 1, 1, tzinfo=UTC)  # type: ignore[attr-defined]
+    assert client.get("/v1/jobs").json()["items"] == []
+
+
+test_the_real_clock_decides_without_a_test_clock = pytest.mark.postgres(
+    test_the_real_clock_decides_without_a_test_clock
+)

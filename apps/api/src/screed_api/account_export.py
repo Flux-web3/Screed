@@ -1,7 +1,7 @@
 """What ``GET /v1/me/export`` contains, declared table by table.
 
 Every column of every table that holds a user's data is exported unless it is
-named in ``OMITTED`` with a reason. ``tests/test_account_data_postgres.py``
+named in ``OMITTED``, or its table in ``LEFT_OUT``, with a reason. ``tests/test_account_data_postgres.py``
 compares this file with the database models and fails when a new table or
 column is in neither place, so an export cannot silently fall behind.
 """
@@ -25,6 +25,12 @@ _MATCHING = "internal bookkeeping that decides when matches are recalculated"
 _FILE_HASH = "a fingerprint of the uploaded file, used to recognise the same file again"
 _NORMALISED = "a normalised copy of an exported value, used to find duplicates"
 
+#: Tables that hold a user's rows and are not exported, with the reason.
+LEFT_OUT = {
+    "not_interested_jobs": "belongs to a feature that was removed (D-165): nothing reads or "
+    "writes it, and its rows wait for a reviewed cleanup. Deleting the account deletes them",
+}
+
 #: Table -> where its rows are in the export.
 SECTIONS: dict[str, str] = {
     "users": "account",
@@ -42,7 +48,6 @@ SECTIONS: dict[str, str] = {
     "saved_jobs": "saved_jobs",
     "hidden_jobs": "hidden_jobs",
     "viewed_jobs": "viewed_jobs",
-    "not_interested_jobs": "not_interested_jobs",
     "saved_searches": "saved_searches",
     "job_matches": "matches",
     "match_visits": "match_visits",
@@ -97,11 +102,6 @@ OMITTED: dict[str, dict[str, str]] = {
         "source_ids": "internal ids of the job sources, used to tell copies apart",
     },
     "viewed_jobs": {
-        "title_key": _NORMALISED,
-        "company_key": _NORMALISED,
-        "source_ids": "internal ids of the job sources, used to tell copies apart",
-    },
-    "not_interested_jobs": {
         "title_key": _NORMALISED,
         "company_key": _NORMALISED,
         "source_ids": "internal ids of the job sources, used to tell copies apart",
@@ -251,7 +251,6 @@ def export_account(db: Session, user_id: UUID) -> dict[str, Any]:
         "saved_jobs": rows(m.SavedJob, m.SavedJob.saved_at),
         "hidden_jobs": rows(m.HiddenJob, m.HiddenJob.hidden_at),
         "viewed_jobs": rows(m.ViewedJob, m.ViewedJob.viewed_at),
-        "not_interested_jobs": rows(m.NotInterestedJob, m.NotInterestedJob.not_interested_at),
         "saved_searches": rows(m.SavedSearch, m.SavedSearch.created_at),
         "matches": rows(m.JobMatch, m.JobMatch.computed_at),
         "match_visits": rows(m.MatchVisit, m.MatchVisit.last_seen_at),

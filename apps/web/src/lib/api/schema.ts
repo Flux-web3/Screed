@@ -187,6 +187,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/jobs/{job_id}/recruitment-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A job's dates and the evidence that it is still open */
+        get: operations["admin_recruitment_evidence_v1_admin_jobs__job_id__recruitment_evidence_get"];
+        put?: never;
+        /** Record that the employer confirmed an opening or started a new round */
+        post: operations["admin_record_evidence_v1_admin_jobs__job_id__recruitment_evidence_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/jobs/{job_id}/withdraw": {
         parameters: {
             query?: never;
@@ -302,6 +320,23 @@ export interface paths {
         post?: never;
         /** Take the owner's role away */
         delete: operations["remove_owner_v1_admin_owners__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/recruitment-evidence/{evidence_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a record; the job follows the ones that remain */
+        post: operations["admin_withdraw_evidence_v1_admin_recruitment_evidence__evidence_id__withdraw_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1305,11 +1340,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List hidden jobs, newest first */
+        /** Jobs hidden in the last 3 days */
         get: operations["list_hidden_jobs_v1_me_hidden_jobs_get"];
         put?: never;
         post?: never;
-        /** Show every hidden job again */
+        /** Show every listed job again */
         delete: operations["show_all_jobs_v1_me_hidden_jobs_delete"];
         options?: never;
         head?: never;
@@ -1364,43 +1399,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/not-interested-jobs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List jobs marked "Not interested", newest first */
-        get: operations["list_not_interested_jobs_v1_me_not_interested_jobs_get"];
-        put?: never;
-        post?: never;
-        /** Take the mark off every job */
-        delete: operations["clear_all_not_interested_v1_me_not_interested_jobs_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/not-interested-jobs/{job_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether this job, or a copy of it, is marked "Not interested" */
-        get: operations["get_not_interested_state_v1_me_not_interested_jobs__job_id__get"];
-        /** Mark a job "Not interested" (idempotent) */
-        put: operations["mark_not_interested_v1_me_not_interested_jobs__job_id__put"];
-        post?: never;
-        /** Take the mark off a job and its copies (idempotent) */
-        delete: operations["clear_not_interested_v1_me_not_interested_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2245,7 +2243,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List saved jobs, newest first */
+        /** List saved jobs */
         get: operations["list_saved_jobs_v1_me_saved_jobs_get"];
         put?: never;
         post?: never;
@@ -3627,6 +3625,13 @@ export interface components {
              */
             linked_by: "user" | "detected";
         };
+        /** EvidenceWithdrawal */
+        EvidenceWithdrawal: {
+            /** Operator */
+            operator: string;
+            /** Reason */
+            reason: string;
+        };
         /** ExtractionOut */
         ExtractionOut: {
             /** Applied Record Id */
@@ -3679,8 +3684,6 @@ export interface components {
             job_id: string;
             /** Location Text */
             location_text: string | null;
-            /** Not Interested */
-            not_interested: boolean;
             /** Title */
             title: string;
             /** Viewed */
@@ -3836,6 +3839,12 @@ export interface components {
         JobDetail: {
             /** Apply Url */
             apply_url: string | null;
+            /**
+             * Availability
+             * @description Only an active job is in search, matches and alerts. aged_out: first published more than 30 days ago. undated: the source gives no publication date.
+             * @enum {string}
+             */
+            availability: "active" | "closed" | "aged_out" | "undated";
             /** City */
             city: string | null;
             /** Classifier Version */
@@ -3890,18 +3899,26 @@ export interface components {
             /** Location Text */
             location_text: string | null;
             /**
-             * Not Interested
-             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             * Open Confirmed At
+             * @description When the employer last confirmed that applications are open
              */
-            not_interested?: boolean | null;
+            open_confirmed_at?: string | null;
             /** Preferred Qualifications */
             preferred_qualifications: string[];
-            /** Published At */
+            /**
+             * Published At
+             * @description When the vacancy was first published. Refreshing the advert or posting it again unchanged does not change it.
+             */
             published_at: string | null;
             /** Quality Flags */
             quality_flags: string[];
             /** Quality Score */
             quality_score: number | null;
+            /**
+             * Recruiting Since
+             * @description Start of a later recruitment round the employer confirmed
+             */
+            recruiting_since?: string | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             /** Reopened At */
             reopened_at: string | null;
@@ -3962,10 +3979,16 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "active" | "expired" | "removed" | "merged";
+            state: "active" | "aged_out" | "undated" | "expired" | "removed" | "merged";
         };
         /** JobSummary */
         JobSummary: {
+            /**
+             * Availability
+             * @description Only an active job is in search, matches and alerts. aged_out: first published more than 30 days ago. undated: the source gives no publication date.
+             * @enum {string}
+             */
+            availability: "active" | "closed" | "aged_out" | "undated";
             /** City */
             city: string | null;
             /** Closes At */
@@ -3995,14 +4018,22 @@ export interface components {
             /** Location Text */
             location_text: string | null;
             /**
-             * Not Interested
-             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             * Open Confirmed At
+             * @description When the employer last confirmed that applications are open
              */
-            not_interested?: boolean | null;
-            /** Published At */
+            open_confirmed_at?: string | null;
+            /**
+             * Published At
+             * @description When the vacancy was first published. Refreshing the advert or posting it again unchanged does not change it.
+             */
             published_at: string | null;
             /** Quality Score */
             quality_score: number | null;
+            /**
+             * Recruiting Since
+             * @description Start of a later recruitment round the employer confirmed
+             */
+            recruiting_since?: string | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             salary: components["schemas"]["Salary"] | null;
             /** Seniority */
@@ -4211,49 +4242,6 @@ export interface components {
             since: string | null;
             /** Total */
             total: number;
-        };
-        /** NotInterestedJobOut */
-        NotInterestedJobOut: {
-            /** Available */
-            available: boolean;
-            /** Company Name */
-            company_name: string | null;
-            /** Hidden */
-            hidden: boolean;
-            /**
-             * Job Id
-             * Format: uuid
-             */
-            job_id: string;
-            /** Location Text */
-            location_text: string | null;
-            /** Not Interested */
-            not_interested: boolean;
-            /**
-             * Not Interested At
-             * Format: date-time
-             */
-            not_interested_at: string;
-            /** Title */
-            title: string;
-            /** Viewed */
-            viewed: boolean;
-        };
-        /** NotInterestedJobPage */
-        NotInterestedJobPage: {
-            /** Items */
-            items: components["schemas"]["NotInterestedJobOut"][];
-            /** Limit */
-            limit: number;
-            /** Next Cursor */
-            next_cursor: string | null;
-            /** Total */
-            total: number;
-        };
-        /** NotInterestedState */
-        NotInterestedState: {
-            /** Not Interested */
-            not_interested: boolean;
         };
         /** NotificationDetail */
         NotificationDetail: {
@@ -5162,6 +5150,39 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * RecruitmentEvidence
+         * @description What the employer said, where, and when that was checked (``catalogue.evidence``).
+         */
+        RecruitmentEvidence: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "employer_statement" | "employer_careers_page" | "employer_announcement";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "applications_open" | "new_round";
+            /** Operator */
+            operator: string;
+            /** Reference */
+            reference: string;
+            /** Round Label */
+            round_label?: string | null;
+            /** Round Started At */
+            round_started_at?: string | null;
+            /** Source */
+            source: string;
+            /** Statement */
+            statement: string;
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+        };
         /** RegisterRequest */
         RegisterRequest: {
             /** Display Name */
@@ -5975,8 +5996,6 @@ export interface components {
             job_id: string;
             /** Location Text */
             location_text: string | null;
-            /** Not Interested */
-            not_interested: boolean;
             /** Title */
             title: string;
             /** Viewed */
@@ -6325,6 +6344,80 @@ export interface operations {
             };
         };
     };
+    admin_recruitment_evidence_v1_admin_jobs__job_id__recruitment_evidence_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_record_evidence_v1_admin_jobs__job_id__recruitment_evidence_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecruitmentEvidence"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_withdraw_job_v1_admin_jobs__job_id__withdraw_post: {
         parameters: {
             query?: never;
@@ -6585,6 +6678,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_withdraw_evidence_v1_admin_recruitment_evidence__evidence_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceWithdrawal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7528,6 +7660,7 @@ export interface operations {
                 skills_match?: "any" | "all";
                 salary_min?: number | string | null;
                 currency?: string | null;
+                /** @description By the publication date, or the start of a confirmed new round. Jobs without one are left out. Leave it away for every job on offer. */
                 posted_within_days?: number | null;
                 include_stale?: boolean;
                 sort?: ("relevance" | "recent" | "salary") | null;
@@ -9068,166 +9201,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MatchDetail"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_not_interested_jobs_v1_me_not_interested_jobs_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                cursor?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotInterestedJobPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_all_not_interested_v1_me_not_interested_jobs_delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_not_interested_state_v1_me_not_interested_jobs__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotInterestedState"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_not_interested_v1_me_not_interested_jobs__job_id__put: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotInterestedState"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_not_interested_v1_me_not_interested_jobs__job_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -11196,9 +11169,12 @@ export interface operations {
         parameters: {
             query?: {
                 preference_id?: string | null;
-                sort?: "score" | "recent";
+                /** @description Best match, newest match, or latest date posted first */
+                sort?: "score" | "recent" | "posted";
                 category?: ("strong" | "partial" | "weak" | "insufficient_information")[] | null;
                 min_score?: number | null;
+                /** @description By publication date; leave away for every current match */
+                posted_within_days?: number | null;
                 /** @description Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them */
                 place?: string[] | null;
                 limit?: number;
@@ -11275,6 +11251,8 @@ export interface operations {
                 preference_id?: string | null;
                 category?: ("strong" | "partial" | "weak" | "insufficient_information")[] | null;
                 min_score?: number | null;
+                /** @description By publication date; leave away for every current match */
+                posted_within_days?: number | null;
             };
             header?: {
                 authorization?: string | null;
@@ -11559,6 +11537,10 @@ export interface operations {
     list_saved_jobs_v1_me_saved_jobs_get: {
         parameters: {
             query?: {
+                /** @description Saved last, or latest date posted first */
+                sort?: "saved" | "posted";
+                /** @description By publication date */
+                posted_within_days?: number | null;
                 limit?: number;
                 cursor?: string | null;
             };

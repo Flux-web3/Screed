@@ -428,10 +428,10 @@ def test_production_never_matches_synthetic_jobs(env: Env) -> None:
     assert production.client.get(f"/v1/me/matches/{target}", headers=headers).status_code == 404
 
 
-def test_candidate_window_excludes_old_jobs(env: Env) -> None:
+def test_jobs_past_the_age_limit_are_no_candidates(env: Env) -> None:
     headers = env.user("ada@example.com")
     profile = create_profile(env, headers)
-    env.clock.advance(days=env.settings.match_candidate_window_days + 40)
+    env.clock.advance(days=40)
     headers = {"Authorization": f"Bearer {env.login('ada@example.com').json()['access_token']}"}
     result = recalc(env, headers, profile["id"])
     assert result["evaluated"] == 0

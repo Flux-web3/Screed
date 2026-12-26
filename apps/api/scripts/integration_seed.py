@@ -28,7 +28,7 @@ from screed_api.db.session import dispose_engine, get_session_factory
 from screed_api.ingestion.connectors.fixture import (
     FixtureConnector,
     fixture_descriptor,
-    load_dataset,
+    recent_dataset,
 )
 from screed_api.ingestion.pipeline import IngestionPipeline
 
@@ -77,7 +77,7 @@ def main() -> int:
     now = datetime.now(UTC).replace(microsecond=0)
     pipeline = IngestionPipeline(get_session_factory(), settings)
     connectors = [
-        FixtureConnector(fixture_descriptor(key, f"{key} (synthetic)"), load_dataset(key))
+        FixtureConnector(fixture_descriptor(key, f"{key} (synthetic)"), recent_dataset(key, now))
         for key in ("fixture_board_a", "fixture_board_b")
     ]
     connectors.append(

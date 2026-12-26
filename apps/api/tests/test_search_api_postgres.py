@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -45,7 +45,9 @@ def ingest(factory: sessionmaker[Session], key: str, records=None, at: datetime 
     pipeline.run(FixtureConnector(descriptor, list(dataset)), trigger="test")
 
 
-def make_client(factory: sessionmaker[Session], **overrides: Any) -> TestClient:
+def make_client(
+    factory: sessionmaker[Session], *, now: datetime | None = None, **overrides: Any
+) -> TestClient:
     values: dict[str, Any] = {
         "environment": "test",
         "admin_api_token": ADMIN_TOKEN,
@@ -54,6 +56,8 @@ def make_client(factory: sessionmaker[Session], **overrides: Any) -> TestClient:
     values.update(overrides)
     app = create_app(Settings(_env_file=None, **values))
     app.state.session_factory = factory
+    if now is not None:
+        app.state.clock = lambda: now
     return TestClient(app)
 
 
@@ -66,7 +70,7 @@ def catalogue(pg_session_factory: sessionmaker[Session]) -> sessionmaker[Session
 
 @pytest.fixture()
 def client(catalogue: sessionmaker[Session]) -> TestClient:
-    return make_client(catalogue)
+    return make_client(catalogue, now=NOW)
 
 
 def titles(response) -> list[str]:  # noqa: ANN001
@@ -184,17 +188,16 @@ def test_company_filter_and_posted_within(client: TestClient, catalogue) -> None
         "Product Designer",
         "DevOps Engineer",
     }
-    # posted_within_days is evaluated against the real clock, so pin one job's
-    # listing date relative to it rather than relying on fixture dates.
     with catalogue() as session, session.begin():
-        session.execute(text("UPDATE jobs SET listed_at = now() - interval '400 days'"))
+        session.execute(update(Job).values(published_at=NOW - timedelta(days=20)))
         session.execute(
-            text(
-                "UPDATE jobs SET listed_at = now() - interval '2 hours' WHERE title = 'Marketing Lead'"
-            )
+            update(Job)
+            .where(Job.title == "Marketing Lead")
+            .values(published_at=NOW - timedelta(hours=2))
         )
     assert titles(client.get("/v1/jobs", params={"posted_within_days": 1})) == ["Marketing Lead"]
-    assert titles(client.get("/v1/jobs", params={"posted_within_days": 365})) == ["Marketing Lead"]
+    assert titles(client.get("/v1/jobs", params={"posted_within_days": 14})) == ["Marketing Lead"]
+    assert client.get("/v1/jobs", params={"posted_within_days": 365}).status_code == 422
 
 
 def test_salary_sort_is_per_currency_and_excludes_unknown(client: TestClient) -> None:
@@ -278,7 +281,7 @@ def test_stale_jobs_hidden_unless_requested_and_closed_never_listed(client, cata
 
 
 def test_production_hides_synthetic_jobs_everywhere(catalogue) -> None:
-    prod = make_client(catalogue, environment="production")
+    prod = make_client(catalogue, now=NOW, environment="production")
     assert prod.get("/v1/jobs").json()["items"] == []
     with catalogue() as session:
         job_id = session.scalar(text("SELECT id FROM jobs LIMIT 1"))
@@ -331,7 +334,7 @@ def test_companies_and_sources(client: TestClient) -> None:
 
 
 def test_rate_limit_returns_429_with_retry_after(catalogue) -> None:
-    limited = make_client(catalogue, api_rate_limit_per_minute=3)
+    limited = make_client(catalogue, now=NOW, api_rate_limit_per_minute=3)
     codes = [limited.get("/v1/jobs").status_code for _ in range(4)]
     assert codes == [200, 200, 200, 429]
     blocked = limited.get("/v1/jobs")
@@ -366,11 +369,11 @@ def test_statement_timeout_is_applied(client: TestClient) -> None:
 
 
 def test_admin_requires_token_and_hides_when_unconfigured(catalogue) -> None:
-    client = make_client(catalogue)
+    client = make_client(catalogue, now=NOW)
     assert client.get("/v1/admin/overview").status_code == 401
     bad = client.get("/v1/admin/overview", headers={"Authorization": "Bearer wrong"})
     assert bad.status_code == 401
-    unconfigured = make_client(catalogue, admin_api_token=None)
+    unconfigured = make_client(catalogue, now=NOW, admin_api_token=None)
     assert unconfigured.get("/v1/admin/overview").status_code == 404
 
 

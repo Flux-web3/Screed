@@ -192,9 +192,10 @@ jobs:
           migrations/versions/0016f_viewed_jobs.py migrations/versions/0016g_copy_index.py tests/test_viewed_jobs_postgres.py src/screed_api/catalogue/viewed.py
           src/screed_api/api/viewed_jobs.py
           migrations/versions/0016h_not_interested_jobs.py tests/test_job_states_postgres.py
-          src/screed_api/catalogue/marks.py src/screed_api/catalogue/hidden.py src/screed_api/catalogue/not_interested.py
-          src/screed_api/api/job_marks.py src/screed_api/api/hidden_jobs.py src/screed_api/api/not_interested_jobs.py
+          src/screed_api/catalogue/marks.py src/screed_api/catalogue/hidden.py
+          src/screed_api/api/job_marks.py src/screed_api/api/hidden_jobs.py
           tests/test_source_expansion_unit.py tests/test_source_approvals_postgres.py
+          migrations/versions/0017_job_freshness.py tests/test_job_freshness_postgres.py
 
       - name: Check the committed OpenAPI document is current
         run: python scripts/export_openapi.py --check ../web/openapi.json

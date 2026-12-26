@@ -29,7 +29,9 @@ OFF = {"enabled": False, "reason": "The publisher asked", "take_down": True}
 
 
 def status(factory: sessionmaker[Session], key: str, body: dict[str, object]) -> httpx.Response:
-    return make_client(factory).post(f"/v1/admin/sources/{key}/status", headers=HEADERS, json=body)
+    return make_client(factory, now=NOW).post(
+        f"/v1/admin/sources/{key}/status", headers=HEADERS, json=body
+    )
 
 
 def one(session: Session, key: str) -> tuple[Job, JobSource]:
@@ -49,8 +51,9 @@ def test_a_source_is_switched_off_and_its_listings_go_with_it(
     with pg_session_factory() as session, session.begin():
         gone, stays = add_source(session, "gone"), add_source(session, "stays")
         write(session, gone, NOW, original_url="https://gone.example/1", description="Its text")
-        write(session, stays, NOW, original_url="https://stays.example/1", description="Other")
-    client = make_client(pg_session_factory)
+        write(session, stays, NOW, original_url="https://stays.example/1", description="Other",
+              published_at=NOW)  # fmt: skip
+    client = make_client(pg_session_factory, now=NOW)
     assert (
         status(pg_session_factory, "gone", {"enabled": True, "take_down": True}).status_code == 422
     )
@@ -90,7 +93,7 @@ def test_a_job_another_board_lists_stays_with_that_boards_link(
     assert (answer["listings_taken_down"], answer["jobs_closed"]) == (1, 0)
     with pg_session_factory() as session:
         assert shown(session, job_id) == ("https://second.example/1", "Second board", None)
-    page = make_client(pg_session_factory).get(f"/v1/jobs/{job_id}")
+    page = make_client(pg_session_factory, now=NOW).get(f"/v1/jobs/{job_id}")
     assert [item["source_key"] for item in page.json()["listings"]] == [names[1]]
     assert "https://first.example" not in page.text
     with pg_session_factory() as session, session.begin():
@@ -111,7 +114,7 @@ def test_one_listing_stays_down_whatever_the_source_sends(
         write(session, source, NOW, original_url=link, description="Text")
     with pg_session_factory() as session:
         job_id: UUID = one(session, "board")[0].id
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     url = f"/v1/admin/jobs/{job_id}/withdraw"
     assert client.post(url, json={"operator": "Ola"}).status_code == 401
     assert client.post(url, headers=HEADERS, json={"operator": "Ola"}).status_code == 200
@@ -170,7 +173,7 @@ def test_an_import_keeps_only_a_search_result(
         stored = repr(job.__dict__) + repr(listing.__dict__)
         assert secret not in stored and listing.raw_payload is None
         job_id = job.id
-    page = make_client(pg_session_factory).get(f"/v1/jobs/{job_id}").json()
+    page = make_client(pg_session_factory, now=NOW).get(f"/v1/jobs/{job_id}").json()
     assert page["description_is_extract"] is True
     assert page["apply_url"] == listing.original_url
     assert page["source_credit"]["name"] == descriptor.policy.attribution_text

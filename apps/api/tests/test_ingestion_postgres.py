@@ -131,7 +131,7 @@ def test_listing_provenance_is_preserved(harness: Harness) -> None:
         ).one()
         assert listing.original_url.endswith("?utm_source=board_a")
         assert listing.canonical_url == "https://careers.fixture-analytics.example/jobs/1001"
-        assert listing.source_published_at == datetime(2026, 11, 1, 9, tzinfo=UTC)
+        assert listing.source_published_at == datetime(2026, 11, 6, 9, tzinfo=UTC)
         assert listing.first_seen_at == listing.last_seen_at == harness.time
         assert listing.last_source_run_id == report.run_id
         assert listing.url_is_job_specific is True
@@ -147,8 +147,6 @@ def test_listing_provenance_is_preserved(harness: Harness) -> None:
 
         unknown = session.scalar(select(Job).where(Job.title == "Marketing Lead"))
         assert unknown.work_mode is None and unknown.salary_min is None  # not invented
-        undated = session.scalar(select(Job).where(Job.title == "DevOps Engineer"))
-        assert undated.published_at is None
 
         no_id = session.scalar(
             select(JobSource).where(JobSource.canonical_url.like("%technical-writer"))

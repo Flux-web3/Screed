@@ -1,8 +1,8 @@
-"""One page of a user's marked jobs, for the three lists of marks.
+"""One page of a user's marked jobs, for the two lists of marks.
 
 Each list is served from what was stored with the mark, so it still names jobs the
 catalogue no longer has. The marks are independent: a list of one says of every job
-whether it carries the others as well.
+whether it carries the other as well.
 """
 
 from __future__ import annotations
@@ -12,22 +12,28 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import ColumnElement, and_, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.hidden import HIDDEN
-from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.viewed import viewed_ids
 from screed_api.models import Job
 
 
 def page_of_marks(
-    db: Session, model: Any, at: str, user_id: UUID, *, limit: int, cursor: str | None
+    db: Session,
+    model: Any,
+    at: str,
+    user_id: UUID,
+    *,
+    limit: int,
+    cursor: str | None,
+    only: tuple[ColumnElement[bool], ...] = (),
 ) -> dict[str, Any]:
-    """The fields of a page of ``model``, newest first by its column ``at``."""
+    """The fields of a page of ``model``, newest first by its column ``at``; ``only`` narrows it."""
     sort = at.removesuffix("_at")
-    when, mine = getattr(model, at), model.user_id == user_id
+    when, mine = getattr(model, at), and_(model.user_id == user_id, *only)
     statement = (
         select(model, Job.id.is_not(None).label("available"))
         .outerjoin(Job, Job.id == model.job_id)
@@ -52,7 +58,6 @@ def page_of_marks(
     marks = {
         "viewed": viewed_ids(db, user_id, ids),
         "hidden": HIDDEN.among(db, user_id, ids),
-        "not_interested": NOT_INTERESTED.among(db, user_id, ids),
     }
     return {
         "items": [

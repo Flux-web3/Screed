@@ -194,13 +194,13 @@ test("Hidden jobs page: show one again, then all @mobile", async ({ page }) => {
   expect(await titles(page)).toEqual(before);
 });
 
-test("visitors see neither a Hide nor a Not interested button", async ({ page }) => {
+test("visitors see no Hide button", async ({ page }) => {
   await page.goto("/jobs");
   await expect(items(page)).toHaveCount(20);
-  await expect(page.getByRole("button", { name: /Not interested|^Hide/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Hide/ })).toHaveCount(0);
   await page.goto(`/jobs/${jobId(1)}`);
   await expect(page.getByRole("link", { name: "Sign in to save this job" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Not interested|^Hide/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Hide/ })).toHaveCount(0);
 });
 
 test("small phones: nothing is cut off and the X is a full touch target", async ({ browser }) => {

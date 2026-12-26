@@ -39,9 +39,9 @@ export default function PrivacyPage() {
             preferred locations, job criteria and alert settings.
           </li>
           <li>
-            <strong>Saved, viewed, hidden and “Not interested” jobs, and match results:</strong> the
-            jobs you save, the jobs you open while signed in, the jobs you hide or mark “Not
-            interested”, and the scores SCREED calculates against your preferences.
+            <strong>Saved, viewed and hidden jobs, and match results:</strong> the jobs you save,
+            the jobs you open while signed in, the jobs you hide (cleared after 3 days), and the
+            scores SCREED calculates against your preferences.
           </li>
           <li>
             <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and
@@ -154,9 +154,8 @@ export default function PrivacyPage() {
           <li>Sign out every device at once from the account page.</li>
           <li>
             Delete your account permanently from the account page: your account, profile,
-            preferences, saved, viewed, hidden and “Not interested” jobs, matches, Telegram link and
-            alert history are deleted immediately. Copies may persist in database backups until
-            those expire.
+            preferences, saved, viewed and hidden jobs, matches, Telegram link and alert history are
+            deleted immediately. Copies may persist in database backups until those expire.
           </li>
         </ul>
         <Pending>

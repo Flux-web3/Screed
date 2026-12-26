@@ -18,7 +18,7 @@ function key(company, title) {
 
 function jobState(app) {
   if (!app.job_id) return null;
-  const job = F.JOBS.find((j) => j.id === app.job_id);
+  const job = F.findJob(app.job_id);
   if (!job) return null;
   return {
     state: job.status === "closed" ? "expired" : "active",
@@ -116,7 +116,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     void confirm_distinct;
     let job = null;
     if (job_id) {
-      job = F.JOBS.find((j) => j.id === job_id);
+      job = F.findJob(job_id);
       if (!job) return (error(404, "Job not found"), true);
       if (from_saved && !u.saved.has(job_id)) return (error(404, "Saved job not found"), true);
       const existing = apps.find((a) => a.job_id === job_id);

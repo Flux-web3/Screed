@@ -263,6 +263,7 @@ def _out(n: Notification, cards: dict[UUID, Any]) -> dict[str, Any]:
 def list_notifications(
     principal: PrincipalDep,
     db: DbDep,
+    now: NowDep,
     status_filter: Annotated[
         Literal[
             "pending",
@@ -316,7 +317,7 @@ def list_notifications(
         next_cursor = encode_cursor(
             {"s": _SORT, "t": rows[-1].created_at.isoformat(), "i": str(rows[-1].id)}
         )
-    cards = load_cards(db, [n.job_id for n in rows])
+    cards = load_cards(db, [n.job_id for n in rows], now)
     return NotificationPage(
         items=[NotificationOut(**_out(n, cards)) for n in rows],
         next_cursor=next_cursor,
@@ -342,7 +343,7 @@ def _owned(db: DbDep, user_id: UUID, notification_id: UUID, *, lock: bool = Fals
     summary="One notification",
 )
 def get_notification(
-    notification_id: UUID, principal: PrincipalDep, db: DbDep
+    notification_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep
 ) -> NotificationDetail:
     n = _owned(db, principal.user_id, notification_id)
     transitions = db.scalars(
@@ -352,7 +353,7 @@ def get_notification(
         .limit(100)
     ).all()
     return NotificationDetail(
-        **_out(n, load_cards(db, [n.job_id])),
+        **_out(n, load_cards(db, [n.job_id], now)),
         eligibility=n.eligibility,
         template_version=n.template_version,
         expires_at=n.expires_at,
