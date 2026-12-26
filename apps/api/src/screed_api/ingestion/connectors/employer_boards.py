@@ -24,15 +24,20 @@ from screed_api.ingestion.approvals import authorization_for, employer_boards
 from screed_api.ingestion.connectors.common import (
     ClientFactory,
     amount,
+    any_of,
     default_client_factory,
     employment_type,
     html_to_text,
+    open_area,
     parse_timestamp,
     provenance,
     raw_listings,
     require_dict,
     require_list,
+    single_country,
     single_line,
+    who_may_apply,
+    work_mode_from_label,
 )
 from screed_api.ingestion.contracts import (
     CandidateRejected,
@@ -105,14 +110,25 @@ def _remote_scope(remote: bool, names: list[Any]) -> geo.Eligibility | None:
     if not remote:
         return None
     # "European Union" and similar labels are regions; parse_label knows both.
-    parsed = [geo.parse_label(n) for n in names if isinstance(n, str) and n.strip()]
-    if not parsed or any(p.scope == geo.UNSPECIFIED for p in parsed):
-        return geo.Eligibility(geo.UNSPECIFIED)
-    if any(p.scope == geo.WORLDWIDE for p in parsed):
-        return geo.Eligibility(geo.WORLDWIDE)
-    countries = tuple(sorted({c for p in parsed for c in p.countries}))
-    regions = tuple(sorted({r for p in parsed for r in p.regions}))
-    return geo.Eligibility(geo.REGIONS if regions else geo.COUNTRIES, countries, regions)
+    return any_of([geo.parse_label(n) for n in names if isinstance(n, str) and n.strip()])
+
+
+def _country(place: dict[str, Any]) -> str | None:
+    name = _dict(_dict(place.get("address")).get("postalAddress")).get("addressCountry")
+    return name if isinstance(name, str) and name.strip() else None
+
+
+def _ashby_scope(places: list[dict[str, Any]]) -> geo.Eligibility:
+    """Who a remote Ashby posting is open to. A place without a country says it in its
+    label: "Remote, EMEA", "Global". An office beside it, "London (Hybrid)", adds nothing."""
+    areas = []
+    for place in places:
+        label = single_line(place.get("location"), 500) or ""
+        if country := _country(place):
+            areas.append(geo.parse_label(country))
+        elif label and work_mode_from_label(label) is not WorkMode.HYBRID:
+            areas.append(open_area(label))
+    return any_of(areas)
 
 
 class AshbyConnector(SourceConnector):
@@ -182,13 +198,14 @@ class AshbyConnector(SourceConnector):
             mode = WorkMode.REMOTE
         address = _dict(_dict(job.get("address")).get("postalAddress"))
         others = job.get("secondaryLocations")
-        names = [address.get("addressCountry")] + [
-            _dict(_dict(o.get("address")).get("postalAddress")).get("addressCountry")
-            for o in (others if isinstance(others, list) else [])
-            if isinstance(o, dict)
-        ]
-        eligibility = _remote_scope(mode is WorkMode.REMOTE, names)
-        country = geo.country_code(names[0]) if isinstance(names[0], str) else None
+        places = [job, *(o for o in (others if isinstance(others, list) else []) if _dict(o))]
+        if mode is None and any(who_may_apply(str(p.get("location") or "")) for p in places):
+            mode = WorkMode.REMOTE
+        eligibility = _ashby_scope(places) if mode is WorkMode.REMOTE else None
+        name = _country(job)
+        country = geo.country_code(name) if name else None
+        if name is None and eligibility is not None:
+            country = single_country(eligibility)
         return JobCandidate(
             external_id=listing.external_id,
             title=single_line(job.get("title")) or "",
@@ -216,8 +233,8 @@ class AshbyConnector(SourceConnector):
                     company_name="board configuration (employer)",
                     description="descriptionHtml (converted to text)",
                     location_text="location",
-                    work_mode="workplaceType / isRemote",
-                    remote_eligibility="countries of address and secondaryLocations",
+                    work_mode="workplaceType / isRemote / location (says remote)",
+                    remote_eligibility="countries, else labels, of location and secondaryLocations",
                     salary="compensation (only when shown on the posting)",
                     published_at="publishedAt",
                     original_url="jobUrl (the employer's posting)",

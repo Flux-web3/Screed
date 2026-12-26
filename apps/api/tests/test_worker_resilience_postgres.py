@@ -221,7 +221,7 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
     # Seven maintenance and notification tasks, two fixtures and the sixty approved
     # live sources (49 on the owner's decision alone), which are skipped because no operator
     # has enabled them.
-    assert len(ran) == 69 and set(ran.values()) == {1}
+    assert len(ran) == 76 and set(ran.values()) == {1}
     with pg_session_factory() as session:
         per_task = dict(
             session.execute(select(TaskRun.task_key, func.count()).group_by(TaskRun.task_key)).all()
@@ -236,7 +236,11 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
             for key in (
                 "ashby-idinsight",
                 "ashby-lemfi",
+                "ashby-livekit",
                 "ashby-m-kopa",
+                "ashby-oyster",
+                "ashby-ozow",
+                "ashby-supabase",
                 "ashby-taptapsend",
                 "authenticjobs",
                 "bamboohr-africapractice",
@@ -256,7 +260,9 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
                 "greenhouse-cloudflare",
                 "greenhouse-consensys",
                 "greenhouse-datadog",
+                "greenhouse-educate",
                 "greenhouse-elastic",
+                "greenhouse-flyzipline",
                 "greenhouse-gitlab",
                 "greenhouse-givedirectly",
                 "greenhouse-grafanalabs",
@@ -272,6 +278,7 @@ def test_overlapping_once_invocations_run_each_task_exactly_once(
                 "greenhouse-ripple",
                 "greenhouse-stripe",
                 "greenhouse-teachforall",
+                "greenhouse-thunes",
                 "greenhouse-wikimedia",
                 "himalayas",
                 "hotnigerianjobs",
