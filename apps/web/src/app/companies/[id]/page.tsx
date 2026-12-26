@@ -75,7 +75,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         <>
           <ul className="list-plain job-list">
             {page.items.map((job) => (
-              <HideableJob key={job.id} id={job.id}>
+              <HideableJob key={job.id} job={job}>
                 <JobCard
                   job={job}
                   now={now}
