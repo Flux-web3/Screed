@@ -670,7 +670,7 @@ The owner decided (2026-12-25) that a job can be in any combination of the three
 - Saved jobs, applications and reminders do not depend on any of the three.
 - **Speed.** Lists ask about the jobs of their page only. Finding the marks of a user who has 5,000 in each state takes about 2 ms a page of 20, in a catalogue of 40,000 jobs. (2026-12-25)
 
-### D-165 — Several roles and several places in one search
+### D-167 — Several roles and several places in one search
 Owner request (2026-12-25): "I want to be able to add multiple locations, and multiple roles whenever I make searches." Up to five of each. A job is found when it matches any role and any place; every other filter narrows as before.
 
 - **API.** `q`, `location` and the new `place` can be repeated on `GET /v1/jobs`. More than five roles, or five places and locations together, is refused with 422; nothing is cut silently. Repetitions ("Lagos", "lagos") count once.
