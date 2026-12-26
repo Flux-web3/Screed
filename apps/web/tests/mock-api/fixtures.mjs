@@ -702,3 +702,35 @@ export const supportContact = (id, body) => ({
   href: CONTACT_LINKS[body.kind](body.value),
   updated_at: NOW,
 });
+
+/** The location filter: a few of the choices the real API offers. */
+export function places(pref, count) {
+  const option =
+    (kind) =>
+    ([value, label, name = label]) => ({
+      value,
+      label,
+      name,
+      kind,
+      count: count(value),
+      in_profile: [
+        ...(pref.criteria.countries ?? []),
+        ...(pref.criteria.remote_areas ?? []),
+      ].includes(value),
+    });
+  const areas = [
+    ["worldwide", "Worldwide"],
+    ["emea", "EMEA"],
+    ["africa", "Africa"],
+    ["apac", "APAC"],
+    ["unstated", "Location not stated"],
+  ];
+  const countries = [
+    ["CI", "Côte d'Ivoire"],
+    ["GH", "Ghana"],
+    ["NG", "Nigeria"],
+    ["GB", "UK", "United Kingdom"],
+    ["US", "USA", "United States"],
+  ];
+  return { places: [...areas.map(option("area")), ...countries.map(option("country"))] };
+}

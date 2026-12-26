@@ -2185,6 +2185,26 @@
             "title": "Preferred Skills",
             "type": "array"
           },
+          "remote_areas": {
+            "items": {
+              "enum": [
+                "worldwide",
+                "emea",
+                "africa",
+                "europe",
+                "middle_east",
+                "apac",
+                "asia",
+                "oceania",
+                "north_america",
+                "latam"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Remote Areas",
+            "type": "array"
+          },
           "required_skills": {
             "items": {
               "maxLength": 80,
@@ -4791,6 +4811,66 @@
         "title": "MatchDetail",
         "type": "object"
       },
+      "MatchPlace": {
+        "description": "One choice of the location filter. ``value`` goes into ``place``.",
+        "properties": {
+          "count": {
+            "description": "Current matches this choice finds",
+            "title": "Count",
+            "type": "integer"
+          },
+          "in_profile": {
+            "title": "In Profile",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "area",
+              "country"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "name",
+          "kind",
+          "count",
+          "in_profile"
+        ],
+        "title": "MatchPlace",
+        "type": "object"
+      },
+      "MatchPlaces": {
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/MatchPlace"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "MatchPlaces",
+        "type": "object"
+      },
       "MatchSummary": {
         "properties": {
           "category": {
@@ -7207,6 +7287,27 @@
           "updated_at"
         ],
         "title": "ProfileOut",
+        "type": "object"
+      },
+      "ProfilePlacesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "description": "Country codes and remote areas",
+            "items": {
+              "maxLength": 20,
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "ProfilePlacesIn",
         "type": "object"
       },
       "ProfileUpdate": {
@@ -16971,6 +17072,76 @@
         ]
       }
     },
+    "/v1/me/preferences/{profile_id}/places": {
+      "post": {
+        "description": "Everything else in the profile stays as it is. Adding what is there changes nothing.",
+        "operationId": "add_places_v1_me_preferences__profile_id__places_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePlacesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add countries and remote areas to a profile",
+        "tags": [
+          "preferences"
+        ]
+      }
+    },
     "/v1/me/preferences/{profile_id}/recalculate": {
       "post": {
         "operationId": "recalculate_profile_v1_me_preferences__profile_id__recalculate_post",
@@ -19551,6 +19722,28 @@
             }
           },
           {
+            "description": "Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 40,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them",
+              "title": "Place"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -19728,6 +19921,117 @@
           }
         },
         "summary": "Matches that are new since the previous visit, best first",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/v1/me/recommendations/places": {
+      "get": {
+        "description": "Areas first, then all countries: those with matches first, then by name.",
+        "operationId": "match_places_v1_me_recommendations_places_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "preference_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Preference Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "strong",
+                      "partial",
+                      "weak",
+                      "insufficient_information"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Score"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchPlaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Locations to narrow the matches by, with how many each finds",
         "tags": [
           "matching"
         ]

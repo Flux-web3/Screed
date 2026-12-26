@@ -12,6 +12,7 @@ export function profile(): any;
 export function matching(status?: string): any;
 export function preference(id: string, body: any, options?: any): any;
 export function recommendation(summary: any, score: number): any;
+export function places(pref: any, count: (place: string) => number): any;
 export function matchDetail(summary: any, preferenceId: string): any;
 export function alertSettings(overrides?: any): any;
 export function notification(n: number, kind?: string, changes?: string[]): any;

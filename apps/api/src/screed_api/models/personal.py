@@ -71,6 +71,10 @@ class PreferenceProfile(Base):
         Integer, default=1, server_default=text("1"), nullable=False
     )
     criteria: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False)
+    #: ``Criteria.remote_areas``. Read the two together with ``preferences.profile_criteria``.
+    remote_areas: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
     notifications: Mapped[dict[str, Any]] = mapped_column(JSONDocument, nullable=False)
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     matches_fingerprint: Mapped[str | None] = mapped_column(String(64))

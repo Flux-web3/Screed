@@ -27,7 +27,7 @@ from screed_api.intelligence import taxonomy
 from screed_api.matching.engine import evaluate, title_similarity
 from screed_api.matching.service import facts_for_job
 from screed_api.models import CandidateSkill, Job, PreferenceProfile, ResumeExtraction
-from screed_api.preferences import Criteria, load_criteria
+from screed_api.preferences import Criteria, profile_criteria
 
 GAP_NOTE = (
     "A requirement marked missing means your profile does not show it yet. "
@@ -110,7 +110,7 @@ def _criteria(db: Session, user_id: UUID) -> Criteria | None:
             PreferenceProfile.user_id == user_id, PreferenceProfile.is_default.is_(True)
         )
     )
-    return load_criteria(profile.criteria) if profile is not None else None
+    return profile_criteria(profile) if profile is not None else None
 
 
 def job_fit(db: Session, user_id: UUID, job: Job, now: datetime) -> dict[str, Any]:
@@ -440,9 +440,23 @@ def completeness(db: Session, user_id: UUID) -> dict[str, Any]:
             "where",
             "Where and how you want to work",
             5,
-            bool(criteria and (criteria.countries or criteria.locations or criteria.work_modes)),
+            bool(
+                criteria
+                and (
+                    criteria.countries
+                    or criteria.remote_areas
+                    or criteria.locations
+                    or criteria.work_modes
+                )
+            ),
             "Location or work mode is set."
-            if criteria and (criteria.countries or criteria.locations or criteria.work_modes)
+            if criteria
+            and (
+                criteria.countries
+                or criteria.remote_areas
+                or criteria.locations
+                or criteria.work_modes
+            )
             else "Add countries, cities or remote/hybrid/on-site.",
             "/profile/preferences",
         ),

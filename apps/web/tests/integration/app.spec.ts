@@ -550,6 +550,41 @@ test("a job that came since the last visit is shown first, once, on every device
   expect(await hrefs(page)).toEqual(ranking);
 });
 
+test("matches by location, and locations added to the profile", async ({ page }) => {
+  await newAccount(page, "places", "/preferences");
+  await page.getByRole("button", { name: "New preference profile" }).click();
+  await page.getByLabel("Profile name").fill("Anywhere");
+  await page.getByRole("textbox", { name: "Job titles" }).fill("Engineer");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await page.getByRole("button", { name: "Recalculate Anywhere" }).click();
+  await expect(statusText(page)).toHaveText("Matches recalculated.");
+  await page.goto("/matches");
+  const cards = page.locator(".job-list > li");
+  const everything = await cards.count();
+  const locations = page.locator("summary", { hasText: /^Locations/ });
+  await locations.click();
+  // The count beside a place is what ticking it shows.
+  const country = page.getByRole("group", { name: "Country" }).locator("label").first();
+  const count = Number(/(\d+) match/.exec((await country.textContent())!)![1]);
+  expect(count).toBeGreaterThan(0);
+  await country.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Show jobs" }).click();
+  await expect(page).toHaveURL(/place=[A-Z]{2}$/);
+  await expect(cards).toHaveCount(Math.min(count, 20));
+  expect(count).toBeLessThan(everything);
+
+  // In the profile, the place decides what is matched at all.
+  await page.goto("/matches");
+  await locations.click();
+  await page.getByRole("searchbox", { name: "Find a country or region" }).fill("antarctica");
+  await page.getByRole("checkbox", { name: /^Antarctica/ }).check();
+  await page.getByRole("button", { name: "Add to my profile" }).click();
+  await expect(page.getByText("Added to your profile. Your matches are up to date.")).toBeVisible();
+  await expect.poll(() => cards.count()).toBeLessThan(everything);
+  await page.goto("/preferences");
+  await expect(page.getByText("Antarctica", { exact: true })).toBeVisible();
+});
+
 test("expired sessions and other users' data are refused", async ({ page, browser }) => {
   const owner = await newAccount(page, "owner", "/preferences");
   await page.getByRole("button", { name: "New preference profile" }).click();

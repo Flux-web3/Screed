@@ -42,6 +42,7 @@ import type {
   OwnerDashboard,
   SupportContactOut,
   SupportContactPublic,
+  MatchPlaces,
   NewMatches,
   SavedJobPage,
   TelegramStatus,
@@ -192,6 +193,8 @@ export const me = {
   supportContacts: () => authed<SupportContactOut[]>("/v1/owner/contacts"),
   profile: () => authed<ProfileOut>("/v1/me/profile"),
   preferences: () => authed<PreferenceOut[]>("/v1/me/preferences"),
+  matchPlaces: (query: URLSearchParams) =>
+    authed<MatchPlaces>(`/v1/me/recommendations/places?${query.toString()}`),
   newMatches: (query: URLSearchParams) =>
     authed<NewMatches>(`/v1/me/recommendations/new?${query.toString()}`),
   recommendations: (query: URLSearchParams) =>

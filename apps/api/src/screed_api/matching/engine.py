@@ -482,16 +482,17 @@ def _work_mode(
 def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFailure]) -> Dimension:
     w = cfg.weight("location")
     label = "Location"
-    if not (c.countries or c.locations):
+    limited = bool(c.countries or c.remote_areas)
+    if not (limited or c.locations):
         return Dimension("location", label, w, "not_applicable", None, "No location preference")
     country = (job.country_code or "").upper() or None
     place_text = " ".join(filter(None, [job.city, job.location_text])).casefold()
     in_country = country is not None and country in c.countries
 
     if job.work_mode == "remote":
-        if c.countries and job.remote_scope in (geo.WORLDWIDE, geo.COUNTRIES, geo.REGIONS):
+        if limited and job.remote_scope in (geo.WORLDWIDE, geo.COUNTRIES, geo.REGIONS):
             return _remote_eligibility(job, c, w, label, hard)
-        if c.countries and country is None:
+        if limited and country is None:
             return Dimension(
                 "location",
                 label,
@@ -500,13 +501,13 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
                 None,
                 "Remote role; the countries it hires in are not stated",
             )
-        if c.countries and not in_country:
+        if limited and not in_country:
             where = geo.places([country], ())
             if c.willing_to_relocate:
                 message = f"Remote role based in {where}; you may need to live there"
                 return Dimension("location", label, w, "partial", 0.5, message, {"conflict": True})
             message = (
-                f"Remote role based in {where}, which is not one of your countries; "
+                f"Remote role based in {where}, which is not one of your {'countries' if c.countries else 'locations'}; "
                 "it does not say that it takes candidates from elsewhere"
             )
             hard.append(HardFailure("remote_eligibility", message))
@@ -515,6 +516,8 @@ def _location(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFai
             "location", label, w, "matched", 1.0, "Remote role; location preference satisfied"
         )
 
+    if not (c.countries or c.locations):
+        return Dimension("location", label, w, "not_applicable", None, "No location preference")
     if country is None and not place_text:
         return Dimension("location", label, w, "unknown", None, "Job location not stated")
 
@@ -611,6 +614,16 @@ def _remote_eligibility(
                 f"Remote role open to {geo.places((), [region])}, "
                 f"which includes {geo.places(inside, ())}",
             )
+    chosen = [r for r in geo.regions_covering(c.remote_areas) if r in job.eligible_regions]
+    if chosen:
+        return Dimension(
+            "location",
+            label,
+            w,
+            "matched",
+            1.0,
+            f"Remote role open to {geo.places((), chosen)}, which your profile includes",
+        )
     where = geo.places(job.eligible_countries, job.eligible_regions)
     if c.willing_to_relocate:
         return Dimension(
@@ -622,7 +635,7 @@ def _remote_eligibility(
             f"Remote, but only for candidates in {where}; you would need to relocate",
             {"conflict": True},
         )
-    message = f"Remote, but only for candidates in {where}, not your countries"
+    message = f"Remote, but only for candidates in {where}, not your {'countries' if c.countries else 'locations'}"
     hard.append(HardFailure("remote_eligibility", message))
     return Dimension("location", label, w, "unmatched", 0.0, message)
 
@@ -777,7 +790,7 @@ def evaluate(
         notes.append(
             "Not rated a strong match because you may not be able to work from your country"
         )
-    if not criteria.countries and geo.is_restricted(job):
+    if not (criteria.countries or criteria.remote_areas) and geo.is_restricted(job):
         where = geo.places(job.eligible_countries, job.eligible_regions)
         notes.append(
             f"Only for candidates in {where}; add your country to your preferences to filter by it"

@@ -71,6 +71,35 @@ _REGION_ALIASES = {
     "north america": "north_america",
 }
 
+#: An area → the larger one it belongs to. A job for all of EMEA is open to all of Africa.
+_WIDER = {
+    "africa": "emea",
+    "asia": "apac",
+    "europe": "emea",
+    "middle_east": "emea",
+    "oceania": "apac",
+}
+#: Where a remote job may take candidates from, as a user chooses it.
+AREAS = (
+    WORLDWIDE,
+    "emea",
+    "africa",
+    "europe",
+    "middle_east",
+    "apac",
+    "asia",
+    "oceania",
+    "north_america",
+    "latam",
+)
+
+
+def regions_covering(areas: Iterable[str]) -> list[str]:
+    """The regions whose jobs are open to all of at least one of ``areas``."""
+    chosen = {area for area in areas if area in REGION_COUNTRIES}
+    return sorted(chosen | {_WIDER[area] for area in chosen if area in _WIDER})
+
+
 #: Country labels as job sources write them (casefolded) → ISO 3166-1 alpha-2.
 #: Names that also mean something else (e.g. Georgia) are left out on purpose.
 COUNTRY_LABELS: dict[str, str] = {
@@ -352,6 +381,11 @@ def country_list(names: Iterable[str]) -> Eligibility:
 
 def country_name(code: str) -> str:
     return _COUNTRY_NAMES.get(code, code)
+
+
+def country_names() -> dict[str, str]:
+    """Code → official name of every country."""
+    return dict(_ISO)
 
 
 def regions_containing(countries: Iterable[str]) -> list[str]:

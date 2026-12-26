@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from test_matching_unit import FULL, NOW, criteria, dims, job
 
 from screed_api import geo
 from screed_api.matching.engine import evaluate
+from screed_api.preferences import criteria_document, fingerprint
 
 
 @pytest.mark.parametrize(
@@ -127,3 +129,56 @@ def test_office_jobs_ignore_the_remote_scope() -> None:
     office = job(work_mode="on_site", country_code="US")
     before = evaluate(office, nigerian(work_modes=["on_site"]), NOW)
     assert not any(f.code == "remote_eligibility" for f in before.hard_failures)
+
+
+# --- remote areas of a profile ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        remote("worldwide"),
+        remote("countries", countries=("NG",)),
+        remote("regions", regions=("apac",)),
+        remote("regions", regions=("africa",)),  # Nigeria is in it
+    ],
+)
+def test_an_area_adds_to_the_countries(listing: Any) -> None:
+    result = evaluate(listing, nigerian(remote_areas=["apac"]), NOW)
+    assert result.category == "strong"
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        remote("countries", countries=("US",)),
+        remote("countries", countries=("AU",)),  # one country is not all of APAC
+        remote("regions", regions=("europe",)),
+    ],
+)
+def test_an_area_opens_nothing_else(listing: Any) -> None:
+    assert evaluate(listing, nigerian(remote_areas=["apac"]), NOW).category == "ineligible"
+    only_areas = nigerian(countries=[], remote_areas=["worldwide", "apac"])
+    assert evaluate(listing, only_areas, NOW).category == "ineligible"
+
+
+def test_a_larger_area_covers_the_smaller_one_but_not_the_reverse() -> None:
+    emea, africa = (remote("regions", regions=(r,)) for r in ("emea", "africa"))
+    in_africa = nigerian(countries=[], remote_areas=["africa"])
+    in_emea = nigerian(countries=[], remote_areas=["emea"])
+    assert evaluate(emea, in_africa, NOW).category == "strong"
+    assert evaluate(emea, in_emea, NOW).category == "strong"
+    assert evaluate(africa, in_emea, NOW).category == "ineligible"
+
+
+def test_areas_say_nothing_about_office_jobs() -> None:
+    office = replace(remote(None), work_mode="on_site", country_code="US", city="Austin")
+    without = nigerian(countries=[], work_modes=[])
+    with_areas = nigerian(countries=[], work_modes=[], remote_areas=["worldwide"])
+    assert evaluate(office, with_areas, NOW) == evaluate(office, without, NOW)
+
+
+def test_a_profile_without_areas_is_stored_and_marked_as_before() -> None:
+    plain = nigerian()
+    assert "remote_areas" not in criteria_document(plain)
+    assert fingerprint(plain) != fingerprint(nigerian(remote_areas=["apac"]))

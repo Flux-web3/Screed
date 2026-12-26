@@ -1,6 +1,7 @@
 /** Preference form <-> API Criteria conversion (pure; unit-tested). Validation
  *  rules stay in the API; this only shapes input. */
 import type { Criteria, PreferenceOut } from "./api/types";
+import { countryCode, countryName } from "./places";
 
 export const MAX_PROFILES = 5;
 
@@ -12,6 +13,7 @@ export type PreferenceForm = {
   employment_types: string[];
   work_modes: string[];
   countries: string;
+  remote_areas: string[];
   locations: string;
   required_skills: string;
   preferred_skills: string;
@@ -48,6 +50,7 @@ export function emptyForm(): PreferenceForm {
     employment_types: [],
     work_modes: [],
     countries: "",
+    remote_areas: [],
     locations: "",
     required_skills: "",
     preferred_skills: "",
@@ -83,7 +86,8 @@ export function formFromProfile(profile: PreferenceOut): PreferenceForm {
     seniorities: [...(c.seniorities ?? [])],
     employment_types: [...(c.employment_types ?? [])],
     work_modes: [...(c.work_modes ?? [])],
-    countries: join(c.countries),
+    countries: join(c.countries?.map(countryName)),
+    remote_areas: [...(c.remote_areas ?? [])],
     locations: join(c.locations),
     required_skills: join(c.required_skills),
     preferred_skills: join(c.preferred_skills),
@@ -107,7 +111,8 @@ export function payloadFromForm(form: PreferenceForm) {
     seniorities: form.seniorities,
     employment_types: form.employment_types,
     work_modes: form.work_modes,
-    countries: splitList(form.countries).map((c) => c.toUpperCase()),
+    countries: splitList(form.countries).map(countryCode),
+    remote_areas: form.remote_areas,
     locations: splitList(form.locations),
     required_skills: splitList(form.required_skills),
     preferred_skills: splitList(form.preferred_skills),
