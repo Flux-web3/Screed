@@ -181,16 +181,19 @@ def test_unrelated_role_is_left_out_even_when_context_matches() -> None:
             {"job_functions": ["product"]},
             False,
         ),
-        # Another name for the work: the function and most of the skills say so.
+        # Nor do the same function and the same tools: that is no level of the rule.
         (
             {"title": "Associate PM", "job_function": "product", "skills": ("figma", "jira")},
             {"job_functions": ["product"], "required_skills": ["figma", "jira", "sql"]},
-            True,
+            False,
         ),
         ({"title": "Senior Product Manager", "job_function": None, "skills": ()}, {}, True),
         ({"title": "Product Marketing Lead"}, {}, True),
         ({"title": "Project Manager"}, {}, True),
-        ({"title": "Executive Assistant"}, {}, True),
+        ({"title": "Executive Assistant"}, {}, False),
+        # Another title, but the advert describes the work.
+        ({"title": "Chief of Staff", "describes": frozenset({"product manager"})}, {}, True),
+        ({"title": "Chief of Staff", "describes": frozenset({"project manager"})}, {}, False),
         ({"title": "Marketing Manager"}, {}, False),
         ({"title": "Product Designer"}, {}, False),
     ],
@@ -200,6 +203,21 @@ def test_a_match_is_a_role_the_user_asked_for(
 ) -> None:
     result = evaluate(job(**facts), criteria(titles=["Product Manager"], **wanted), NOW)
     assert (result.category != "ineligible") is relevant
+
+
+def test_the_three_levels_rank_in_that_order_and_say_why() -> None:
+    wanted = criteria(titles=["Product Manager"])
+    titles = [
+        dims(evaluate(job(**facts), wanted, NOW))["title"]
+        for facts in (
+            {"title": "Product Manager"},
+            {"title": "Project Manager"},
+            {"title": "Chief of Staff", "describes": frozenset({"product manager"})},
+        )
+    ]
+    assert [t.score for t in titles] == sorted({t.score for t in titles}, reverse=True)
+    assert "Close to your target role" in titles[1].message
+    assert "describes the work of a “Product Manager”" in titles[2].message
 
 
 def test_required_skills_weigh_more_than_preferred() -> None:

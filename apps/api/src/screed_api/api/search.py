@@ -43,6 +43,7 @@ from screed_api.catalogue.hidden import not_hidden
 from screed_api.catalogue.places import in_place, written
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.intelligence import roles
+from screed_api.intelligence.role_sql import describes
 from screed_api.models import Company, Job
 
 MAX_OFFSET = 1000
@@ -206,7 +207,9 @@ def _in_advert(q: str) -> tuple[Any, Any]:
 def _role(text: str) -> tuple[Any, Any] | None:
     """The jobs that are this role, or one close to it (D-168), and how well they fit:
     5 the words in this order, 4 the employer's name, 3 all words in the title, 2 with a
-    skill, level or place, 1.5 a related role whose advert has the words, 1 a related role."""
+    skill, level or place (level 1 of ``roles``); 1.5 a closely related role whose advert has
+    the words, 1 a closely related role (level 2); 0.5 another title whose advert describes
+    the role's work (level 3)."""
     phrases = _QUOTED.findall(text)
     plain = roles.search_words(_QUOTED.sub(" ", text))
     if not plain and not phrases:
@@ -238,26 +241,31 @@ def _role(text: str) -> tuple[Any, Any] | None:
     match = and_(*fits, *quoted)
     ordered = Job.title.op("~*")(roles.in_order(patterns)) if patterns else and_(*quoted)
     by_employer = _employers(_parsed(text))
-    near = [] if phrases else [_related(role, others, plain, fits) for role, others in
-                               roles.related_roles(text)]  # fmt: skip
+    near, described = [], []
+    if not phrases:
+        for role, others in roles.related_roles(text):
+            more = _other_words(role, plain, fits)
+            near.append(and_(Job.title.op("~*")(roles.title_pattern(others)), *more))
+            if role in roles.DUTIES:
+                described.append(and_(describes(role), *more))
     rank = case(
         (ordered, 5.0),
         (by_employer, 4.0),
         (and_(*in_title, *quoted), 3.0),
         (match, 2.0),
-        (JOBS_SEARCH_VECTOR.op("@@")(_parsed(text)), 1.5),
-        else_=1.0,
+        (and_(or_(false(), *near), JOBS_SEARCH_VECTOR.op("@@")(_parsed(text))), 1.5),
+        (or_(false(), *near), 1.0),
+        else_=0.5,
     )
-    return or_(match, by_employer, *near), rank
+    return or_(match, by_employer, *near, *described), rank
 
 
-def _related(role: str, others: tuple[str, ...], words: list[str], fits: list[Any]) -> Any:
-    """Titles that name a role close to this one. What else was typed must fit as well."""
+def _other_words(role: str, words: list[str], fits: list[Any]) -> list[Any]:
+    """What was typed besides the role must fit a job of level 2 or 3 as well."""
     named = roles.role_words(role) | roles.POSITIONS
-    more = [
+    return [
         fit for word, fit in zip(words, fits, strict=False) if not roles.role_words(word) & named
     ]
-    return and_(Job.title.op("~*")(roles.title_pattern(others)), *more)
 
 
 def _matches(q: str, search_in: SearchIn) -> tuple[Any, Any]:

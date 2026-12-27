@@ -29,6 +29,16 @@ ADVERTS = [
     ("Junior-Accountant (m/f/d)", "", {"city": "Abuja", "location_text": "Abuja"}),
     ("Project Manager", "", {"city": "Lagos", "location_text": "Lagos, Nigeria"}),
     ("Executive Assistant", "You help our product manager.", {}),
+    (
+        "Chief of Staff",
+        "You own the product roadmap and product strategy, and write the product requirements.",
+        {},
+    ),
+    (
+        "Rewards Lead",
+        "You know our product roadmap. User stories come to you. The product roadmap again.",
+        {},
+    ),
     ("Front End Developer", "", {"work_mode": "remote", "skills": ["react"]}),
 ]
 
@@ -66,7 +76,7 @@ def client(pg_session_factory: sessionmaker[Session]) -> TestClient:
             "product manager",
             {"Product Manager", "Senior Product Manager, Payments",
              "Director of Product Management", "Product Marketing Manager",
-             "Project Manager", "Executive Assistant"},
+             "Project Manager", "Chief of Staff"},
         ),
         ("executive assistant", {"Executive Assistant"}),
         ("accountant", {"Accounting Officer", "Junior-Accountant (m/f/d)"}),
@@ -84,7 +94,7 @@ def client(pg_session_factory: sessionmaker[Session]) -> TestClient:
         ("engineer -python", set()),
         ("product manager -bees", {"Product Manager", "Senior Product Manager, Payments",
                                    "Director of Product Management", "Product Marketing Manager",
-                                   "Project Manager", "Executive Assistant"}),
+                                   "Project Manager", "Chief of Staff"}),
         ("%", set()),
         (".*", set()),
         ("\\", set()),
@@ -97,7 +107,9 @@ def test_only_that_role(client: TestClient, q: str, expected: set[str]) -> None:
 
 def test_the_role_comes_first_then_the_roles_close_to_it(client: TestClient) -> None:
     found = titles(client.get("/v1/jobs", params={"q": "product manager"}))
-    assert found[3:] == ["Product Marketing Manager", "Executive Assistant", "Project Manager"]
+    assert found[3:] == ["Product Marketing Manager", "Project Manager", "Chief of Staff"]
+    # Three different duties of the role, not one of them often, nor its name.
+    assert not {"Executive Assistant", "Rewards Lead"} & set(found)
     # What else was typed must fit the related role too.
     assert titles(client.get("/v1/jobs", params={"q": "product manager Lagos"})) == [
         "Project Manager"

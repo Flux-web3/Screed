@@ -5,6 +5,14 @@ other professions ("you will work with product managers"), so it says little abo
 the job is. Words that name the same thing ("developer" and "engineer", "HR" and "human
 resources") are read alike; a stem is not enough, because "accountant" would then find
 every "Account Executive" and "product" every "Production Supervisor".
+
+A job counts on one of three levels, always in this order:
+
+1. the role itself, in the title;
+2. a closely related role in the title (``_GROUPS``);
+3. another title whose advert describes the role's work (``DUTIES``).
+
+Both tables are lists somebody wrote and reviewed. Nothing is inferred from similar words.
 """
 
 from __future__ import annotations
@@ -189,85 +197,92 @@ def tool(word: str) -> str | None:
     return None if skill in _FIELDS else skill
 
 
-# --- related roles ------------------------------------------------------------------------
+# --- level 2: closely related roles --------------------------------------------------------
 
-#: People who look for one role of a line also want to see the others.
+#: Level 2. Each line is one occupation under the titles employers use for it, so whoever
+#: does one can apply for the others as they are. Working beside a role, reporting to it, in
+#: the same department, more senior or in need of another licence is not enough.
 _GROUPS: tuple[tuple[str, ...], ...] = (
-    ("product manager", "project manager", "program manager", "programme manager",
-     "product owner", "product lead", "project lead", "project coordinator", "scrum master",
+    ("product manager", "product owner", "product lead"),
+    ("product manager", "project manager"),  # named by the owner
+    ("project manager", "program manager", "programme manager", "project lead",
      "delivery manager"),
-    ("executive assistant", "personal assistant", "administrator assistant", "virtual assistant",
-     "office assistant", "office manager", "administrator officer", "secretary",
-     "chief of staff"),
-    ("receptionist", "front desk", "office assistant", "administrator assistant"),
-    ("customer service", "customer support", "customer success", "customer care",
-     "customer experience", "client service", "client support", "call center", "call centre"),
-    ("data analyst", "bi analyst", "bi developer", "reporting analyst", "data specialist",
-     "insight analyst", "business analyst", "analytics engineer"),
-    ("business analyst", "system analyst", "product analyst", "process analyst",
-     "operations analyst"),
-    ("data scientist", "ml engineer", "ai engineer", "applied scientist", "ml scientist"),
-    ("data engineer", "analytics engineer", "data architect", "database administrator",
-     "etl developer", "bi developer"),
-    ("software engineer", "backend engineer", "frontend engineer", "fullstack engineer",
-     "web engineer", "mobile engineer", "application engineer"),
-    ("web engineer", "frontend engineer", "fullstack engineer", "web designer"),
-    ("mobile engineer", "android engineer", "ios engineer", "flutter engineer"),
-    ("devops engineer", "site reliability engineer", "sre", "platform engineer",
-     "cloud engineer", "infrastructure engineer"),
-    ("system administrator", "network administrator", "network engineer", "system engineer",
-     "infrastructure engineer"),
+    ("executive assistant", "personal assistant"),
+    ("administrator assistant", "administrator officer", "office assistant"),
+    ("receptionist", "front desk"),
+    ("customer service", "customer support", "customer care", "client service",
+     "client support", "call center", "call centre"),
+    ("data analyst", "bi analyst", "reporting analyst", "insight analyst"),
+    ("ml engineer", "ai engineer"),
+    ("applied scientist", "ml scientist"),
+    ("data engineer", "etl developer"),
+    ("web engineer", "frontend engineer"),
+    ("mobile engineer", "android engineer"),
+    ("mobile engineer", "ios engineer"),
+    ("mobile engineer", "flutter engineer"),
+    ("devops engineer", "site reliability engineer", "sre", "platform engineer"),
+    ("cloud engineer", "infrastructure engineer"),
+    ("network administrator", "network engineer"),
     ("it support", "help desk", "helpdesk", "service desk", "desktop support",
-     "technical support", "it technician", "support technician", "support engineer"),
-    ("security engineer", "cybersecurity", "security analyst", "soc analyst",
-     "information security"),
-    ("qa engineer", "test engineer", "software tester", "qa tester", "qa analyst",
+     "technical support", "it technician", "support technician"),
+    ("security engineer", "cybersecurity engineer", "information security engineer"),
+    ("security analyst", "cybersecurity analyst", "soc analyst", "information security analyst"),
+    ("qa engineer", "qa analyst", "qa tester", "test engineer", "software tester",
      "test automation"),
-    ("accountant", "bookkeeper", "auditor", "account officer", "account assistant",
-     "finance officer", "financial controller", "finance manager", "tax analyst",
-     "payroll officer", "payroll specialist"),
-    ("financial analyst", "finance analyst", "investment analyst", "budget analyst",
-     "credit analyst", "finance manager"),
-    ("sales representative", "sales executive", "sales associate", "sales manager",
-     "sales consultant", "account executive", "account manager", "business development",
-     "sales development"),
-    ("marketing manager", "marketing specialist", "marketing executive", "marketing officer",
-     "digital marketing", "growth marketing", "content marketing", "product marketing",
-     "brand manager", "social media", "seo specialist"),
-    ("social media", "community manager", "content creator", "digital marketing"),
-    ("content writer", "copywriter", "technical writer", "editor", "content creator",
-     "content strategist"),
-    ("graphic designer", "visual designer", "brand designer", "ui designer", "motion designer",
-     "illustrator"),
-    ("product designer", "ux designer", "ui designer", "ux researcher", "interaction designer",
-     "web designer"),
-    ("recruiter", "talent acquisition", "hr manager", "hr officer", "hr generalist",
-     "hr specialist", "hr assistant", "hr business partner", "people operations"),
-    ("nurse", "midwife", "caregiver", "care assistant", "healthcare assistant"),
+    ("accountant", "bookkeeper"),
+    ("finance manager", "financial controller"),
+    ("payroll officer", "payroll specialist"),
+    ("financial analyst", "finance analyst"),
+    ("sales representative", "sales executive", "sales consultant", "account executive"),
+    ("marketing specialist", "marketing executive", "marketing officer"),
+    ("content writer", "copywriter"),
+    ("graphic designer", "visual designer"),
+    ("product designer", "ux designer", "interaction designer"),
+    ("ui designer", "ux designer"),
+    ("recruiter", "talent acquisition"),
+    ("hr officer", "hr generalist", "hr specialist"),
+    ("caregiver", "care assistant", "healthcare assistant"),
     ("doctor", "medical officer"),
-    ("pharmacist", "pharmacy technician", "pharmacy assistant"),
-    ("teacher", "tutor", "instructor", "lecturer", "educator", "teaching assistant"),
-    ("driver", "dispatch rider", "delivery rider", "courier"),
-    ("lawyer", "legal counsel", "legal officer", "paralegal", "compliance officer"),
-    ("operations manager", "operations coordinator", "operations specialist",
-     "operations analyst", "operations officer", "operations lead"),
-    ("logistics", "supply chain", "procurement", "warehouse", "inventory"),
-    ("cook", "kitchen assistant", "baker"),
-    ("waiter", "waitress", "bartender", "barista"),
-    ("cashier", "store assistant", "shop assistant", "retail assistant", "store manager",
-     "sales associate"),
+    ("pharmacy technician", "pharmacy assistant"),
+    ("teacher", "educator"),
+    ("dispatch rider", "delivery rider", "courier"),
+    ("lawyer", "legal counsel", "legal officer"),
+    ("waiter", "waitress"),
+    ("store assistant", "shop assistant", "retail assistant", "sales associate"),
     ("security guard", "security officer"),
-    ("civil engineer", "structural engineer", "site engineer", "construction manager",
-     "quantity surveyor"),
-    ("mechanical engineer", "maintenance engineer", "maintenance technician"),
-    ("electrical engineer", "electrician", "electrical technician"),
+    ("electrician", "electrical technician"),
 )  # fmt: skip
-#: In one direction only: the owner's example. Who looks for work as an executive assistant
-#: does not look for product management.
-_ALSO: dict[str, tuple[str, ...]] = {
-    "product manager": ("executive assistant", "chief of staff"),
-    "project manager": ("executive assistant", "chief of staff"),
-}
+
+#: Kinds of work a "software engineer" does. Each is close to the general title, not to the
+#: others: who looks for backend work did not ask for frontend jobs.
+_GROUPS += tuple(
+    ("software engineer", f"{kind} engineer")
+    for kind in ("backend", "frontend", "fullstack", "web", "mobile", "application")
+)
+
+# --- level 3: another title, but the advert describes the role's work ----------------------
+
+#: Level 3. What the holder of the role answers for, in the words adverts use. A role is
+#: listed only once its duties were checked against real adverts; for all others there is no
+#: level 3. The name of the role itself is no duty: "you support our product manager".
+DUTIES: dict[str, tuple[str, ...]] = {
+    "product manager": (
+        "product roadmap", "product strategy", "product vision", "product requirements",
+        "product backlog", "product discovery", "product lifecycle", "user stories",
+    ),
+    "project manager": (
+        "project plan", "project scope", "project schedule", "project timeline",
+        "project budget", "project deliverables", "project risks", "project status",
+        "project milestones", "project governance",
+    ),
+}  # fmt: skip
+#: So many different duties of the role must be in the advert.
+DUTIES_NEEDED = 3
+
+
+def described_roles(text: str) -> tuple[str, ...]:
+    """The roles named in a title or a search whose work can be recognised in an advert."""
+    return tuple(role for role, _ in related_roles(text) if role in DUTIES)
 
 
 def _pattern(role: str) -> str:
@@ -283,9 +298,8 @@ def _compiled(role_patterns: list[str]) -> re.Pattern[str]:
 _NEAR: dict[str, tuple[str, ...]] = {}
 for _group in _GROUPS:
     for _role in _group:
-        _others = (*_group, *_ALSO.get(_role, ()))
         _known = _NEAR.get(_role, ())
-        _NEAR[_role] = tuple(dict.fromkeys((*_known, *(r for r in _others if r != _role))))
+        _NEAR[_role] = tuple(dict.fromkeys((*_known, *(r for r in _group if r != _role))))
 _AS_TYPED = {role: _compiled([_pattern(role)]) for role in _NEAR}
 
 
