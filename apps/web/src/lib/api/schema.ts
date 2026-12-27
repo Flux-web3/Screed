@@ -1380,11 +1380,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Jobs hidden in the last 3 days */
+        /** List hidden jobs, newest first */
         get: operations["list_hidden_jobs_v1_me_hidden_jobs_get"];
         put?: never;
         post?: never;
-        /** Show every listed job again */
+        /** Show every hidden job again */
         delete: operations["show_all_jobs_v1_me_hidden_jobs_delete"];
         options?: never;
         head?: never;
