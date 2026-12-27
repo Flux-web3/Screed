@@ -10,20 +10,11 @@ import { SetupSteps } from "@/components/SetupSteps";
 import { SkillsManager } from "@/components/SkillsManager";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
-import {
-  currentStep,
-  neighbours,
-  onboardingPath,
-  setupProgress,
-  setupSteps,
-  type StepKey,
-} from "@/lib/onboarding";
+import { currentStep, neighbours, setupProgress, setupSteps, type StepKey } from "@/lib/onboarding";
 import type { Completeness } from "@/lib/profile";
 import type { RawParams } from "@/lib/search";
 
 export const metadata = { title: "Set up SCREED" };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Guided setup. Each step is one of the profile's own forms and saves straight
@@ -34,9 +25,8 @@ export default async function OnboardingPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  const { step: requested, job: from } = await searchParams;
-  const job = typeof from === "string" && UUID.test(from) ? from.toLowerCase() : null;
-  await requireLinkedAccount(job ? `/onboarding?job=${job}` : "/onboarding");
+  await requireLinkedAccount("/onboarding");
+  const requested = (await searchParams).step;
   const [completeness, resumes, settings] = await Promise.all([
     me.completeness(),
     me.resumes(),
@@ -50,15 +40,6 @@ export default async function OnboardingPage({
   const step = currentStep(steps, typeof requested === "string" ? requested : undefined);
   const { previous, next } = neighbours(steps, step.key);
   const progress = setupProgress(steps);
-  // Someone who came to apply goes back as soon as the required steps are done.
-  const finished = job !== null && progress.complete;
-  const last = job
-    ? finished
-      ? "Go back to the job"
-      : "Finish the missing steps"
-    : progress.complete
-      ? "See your matches"
-      : "Go to your dashboard";
 
   return (
     <div className="onboard">
@@ -66,25 +47,13 @@ export default async function OnboardingPage({
         <p className="onboard__count">
           {progress.done} of {progress.total} required steps done
         </p>
-        <SetupSteps steps={steps} current={step.key} job={job} />
+        <SetupSteps steps={steps} current={step.key} />
         <p className="small muted">
           Saved as you go. Leave whenever you like and continue from the same place.
         </p>
       </aside>
 
       <div className="onboard__step">
-        {job ? (
-          <p className={`notice ${progress.complete ? "notice--success" : ""}`} role="status">
-            {progress.complete ? (
-              <>
-                Your profile is ready.{" "}
-                <Link href={`/jobs/${job}`}>Go back to the job and apply</Link>
-              </>
-            ) : (
-              "Finish your profile to apply for the job you opened. Then you go back to it."
-            )}
-          </p>
-        ) : null}
         <header className="stack stack--tight">
           <p className="small muted">
             Step {steps.indexOf(step) + 1} of {steps.length}
@@ -98,18 +67,18 @@ export default async function OnboardingPage({
 
         <nav className="onboard__nav" aria-label="Setup">
           {previous ? (
-            <Link className="button button--secondary" href={onboardingPath(previous.key, job)}>
+            <Link className="button button--secondary" href={`/onboarding?step=${previous.key}`}>
               Back
             </Link>
           ) : null}
-          <Link className="button button--ghost" href={job ? `/jobs/${job}` : "/dashboard"}>
-            {job ? "Back to the job" : "Finish later"}
+          <Link className="button button--ghost" href="/dashboard">
+            Finish later
           </Link>
-          {next && !finished ? (
+          {next ? (
             <Link
               id="setup-next"
               className={`button ${step.done ? "" : "button--secondary"}`}
-              href={onboardingPath(next.key, job)}
+              href={`/onboarding?step=${next.key}`}
             >
               {step.done ? "Continue" : "Skip for now"}
             </Link>
@@ -117,24 +86,24 @@ export default async function OnboardingPage({
             <Link
               id="setup-next"
               className="button"
-              href={
-                job
-                  ? finished
-                    ? `/jobs/${job}`
-                    : onboardingPath(currentStep(steps).key, job)
-                  : progress.complete
-                    ? "/matches"
-                    : "/dashboard"
-              }
+              href={progress.complete ? "/matches" : "/dashboard"}
             >
-              {last}
+              {progress.complete ? "See your matches" : "Go to your dashboard"}
             </Link>
           )}
         </nav>
         <NativeAction
-          key={`${step.key}-${finished}`}
+          key={step.key}
           target="setup-next"
-          text={next && !finished ? (step.done ? "Continue" : "Skip for now") : last}
+          text={
+            next
+              ? step.done
+                ? "Continue"
+                : "Skip for now"
+              : progress.complete
+                ? "See your matches"
+                : "Go to your dashboard"
+          }
         />
       </div>
     </div>
