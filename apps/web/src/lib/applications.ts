@@ -1,6 +1,5 @@
 /** Shared labels and helpers for the application workspace. */
 export const STATUSES = [
-  "started",
   "applied",
   "assessment",
   "interview",
@@ -8,12 +7,11 @@ export const STATUSES = [
   "rejected",
   "withdrawn",
 ] as const;
-/** The stages of an application that was sent. "started" comes before, two others close it. */
+/** The stages an application moves through; the other two close it. */
 export const OPEN_STATUSES = ["applied", "assessment", "interview", "offer"] as const;
 export type ApplicationStatus = (typeof STATUSES)[number];
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  started: "To apply",
   applied: "Applied",
   assessment: "Assessment",
   interview: "Interview",
