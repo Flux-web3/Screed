@@ -101,10 +101,14 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
       below.set("without_new", String(NEW_ABOVE));
       [fresh, page] = await Promise.all([
         me.newMatches(above).catch(() => null),
-        me.recommendations(below),
+        me.recommendations(below).catch(() => null),
       ]);
-      // Without the section above, nothing may be missing below.
-      if (!fresh) page = await me.recommendations(query);
+      // Without the section above, nothing may be missing below. And what is new must never
+      // cost the list itself: it is asked for again without that.
+      if (!page || !fresh) {
+        fresh = null;
+        page = await me.recommendations(query);
+      }
     }
   } catch (caught) {
     error = caught instanceof ApiError ? caught.message : "Recommendations could not be loaded.";
