@@ -25,9 +25,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api.api.search import SearchParams, build_search
+from screed_api.applications import review as application_review
 from screed_api.auth.service import has_password
 from screed_api.catalogue.hidden import not_hidden
-from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.viewed import view, viewed_ids
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -48,6 +48,7 @@ from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
+    NO_LONGER,
     credit_html,
     esc,
     explanation_text,
@@ -61,6 +62,8 @@ LIST_LIMIT = 5
 HIGH_MATCH_SCORE = 80
 DEFAULT_PAUSE = timedelta(days=7)
 _DURATION = re.compile(r"^(\d{1,3})([hd])$")
+#: A shared job: t.me/<bot>?start=job_<id>. The same name opens the job in the Mini App.
+SHARED_JOB = "job_"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 HELP = (
@@ -213,7 +216,7 @@ def _on_message(
     if (
         command == "/start"
         and argument
-        and not argument.startswith((identity.LOGIN_CODE_PREFIX, "open_"))
+        and not argument.startswith((identity.LOGIN_CODE_PREFIX, "open_", SHARED_JOB))
     ):
         # Linking an existing website account: never create a Telegram account first.
         ctx = _Ctx(session, settings, now, chat_id, _active_user(session, tg_user))
@@ -284,6 +287,8 @@ def _start(
         pass
     if code.startswith("open_"):
         code = ""
+    if code.startswith(SHARED_JOB):
+        return _start_shared_job(ctx, code.removeprefix(SHARED_JOB).lower(), created=created)
     if code:
         outcome = service.consume_link(
             ctx.session,
@@ -322,6 +327,21 @@ def _start(
         return "start_new_account"
     ctx.say("👋 Welcome back to SCREED.\n\n" + _settings_text(ctx), _menu_markup(ctx.settings))
     return "start_existing"
+
+
+def _start_shared_job(ctx: _Ctx, job_id: str, *, created: bool) -> str:
+    """Someone opened a job that was shared with them. Who shared it is not known."""
+    if created:
+        ctx.say(
+            "👋 <b>Welcome to SCREED.</b> Your account is ready, no password needed.\n"
+            "Here is the job that was shared with you. Finish your profile to apply for it."
+        )
+    job = _visible_job(ctx, job_id)
+    if job is None:
+        ctx.say("This job is no longer available.", _menu_markup(ctx.settings))
+        return "shared_job_missing"
+    _show_job(ctx, job)
+    return "shared_job"
 
 
 def _start_web_login(ctx: _Ctx, code: str) -> str:
@@ -595,9 +615,8 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         ctx.say(empty)
         return
     job_ids = [row.job_id for row in rows]
-    cards = load_cards(ctx.session, job_ids)
+    cards = load_cards(ctx.session, job_ids, ctx.now)
     opened = viewed_ids(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
-    unwanted = NOT_INTERESTED.among(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
     lines = [f"<b>{title}</b>"]
     buttons = []
     for index, row in enumerate(rows, start=1):
@@ -605,7 +624,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
         mark = " · Viewed" if row.job_id in opened else ""
-        mark += " · Not interested" if row.job_id in unwanted else ""
+        mark += "" if card.availability == "active" else f" · {NO_LONGER[card.availability][0]}"
         lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}{mark}")
         facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
         if facts:
@@ -631,7 +650,7 @@ def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
         select(JobMatch.job_id, JobMatch.score)
         .join(Job, Job.id == JobMatch.job_id)
         .where(
-            current_match_condition(profile),
+            current_match_condition(profile, ctx.now),
             JobMatch.user_id == profile.user_id,
             not_hidden(profile.user_id),
         )
@@ -692,8 +711,13 @@ def _workspace_markup(
     return {"inline_keyboard": [[{"text": label, "url": url}]]}
 
 
+def status_text(status: str) -> str:
+    return "To apply" if status == "started" else status.capitalize()
+
+
 def _cmd_applications(ctx: _Ctx, _: str) -> None:
     assert ctx.user is not None
+    application_review.reviewed(ctx.session, ctx.user.id, ctx.now)
     counts = dict(
         ctx.session.execute(
             select(Application.status, func.count())
@@ -711,7 +735,7 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
     lines = [f"<b>Applications</b> ({sum(counts.values())})"]
     for name in APPLICATION_STATUSES:
         if counts.get(name):
-            lines.append(f"• {name.capitalize()}: {counts[name]}")
+            lines.append(f"• {status_text(name)}: {counts[name]}")
     recent = ctx.session.scalars(
         select(Application)
         .where(Application.user_id == ctx.user.id)
@@ -721,7 +745,7 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
     lines.append("\n<b>Recently updated</b>")
     for app in recent:
         lines.append(
-            f"• {esc(app.job_title[:80])} · {esc(app.company_name[:60])} — {esc(app.status)}"
+            f"• {esc(app.job_title[:80])} · {esc(app.company_name[:60])} — {status_text(app.status).lower()}"
         )
     ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
 
@@ -818,7 +842,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
     if not rows:
         ctx.say("No alerts yet.")
         return
-    cards = load_cards(ctx.session, [row.job_id for row in rows])
+    cards = load_cards(ctx.session, [row.job_id for row in rows], ctx.now)
     lines = ["<b>Recent alerts</b>"]
     for row in rows:
         card = cards.get(row.job_id)
@@ -1072,6 +1096,31 @@ def _visible_job(ctx: _Ctx, raw: str) -> Job | None:
     return job
 
 
+def _show_job(ctx: _Ctx, job: Job) -> None:
+    session, user = ctx.session, ctx.user
+    assert user is not None
+    card = load_cards(session, [job.id], ctx.now)[job.id]
+    view(session, user_id=user.id, job_id=job.id, now=ctx.now)
+    saved = (
+        session.scalar(
+            select(SavedJob.id).where(
+                SavedJob.user_id == user.id,
+                SavedJob.job_id == job.id,
+                SavedJob.unsaved_at.is_(None),
+            )
+        )
+        is not None
+    )
+    score = session.scalar(
+        select(JobMatch.score)
+        .where(JobMatch.user_id == user.id, JobMatch.job_id == job.id)
+        .order_by(JobMatch.score.desc())
+        .limit(1)
+    )
+    detail = job_detail(card, score=score, web_url=ctx.settings.public_web_url, saved=saved)
+    ctx.say(detail.text, detail.reply_markup)
+
+
 def _on_callback(
     session: Session, settings: Settings, query: dict[str, Any], now: datetime
 ) -> BotResult:
@@ -1145,26 +1194,7 @@ def _on_callback(
         if job is None:
             answer, result.outcome = "This job is no longer available.", "job_missing"
         elif action == "job":
-            card = load_cards(session, [job.id])[job.id]
-            view(session, user_id=user.id, job_id=job.id, now=now)
-            saved = (
-                session.scalar(
-                    select(SavedJob.id).where(
-                        SavedJob.user_id == user.id,
-                        SavedJob.job_id == job.id,
-                        SavedJob.unsaved_at.is_(None),
-                    )
-                )
-                is not None
-            )
-            score = session.scalar(
-                select(JobMatch.score)
-                .where(JobMatch.user_id == user.id, JobMatch.job_id == job.id)
-                .order_by(JobMatch.score.desc())
-                .limit(1)
-            )
-            detail = job_detail(card, score=score, web_url=settings.public_web_url, saved=saved)
-            ctx.say(detail.text, detail.reply_markup)
+            _show_job(ctx, job)
             result.outcome = "job_detail"
         elif action == "why":
             profile = _default_profile(ctx)
@@ -1177,7 +1207,7 @@ def _on_callback(
                 explanation = evaluate(
                     facts_for_job(job), profile_criteria(profile), now
                 ).explanation()
-                card = load_cards(session, [job.id])[job.id]
+                card = load_cards(session, [job.id], now)[job.id]
                 ctx.say(explanation_text(card, explanation))
                 result.outcome = "explanation"
         else:

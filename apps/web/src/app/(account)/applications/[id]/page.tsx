@@ -4,6 +4,7 @@ import { ApplicationDocuments } from "@/components/ApplicationDocuments";
 import { ApplicationDetailView } from "@/components/ApplicationDetailView";
 import { ApplicationMaterials } from "@/components/ApplicationMaterials";
 import { ApplicationPrep } from "@/components/ApplicationPrep";
+import { RecordReview } from "@/components/RecordReview";
 import { ApiError } from "@/lib/api/errors";
 import { me } from "@/lib/api/server";
 import { requireLinkedAccount } from "@/lib/guard";
@@ -30,6 +31,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
   ]);
   return (
     <ApplicationDetailView app={app}>
+      <RecordReview />
       <ApplicationPrep app={app} plans={plans} />
       <ApplicationDocuments
         app={app}

@@ -32,11 +32,11 @@ test("search: one button holds the filters, and they still work @mobile", async 
   await expect(filters).toHaveAttribute("aria-expanded", "true");
   await open(page, "Arrangement");
   await search.getByRole("checkbox", { name: "Remote" }).check();
-  await search.getByLabel("Sort by").selectOption("recent");
+  await search.getByLabel("Date posted").selectOption("7");
   await expectAccessible(page);
   await search.getByRole("button", { name: "Show results" }).click();
   await expect(page).toHaveURL(/work_mode=remote/);
-  await expect(page).toHaveURL(/sort=recent/);
+  await expect(page).toHaveURL(/posted_within_days=7/);
   await expect(filters).toHaveText("Filters and sorting (2)");
 });
 
@@ -54,7 +54,6 @@ test("the sections beside the current one open from a menu, without sideways scr
   for (const width of [320, 360, 412, 700])
     for (const path of [
       "/hidden",
-      "/not-interested",
       "/profile/experience",
       "/prep/answers",
       "/applications",
@@ -110,7 +109,7 @@ test("without JavaScript a phone shows everything", async ({ browser }) => {
   const arrangement = page.locator("details.pop > summary", { hasText: "Arrangement" });
   await expect(arrangement).toBeVisible();
   await arrangement.press("Enter"); // a click waits for page scripts that never run here
-  await expect(page.getByRole("button", { name: "Show results" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show results" }).first()).toBeVisible();
   await context.close();
 });
 

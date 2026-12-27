@@ -224,7 +224,8 @@ test("search lists real API results, filters, paginates and opens details", asyn
   const role = titles.filter((title) => /Platform Engineer/.test(title));
   expect(role.length).toBeGreaterThan(0);
   expect(titles.slice(0, role.length)).toEqual(role);
-  for (const title of titles.slice(role.length)) expect(title).toMatch(/DevOps|Reliability|Platform/);
+  for (const title of titles.slice(role.length))
+    expect(title).toMatch(/DevOps|Reliability|Platform/);
 
   await page.goto("/jobs?work_mode=on_site");
   await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();
@@ -1082,10 +1083,7 @@ test("an opened job stays in the lists with a label, for that user only", async 
   await expect(label(page)).toHaveCount(0);
 });
 
-test("viewed, hidden and not interested are three separate states, for that user only", async ({
-  page,
-  browser,
-}) => {
+test("viewed and hidden are two separate states, for that user only", async ({ page, browser }) => {
   await newAccount(page, "chooser");
   await page.goto("/jobs");
   const first = page.locator(".job-card__title a").first();
@@ -1094,54 +1092,43 @@ test("viewed, hidden and not interested are three separate states, for that user
   const order = await page.locator(".job-card__title").allInnerTexts();
   const card = (on: typeof page) =>
     on.locator(".job-card", { has: on.locator(`.job-card__title a[href="/jobs/${id}"]`) });
-  const label = (on: typeof page) => card(on).locator(".badge", { hasText: "Not interested" });
   const states = async () => {
-    const [viewed, hidden, unwanted] = await Promise.all(
-      ["viewed", "hidden", "not-interested"].map((name) => proxy(page, `me/${name}-jobs`)),
+    const [viewed, hidden] = await Promise.all(
+      ["viewed", "hidden"].map((name) => proxy(page, `me/${name}-jobs`)),
     );
-    return [viewed!.body.total, hidden!.body.total, unwanted!.body.total];
+    return [viewed!.body.total, hidden!.body.total];
   };
-
-  await card(page)
-    .getByRole("button", { name: `Not interested in ${title}` })
-    .click();
-  await expect(label(page)).toBeVisible();
-  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
-  expect(await states()).toEqual([0, 0, 1]);
-  await page.reload();
-  await expect(label(page)).toBeVisible();
-
-  const other = await browser.newPage();
-  await newAccount(other, "seeker");
-  await other.goto("/jobs");
-  await expect(card(other)).toHaveCount(1);
-  await expect(label(other)).toHaveCount(0);
-  expect((await proxy(other, `me/not-interested-jobs/${id}`)).body).toEqual({
-    not_interested: false,
-  });
-  expect((await proxy(other, `me/not-interested-jobs/${id}`, { method: "DELETE" })).status).toBe(
-    204,
-  );
-  await other.close();
 
   const recorded = page.waitForResponse(
     (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
   );
   await page.goto(`/jobs/${id}`);
   await recorded;
-  await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Not interested/ })).toHaveCount(0);
+  await page.goto("/jobs");
+  await expect(card(page).locator(".badge", { hasText: "Viewed" })).toBeVisible();
+  // Opening a job neither moves it nor takes it away.
+  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
+  expect(await states()).toEqual([1, 0]);
+
+  await page.goto(`/jobs/${id}`);
   await page.getByRole("button", { name: "Hide", exact: true }).click();
   await expect(page.getByText("You hid this job.")).toBeVisible();
-  expect(await states()).toEqual([1, 1, 1]);
+  expect(await states()).toEqual([1, 1]);
   await page.goto("/jobs");
   await expect(page.locator(".job-list > li").first()).toBeVisible();
   await expect(card(page)).toHaveCount(0);
 
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  await other.goto("/jobs");
+  await expect(card(other)).toHaveCount(1);
+  await other.close();
+
   // Each page still has it, says what else it is, and takes back only its own state.
   for (const [path, name, left] of [
-    ["/hidden", `Show again ${title}`, [1, 0, 1]],
-    ["/not-interested", `Remove “Not interested” ${title}`, [1, 0, 0]],
-    ["/viewed", `Mark as unviewed ${title}`, [0, 0, 0]],
+    ["/hidden", `Show again ${title}`, [1, 0]],
+    ["/viewed", `Mark as unviewed ${title}`, [0, 0]],
   ] as const) {
     await page.goto(path);
     await expect(page.locator(".rows .item__title")).toHaveText([title]);
@@ -1151,5 +1138,44 @@ test("viewed, hidden and not interested are three separate states, for that user
   }
   await page.goto("/jobs");
   expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
-  await expect(label(page)).toHaveCount(0);
+  expect((await proxy(page, "me/not-interested-jobs")).status).toBe(404);
+});
+
+test("a shared job leads through the profile and the documents to a tracked application", async ({
+  page,
+  context,
+}) => {
+  await context.route(/\.example(\.(com|org|test))?\/|example\.(com|org|test)/, (route) =>
+    route.fulfill({ body: "advert" }),
+  );
+  await newAccount(page, "apply", "/jobs?q=product+designer");
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
+  const job = new URL(page.url()).pathname.split("/").pop()!;
+  await expect(page.locator("#job-apply")).toHaveAttribute("href", `/onboarding?job=${job}`);
+
+  const send = async (path: string, body: unknown, method = "POST") =>
+    expect((await proxy(page, path, { method, body })).status, path).toBeLessThan(300);
+  await send("me/profile", { headline: "Designer", summary: "Designs products." }, "PATCH");
+  await send("me/profile/experience", { title: "Designer", start_date: "2020-01-01" });
+  await send("me/profile/education", { institution: "Example University" });
+  for (const name of ["figma", "python", "react"]) await send("me/profile/skills", { name });
+  await send("me/preferences", { criteria: { titles: ["Designer"], countries: ["NG"] } });
+
+  await page.goto(`/onboarding?job=${job}`);
+  await expect(page.getByText("Your profile is ready.")).toBeVisible();
+  await page.locator("#setup-next").click();
+  await expect(page).toHaveURL(`/jobs/${job}`);
+  await page.getByRole("button", { name: "Create resume and cover letter" }).click();
+  await expect(page.getByRole("link", { name: "Open resume" })).toBeVisible();
+
+  const opened = context.waitForEvent("page");
+  await page.locator("#job-apply").click();
+  await (await opened).close();
+  const list = await proxy(page, "me/applications");
+  expect(list.body.items.map((a: { status: string }) => a.status)).toEqual(["started"]);
+  await page.getByRole("button", { name: "Yes, I applied" }).click();
+  await expect(page.getByRole("link", { name: "Application: Applied" })).toBeVisible();
+  expect((await proxy(page, "me/applications")).body.items[0].status).toBe("applied");
+  expect((await proxy(page, "me/applications/reviewed", { method: "POST" })).status).toBe(204);
 });

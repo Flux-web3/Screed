@@ -207,7 +207,7 @@ export function ApplicationDetailView({
             <p>{app.company_name}</p>
             <p className="small muted">
               {[
-                `Applied ${formatDate(app.applied_on)}`,
+                `${app.status === "started" ? "Opened" : "Applied"} ${formatDate(app.applied_on)}`,
                 app.location,
                 app.source && `via ${app.source}`,
               ]

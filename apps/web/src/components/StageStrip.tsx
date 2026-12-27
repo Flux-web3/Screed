@@ -22,10 +22,11 @@ export function StageStrip({
     "aria-current": status === current ? ("true" as const) : undefined,
   });
   const closed = ["rejected", "withdrawn"].filter((status) => byStatus[status]);
+  const stages = byStatus.started ? ["started", ...OPEN_STATUSES] : OPEN_STATUSES;
   return (
     <div className="stage-strip">
       <ul className="stage-strip__open" aria-label={label}>
-        {OPEN_STATUSES.map((status) => (
+        {stages.map((status) => (
           <li key={status}>
             <Link {...link(status)} data-stage={status} data-empty={!byStatus[status]}>
               <b className="num">{byStatus[status] ?? 0}</b> {statusLabel(status)}

@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 
 import type { JobApplicationStatus, SavedJobOut } from "@/lib/api/types";
+import { isOffered } from "@/lib/availability";
 import { formatDate } from "@/lib/format";
 
 import { JobCardClient } from "./JobCardClient";
 import { SaveJobButton } from "./SaveJobButton";
 import { TrackApplicationButton } from "./TrackApplicationButton";
 
-/** Saved jobs, including closed ones (kept as history), filterable in place. */
+/** Saved jobs, including those no longer offered (kept as history), filterable in place. */
 export function SavedJobsList({
   items,
   now,
@@ -24,7 +25,7 @@ export function SavedJobsList({
   const visible = useMemo(() => {
     const needle = text.trim().toLowerCase();
     return items.filter((item) => {
-      const open = item.job.status !== "closed";
+      const open = isOffered(item.job);
       if (status === "open" && !open) return false;
       if (status === "closed" && open) return false;
       if (!needle) return true;
@@ -55,7 +56,7 @@ export function SavedJobsList({
           >
             <option value="all">All</option>
             <option value="open">Open</option>
-            <option value="closed">Closed</option>
+            <option value="closed">Closed or no longer active</option>
           </select>
         </div>
       </div>

@@ -19,6 +19,7 @@ from sqlalchemy import and_, exists, select, tuple_, union_all
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue.freshness import is_fresh
 from screed_api.models import (
     Application,
     Job,
@@ -54,7 +55,7 @@ def since_last_visit(session: Session, preference_id: UUID, now: datetime) -> Si
     return Since(visit.previous_seen_at, visit.new_after)
 
 
-def _copies_of_listed_jobs(profile: PreferenceProfile) -> Any:
+def _copies_of_listed_jobs(profile: PreferenceProfile, now: datetime) -> Any:
     """The later job of every suspected pair whose earlier one is on this list. It does not
     refer to the job being judged, so PostgreSQL works it out once, starting from the few
     pairs. Asked per job, it compared every new match with every match and ran into the time
@@ -72,6 +73,7 @@ def _copies_of_listed_jobs(profile: PreferenceProfile) -> Any:
             .where(
                 pair.status == "pending",
                 earlier.status.in_(("open", "possibly_stale")),
+                is_fresh(now, earlier),
                 tuple_(earlier.first_seen_at, earlier.id) < tuple_(later.first_seen_at, later.id),
             )
         )
@@ -79,12 +81,12 @@ def _copies_of_listed_jobs(profile: PreferenceProfile) -> Any:
     return union_all(side(pair.job_a_id, pair.job_b_id), side(pair.job_b_id, pair.job_a_id))
 
 
-def is_new(profile: PreferenceProfile, since: Since) -> Any:
+def is_new(profile: PreferenceProfile, since: Since, now: datetime) -> Any:
     """SQL condition on ``Job`` joined to ``JobMatch``, on top of the ones for the list."""
     return and_(
         JobMatch.first_matched_at > since.new_after,
         Job.first_seen_at > since.new_after - IMPORT_TO_MATCH,
-        Job.id.not_in(_copies_of_listed_jobs(profile)),
+        Job.id.not_in(_copies_of_listed_jobs(profile, now)),
         ~exists().where(SavedJob.user_id == profile.user_id, SavedJob.job_id == Job.id),
         ~exists().where(Application.user_id == profile.user_id, Application.job_id == Job.id),
     )

@@ -142,6 +142,7 @@ Classification key: **Approved for implementation** (terms permit SCREED's use w
 | Conditions | Every Apply action uses the API's `applicationLink`; a visible link credits Himalayas; jobs are removed once they expire; request limits are respected. |
 | Must not | Pass jobs on to other boards, aggregators, Google Jobs or LinkedIn Jobs, including through feeds or JobPosting data (`structured_data_allowed=False`). |
 | Coverage | SCREED reads jobs open worldwide and those naming the countries in `HIMALAYAS_COUNTRIES` (default Nigeria, Ghana, Kenya, South Africa), not the whole feed of over 100,000. |
+| Publication date | Not known. The documentation calls `pubDate` the time "when the job was last updated", so it is not used as a publication date (D-165). Without a verified date these jobs are not offered. To accept it, remove `published_at_unverified=True` from the connector. |
 | How it reads | 35 requests a run, at most every 4 hours: the newest page of each group, then 30 older pages, continuing where the last run stopped. The first complete pass takes about 12 runs. The allowance without a key is shared with every other caller, so a refusal (429) is possible; the run then stops and continues next time. |
 | Completeness | **Partial**: each run sees a part. A job stays open until its stated expiry, at most 35 days after it was last seen, and is never closed for being absent. |
 

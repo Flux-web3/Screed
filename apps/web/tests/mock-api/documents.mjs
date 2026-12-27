@@ -324,7 +324,7 @@ export function handleDocuments(u, method, path, url, body, send, error) {
       ? (u.applications ?? []).find((a) => a.id === body.application_id)
       : null;
     if (body.application_id && !app) return void error(404, "Application not found");
-    const found = F.JOBS.find((j) => j.id === (body.job_id ?? app?.job_id));
+    const found = F.findJob(body.job_id ?? app?.job_id);
     const job = found ? F.detail(found) : null;
     const kind = base?.kind ?? body.kind ?? "resume";
     const jobTitle = app?.job_title ?? job?.title ?? base?.job_title ?? null;

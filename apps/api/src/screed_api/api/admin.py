@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text, update
 
 from screed_api.api.deps import AdminDep, DbDep, NowDep, SettingsDep, commit, get_mailer
@@ -17,9 +17,10 @@ from screed_api.api.health import database_checks
 from screed_api.api.telegram_webhook import telegram_client
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
-from screed_api.catalogue import capacity, takedown
+from screed_api.catalogue import capacity, evidence, takedown
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
+from screed_api.catalogue.freshness import availability, original_date_of
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.config import Settings
 from screed_api.db.migration_state import database_migration_state
@@ -47,6 +48,7 @@ from screed_api.models import (
     Company,
     Job,
     JobDuplicateCandidate,
+    JobRecruitmentEvidence,
     JobReport,
     JobSource,
     Notification,
@@ -1251,6 +1253,102 @@ def admin_decide_duplicate(
         "duplicate decision",
         extra={"candidate_id": str(candidate_id), "decision": body.decision},
     )
+    return result
+
+
+# --- evidence that an older vacancy is still open -------------------------------------------
+
+_EVIDENCE_FIELDS = tuple(JobRecruitmentEvidence.__table__.c.keys())
+
+
+class RecruitmentEvidence(BaseModel):
+    """What the employer said, where, and when that was checked (``catalogue.evidence``)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["applications_open", "new_round"]
+    basis: Literal["employer_statement", "employer_careers_page", "employer_announcement"]
+    source: str = Field(min_length=3, max_length=200)
+    reference: str = Field(min_length=3, max_length=2048)
+    statement: str = Field(min_length=10, max_length=2000)
+    verified_at: AwareDatetime
+    round_label: str | None = Field(default=None, min_length=1, max_length=120)
+    round_started_at: AwareDatetime | None = None
+    operator: str = Field(min_length=1, max_length=120)
+
+
+class EvidenceWithdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    operator: str = Field(min_length=1, max_length=120)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+def _operator(name: str) -> str:
+    return f"admin:{' '.join(name.split())}"
+
+
+@router.get(
+    "/jobs/{job_id}/recruitment-evidence",
+    summary="A job's dates and the evidence that it is still open",
+)
+def admin_recruitment_evidence(job_id: UUID, db: DbDep, now: NowDep) -> dict[str, Any]:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return {
+        "job_id": job_id,
+        "availability": availability(job, now),
+        "original_published_at": original_date_of(job),
+        "recruited_at": job.recruited_at,
+        "open_confirmed_at": job.open_confirmed_at,
+        "items": [_row(entry, _EVIDENCE_FIELDS) for entry in evidence.of_job(db, job_id)],
+    }
+
+
+@router.post(
+    "/jobs/{job_id}/recruitment-evidence",
+    status_code=status.HTTP_201_CREATED,
+    summary="Record that the employer confirmed an opening or started a new round",
+)
+def admin_record_evidence(
+    job_id: UUID, body: RecruitmentEvidence, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    fields = body.model_dump(exclude={"operator"})
+    try:
+        entry = evidence.record(db, job_id, **fields, recorded_by=_operator(body.operator), now=now)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found") from None
+    except evidence.EvidenceRefused as error:
+        db.rollback()
+        raise HTTPException(422, str(error)) from None
+    result = _row(entry, _EVIDENCE_FIELDS)
+    commit(db, settings)
+    logger.warning(
+        "recruitment evidence recorded", extra={"job_id": str(job_id), "kind": body.kind}
+    )
+    return result
+
+
+@router.post(
+    "/recruitment-evidence/{evidence_id}/withdraw",
+    summary="Withdraw a record; the job follows the ones that remain",
+)
+def admin_withdraw_evidence(
+    evidence_id: UUID, body: EvidenceWithdrawal, db: DbDep, settings: SettingsDep, now: NowDep
+) -> dict[str, Any]:
+    try:
+        entry = evidence.withdraw(
+            db, evidence_id, by=_operator(body.operator), reason=body.reason, now=now
+        )
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Evidence not found") from None
+    except evidence.EvidenceRefused as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+    result = _row(entry, _EVIDENCE_FIELDS)
+    commit(db, settings)
+    logger.warning("recruitment evidence withdrawn", extra={"evidence_id": str(evidence_id)})
     return result
 
 

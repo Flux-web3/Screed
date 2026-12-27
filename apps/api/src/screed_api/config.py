@@ -202,7 +202,6 @@ class Settings(BaseSettings):
 
     # Matching (Batch 3).
     match_max_preference_profiles: int = Field(default=5, ge=1, le=20)
-    match_candidate_window_days: int = Field(default=60, ge=1, le=365)
     match_max_candidates: int = Field(default=5000, ge=100)
     match_min_stored_score: int = Field(default=30, ge=0, le=100)
     match_refresh_interval_minutes: int = Field(default=60, ge=1)
@@ -257,6 +256,9 @@ class Settings(BaseSettings):
     # Application reminders are delivered only when this is on AND Telegram is
     # configured. Keep off until production delivery is verified.
     application_reminders_enabled: bool = False
+    # "Review your applications", in the morning and in the evening. It needs the switch
+    # above as well.
+    application_review_reminders_enabled: bool = False
     #: Resume import: largest accepted upload, and uploads per user per hour.
     #: Files are parsed in-process and discarded; nothing is sent elsewhere.
     resume_max_bytes: int = Field(default=2 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)

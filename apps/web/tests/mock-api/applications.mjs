@@ -1,7 +1,15 @@
 // In-memory application workspace for the mock API (synthetic data only).
 import * as F from "./fixtures.mjs";
 
-const STATUSES = ["applied", "assessment", "interview", "offer", "rejected", "withdrawn"];
+const STATUSES = [
+  "started",
+  "applied",
+  "assessment",
+  "interview",
+  "offer",
+  "rejected",
+  "withdrawn",
+];
 const RESPONSE = ["assessment", "interview", "offer", "rejected"];
 let seq = 0;
 const uuid = (prefix) => `00000000-0000-4000-${prefix}-${String(++seq).padStart(12, "0")}`;
@@ -18,7 +26,7 @@ function key(company, title) {
 
 function jobState(app) {
   if (!app.job_id) return null;
-  const job = F.JOBS.find((j) => j.id === app.job_id);
+  const job = F.findJob(app.job_id);
   if (!job) return null;
   return {
     state: job.status === "closed" ? "expired" : "active",
@@ -68,6 +76,7 @@ function event(app, kind, extra = {}) {
 function setStatus(app, status) {
   if (status === app.status) return;
   event(app, "status_changed", { from_status: app.status, to_status: status });
+  if (app.status === "started") app.applied_on = now().slice(0, 10);
   app.status = status;
   app.status_changed_at = now();
   if (!app.first_response_at && RESPONSE.includes(status)) app.first_response_at = now();
@@ -116,7 +125,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     void confirm_distinct;
     let job = null;
     if (job_id) {
-      job = F.JOBS.find((j) => j.id === job_id);
+      job = F.findJob(job_id);
       if (!job) return (error(404, "Job not found"), true);
       if (from_saved && !u.saved.has(job_id)) return (error(404, "Saved job not found"), true);
       const existing = apps.find((a) => a.job_id === job_id);
@@ -180,6 +189,31 @@ export function handleApplications(u, method, path, url, body, send, error) {
     apps.push(app);
     send(201, detail(app));
     return true;
+  }
+  if (path === "/v1/me/applications/reviewed" && method === "POST") {
+    u.reviewed = (u.reviewed ?? 0) + 1;
+    send(204);
+    return true;
+  }
+  if (path === "/v1/me/applications/start" && method === "POST") {
+    const answer = (app) => {
+      send(200, { job_id: app.job_id, application_id: app.id, status: app.status });
+      return true;
+    };
+    const existing = apps.find((a) => a.job_id === body.job_id);
+    if (existing) return answer(existing);
+    const quiet = (code) => {
+      if (code === 201) answer(apps.at(-1));
+    };
+    return handleApplications(
+      u,
+      method,
+      "/v1/me/applications",
+      url,
+      { job_id: body.job_id, status: "started" },
+      quiet,
+      error,
+    );
   }
   if (path === "/v1/me/applications/overview") {
     const by_status = {};

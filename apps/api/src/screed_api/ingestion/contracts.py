@@ -265,6 +265,9 @@ class JobCandidate(BaseModel):
     salary_currency: str | None = None
     salary_period: str | None = Field(default=None, max_length=20)
     published_at: datetime | None = None
+    #: The source's date is not one of publication (it moves when the advert is edited). It
+    #: is kept on the listing and never counts as the job's publication date (D-165).
+    published_at_unverified: bool = False
     #: Application closing date, only when the source states one.
     closes_at: datetime | None = None
     #: Skills explicitly listed by the source (not extracted from text).

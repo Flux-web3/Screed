@@ -25,6 +25,7 @@ from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, s
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue import freshness
 from screed_api.catalogue.takedown import TAKEN_DOWN
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
@@ -98,7 +99,15 @@ _OPTIONAL_CONTENT_FIELDS = (
     "remote_scope",
     "eligible_countries",
     "eligible_regions",
+    "published_at_unverified",
 )
+
+
+def publication_date(candidate: JobCandidate, observed_at: datetime) -> datetime | None:
+    """The date the source states as publication, never later than when it was seen."""
+    if candidate.published_at is None or candidate.published_at_unverified:
+        return None
+    return min(candidate.published_at, observed_at)
 
 
 def candidate_fingerprint(candidate: JobCandidate) -> str:
@@ -138,7 +147,9 @@ def first_published(stored: datetime | None, stated: datetime | None) -> datetim
     return min((date for date in (stored, stated) if date is not None), default=None)
 
 
-def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, Any]:
+def _job_content(
+    candidate: JobCandidate, company_id: UUID | None, observed_at: datetime
+) -> dict[str, Any]:
     """Canonical job columns: source values plus deterministic enrichment."""
     enrichment = enrich(enrichment_input(candidate, company_id is not None))
     return {
@@ -154,7 +165,7 @@ def _job_content(candidate: JobCandidate, company_id: UUID | None) -> dict[str, 
         "salary_min": candidate.salary_min,
         "salary_max": candidate.salary_max,
         "salary_currency": candidate.salary_currency,
-        "published_at": candidate.published_at,
+        "published_at": publication_date(candidate, observed_at),
         "closes_at": candidate.closes_at,
         # seniority, employment_type, work_mode, salary_period come back
         # normalized to controlled vocabularies, with field provenance.
@@ -362,6 +373,12 @@ def write_batch(
     job_content_updates: list[dict[str, Any]] = []
     touched_jobs: set[UUID] = set()
     new_items: list[tuple[PreparedCandidate, UUID | None]] = []
+    #: The earliest date this page states for jobs that exist, whichever source owns them.
+    stated: dict[UUID, datetime] = {}
+
+    def state_date(job_id: UUID, candidate: JobCandidate) -> None:
+        if date := publication_date(candidate, observed_at):
+            stated[job_id] = min(date, stated.get(job_id, date))
 
     for item in unique:
         candidate = item.candidate
@@ -428,6 +445,7 @@ def write_batch(
             }
         )
         touched_jobs.add(existing.job_id)
+        state_date(existing.job_id, candidate)
         owns_content = existing.job_primary_source_id in (None, source.source_id)
         # A job shows one source's text, credit and Apply link together. When that
         # source drops the job, one that still lists it takes over all three.
@@ -438,9 +456,11 @@ def write_batch(
                     "id": existing.job_id,
                     "canonical_url": candidate.canonical_url,
                     "primary_source_id": source.source_id,
-                    **_job_content(candidate, company_for(candidate)),
-                    "published_at": first_published(
-                        existing.job_published_at, candidate.published_at
+                    **_job_content(candidate, company_for(candidate), observed_at),
+                    "published_at": None
+                    if candidate.published_at_unverified
+                    else first_published(
+                        existing.job_published_at, publication_date(candidate, observed_at)
                     ),
                 }
             )
@@ -450,6 +470,7 @@ def write_batch(
             result.unchanged += 1
 
     new_listings: list[dict[str, Any]] = []
+    created_ids: list[UUID] = []
     if new_items:
         merges = (
             _cross_source_matches(session, source.source_id, new_items)
@@ -462,6 +483,7 @@ def write_batch(
             if job_id is not None:
                 result.merged += 1
                 touched_jobs.add(job_id)
+                state_date(job_id, item.candidate)
                 new_listings.append(_listing_row(item, job_id, source, run_id, observed_at))
             else:
                 to_create.append((item, company_id))
@@ -473,11 +495,11 @@ def write_batch(
             job_rows = [
                 {
                     "id": job_id,
-                    **_job_content(item.candidate, company_id),
+                    **_job_content(item.candidate, company_id, observed_at),
                     "canonical_url": item.candidate.canonical_url,
                     "primary_source_id": source.source_id,
                     "is_synthetic": source.is_synthetic,
-                    "listed_at": item.candidate.published_at or observed_at,
+                    "listed_at": publication_date(item.candidate, observed_at) or observed_at,
                     "status": _initial_status(item.candidate, observed_at),
                     "closed_at": _expired_at(item.candidate, observed_at),
                     "closed_reason": "expired"
@@ -516,6 +538,18 @@ def write_batch(
             row["updated_at"] = observed_at
             row["content_changed_at"] = observed_at
         session.execute(update(Job), job_content_updates)
+    if stated:
+        session.execute(
+            text(
+                """
+                UPDATE jobs SET published_at = page.date
+                FROM unnest(CAST(:ids AS uuid[]), CAST(:dates AS timestamptz[])) AS page(id, date)
+                WHERE jobs.id = page.id
+                  AND (jobs.published_at IS NULL OR jobs.published_at > page.date)
+                """
+            ),
+            {"ids": list(stated), "dates": list(stated.values())},
+        )
     if touched_jobs:
         # Seen again from a source that lists it now: verifiably open, unless
         # the source-stated closing date has passed.
@@ -539,13 +573,14 @@ def write_batch(
                 ),
                 closed_at=case((expired, func.coalesce(Job.closed_at, observed_at)), else_=None),
                 closed_reason=case((expired, "expired"), else_=None),
-                listed_at=func.coalesce(Job.published_at, Job.first_seen_at),
+                listed_at=freshness.listed_at(),
                 last_seen_at=func.greatest(Job.last_seen_at, observed_at),
                 last_verified_at=observed_at,
                 updated_at=observed_at,
             )
             .execution_options(synchronize_session=False)
         )
+    freshness.inherit_original_dates(session, observed_at, created_ids)
     return result
 
 
