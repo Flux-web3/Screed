@@ -8828,6 +8828,26 @@
             ],
             "title": "Location"
           },
+          "locations": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Locations",
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Places",
+            "type": "array"
+          },
           "q": {
             "anyOf": [
               {
@@ -8839,6 +8859,16 @@
               }
             ],
             "title": "Q"
+          },
+          "roles": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Roles",
+            "type": "array"
           },
           "salary_min": {
             "anyOf": [
@@ -8855,6 +8885,18 @@
               }
             ],
             "title": "Salary Min"
+          },
+          "search_in": {
+            "anyOf": [
+              {
+                "const": "advert",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search In"
           },
           "seniorities": {
             "items": {
@@ -13060,21 +13102,42 @@
         "operationId": "search_jobs_v1_jobs_get",
         "parameters": [
           {
+            "description": "Words to look for; repeatable. A job matches any of them.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Words to look for; repeatable. A job matches any of them.",
               "title": "Q"
+            }
+          },
+          {
+            "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+            "in": "query",
+            "name": "search_in",
+            "required": false,
+            "schema": {
+              "default": "title",
+              "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+              "enum": [
+                "title",
+                "advert"
+              ],
+              "title": "Search In",
+              "type": "string"
             }
           },
           {
@@ -13099,21 +13162,49 @@
             }
           },
           {
+            "description": "Text in the job's location, as written; repeatable.",
             "in": "query",
             "name": "location",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
-                  "minLength": 1,
-                  "type": "string"
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Text in the job's location, as written; repeatable.",
               "title": "Location"
+            }
+          },
+          {
+            "description": "A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location.",
+              "title": "Place"
             }
           },
           {

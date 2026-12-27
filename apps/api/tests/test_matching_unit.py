@@ -158,7 +158,7 @@ def test_title_alone_cannot_produce_a_strong_match() -> None:
     assert result.notes
 
 
-def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
+def test_unrelated_role_is_left_out_even_when_context_matches() -> None:
     wanted = dict(
         FULL,
         titles=["Data Analyst"],
@@ -167,8 +167,57 @@ def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
         preferred_skills=[],
     )
     result = evaluate(job(), criteria(**wanted), NOW)
-    assert result.score <= DEFAULT_CONFIG.no_relevance_cap
-    assert result.category == "weak"
+    assert (result.score, result.category) == (0, "ineligible")
+    assert [f.code for f in result.hard_failures] == ["unrelated_role"]
+
+
+@pytest.mark.parametrize(
+    ("facts", "wanted", "relevant"),
+    [
+        # The function is broad: it does not make a data engineer a product manager.
+        ({"title": "Data Engineer", "job_function": "data"}, {"job_functions": ["data"]}, False),
+        (
+            {"title": "Associate PM", "job_function": "product"},
+            {"job_functions": ["product"]},
+            False,
+        ),
+        # Nor do the same function and the same tools: that is no level of the rule.
+        (
+            {"title": "Associate PM", "job_function": "product", "skills": ("figma", "jira")},
+            {"job_functions": ["product"], "required_skills": ["figma", "jira", "sql"]},
+            False,
+        ),
+        ({"title": "Senior Product Manager", "job_function": None, "skills": ()}, {}, True),
+        ({"title": "Product Marketing Lead"}, {}, True),
+        ({"title": "Project Manager"}, {}, True),
+        ({"title": "Executive Assistant"}, {}, False),
+        # Another title, but the advert describes the work.
+        ({"title": "Chief of Staff", "describes": frozenset({"product manager"})}, {}, True),
+        ({"title": "Chief of Staff", "describes": frozenset({"project manager"})}, {}, False),
+        ({"title": "Marketing Manager"}, {}, False),
+        ({"title": "Product Designer"}, {}, False),
+    ],
+)
+def test_a_match_is_a_role_the_user_asked_for(
+    facts: dict[str, Any], wanted: dict[str, Any], relevant: bool
+) -> None:
+    result = evaluate(job(**facts), criteria(titles=["Product Manager"], **wanted), NOW)
+    assert (result.category != "ineligible") is relevant
+
+
+def test_the_three_levels_rank_in_that_order_and_say_why() -> None:
+    wanted = criteria(titles=["Product Manager"])
+    titles = [
+        dims(evaluate(job(**facts), wanted, NOW))["title"]
+        for facts in (
+            {"title": "Product Manager"},
+            {"title": "Project Manager"},
+            {"title": "Chief of Staff", "describes": frozenset({"product manager"})},
+        )
+    ]
+    assert [t.score for t in titles] == sorted({t.score for t in titles}, reverse=True)
+    assert "Close to your target role" in titles[1].message
+    assert "describes the work of a “Product Manager”" in titles[2].message
 
 
 def test_required_skills_weigh_more_than_preferred() -> None:

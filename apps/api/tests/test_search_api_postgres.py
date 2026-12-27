@@ -92,7 +92,7 @@ def test_full_text_search_ranks_title_matches_first(client: TestClient) -> None:
     assert [i["title"] for i in body["items"]][0] == "Senior Backend Engineer"
     assert titles(client.get("/v1/jobs", params={"q": "kubernetes"})) == [
         "Senior Backend Engineer"
-    ]  # matched in the description
+    ]  # one of its skills
     assert titles(client.get("/v1/jobs", params={"q": "nonexistentterm"})) == []
     # websearch syntax: quoted phrase and exclusion (title + description only)
     assert set(titles(client.get("/v1/jobs", params={"q": '"data analyst"'}))) == {"Data Analyst"}
@@ -125,7 +125,11 @@ def test_search_finds_an_employers_jobs_by_name_and_keeps_filters(
         other.description = f"{other.description} Our client is Zanzibarium."
     found = titles(client.get("/v1/jobs", params={"q": "zanzibarium", "limit": 50}))
     assert "Data Analyst" in found[: len(same)]  # its own jobs first
-    assert found[-1] == "Frontend Engineer"  # then the job that mentions it
+    assert "Frontend Engineer" not in found  # a mention is not enough
+    everywhere = {"q": "zanzibarium", "search_in": "advert", "limit": 50}
+    found = titles(client.get("/v1/jobs", params=everywhere))
+    assert "Data Analyst" in found[: len(same)]
+    assert found[-1] == "Frontend Engineer"  # unless the whole advert is searched
     none = client.get("/v1/jobs", params={"q": "zanzibarium", "country": "JP"})
     assert "Data Analyst" not in titles(none)
     # An exclusion looks at the job text only, so the name cannot get around it.
