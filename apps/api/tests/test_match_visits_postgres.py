@@ -306,11 +306,13 @@ def test_two_devices_at_the_same_moment(env: NotifyEnv, ada: tuple[Headers, str,
         assert session.scalar(select(func.count()).select_from(MatchVisit)) == 1
 
 
+@pytest.mark.parametrize("statistics", ["current", "taken during the import"])
 def test_thousands_of_new_matches_do_not_slow_the_page(
-    env: NotifyEnv, ada: tuple[Headers, str, str]
+    env: NotifyEnv, ada: tuple[Headers, str, str], statistics: str
 ) -> None:
     """Production, 2026-12-26: about 5,000 matches, many of them new, and the page ran into
-    the time limit of the database, because every new match was compared with every match."""
+    the time limit of the database, because every new match was compared with every match.
+    Statistics that PostgreSQL takes before a big import is committed call the table small."""
     headers, profile, best = ada
     look(env, headers, profile)
     env.clock.advance(hours=5)
@@ -353,7 +355,12 @@ def test_thousands_of_new_matches_do_not_slow_the_page(
                 "md5('job' || (n + 200))::uuid b FROM generate_series(1, 200) n) p"
             )
         )
-        session.execute(text("SET LOCAL statement_timeout = '30s'"))
+        if statistics != "current":
+            session.flush()
+            analyze(env, "jobs")
+    analyze(env, "job_matches", "job_duplicate_candidates")
+    if statistics == "current":
+        analyze(env, "jobs")
     worked: list[int] = []
 
     def count(conn: Any, cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
@@ -372,6 +379,12 @@ def test_thousands_of_new_matches_do_not_slow_the_page(
     assert page["total"] == many + 1 - 200
     assert len(below["items"]) == 20 and not {*ids(page)[:5]} & {*ids(below)}
     assert len(worked) >= 3 and max(worked) < 40 * many  # not many * many
+
+
+def analyze(env: NotifyEnv, *tables: str) -> None:
+    with env.factory() as session, session.begin():
+        for table in tables:
+            session.execute(text(f"ANALYZE {table}"))
 
 
 def _rows(plan: dict[str, Any]) -> int:

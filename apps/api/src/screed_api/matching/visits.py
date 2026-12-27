@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, exists, select, tuple_, union_all
+from sqlalchemy import and_, exists, select, true, tuple_, union_all
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -57,24 +57,32 @@ def since_last_visit(session: Session, preference_id: UUID, now: datetime) -> Si
 
 def _copies_of_listed_jobs(profile: PreferenceProfile, now: datetime) -> Any:
     """The later job of every suspected pair whose earlier one is on this list. It does not
-    refer to the job being judged, so PostgreSQL works it out once, starting from the few
-    pairs. Asked per job, it compared every new match with every match and ran into the time
-    limit once thousands were new."""
-    earlier, later, match = aliased(Job), aliased(Job), aliased(JobMatch)
+    refer to the job being judged, so PostgreSQL works it out once. Asked per job, it compared
+    every new match with every match and ran into the time limit once thousands were new.
+
+    Each part of a pair is looked up by its id alone (``OFFSET 0``), and judged afterwards.
+    Given the choice, PostgreSQL compared all jobs with all jobs after a big import, for as
+    long as its statistics were from the middle of it."""
     pair = JobDuplicateCandidate
 
+    def lookup(condition: Any, *columns: Any) -> Any:
+        return select(*columns).where(condition).offset(0).correlate(pair).lateral()
+
     def side(first: Any, second: Any) -> Any:
+        job = aliased(Job, lookup(Job.id == first, *Job.__table__.columns))
+        match = lookup(JobMatch.job_id == first, JobMatch.preference_id)
+        later = lookup(Job.id == second, Job.id, Job.first_seen_at)
         return (
-            select(later.id)
+            select(later.c.id)
             .select_from(pair)
-            .join(earlier, earlier.id == first)
-            .join(later, later.id == second)
-            .join(match, and_(match.job_id == first, match.preference_id == profile.id))
+            .join(job, true())
+            .join(later, true())
+            .join(match, match.c.preference_id == profile.id)
             .where(
                 pair.status == "pending",
-                earlier.status.in_(("open", "possibly_stale")),
-                is_fresh(now, earlier),
-                tuple_(earlier.first_seen_at, earlier.id) < tuple_(later.first_seen_at, later.id),
+                job.status.in_(("open", "possibly_stale")),
+                is_fresh(now, job),
+                tuple_(job.first_seen_at, job.id) < tuple_(later.c.first_seen_at, later.c.id),
             )
         )
 
