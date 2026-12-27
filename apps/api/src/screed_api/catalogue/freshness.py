@@ -43,6 +43,10 @@ POSTED_WITHIN_DAYS = (1, 3, 7, 14, 30)
 #: An extract or a line of text says too little to tell that an advert is unchanged.
 SAME_TEXT_FROM = 200
 
+#: Sources whose date is not a publication date. Himalayas documents its date as the time
+#: of the last update. Their connectors set ``published_at_unverified``.
+UNVERIFIED_DATE_SOURCES = ("himalayas",)
+
 Availability = Literal["active", "closed", "aged_out", "undated"]
 
 
@@ -145,6 +149,64 @@ _INHERIT = f"""
         updated_at = :now
     FROM reposts WHERE jobs.id = reposts.id
 """
+
+
+_DISCARD_UNVERIFIED = """
+    WITH dated AS (
+        SELECT j.id, CASE WHEN verified.first_date IS NOT NULL
+                          THEN least(j.published_at, verified.first_date) END AS first_date
+        FROM jobs j
+        CROSS JOIN LATERAL (
+            SELECT min(least(l.source_published_at, :now)) AS first_date
+            FROM job_sources l JOIN sources s ON s.id = l.source_id
+            WHERE l.job_id = j.id AND s.source_key <> ALL(:source_keys)
+              AND l.source_published_at IS NOT NULL
+        ) verified
+        WHERE j.id IN (
+                SELECT l.job_id FROM job_sources l JOIN sources s ON s.id = l.source_id
+                WHERE s.source_key = ANY(:source_keys)
+            )
+          AND CASE WHEN :only_some THEN j.id = ANY(:job_ids) ELSE j.status <> 'closed' END
+    )
+    UPDATE jobs SET
+        published_at = dated.first_date,
+        listed_at = coalesce(
+            greatest(least(dated.first_date, CASE WHEN dated.first_date IS NOT NULL
+                                                  THEN jobs.original_published_at END),
+                     jobs.recruited_at),
+            jobs.first_seen_at
+        ),
+        updated_at = :now
+    FROM dated
+    WHERE jobs.id = dated.id AND jobs.published_at IS DISTINCT FROM dated.first_date
+"""
+
+
+def discard_unverified_dates(
+    session: Session, now: datetime, job_ids: Collection[UUID] | None = None
+) -> int:
+    """Take away publication dates that only a source of ``UNVERIFIED_DATE_SOURCES`` gave.
+
+    A job another board also lists keeps a date: the earliest known, so it never gets
+    younger. What each source stated stays in ``job_sources.source_published_at``.
+
+    Runs for what an import just read, and regularly for every job that is not closed:
+    jobs stored before the rule still have such a date, and a board without dates can take
+    a job over. Returns how many jobs changed."""
+    if job_ids is not None and not job_ids:
+        return 0
+    return (
+        session.execute(
+            text(_DISCARD_UNVERIFIED),
+            {
+                "now": now,
+                "source_keys": list(UNVERIFIED_DATE_SOURCES),
+                "only_some": job_ids is not None,
+                "job_ids": list(job_ids or ()),
+            },
+        ).rowcount
+        or 0
+    )
 
 
 def inherit_original_dates(

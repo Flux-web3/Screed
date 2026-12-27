@@ -545,6 +545,8 @@ const server = createServer(async (req, res) => {
       u.preferences.find((p) => p.id === url.searchParams.get("preference_id")) ?? u.preferences[0];
     const known = ranked();
     const above = Number(url.searchParams.get("without_new") || 0);
+    // The same slow question about what is new stops both.
+    if (above && state.failNewMatches) return error(res, 500, "Internal Server Error");
     const scored = [...allNew.slice(above), ...known];
     const min = Number(url.searchParams.get("min_score") || 0);
     const categories = url.searchParams.getAll("category");

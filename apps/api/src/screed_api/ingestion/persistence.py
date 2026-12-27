@@ -457,9 +457,7 @@ def write_batch(
                     "canonical_url": candidate.canonical_url,
                     "primary_source_id": source.source_id,
                     **_job_content(candidate, company_for(candidate), observed_at),
-                    "published_at": None
-                    if candidate.published_at_unverified
-                    else first_published(
+                    "published_at": first_published(
                         existing.job_published_at, publication_date(candidate, observed_at)
                     ),
                 }
@@ -550,6 +548,7 @@ def write_batch(
             ),
             {"ids": list(stated), "dates": list(stated.values())},
         )
+    freshness.discard_unverified_dates(session, observed_at, touched_jobs)
     if touched_jobs:
         # Seen again from a source that lists it now: verifiably open, unless
         # the source-stated closing date has passed.
