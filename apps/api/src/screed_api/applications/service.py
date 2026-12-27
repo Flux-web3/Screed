@@ -10,12 +10,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from screed_api.catalogue.freshness import availability
@@ -253,6 +254,35 @@ def create(
     return app
 
 
+def never_sent() -> ColumnElement[bool]:
+    """SQL: the user did not say that they applied. An application they gave up before
+    sending it is withdrawn, and still was never sent."""
+    withdrawn_from = (
+        select(ApplicationEvent.from_status)
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.kind == "status_changed",
+        )
+        .order_by(ApplicationEvent.seq.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return or_(
+        Application.status == "started",
+        and_(Application.status == "withdrawn", func.coalesce(withdrawn_from, "") == "started"),
+    )
+
+
+def never_sent_ids(session: Session, application_ids: Sequence[UUID]) -> set[UUID]:
+    if not application_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Application.id).where(Application.id.in_(application_ids), never_sent())
+        )
+    )
+
+
 def start(session: Session, settings: Settings, user_id: UUID, job: Job, now: datetime) -> UUID:
     """Track a job the user is about to apply to. Asking again changes nothing."""
     session.get(User, user_id, with_for_update=True)  # two presses at once track it once
@@ -328,9 +358,11 @@ def update_application(
         event(session, app, "note_updated", now, actor=actor, via=via, cleared=not app.notes)
 
     if "status" in changes and changes["status"] != app.status:
+        unsent = bool(never_sent_ids(session, [app.id]))
         previous, app.status = app.status, changes["status"]
         app.status_changed_at = now
-        if previous == "started" and "applied_on" not in changes:
+        sent_now = unsent and app.status not in ("started", "withdrawn")
+        if sent_now and "applied_on" not in changes:
             app.applied_on = now.date()  # until now it was the day the advert was opened
         if app.first_response_at is None and app.status in RESPONSE_STATUSES:
             app.first_response_at = now
@@ -737,7 +769,7 @@ def analytics(
     ``MIN_RATE_SAMPLE`` applications, so a single application never shows as
     "100%". Definitions are returned with the numbers.
     """
-    conditions = [Application.user_id == user_id, Application.status != "started"]
+    conditions = [Application.user_id == user_id, ~never_sent()]
     if start:
         conditions.append(Application.applied_on >= start)
     if end:
@@ -793,7 +825,8 @@ def analytics(
             "already answered; withdrawn applications without an answer are excluded.",
             "average_days_to_response": "Mean days from the application date to the first "
             "employer response; shown once at least 3 responses are recorded.",
-            "included": "Applications you have sent. Those still at “To apply” are left out.",
+            "included": "Applications you have sent. Those still at “To apply”, "
+            "or withdrawn before you sent them, are left out.",
             "minimum_sample": f"Rates need at least {MIN_RATE_SAMPLE} applications.",
         },
     }

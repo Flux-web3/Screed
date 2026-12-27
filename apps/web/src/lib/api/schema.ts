@@ -2859,6 +2859,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */
@@ -2963,6 +2968,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */

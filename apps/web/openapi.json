@@ -908,6 +908,11 @@
             ],
             "title": "Resume Name"
           },
+          "sent": {
+            "default": true,
+            "title": "Sent",
+            "type": "boolean"
+          },
           "source": {
             "anyOf": [
               {
@@ -1232,6 +1237,11 @@
               }
             ],
             "title": "Resume Name"
+          },
+          "sent": {
+            "default": true,
+            "title": "Sent",
+            "type": "boolean"
           },
           "source": {
             "anyOf": [

@@ -52,7 +52,7 @@ function Card({
         <p>{app.company_name}</p>
         {row ? (
           <p className="small muted">
-            {app.status === "started" ? "Opened" : "Applied"} {formatDate(app.applied_on)}
+            {app.sent ? "Applied" : "Opened"} {formatDate(app.applied_on)}
             {app.location ? `, ${app.location}` : ""}
             {app.source ? `, via ${app.source}` : ""}
           </p>

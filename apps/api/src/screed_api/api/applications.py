@@ -142,6 +142,8 @@ class ApplicationOut(BaseModel):
     source: str | None
     applied_on: date
     status: str
+    #: False until the user says that they applied, also when they gave up before that.
+    sent: bool = True
     status_changed_at: datetime
     first_response_at: datetime | None
     contact_name: str | None
@@ -315,9 +317,11 @@ def _outs(db: DbDep, apps: list[Application], now: datetime) -> list[Application
         if resume_ids
         else {}
     )
+    never_sent = service.never_sent_ids(db, [a.id for a in apps])
     out = []
     for a in apps:
         item = ApplicationOut.model_validate(a)
+        item.sent = a.id not in never_sent
         if a.job_id and a.job_id in states:
             item.job_state = JobState(**states[a.job_id])
         item.next_interview_at = nexts.get(a.id)

@@ -104,6 +104,32 @@ def test_only_the_user_says_that_they_applied(env: AppEnv) -> None:  # noqa: F81
     assert env.client.get(f"{APPS}/analytics", headers=ada).json()["total"] == 1
 
 
+def test_giving_up_before_applying_is_not_an_application_sent(env: AppEnv) -> None:  # noqa: F811
+    ada = env.user("ada@example.com")
+    app_id = start(env, ada, env.jobs(1)[0]).json()["application_id"]
+    opened = env.client.get(f"{APPS}/{app_id}", headers=ada).json()
+    assert opened["sent"] is False
+
+    def total() -> int:
+        return env.client.get(f"{APPS}/analytics", headers=ada).json()["total"]
+
+    env.clock.advance(days=1)
+    gone = env.patch(ada, app_id, status="withdrawn").json()
+    assert (gone["sent"], gone["applied_on"]) == (False, opened["applied_on"])
+    assert total() == 0
+    listed = env.client.get(APPS, headers=ada).json()["items"]
+    assert [a["sent"] for a in listed] == [False]
+
+    env.clock.advance(days=1)
+    sent = env.patch(ada, app_id, status="applied").json()  # they applied after all
+    assert sent["sent"] is True and sent["applied_on"] > opened["applied_on"]
+    assert total() == 1
+    env.clock.advance(days=1)
+    withdrawn = env.patch(ada, app_id, status="withdrawn").json()  # after sending it
+    assert (withdrawn["sent"], withdrawn["applied_on"]) == (True, sent["applied_on"])
+    assert total() == 1
+
+
 def test_documents_can_be_made_before_applying(env: AppEnv) -> None:  # noqa: F811
     ada = env.user("ada@example.com")
     app_id = start(env, ada, env.jobs(1)[0]).json()["application_id"]

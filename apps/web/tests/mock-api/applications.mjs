@@ -37,6 +37,12 @@ function jobState(app) {
   };
 }
 
+/** As in the API: false until the user says that they applied. */
+function wasSent(app) {
+  if (app.status !== "withdrawn") return app.status !== "started";
+  return app.events.findLast((e) => e.kind === "status_changed")?.from_status !== "started";
+}
+
 function out(app) {
   const { interviews, events, reminders, _key, ...rest } = app;
   void events;
@@ -46,7 +52,7 @@ function out(app) {
     .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
     .map((i) => i.scheduled_at)
     .sort()[0];
-  return { ...rest, job_state: jobState(app), next_interview_at: next ?? null };
+  return { ...rest, sent: wasSent(app), job_state: jobState(app), next_interview_at: next ?? null };
 }
 
 export function detail(app) {
@@ -75,8 +81,9 @@ function event(app, kind, extra = {}) {
 
 function setStatus(app, status) {
   if (status === app.status) return;
+  const sent = wasSent(app);
   event(app, "status_changed", { from_status: app.status, to_status: status });
-  if (app.status === "started") app.applied_on = now().slice(0, 10);
+  if (!sent && !["started", "withdrawn"].includes(status)) app.applied_on = now().slice(0, 10);
   app.status = status;
   app.status_changed_at = now();
   if (!app.first_response_at && RESPONSE.includes(status)) app.first_response_at = now();
@@ -239,18 +246,19 @@ export function handleApplications(u, method, path, url, body, send, error) {
     return true;
   }
   if (path === "/v1/me/applications/analytics") {
+    const sent = apps.filter(wasSent);
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
-    const interviewed = apps.filter((a) => ["interview", "offer"].includes(a.status)).length;
-    const responded = apps.filter((a) => a.first_response_at).length;
+    for (const a of sent) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const interviewed = sent.filter((a) => ["interview", "offer"].includes(a.status)).length;
+    const responded = sent.filter((a) => a.first_response_at).length;
     send(200, {
       range: { start: url.searchParams.get("start"), end: url.searchParams.get("end") },
-      total: apps.length,
+      total: sent.length,
       by_status,
-      over_time: apps.length ? [{ week: "2026-12-14", applications: apps.length }] : [],
-      interview_rate: rate(interviewed, apps.length),
-      offer_rate: rate(by_status.offer || 0, apps.length),
-      response_rate: rate(responded, apps.length),
+      over_time: sent.length ? [{ week: "2026-12-14", applications: sent.length }] : [],
+      interview_rate: rate(interviewed, sent.length),
+      offer_rate: rate(by_status.offer || 0, sent.length),
+      response_rate: rate(responded, sent.length),
       average_days_to_response: null,
       responses_measured: responded,
       upcoming_interviews: 0,

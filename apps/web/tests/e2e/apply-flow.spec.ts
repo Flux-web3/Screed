@@ -81,6 +81,19 @@ test("going to the advert tracks the job; the user says whether they applied @mo
   await expect(panel.getByText("Did you apply?")).toHaveCount(0);
 });
 
+test("giving up before applying never shows as applied", async ({ page }) => {
+  await mock("finish-profile", { email: ADA });
+  await signIn(page, ADA, JOB);
+  await page.getByRole("button", { name: "Create resume and cover letter" }).click();
+  await expect(page.getByText("Did you apply?")).toBeVisible();
+  await page.goto("/applications?view=list");
+  await page.getByRole("combobox", { name: /^Status of/ }).selectOption("withdrawn");
+  await expect(page.getByRole("combobox", { name: /^Status of/ })).toHaveValue("withdrawn");
+  await page.reload();
+  await expect(page.getByText(/Opened \d/)).toBeVisible();
+  await expect(page.getByText(/Applied \d/)).toHaveCount(0);
+});
+
 test("the pipeline with applications still to be sent fits every width @mobile", async ({
   page,
 }) => {
