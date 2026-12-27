@@ -331,12 +331,16 @@ def _start(
 
 def _start_shared_job(ctx: _Ctx, job_id: str, *, created: bool) -> str:
     """Someone opened a job that was shared with them. Who shared it is not known."""
+    job = _visible_job(ctx, job_id)
     if created:
         ctx.say(
-            "👋 <b>Welcome to SCREED.</b> Your account is ready, no password needed.\n"
-            "Here is the job that was shared with you. Finish your profile to apply for it."
+            "👋 <b>Welcome to SCREED.</b> Your account is ready, no password needed."
+            + (
+                "\nHere is the job that was shared with you. Finish your profile to apply for it."
+                if job
+                else ""
+            )
         )
-    job = _visible_job(ctx, job_id)
     if job is None:
         ctx.say("This job is no longer available.", _menu_markup(ctx.settings))
         return "shared_job_missing"

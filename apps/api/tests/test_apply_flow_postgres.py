@@ -3,6 +3,8 @@ applications (D-169, D-170). Jobs are synthetic and Telegram is a fake."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,7 +14,7 @@ from sqlalchemy import select, update
 from test_applications_postgres import APPS, AppEnv, env  # noqa: F401 - env is a fixture
 from test_notifications_postgres import BLOCKED, RETRYABLE, tg_error
 
-from screed_api.applications import review
+from screed_api.applications import review, service
 from screed_api.ingestion.connectors import build_default_registry
 from screed_api.models import Application, Job, NotificationChannel, User, ViewedJob
 from screed_api.telegram.client import SendThrottle
@@ -50,7 +52,9 @@ def test_a_shared_link_opens_the_job_and_makes_an_account(env: AppEnv) -> None: 
 @pytest.mark.parametrize("value", [str(uuid4()), "nonsense", ""])
 def test_a_shared_link_to_no_job_says_so(env: AppEnv, value: str) -> None:  # noqa: F811
     env.message(f"/start job_{value}", tg=78)
-    assert "no longer available" in env.telegram.texts(78)[-1]
+    welcome, answer = env.telegram.texts(78)
+    assert "Welcome to SCREED" in welcome and "Here is the job" not in welcome
+    assert "no longer available" in answer
 
 
 def test_a_shared_job_that_aged_out_is_shown_without_apply(env: AppEnv) -> None:  # noqa: F811
@@ -77,6 +81,22 @@ def test_going_to_apply_tracks_the_job_once(env: AppEnv) -> None:  # noqa: F811
     assert start(env, ada, uuid4()).status_code == 404
     assert env.client.post(START, json={"job_id": str(job_id)}).status_code == 401
     assert env.client.get(APPS, headers=ada).json()["counts"] == {"started": 1}
+
+
+def test_apply_and_track_at_the_same_time_make_one_application(env: AppEnv) -> None:  # noqa: F811
+    ada = env.user("ada@example.com")
+    job_id = env.jobs(1)[0]
+    with ThreadPoolExecutor(1) as pool, env.factory() as session:
+        user_id = session.scalars(select(User.id)).one()
+        started = service.start(
+            session, env.settings, user_id, session.get_one(Job, job_id), env.clock()
+        )
+        tracked = pool.submit(env.create, ada, job_id=str(job_id))
+        with pytest.raises(FutureTimeout):
+            tracked.result(timeout=1)  # it waits for the first one
+        session.commit()
+        answer = tracked.result(timeout=30)
+    assert answer.status_code == 409 and answer.json()["existing_application_id"] == str(started)
 
 
 def test_an_application_in_progress_is_never_set_back(env: AppEnv) -> None:  # noqa: F811

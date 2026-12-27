@@ -165,6 +165,7 @@ def create(
     the same company and title are possible, so the user decides).
     """
     if job is not None:
+        session.get(User, user_id, with_for_update=True)  # one application per job, once
         existing = session.scalar(
             select(Application.id).where(
                 Application.user_id == user_id, Application.job_id == job.id
