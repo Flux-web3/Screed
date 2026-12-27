@@ -444,7 +444,7 @@ ran (D-092), so the same task can appear twice in one run's summary.
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
 | 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures. For an import, see "When a failed import is reported" |
-| 3    | Schema behind the code                                                                       | Reported as a warning, not a failure. Run the deploy workflow (migrations)      |
+| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations)       |
 | 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
 | 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
 

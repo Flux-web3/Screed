@@ -150,7 +150,7 @@ def test_workflow_passes_trigger_values_and_keeps_its_safeguards() -> None:
     [
         (0, 0, ""),
         (1, 1, "::error::one or more tasks failed"),
-        (3, 0, "::warning::database schema is behind"),
+        (3, 3, "::error::nothing was imported: the database schema is behind"),
         (4, 4, "::error::WORKER_DATABASE_URL has owner-level privileges"),
         (5, 5, "::error::database unavailable"),
         (6, 6, ""),  # a code without its own message still fails the run
