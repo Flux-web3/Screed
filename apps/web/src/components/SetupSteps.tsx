@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import type { SetupStep, StepKey } from "@/lib/onboarding";
+import { onboardingPath, type SetupStep, type StepKey } from "@/lib/onboarding";
 
 import { Tick } from "./ui";
 
@@ -9,10 +9,13 @@ export function SetupSteps({
   steps,
   current,
   links = true,
+  job = null,
 }: {
   steps: SetupStep[];
   current: StepKey;
   links?: boolean;
+  /** The job the user came from, to go back to. */
+  job?: string | null;
 }) {
   return (
     <ol className="setup" aria-label="Setup steps" style={{ "--n": steps.length } as object}>
@@ -34,7 +37,7 @@ export function SetupSteps({
             style={{ "--i": index } as object}
           >
             {links ? (
-              <Link href={`/onboarding?step=${step.key}`}>{content}</Link>
+              <Link href={onboardingPath(step.key, job)}>{content}</Link>
             ) : (
               <div>{content}</div>
             )}

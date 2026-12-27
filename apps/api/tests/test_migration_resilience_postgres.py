@@ -63,6 +63,7 @@ REVISIONS = (
     "0016g_copy_index",
     "0016h_not_interested_jobs",
     "0017_job_freshness",
+    "0018_started_applications",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -253,6 +254,27 @@ def test_the_freshness_columns_change_no_row(head_schema: dict[str, Any]) -> Non
         assert seeded_rows(url) == before
         alembic(url, "upgrade", "head")
         assert schema(url) == head_schema
+
+
+def test_a_downgrade_never_drops_an_application_in_progress() -> None:
+    """0018 allows one more status. With such an application the downgrade is refused whole."""
+    with scratch_database("screed_started") as url:
+        alembic(url, "upgrade", "head")
+        execute(
+            url,
+            "WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id) INSERT INTO applications "
+            "(user_id, company_name, job_title, applied_on, status, status_changed_at, "
+            "dedupe_key, created_at, updated_at) SELECT id, 'A', 'B', '2026-12-01', 'started', "
+            "now(), 'a|b', now(), now() FROM u",
+        )
+        with pytest.raises(Exception, match="valid_status"):
+            alembic(url, "downgrade", "0017_job_freshness")
+        assert scalar(url, "SELECT version_num FROM alembic_version") == (
+            "0018_started_applications"
+        )
+        execute(url, "UPDATE applications SET status = 'applied'")
+        alembic(url, "downgrade", "0017_job_freshness")
+        assert scalar(url, "SELECT count(*) FROM applications") == 1
 
 
 def test_full_downgrade_to_base_and_back_on_an_empty_database(

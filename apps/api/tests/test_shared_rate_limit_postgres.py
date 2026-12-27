@@ -277,8 +277,8 @@ def test_admin_health_reports_worker_and_delivery_state(pg_session_factory, monk
     assert report["database"] == {
         "database": "ok",
         "migrations": "ok",
-        "current_revision": "0017_job_freshness",
-        "expected_revision": "0017_job_freshness",
+        "current_revision": "0018_started_applications",
+        "expected_revision": "0018_started_applications",
     }
     with pg_session_factory() as session, session.begin():
         session.add(WorkerHeartbeat(worker_id="w-1", started_at=T0, last_seen_at=T0))
