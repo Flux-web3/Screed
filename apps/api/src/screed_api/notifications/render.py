@@ -17,6 +17,7 @@ from typing import Any
 from uuid import UUID
 
 from screed_api import geo
+from screed_api.catalogue.freshness import Availability
 from screed_api.telegram.client import MAX_MESSAGE_LENGTH, text_length
 
 TEMPLATE_VERSION = "tg-alert-1"
@@ -35,6 +36,15 @@ MAX_RAW_BYTES = 30_000
 AUTO_LINK = re.compile(r"(?<!\w)[@#$/][A-Za-z]|\w\.[A-Za-z]{2}")
 
 WORK_MODES = {"remote": "Remote", "hybrid": "Hybrid", "on_site": "On-site"}
+#: The mark in a list and the sentence on the card of a job that is no longer offered.
+NO_LONGER = {
+    "closed": ("Closed", "This job is closed."),
+    "aged_out": (
+        "No longer active",
+        "No longer active: it was first published more than 30 days ago.",
+    ),
+    "undated": ("No longer active", "No longer active: its publication date is not known."),
+}
 PERIODS = {"year": "year", "month": "month", "week": "week", "day": "day", "hour": "hour"}
 
 
@@ -57,6 +67,10 @@ class JobCard:
     published_at: datetime | None = None
     apply_url: str | None = None
     status: str = "open"
+    #: ``catalogue.freshness``: whether the job is still offered.
+    availability: Availability = "active"
+    recruiting_since: datetime | None = None
+    open_confirmed_at: datetime | None = None
     #: Required source credit (e.g. "Jobicy"), shown wherever the job is shown.
     source_credit: str | None = None
     #: Where the credit links, when the provider requires a link.
@@ -147,6 +161,10 @@ def location_text(job: JobCard) -> str | None:
     return ", ".join(parts) or None
 
 
+def _day(date: datetime) -> str:
+    return date.strftime("%d %b %Y")
+
+
 def _facts(job: JobCard) -> list[str]:
     lines = []
     if job.company:
@@ -163,7 +181,11 @@ def _facts(job: JobCard) -> list[str]:
     if salary:
         lines.append(f"💰 {esc(salary)}")
     if job.published_at:
-        lines.append(f"🗓 Published {job.published_at.strftime('%d %b %Y')}")
+        lines.append(f"🗓 Published {_day(job.published_at)}")
+    if job.recruiting_since:
+        lines.append(f"🔁 Recruiting again since {_day(job.recruiting_since)}")
+    if job.open_confirmed_at:
+        lines.append(f"✅ Employer confirmed it is open on {_day(job.open_confirmed_at)}")
     credit = credit_html(job)
     if credit:
         lines.append(f"🔗 {credit}")
@@ -177,7 +199,7 @@ def _title(job: JobCard) -> str:
 def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> dict[str, Any]:
     rows: list[list[dict[str, str]]] = []
     first: list[dict[str, str]] = []
-    apply = safe_url(job.apply_url)
+    apply = safe_url(job.apply_url) if job.availability == "active" else None
     if apply:
         first.append({"text": "Apply", "url": apply})
     first.append({"text": "Why this match?", "callback_data": f"why:{job.id}"})
@@ -308,7 +330,9 @@ def job_detail(
     job: JobCard, *, score: int | None = None, web_url: str | None = None, saved: bool = False
 ) -> OutboundMessage:
     lines = [f"<b>{_title(job)}</b>"] + _facts(job)
-    if job.status != "open":
+    if job.availability != "active":
+        lines.append(f"⚠️ {NO_LONGER[job.availability][1]}")
+    elif job.status != "open":
         lines.append(f"⚠️ Status: {esc(job.status.replace('_', ' '))}")
     if score is not None:
         lines.append(f"🎯 Match {score}/100")

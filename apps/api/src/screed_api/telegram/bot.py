@@ -27,7 +27,6 @@ from sqlalchemy.orm import Session
 from screed_api.api.search import SearchParams, build_search
 from screed_api.auth.service import has_password
 from screed_api.catalogue.hidden import not_hidden
-from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.viewed import view, viewed_ids
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -48,6 +47,7 @@ from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
+    NO_LONGER,
     credit_html,
     esc,
     explanation_text,
@@ -595,9 +595,8 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         ctx.say(empty)
         return
     job_ids = [row.job_id for row in rows]
-    cards = load_cards(ctx.session, job_ids)
+    cards = load_cards(ctx.session, job_ids, ctx.now)
     opened = viewed_ids(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
-    unwanted = NOT_INTERESTED.among(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
     lines = [f"<b>{title}</b>"]
     buttons = []
     for index, row in enumerate(rows, start=1):
@@ -605,7 +604,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
         mark = " · Viewed" if row.job_id in opened else ""
-        mark += " · Not interested" if row.job_id in unwanted else ""
+        mark += "" if card.availability == "active" else f" · {NO_LONGER[card.availability][0]}"
         lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}{mark}")
         facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
         if facts:
@@ -631,7 +630,7 @@ def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
         select(JobMatch.job_id, JobMatch.score)
         .join(Job, Job.id == JobMatch.job_id)
         .where(
-            current_match_condition(profile),
+            current_match_condition(profile, ctx.now),
             JobMatch.user_id == profile.user_id,
             not_hidden(profile.user_id),
         )
@@ -818,7 +817,7 @@ def _cmd_history(ctx: _Ctx, _: str) -> None:
     if not rows:
         ctx.say("No alerts yet.")
         return
-    cards = load_cards(ctx.session, [row.job_id for row in rows])
+    cards = load_cards(ctx.session, [row.job_id for row in rows], ctx.now)
     lines = ["<b>Recent alerts</b>"]
     for row in rows:
         card = cards.get(row.job_id)
@@ -1145,7 +1144,7 @@ def _on_callback(
         if job is None:
             answer, result.outcome = "This job is no longer available.", "job_missing"
         elif action == "job":
-            card = load_cards(session, [job.id])[job.id]
+            card = load_cards(session, [job.id], now)[job.id]
             view(session, user_id=user.id, job_id=job.id, now=now)
             saved = (
                 session.scalar(
@@ -1177,7 +1176,7 @@ def _on_callback(
                 explanation = evaluate(
                     facts_for_job(job), profile_criteria(profile), now
                 ).explanation()
-                card = load_cards(session, [job.id])[job.id]
+                card = load_cards(session, [job.id], now)[job.id]
                 ctx.say(explanation_text(card, explanation))
                 result.outcome = "explanation"
         else:

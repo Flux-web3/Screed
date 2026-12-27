@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from screed_api.candidate import records, resumes
+from screed_api.catalogue.freshness import is_fresh
 from screed_api.config import Settings
 from screed_api.intelligence import taxonomy
 from screed_api.matching.engine import evaluate, title_similarity
@@ -285,7 +286,11 @@ def skill_gaps(db: Session, user_id: UUID, settings: Settings, now: datetime) ->
             "skills": [],
             "note": "Add target job titles in your career preferences to see skill demand.",
         }
-    conditions = [Job.status.in_(("open", "possibly_stale")), Job.duplicate_of_job_id.is_(None)]
+    conditions = [
+        Job.status.in_(("open", "possibly_stale")),
+        Job.duplicate_of_job_id.is_(None),
+        is_fresh(now),
+    ]
     if not settings.fixture_sources_allowed:
         conditions.append(Job.is_synthetic.is_(False))
     rows = db.execute(

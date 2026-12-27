@@ -306,7 +306,7 @@ export function handlePrep(u, method, path, url, body, send, error) {
       if (!app) return error(404, "Application not found");
       interview = (app.interviews ?? []).find((i) => i.status === "scheduled") ?? null;
     }
-    const found = F.JOBS.find((j) => j.id === (body.job_id ?? app?.job_id));
+    const found = F.findJob(body.job_id ?? app?.job_id);
     const job = found ? F.detail(found) : null;
     if (!job && !app)
       return send(422, {

@@ -117,6 +117,13 @@ class Job(Base):
     salary_currency: Mapped[str | None] = mapped_column(String(3))
     salary_period: Mapped[str | None] = mapped_column(String(20))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Publication date of an earlier advert that this one repeats unchanged
+    #: (``catalogue.freshness``). ``published_at`` keeps what this advert's source stated.
+    original_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: From ``job_recruitment_evidence``, never from an import: start of the latest
+    #: recruitment round, and when the employer last confirmed that applications are open.
+    recruited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    open_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -136,8 +143,8 @@ class Job(Base):
     primary_source_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="SET NULL")
     )
-    # Batch 2: lifecycle and ordering. listed_at = coalesce(published_at, first_seen_at),
-    # maintained by ingestion so browse ordering is a plain indexed column.
+    # Batch 2: lifecycle and ordering. ``catalogue.freshness.listed_at``: the publication
+    # date, else first_seen_at. Maintained by ingestion so browse ordering is a plain indexed column.
     listed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -292,3 +299,49 @@ class JobDuplicateCandidate(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_note: Mapped[str | None] = mapped_column(String(500))
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class JobRecruitmentEvidence(Base):
+    """What an employer said that keeps an older vacancy on offer (``catalogue.evidence``).
+
+    Rows are withdrawn, never deleted, and protect their job from being deleted.
+    """
+
+    __tablename__ = "job_recruitment_evidence"
+    __table_args__ = (
+        CheckConstraint("kind IN ('applications_open', 'new_round')", name="valid_kind"),
+        CheckConstraint(
+            "basis IN ('employer_statement', 'employer_careers_page', 'employer_announcement')",
+            name="valid_basis",
+        ),
+        CheckConstraint(
+            "(kind = 'new_round') = (round_started_at IS NOT NULL)"
+            " AND (kind = 'new_round') = (round_label IS NOT NULL)",
+            name="round_described",
+        ),
+        Index("ix_job_recruitment_evidence_job_id", "job_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
+    )
+    job_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("jobs.id", ondelete="RESTRICT"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    basis: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: Who or what at the employer said it.
+    source: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: The address of the page, or where the written statement is kept.
+    reference: Mapped[str] = mapped_column(String(2048), nullable=False)
+    statement: Mapped[str] = mapped_column(String(2000), nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    round_label: Mapped[str | None] = mapped_column(String(120))
+    round_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The job's original publication date at that moment, for the record.
+    original_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawn_by: Mapped[str | None] = mapped_column(String(200))
+    withdrawn_reason: Mapped[str | None] = mapped_column(String(500))

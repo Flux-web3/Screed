@@ -249,7 +249,7 @@ def test_a_source_that_is_off_stays_off_on_every_path(
         session.execute(update(ScheduledTask).values(next_run_at=NOW))
     assert ingests() == scheduled  # the retry, together with lifecycle and reclassify
 
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     for key in live:
         url = f"/v1/admin/tasks/ingest:{key}/run-now"
         assert client.post(url, headers=HEADERS).status_code in (404, 409)
@@ -299,7 +299,7 @@ def test_an_unapproved_source_is_refused_by_the_switch_and_never_asked(
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
     worker = start_worker(pg_session_factory, settings())
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     url = f"/v1/admin/sources/{key}/status"
     assert client.post(url, headers=HEADERS, json={"enabled": True}).status_code == 409
     body = {"enabled": True, "acknowledge_open_permission": True}
@@ -355,7 +355,7 @@ def test_the_seven_approved_sources_are_switched_one_by_one(
     worker.start()
     worker.run_due()
     assert asked == set()
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     for key, host in SEVEN.items():
         url = f"/v1/admin/sources/{key}/status"
         assert client.post(url, headers=HEADERS, json={"enabled": True}).status_code == 200
@@ -431,7 +431,7 @@ def test_an_open_permission_is_run_only_by_a_stated_decision_and_stays_visible(
     network = Network(network.factory)
     assert network.switch("jobsly", True, acknowledged=False) == 409
     assert not sources(network.factory)["jobsly"].is_enabled
-    client = make_client(network.factory)
+    client = make_client(network.factory, now=NOW)
 
     def row() -> dict[str, Any]:
         items = client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
@@ -473,7 +473,7 @@ def test_a_withheld_source_cannot_be_started_by_anything(
     config = settings()
     registry = build_default_registry(config)
     worker = start_worker(pg_session_factory, config)
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     url = f"/v1/admin/sources/{key}/status"
     logging.getLogger("screed.admin").addHandler(caplog.handler)
     try:
@@ -577,7 +577,9 @@ def test_contact_details_reach_no_table_answer_or_log(
         network.switch(key, True)
     with caplog.at_level("DEBUG"):
         network.run()
-        client = make_client(network.factory)
+        with network.factory() as session, session.begin():
+            session.execute(update(Job).values(published_at=NOW))  # all are offered
+        client = make_client(network.factory, now=NOW)
         listed = client.get("/v1/jobs", params={"limit": 50}).json()["items"]
         seen = [client.get(f"/v1/jobs/{job['id']}").text for job in listed]
     assert len(seen) == 5
@@ -650,7 +652,7 @@ def two_boards(session: Session) -> tuple[SourceContext, SourceContext, UUID]:
 def shown(session: Session, job_id: UUID) -> tuple[str | None, str | None, str]:
     session.expire_all()
     listing = shown_listings(session, [job_id])[job_id]
-    card = load_cards(session, [job_id])[job_id]
+    card = load_cards(session, [job_id], NOW)[job_id]
     assert (card.apply_url, card.source_credit) == (listing.apply_url, listing.credit)
     job = session.get(Job, job_id)
     if listing.apply_url:  # an application records the link the candidate was shown
@@ -661,7 +663,7 @@ def shown(session: Session, job_id: UUID) -> tuple[str | None, str | None, str]:
 def test_text_credit_and_apply_link_always_come_from_one_source(
     pg_session_factory: sessionmaker[Session],
 ) -> None:
-    client = make_client(pg_session_factory)
+    client = make_client(pg_session_factory, now=NOW)
     with pg_session_factory() as session, session.begin():
         _, second, job_id = two_boards(session)
         # The second board's own page is seen first, but the job shows the first board's text.
