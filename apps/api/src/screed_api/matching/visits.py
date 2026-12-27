@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select, tuple_
+from sqlalchemy import and_, exists, select, tuple_, union_all
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -54,25 +54,37 @@ def since_last_visit(session: Session, preference_id: UUID, now: datetime) -> Si
     return Since(visit.previous_seen_at, visit.new_after)
 
 
+def _copies_of_listed_jobs(profile: PreferenceProfile) -> Any:
+    """The later job of every suspected pair whose earlier one is on this list. It does not
+    refer to the job being judged, so PostgreSQL works it out once, starting from the few
+    pairs. Asked per job, it compared every new match with every match and ran into the time
+    limit once thousands were new."""
+    earlier, later, match = aliased(Job), aliased(Job), aliased(JobMatch)
+    pair = JobDuplicateCandidate
+
+    def side(first: Any, second: Any) -> Any:
+        return (
+            select(later.id)
+            .select_from(pair)
+            .join(earlier, earlier.id == first)
+            .join(later, later.id == second)
+            .join(match, and_(match.job_id == first, match.preference_id == profile.id))
+            .where(
+                pair.status == "pending",
+                earlier.status.in_(("open", "possibly_stale")),
+                tuple_(earlier.first_seen_at, earlier.id) < tuple_(later.first_seen_at, later.id),
+            )
+        )
+
+    return union_all(side(pair.job_a_id, pair.job_b_id), side(pair.job_b_id, pair.job_a_id))
+
+
 def is_new(profile: PreferenceProfile, since: Since) -> Any:
     """SQL condition on ``Job`` joined to ``JobMatch``, on top of the ones for the list."""
-    other, other_match = aliased(Job), aliased(JobMatch)
-    pair = JobDuplicateCandidate
-    copy_of_a_listed_job = exists().where(
-        pair.status == "pending",
-        or_(
-            and_(pair.job_a_id == Job.id, pair.job_b_id == other.id),
-            and_(pair.job_b_id == Job.id, pair.job_a_id == other.id),
-        ),
-        tuple_(other.first_seen_at, other.id) < tuple_(Job.first_seen_at, Job.id),
-        other.status.in_(("open", "possibly_stale")),
-        other_match.job_id == other.id,
-        other_match.preference_id == profile.id,
-    )
     return and_(
         JobMatch.first_matched_at > since.new_after,
         Job.first_seen_at > since.new_after - IMPORT_TO_MATCH,
-        ~copy_of_a_listed_job,
+        Job.id.not_in(_copies_of_listed_jobs(profile)),
         ~exists().where(SavedJob.user_id == profile.user_id, SavedJob.job_id == Job.id),
         ~exists().where(Application.user_id == profile.user_id, Application.job_id == Job.id),
     )

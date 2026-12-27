@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select, text
 from test_hidden_jobs_postgres import change, clone, hide
 from test_matching_postgres import create_profile, recalc, recommendations
 from test_notifications_postgres import NotifyEnv
@@ -304,3 +304,77 @@ def test_two_devices_at_the_same_moment(env: NotifyEnv, ada: tuple[Headers, str,
     assert ids(new(env, headers)) == [job]
     with env.factory() as session:
         assert session.scalar(select(func.count()).select_from(MatchVisit)) == 1
+
+
+def test_thousands_of_new_matches_do_not_slow_the_page(
+    env: NotifyEnv, ada: tuple[Headers, str, str]
+) -> None:
+    """Production, 2026-12-26: about 5,000 matches, many of them new, and the page ran into
+    the time limit of the database, because every new match was compared with every match."""
+    headers, profile, best = ada
+    look(env, headers, profile)
+    env.clock.advance(hours=5)
+    arrive(env, best)
+    recalc(env, headers, profile)
+    many = 4000
+    with env.factory() as session, session.begin():
+        for table, key, extra in (
+            ("jobs", "id", {"title": "title || ' ' || n"}),
+            ("job_matches", "job_id", {}),
+        ):
+            names = session.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = :t "
+                    "AND is_generated = 'NEVER'"
+                ),
+                {"t": table},
+            ).all()
+            own = {key: "md5('job' || n)::uuid", **extra}
+            if "id" in names and key != "id":
+                own["id"] = "gen_random_uuid()"
+            values = ", ".join(own.get(name, f"x.{name}") for name in names)
+            newest = "ORDER BY first_seen_at DESC" if table == "jobs" else (
+                "ORDER BY first_matched_at DESC"
+            )  # fmt: skip
+            session.execute(
+                text(
+                    f"INSERT INTO {table} ({', '.join(names)}) SELECT {values} "
+                    f"FROM (SELECT * FROM {table} {newest} LIMIT 1) x, generate_series(1, :n) n"
+                ),
+                {"n": many},
+            )
+        # Pairs of copies among them: the later of each is not new.
+        session.execute(
+            text(
+                "INSERT INTO job_duplicate_candidates (id, job_a_id, job_b_id, confidence, "
+                "evidence, detector_version, status, detected_at) "
+                "SELECT gen_random_uuid(), least(a, b), greatest(a, b), 80, '{}', 'test', "
+                "'pending', now() FROM (SELECT md5('job' || n)::uuid a, "
+                "md5('job' || (n + 200))::uuid b FROM generate_series(1, 200) n) p"
+            )
+        )
+        session.execute(text("SET LOCAL statement_timeout = '30s'"))
+    worked: list[int] = []
+
+    def count(conn: Any, cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
+        if "job_duplicate_candidates" in statement and statement.startswith("SELECT"):
+            with conn.connection.cursor() as own:
+                own.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {statement}", parameters)
+                worked.append(_rows(own.fetchone()[0][0]["Plan"]))
+
+    engine = env.factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        page = new(env, headers)
+        below = recommendations(env, headers, without_new=5)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert page["total"] == many + 1 - 200
+    assert len(below["items"]) == 20 and not {*ids(page)[:5]} & {*ids(below)}
+    assert len(worked) >= 3 and max(worked) < 40 * many  # not many * many
+
+
+def _rows(plan: dict[str, Any]) -> int:
+    """Every row any step of a plan looked at."""
+    seen = plan["Actual Rows"] + sum(v for k, v in plan.items() if k.startswith("Rows Removed"))
+    return int(seen * plan["Actual Loops"]) + sum(_rows(p) for p in plan.get("Plans", []))
