@@ -2444,6 +2444,14 @@ tbody tr:last-child > * {
     padding-inline: var(--s3);
     white-space: nowrap;
   }
+  /* Without "Apply" (Telegram has its own button for it, or the job is closed) the other
+     actions share the width, and "…" stays at the right end. */
+  :is(:root[data-native-action] .job-bar, .job-bar:not(:has(> #job-apply))) > :is(.row, .button) {
+    flex: 1 1 0;
+  }
+  :is(:root[data-native-action] .job-bar, .job-bar:not(:has(> #job-apply))) > .row > .button {
+    flex: 1 1 auto;
+  }
   .job-bar .pop__panel {
     top: auto;
     bottom: calc(100% + 6px);

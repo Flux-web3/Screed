@@ -2,8 +2,11 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
-/** The least distance between an open panel and the edge of the screen. */
+/** The least distance between an open panel and the top or bottom of the screen. */
 const EDGE = 8;
+/** The same to its left and right: the margin the page has on a phone. A panel too wide for
+ * it stands in the middle, with the same room on both sides. */
+const SIDE = 16;
 
 /**
  * Keeps an open panel on the screen, wherever its button is: moves it sideways, opens it on
@@ -34,9 +37,8 @@ function keepOnScreen(details: HTMLDetailsElement) {
   const room = Math.max(up ? above : below, 120);
   if (wanted > room) panel.style.maxHeight = `${room}px`;
   const left = around.left + panel.offsetLeft;
-  const right = left + panel.offsetWidth;
-  const shift =
-    left < EDGE ? EDGE - left : Math.min(0, Math.max(width - EDGE - right, EDGE - left));
+  const side = Math.max(0, Math.min(SIDE, (width - panel.offsetWidth) / 2));
+  const shift = Math.min(Math.max(left, side), width - side - panel.offsetWidth) - left;
   if (shift) panel.style.translate = `${shift}px 0`;
 }
 

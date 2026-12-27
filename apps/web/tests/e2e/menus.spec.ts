@@ -44,6 +44,10 @@ async function cutOff(page: Page): Promise<{ opened: number; wrong: string[] }> 
       }
       const box = panel.getBoundingClientRect();
       const name = el.querySelector("summary")!.textContent;
+      // The page's own margin on both sides, or as much on one side as on the other.
+      const [left, right] = [box.left, document.documentElement.clientWidth - box.right];
+      if (Math.min(left, right) < 15.5 && Math.abs(left - right) > 1)
+        return `${name}: ${Math.round(left)} on the left, ${Math.round(right)} on the right`;
       if (box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight)
         return `${name}: ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`;
       // Each corner shows the panel: nothing lies over it or cuts it.
@@ -118,7 +122,25 @@ for (const [width, text] of [
     await expect(page.locator("html[data-native-action]")).toBeAttached();
     await page.addStyleTag({ content: `html { font-size: ${text} }` });
     await expect(page.locator(".job-bar details.pop > summary")).toBeVisible();
+    // The actions fill the bar: as much room to the left of the first as to the right of "…".
+    const [left, right] = await page.locator(".job-bar").evaluate((bar) => {
+      const shown = [...bar.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width);
+      return [
+        Math.min(...shown.map((b) => b.left)),
+        innerWidth - Math.max(...shown.map((b) => b.right)),
+      ] as const;
+    });
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
     const { opened, wrong } = await cutOff(page);
     expect(wrong).toEqual([]);
     expect(opened).toBe(2);
+    if (process.env.SHOTS) {
+      await page.locator(".job-bar details.pop > summary").click();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${process.env.SHOTS}/job-${width}-${text}.png` });
+      await page.goto("/profile");
+      await page.locator(".topbar details.pop:visible, header details.pop:visible").first().click();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${process.env.SHOTS}/profile-${width}-${text}.png` });
+    }
   });
