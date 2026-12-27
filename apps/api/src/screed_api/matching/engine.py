@@ -80,9 +80,6 @@ class ScoringConfig:
     strong_threshold: int = 75
     partial_threshold: int = 50
     title_only_cap: int = 74
-    #: A job with another title is still the user's kind of work when the function fits
-    #: and at least this share of the skills.
-    other_title_min_skills: float = 0.5
     #: A remote job whose country evidence is against the user, but does not rule
     #: them out, is never a strong match.
     location_conflict_cap: int = 74
@@ -90,6 +87,8 @@ class ScoringConfig:
     alternative_title_factor: float = 0.8
     #: For a role close to a target title ("Project Manager" for a product manager).
     related_title_score: float = 0.5
+    #: For another title whose advert describes the work of a target title.
+    described_role_score: float = 0.4
     required_skill_weight: float = 2.0
     preferred_skill_weight: float = 1.0
     freshness_full_days: int = 3
@@ -136,6 +135,8 @@ class JobFacts:
     quality_score: int | None = None
     #: Plain-text description; only needed when the user excludes keywords.
     description_text: str = ""
+    #: The roles whose work the advert describes, whatever its title (``roles.DUTIES``).
+    describes: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -310,6 +311,14 @@ def _title(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
             message = f"Close to your target role “{close}”"
             return Dimension(
                 "title", "Job title", w, "partial", cfg.related_title_score, message
+            )  # fmt: skip
+        described = next(
+            (t for t in c.titles if job.describes.intersection(roles.described_roles(t))), None
+        )
+        if described:
+            message = f"Another title, but the advert describes the work of a “{described}”"
+            return Dimension(
+                "title", "Job title", w, "partial", cfg.described_role_score, message
             )  # fmt: skip
     score = round(best, 4)
     if score >= 0.8:
@@ -740,13 +749,12 @@ def _quality(job: JobFacts, cfg: ScoringConfig) -> Dimension:
 # --- evaluation ------------------------------------------------------------------
 
 
-def _is_relevant(by_key: dict[str, Dimension], config: ScoringConfig) -> bool:
+def _is_relevant(by_key: dict[str, Dimension]) -> bool:
     """Whether this is the kind of role the user asked for (D-168)."""
     fits = {k for k in RELEVANCE_DIMENSIONS if by_key[k].status in ("matched", "partial")}
-    if by_key["title"].status == "not_applicable" or "title" in fits:
+    if by_key["title"].status == "not_applicable":
         return bool(fits)
-    skills = by_key["skills"].score or 0.0
-    return "job_function" in fits and skills >= config.other_title_min_skills
+    return "title" in fits  # One of the three levels of ``roles``, nothing looser.
 
 
 def evaluate(
@@ -801,7 +809,7 @@ def evaluate(
     relevance = [
         by_key[key] for key in RELEVANCE_DIMENSIONS if by_key[key].status != "not_applicable"
     ]
-    if relevance and not _is_relevant(by_key, config):
+    if relevance and not _is_relevant(by_key):
         # Location, salary and the like cannot make an unrelated role relevant.
         hard.append(HardFailure("unrelated_role", "Not one of the roles you are looking for"))
 

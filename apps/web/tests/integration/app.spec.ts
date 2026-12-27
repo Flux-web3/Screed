@@ -224,7 +224,7 @@ test("search lists real API results, filters, paginates and opens details", asyn
   const role = titles.filter((title) => /Platform Engineer/.test(title));
   expect(role.length).toBeGreaterThan(0);
   expect(titles.slice(0, role.length)).toEqual(role);
-  for (const title of titles.slice(role.length)) expect(title).toMatch(/DevOps|Cloud|Reliability/);
+  for (const title of titles.slice(role.length)) expect(title).toMatch(/DevOps|Reliability|Platform/);
 
   await page.goto("/jobs?work_mode=on_site");
   await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();

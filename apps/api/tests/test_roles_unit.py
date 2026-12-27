@@ -55,18 +55,32 @@ def test_another_role(wanted: str, title: str) -> None:
     [
         ("Product Manager", "Senior Project Manager", True),
         ("Project Manager", "Product Manager, Payments", True),
-        ("Product Manager", "Executive Assistant to the CEO", True),
+        ("Product Manager", "Product Owner", True),
+        ("Project Manager", "Programme Manager", True),
+        ("Product Manager", "Executive Assistant to the CEO", False),
         ("Executive Assistant", "Product Manager", False),
-        ("Senior Product Manager", "Scrum Master", True),
+        ("Senior Product Manager", "Scrum Master", False),
+        ("Product Manager", "Program Manager", False),
         ("Product Manager", "Machine Learning Engineer", False),
         ("Product Manager", "Data Engineer", False),
         ("Product Manager", "Cloud Architect", False),
         ("Product Manager", "Customer Success Manager, Product", False),
         ("Product Marketing Manager", "Project Manager", False),
-        ("Accountant", "Book-keeper / Auditor", True),
+        ("Accountant", "Bookkeeper", True),
+        ("Accountant", "Auditor", False),
         ("Accountant", "Account Executive", False),
-        ("Human Resources Manager", "Talent Acquisition Partner", True),
-        ("Front-end Developer", "Full Stack Engineer", True),
+        ("Human Resources Manager", "Talent Acquisition Partner", False),
+        ("Recruiter", "Talent Acquisition Partner", True),
+        ("Front-end Developer", "Backend Engineer", False),
+        ("Software Engineer", "Backend Developer", True),
+        ("Backend Developer", "Software Engineer", True),
+        ("Android Developer", "iOS Developer", False),
+        ("Nurse", "Midwife", False),
+        ("Teacher", "Lecturer", False),
+        ("Lawyer", "Paralegal", False),
+        ("Driver", "Dispatch Rider", False),
+        ("Data Analyst", "Business Analyst", False),
+        ("Customer Support", "Customer Success Manager", False),
         ("Beekeeper", "Gardener", False),
     ],
 )
@@ -99,3 +113,19 @@ def test_every_spelling_is_a_valid_pattern_that_finds_itself() -> None:
     for text in ("c++", "a.b*c", "[x", "x)", "\\", "$^"):
         for word in roles.search_words(text):
             re.compile(roles.spellings(word, alone=True))
+
+
+def test_only_reviewed_roles_are_recognised_by_their_work() -> None:
+    assert set(roles.DUTIES) == {"product manager", "project manager"}
+    for role, duties in roles.DUTIES.items():
+        assert len(set(duties)) == len(duties) >= 2 * roles.DUTIES_NEEDED
+        assert role not in duties  # "you support our product manager" is no such work
+    assert roles.described_roles("Senior Product Manager, Payments") == ("product manager",)
+    assert roles.described_roles("Executive Assistant") == ()
+    assert roles.described_roles("Product Marketing Manager") == ()
+
+
+def test_no_role_is_close_to_itself_or_only_in_one_direction() -> None:
+    for role, near in roles._NEAR.items():
+        assert role not in near
+        assert all(role in roles._NEAR[other] for other in near), role
