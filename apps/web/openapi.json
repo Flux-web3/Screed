@@ -16266,7 +16266,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show every listed job again",
+        "summary": "Show every hidden job again",
         "tags": [
           "hidden jobs"
         ]
@@ -16342,7 +16342,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Jobs hidden in the last 3 days",
+        "summary": "List hidden jobs, newest first",
         "tags": [
           "hidden jobs"
         ]

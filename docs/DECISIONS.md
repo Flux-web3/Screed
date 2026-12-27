@@ -571,7 +571,7 @@ Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the 
 MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25)
 
 ### D-150 — "Not interested" hides a job, and its copies, for one user
-**Changed by D-164 and D-165:** the button that does this is now called "Hide", and "Not interested" no longer exists. **Changed by D-166:** the list keeps a job for 3 days.
+**Changed by D-164 and D-165:** the button that does this is now called "Hide", and "Not interested" no longer exists.
 
 The X on a job card, and "Not interested" on the job page, remove the job from that user's search results, matches, open-job counts, bot answers and alerts, including alerts already queued. Saved jobs, applications and the job's own page are never filtered. The filter is part of the database query (`catalogue.hidden`), so pages stay full and no job is skipped or repeated.
 
@@ -684,8 +684,9 @@ Owner decision (2026-12-26). A job leaves search, matches, new matches, counts, 
 - **"Date posted"** is a filter in search, matches, new matches and saved jobs (24 hours, 3, 7, 14 or 30 days, or all), and matches and saved jobs can be sorted by it. Search without words is sorted by it anyway.
 - **"Not interested" is gone** from the website, the Mini App, the bot, the API, the export and the alert rules. "Hide" is the only way to remove a job. The table `not_interested_jobs` stays, unused, until its removal is reviewed on its own. Its records were not turned into hidden jobs. The account export says why it leaves the table out.
 
-### D-166 — A hidden job is cleared after 3 days
-Owner decision (2026-12-26). The page "Hidden jobs" lists a job for 3 days. After that it is gone from the page and does not come back to the user's lists.
+### D-166 — A hidden job stays on the list until its user shows it again
+Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a hidden job from the page after 3 days. The job had to stay out of the user's lists, so after those days nobody could find it any more to bring it back.
 
-- "Show again" and "Show all again" work on the jobs that are still listed. Later, only the job's own page can show it again, for someone who has its address.
-- A small record has to stay while the job is still offered, because otherwise the job would return to the lists. The worker's lifecycle task deletes it as soon as the job and its copies are no longer offered, which D-165 makes 30 days at most without new evidence from the employer.
+- "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
+- No worker deletes a user's hidden jobs. They are deleted with the account.
+- Hidden and Viewed stay independent of each other.

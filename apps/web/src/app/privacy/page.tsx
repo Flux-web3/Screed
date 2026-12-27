@@ -40,8 +40,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Saved, viewed and hidden jobs, and match results:</strong> the jobs you save,
-            the jobs you open while signed in, the jobs you hide (cleared after 3 days), and the
-            scores SCREED calculates against your preferences.
+            the jobs you open while signed in, the jobs you hide, and the scores SCREED calculates
+            against your preferences.
           </li>
           <li>
             <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and

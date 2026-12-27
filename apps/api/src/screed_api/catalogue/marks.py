@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, TextClause, Uuid, column, delete, select, text
+from sqlalchemy import ColumnElement, TextClause, Uuid, column, delete, select, text
 from sqlalchemy.orm import Session
 
 from screed_api.models import Job
@@ -70,19 +70,19 @@ def _copy(at: str) -> str:
 
 
 def _marked_jobs(table: str, at: str) -> str:
-    """``(user_id, job_id, mark_id)`` of every job the users ``:user_ids`` marked, starting from the
+    """``(user_id, job_id)`` of every job the users ``:user_ids`` marked, starting from the
     marks. ``OFFSET 0`` makes PostgreSQL look up the index ``ix_jobs_company_title_key`` for
     each of them. It thinks working out a title costs nothing, and would rather do so for
     every job."""
     return f"""
-    SELECT h.user_id, h.job_id, h.id AS mark_id
+    SELECT h.user_id, h.job_id
     FROM {table} h WHERE h.user_id = ANY(:user_ids)
     UNION ALL
-    SELECT h.user_id, merged.duplicate_of_job_id, h.id
+    SELECT h.user_id, merged.duplicate_of_job_id
     FROM {table} h JOIN jobs merged ON merged.id = h.job_id
     WHERE h.user_id = ANY(:user_ids) AND merged.duplicate_of_job_id IS NOT NULL
     UNION ALL
-    SELECT h.user_id, j.id, h.id
+    SELECT h.user_id, j.id
     FROM {table} h
     JOIN companies c ON c.normalized_name = h.company_key
     CROSS JOIN LATERAL (
@@ -146,7 +146,7 @@ class CopyMark:
     def __init__(self, model: Any, at: str) -> None:
         self.model = model
         table = model.__tablename__
-        #: ``(user_id, job_id, mark_id)`` for the users ``:user_ids``, for statements written in SQL.
+        #: ``(user_id, job_id)`` for the users ``:user_ids``, for statements written in SQL.
         self.jobs = _marked_jobs(table, at)
         self._on = text(_marks_on(table, at))
         self._set = remember(table, at, again="DO NOTHING")
@@ -155,14 +155,9 @@ class CopyMark:
         return (
             text(self.jobs)
             .bindparams(user_ids=list(user_ids))
-            .columns(column("user_id", Uuid()), column("job_id", Uuid()), column("mark_id", Uuid()))
+            .columns(column("user_id", Uuid()), column("job_id", Uuid()))
             .subquery(self.model.__tablename__ + "_copies")
         )
-
-    def marks_on(self, user_ids: Collection[UUID], *jobs: ColumnElement[bool]) -> Select[Any]:
-        """The ids of these users' marks that cover a job for which ``jobs`` holds."""
-        pairs = self._pairs(user_ids)
-        return select(pairs.c.mark_id).join(Job, Job.id == pairs.c.job_id).where(*jobs)
 
     def absent(self, user_id: UUID) -> ColumnElement[bool]:
         """SQL condition on ``Job``: this user did not mark it, nor a copy of it."""
@@ -195,5 +190,5 @@ class CopyMark:
             .execution_options(synchronize_session=False)
         )
 
-    def clear_all(self, session: Session, *only: ColumnElement[bool], user_id: UUID) -> None:
-        session.execute(delete(self.model).where(self.model.user_id == user_id, *only))
+    def clear_all(self, session: Session, *, user_id: UUID) -> None:
+        session.execute(delete(self.model).where(self.model.user_id == user_id))

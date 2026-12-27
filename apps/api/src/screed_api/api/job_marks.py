@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, and_, func, select, tuple_
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
@@ -29,11 +29,10 @@ def page_of_marks(
     *,
     limit: int,
     cursor: str | None,
-    only: tuple[ColumnElement[bool], ...] = (),
 ) -> dict[str, Any]:
-    """The fields of a page of ``model``, newest first by its column ``at``; ``only`` narrows it."""
+    """The fields of a page of ``model``, newest first by its column ``at``."""
     sort = at.removesuffix("_at")
-    when, mine = getattr(model, at), and_(model.user_id == user_id, *only)
+    when, mine = getattr(model, at), model.user_id == user_id
     statement = (
         select(model, Job.id.is_not(None).label("available"))
         .outerjoin(Job, Job.id == model.job_id)

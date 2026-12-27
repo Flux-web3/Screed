@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
-from screed_api.catalogue import capacity, duplicates, freshness, hidden, retention
+from screed_api.catalogue import capacity, duplicates, freshness, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -114,8 +114,7 @@ def lifecycle(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
         )
     with ctx.session_factory() as session, session.begin():
         dated = freshness.inherit_original_dates(session, ctx.now())
-        cleared = hidden.delete_cleared(session, ctx.now())
-    return result.as_dict() | {"reposts_dated": dated, "hidden_deleted": cleared}
+    return result.as_dict() | {"reposts_dated": dated}
 
 
 def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
