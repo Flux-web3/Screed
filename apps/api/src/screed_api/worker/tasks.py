@@ -114,8 +114,9 @@ def lifecycle(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
             close_after=timedelta(days=ctx.settings.lifecycle_close_after_days),
         )
     with ctx.session_factory() as session, session.begin():
+        discarded = freshness.discard_unverified_dates(session, ctx.now())
         dated = freshness.inherit_original_dates(session, ctx.now())
-    return result.as_dict() | {"reposts_dated": dated}
+    return result.as_dict() | {"unverified_dates_discarded": discarded, "reposts_dated": dated}
 
 
 def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:

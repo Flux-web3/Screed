@@ -23,7 +23,7 @@ from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import evidence, freshness
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.ingestion.connectors.fixture import load_dataset
-from screed_api.models import Job, JobMatch, JobRecruitmentEvidence, JobSource
+from screed_api.models import Job, JobMatch, JobRecruitmentEvidence, JobSource, Source
 
 env = pytest.fixture(name="env")(notify_env.__wrapped__)
 
@@ -431,6 +431,133 @@ def test_himalayas_and_mycareersfuture_dates() -> None:
     assert publication_date(candidate, NOW) is None
     candidate = JobCandidate.model_construct(published_at=NOW - DAY, published_at_unverified=False)
     assert publication_date(candidate, NOW) == NOW - DAY
+
+
+def himalayas_job(env: NotifyEnv, **values: Any) -> str:
+    """A job as the release before this rule stored it: the update date as its publication."""
+    job_id = clone(env, by_external(env, "A-1003"), title=f"Shepherd {uuid4()}", **values)
+    listed_by(env, job_id, "himalayas", env.clock() - DAY)
+    return job_id
+
+
+def listed_by(env: NotifyEnv, job_id: str, key: str, stated: datetime | None) -> None:
+    with env.factory() as session, session.begin():
+        source = session.scalar(select(Source).where(Source.source_key == key))
+        if source is None:
+            source = Source(source_key=key, display_name=key, policy={})
+            session.add(source)
+            session.flush()
+        url = f"https://{key}.example/{job_id}"
+        session.add(
+            JobSource(
+                job_id=UUID(job_id), source_id=source.id, external_job_id=job_id,
+                original_url=url, canonical_url=url, source_published_at=stated,
+                first_seen_at=env.clock(), last_seen_at=env.clock(),
+            )
+        )  # fmt: skip
+
+
+@pytest.mark.postgres
+def test_an_update_date_stored_before_the_rule_does_not_keep_a_job(env: NotifyEnv) -> None:
+    now = env.clock()
+    alone = himalayas_job(env, published_at=now - DAY)
+    undated_too = himalayas_job(env, published_at=now - DAY)
+    listed_by(env, undated_too, "board-without-dates", None)
+    dated = himalayas_job(env, published_at=now - DAY)
+    listed_by(env, dated, "board-with-dates", now - 12 * DAY)
+    first_seen_elsewhere = himalayas_job(env, published_at=now - 40 * DAY)
+    listed_by(env, first_seen_elsewhere, "board-with-dates", now - DAY)
+    confirmed = himalayas_job(env, published_at=now - DAY, open_confirmed_at=now - DAY)
+    closed = himalayas_job(env, published_at=now - DAY, status="closed", closed_at=now)
+    others = {
+        job_id: date
+        for job_id, date in read_dates(env).items()
+        if job_id not in {alone, undated_too, dated, confirmed}
+    }
+
+    with env.factory() as session, session.begin():
+        assert freshness.discard_unverified_dates(session, now) == 4
+        assert freshness.discard_unverified_dates(session, now) == 0
+        for job_id in (alone, undated_too):
+            job = session.get(Job, UUID(job_id))
+            assert job.published_at is None
+            assert job.listed_at == job.first_seen_at
+        assert session.get(Job, UUID(dated)).published_at == now - 12 * DAY
+        # What the source stated is not lost.
+        assert (
+            session.scalar(
+                select(JobSource.source_published_at)
+                .join(Source, Source.id == JobSource.source_id)
+                .where(JobSource.job_id == UUID(alone), Source.source_key == "himalayas")
+            )
+            == now - DAY
+        )
+    after = read_dates(env)
+    assert {job_id: after[job_id] for job_id in others} == others
+    assert {closed, first_seen_elsewhere} <= set(others)
+    found = set(search(env))
+    assert {dated, confirmed} <= found
+    assert not found & {alone, undated_too, first_seen_elsewhere, closed}
+    assert env.client.get(f"/v1/jobs/{alone}").json()["availability"] == "undated"
+
+
+def read_dates(env: NotifyEnv) -> dict[str, Any]:
+    with env.factory() as session:
+        rows = session.execute(select(Job.id, Job.published_at, Job.listed_at)).all()
+    return {str(row.id): (row.published_at, row.listed_at) for row in rows}
+
+
+@pytest.mark.postgres
+def test_an_import_with_update_dates_gives_no_publication_date(env: NotifyEnv) -> None:
+    """New, unchanged, edited and taken-over jobs of such a source, and one listed elsewhere."""
+    from screed_api.config import Settings
+    from screed_api.ingestion.connectors.fixture import FixtureConnector, fixture_descriptor
+    from screed_api.ingestion.pipeline import IngestionPipeline
+
+    class UpdateDates(FixtureConnector):
+        def normalize(self, listing: Any) -> Any:
+            return super().normalize(listing).model_copy(update={"published_at_unverified": True})
+
+    def run(records: list[dict[str, Any]]) -> None:
+        IngestionPipeline(
+            env.factory, Settings(_env_file=None, environment="test"), now=env.clock
+        ).run(UpdateDates(fixture_descriptor("himalayas", "Update dates"), records), trigger="test")
+
+    def stored() -> datetime | None:
+        with env.factory() as session:
+            return session.scalar(select(Job.published_at).where(Job.title == "Lamp Lighter"))
+
+    record = {
+        **load_dataset("fixture_board_a")[2], "id": "H-1", "title": "Lamp Lighter",
+        "url": "https://h.example/1", "published_at": (env.clock() - DAY).isoformat(),
+    }  # fmt: skip
+    run([record])
+    assert stored() is None
+    with env.factory() as session, session.begin():  # As an earlier release left it.
+        session.execute(
+            update(Job).where(Job.title == "Lamp Lighter").values(published_at=env.clock() - DAY)
+        )
+    env.clock.advance(hours=1)
+    run([record])  # Nothing about the advert changed.
+    assert stored() is None
+    with env.factory() as session:
+        job_id = str(session.scalar(select(Job.id).where(Job.title == "Lamp Lighter")))
+    known = env.clock() - 12 * DAY
+    listed_by(env, job_id, "board-with-dates", known)
+    for hours in (1, 2):
+        env.clock.advance(hours=hours)
+        run([{**record, "description": f"Edited after {hours}. {WORDS}",
+              "published_at": env.clock().isoformat()}])  # fmt: skip
+        assert stored() == known  # Another board's date stands, and does not flicker.
+
+
+def test_the_connectors_and_the_rule_name_the_same_sources() -> None:
+    from pathlib import Path
+
+    from screed_api.ingestion import connectors
+
+    text_ = "".join(p.read_text() for p in Path(connectors.__file__).parent.glob("*.py"))
+    assert text_.count("published_at_unverified=True") == len(freshness.UNVERIFIED_DATE_SOURCES)
 
 
 @pytest.mark.postgres
