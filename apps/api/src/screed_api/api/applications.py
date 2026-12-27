@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.applications import service
+from screed_api.applications import review, service
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.models import (
     Application,
@@ -35,7 +35,7 @@ from screed_api.models.application import (
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
-Status = Literal["applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
+Status = Literal["started", "applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
 InterviewKind = Literal["phone", "video", "onsite", "technical", "assessment", "other"]
 assert set(Status.__args__) == set(APPLICATION_STATUSES)  # type: ignore[attr-defined]
 assert set(InterviewKind.__args__) == set(INTERVIEW_KINDS)  # type: ignore[attr-defined]
@@ -465,6 +465,43 @@ def create_application(
         raise HTTPException(422, str(error)) from None
     commit(db, settings)
     return _detail(db, settings, app, now)
+
+
+class StartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+
+
+@router.post(
+    "/start",
+    response_model=JobApplicationStatus,
+    summary="Track a job the user is about to apply to",
+    description="Used when the user opens the original advert to apply, or makes documents for "
+    "the job. An application that exists already is returned unchanged.",
+)
+def start_application(
+    body: StartIn, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> JobApplicationStatus:
+    job = db.get(Job, body.job_id)
+    if job is None or (job.is_synthetic and not settings.fixture_sources_allowed):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    app_id = service.start(db, settings, principal.user_id, job, now)
+    commit(db, settings)
+    app = _owned(db, principal.user_id, app_id)
+    return JobApplicationStatus(job_id=job.id, application_id=app.id, status=app.status)
+
+
+@router.post(
+    "/reviewed",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="The user is looking at their applications",
+    description="No reminder to review them is sent for the rest of the day.",
+)
+def applications_reviewed(principal: PrincipalDep, db: DbDep, now: NowDep) -> Response:
+    review.reviewed(db, principal.user_id, now)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/overview", response_model=Overview, summary="Workspace overview")

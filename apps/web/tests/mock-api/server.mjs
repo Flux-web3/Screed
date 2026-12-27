@@ -149,6 +149,10 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
 
+  // Every setup step done, as if the user had filled in the profile.
+  if (path === "/__mock/finish-profile") return ((user(body.email).ready = true), send(res, 204));
+  if (path === "/__mock/reviewed") return send(res, 200, { times: user(body.email).reviewed ?? 0 });
+
   if (path === "/__mock/coverage-measurable")
     return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
 
@@ -228,8 +232,16 @@ const server = createServer(async (req, res) => {
     if (state.mode === "empty")
       return send(res, 200, { items: [], next_cursor: null, limit: 20, sort: "recent" });
     let jobs = shownTo(req, F.JOBS).filter((j) => j.status !== "closed");
-    const q = url.searchParams.get("q")?.toLowerCase();
-    if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
+    const any = (names, text) => {
+      const terms = names.flatMap((n) => url.searchParams.getAll(n)).map((v) => v.toLowerCase());
+      if (terms.length) jobs = jobs.filter((j) => terms.some((t) => text(j).includes(t)));
+      return terms.length <= 5;
+    };
+    const advert = url.searchParams.get("search_in") === "advert";
+    const words = (j) => (advert ? F.detail(j).description : j.title).toLowerCase();
+    if (!any(["q"], words)) return error(res, 422, "too many");
+    const place = (j) => (j.location_text ?? "").toLowerCase();
+    if (!any(["location", "place"], place)) return error(res, 422, "too many");
     const days = Number(url.searchParams.get("posted_within_days") || 0);
     jobs = jobs.filter((j) => F.postedWithin(j, days));
     const modes = url.searchParams.getAll("work_mode");

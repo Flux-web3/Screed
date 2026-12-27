@@ -100,6 +100,12 @@ def regions_covering(areas: Iterable[str]) -> list[str]:
     return sorted(chosen | {_WIDER[area] for area in chosen if area in _WIDER})
 
 
+def regions_within(area: str) -> list[str]:
+    """The regions that lie entirely in ``area``, itself included."""
+    members = REGION_COUNTRIES[area][1]
+    return sorted(key for key, (_, inside) in REGION_COUNTRIES.items() if inside <= members)
+
+
 #: Country labels as job sources write them (casefolded) → ISO 3166-1 alpha-2.
 #: Names that also mean something else (e.g. Georgia) are left out on purpose.
 COUNTRY_LABELS: dict[str, str] = {
@@ -368,6 +374,66 @@ def country_of_place(text: str | None) -> str | None:
         if parts[-1] in _COUNTRY_NAMES:
             return parts[-1]
     return None
+
+
+def area_code(name: str) -> str | None:
+    """The region a text names as a whole, or ``worldwide``."""
+    text = " ".join(name.split()).casefold()
+    if text in _WORLDWIDE_LABELS:
+        return WORLDWIDE
+    code = _REGION_ALIASES.get(text, text)
+    return code if code in REGION_COUNTRIES else None
+
+
+def is_ambiguous(name: str) -> bool:
+    """A country's name that is also a state's or a river's, such as Georgia."""
+    return " ".join(name.split()).casefold() in _AMBIGUOUS_LABELS
+
+
+def spellings(countries: Iterable[str]) -> list[str]:
+    """The names that say one of ``countries`` wherever they stand in a text."""
+    wanted = set(countries)
+    return sorted(
+        name
+        for name, code in _BY_NAME.items()
+        if code in wanted and name not in _AMBIGUOUS_LABELS and name[-1].isalnum()
+    )
+
+
+def area_spellings(area: str) -> list[str]:
+    if area == WORLDWIDE:
+        return sorted(_WORLDWIDE_LABELS)
+    return sorted({area.replace("_", " ")} | {k for k, v in _REGION_ALIASES.items() if v == area})
+
+
+def known_place_names() -> list[str]:
+    """Every name that stands for a country or a region by itself (casefolded)."""
+    return sorted(
+        {*_BY_NAME, *REGION_COUNTRIES, *_REGION_ALIASES, *_WORLDWIDE_LABELS}
+        - {key for key in REGION_COUNTRIES if "_" in key}
+    )
+
+
+def split_places(text: str) -> list[str]:
+    """The places a text lists. "Nigeria, Ghana" is two; "Lagos, Nigeria" and "Austin, TX"
+    are one, a town in its country or state. The website splits by the same rules
+    (``lib/search-terms.ts``); both are tested on the same examples."""
+    found: list[str] = []
+    for chunk in re.split(r"[;\n]", text):
+        waiting: list[str] = []
+        for part in (" ".join(p.split()) for p in chunk.split(",")):
+            if not part:
+                continue
+            closes = area_code(part) or country_code(part) or re.fullmatch(r"[A-Z]{2}", part)
+            if closes and waiting:
+                found += [*waiting[:-1], f"{waiting[-1]}, {part}"]
+                waiting = []
+            elif closes:
+                found.append(part)
+            else:
+                waiting.append(part)
+        found += waiting
+    return list({place.casefold(): place for place in reversed(found)}.values())[::-1]
 
 
 def country_list(names: Iterable[str]) -> Eligibility:

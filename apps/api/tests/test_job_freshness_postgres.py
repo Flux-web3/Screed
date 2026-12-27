@@ -292,12 +292,11 @@ def test_the_card_in_the_bot_offers_no_application(
     def buttons(message: dict[str, Any]) -> str:
         return str(message["reply_markup"])
 
-    apply_url = env.client.get(f"/v1/jobs/{job_id}").json()["apply_url"]
-    assert apply_url in buttons(card()) and "No longer active" not in card()["text"]
+    assert "'Apply'" in buttons(card()) and "No longer active" not in card()["text"]
     env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
     env.clock.advance(seconds=1)
     late = card()
-    assert "No longer active" in late["text"] and apply_url not in buttons(late)
+    assert "No longer active" in late["text"] and "'Apply'" not in buttons(late)
     env.message("/saved")
     (line,) = [x for x in env.telegram.texts()[-1].split("\n") if "Zebra" in x]
     assert "No longer active" in line

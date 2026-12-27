@@ -2,6 +2,44 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
+/** The least distance between an open panel and the edge of the screen. */
+const EDGE = 8;
+
+/**
+ * Keeps an open panel on the screen, wherever its button is: moves it sideways, opens it on
+ * the side that has room, and lets it scroll when neither side has enough. A panel that is
+ * part of the page (the filters on a phone) is left where it is.
+ */
+function keepOnScreen(details: HTMLDetailsElement) {
+  const panel = details.lastElementChild as HTMLElement;
+  panel.style.translate = panel.style.maxHeight = panel.style.top = panel.style.bottom = "";
+  if (!details.open || getComputedStyle(panel).position !== "absolute") return;
+  const width = document.documentElement.clientWidth;
+  const height = window.innerHeight;
+  const bar = document.querySelector(".tabbar");
+  const covered = bar && !bar.contains(details) ? bar.getBoundingClientRect().height : 0;
+  const button = details.getBoundingClientRect();
+  const gap = 6;
+  const above = button.top - gap - EDGE;
+  const below = height - covered - button.bottom - gap - EDGE;
+  const wanted = panel.offsetHeight;
+  // From the layout, not from the picture: the panel may still be moving into place.
+  const around = panel.offsetParent!.getBoundingClientRect();
+  const goesUp = around.top + panel.offsetTop < button.top;
+  const up = goesUp ? wanted <= above || above >= below : wanted > below && above > below;
+  if (up !== goesUp) {
+    panel.style.top = up ? "auto" : `calc(100% + ${gap}px)`;
+    panel.style.bottom = up ? `calc(100% + ${gap}px)` : "auto";
+  }
+  const room = Math.max(up ? above : below, 120);
+  if (wanted > room) panel.style.maxHeight = `${room}px`;
+  const left = around.left + panel.offsetLeft;
+  const right = left + panel.offsetWidth;
+  const shift =
+    left < EDGE ? EDGE - left : Math.min(0, Math.max(width - EDGE - right, EDGE - left));
+  if (shift) panel.style.translate = `${shift}px 0`;
+}
+
 /**
  * A control that opens a small panel. It is a plain <details>, so it works
  * without JavaScript; with it, Escape, a click elsewhere or tabbing out closes it.
@@ -34,10 +72,18 @@ export function Pop({
       details.open = false;
       details.querySelector("summary")?.focus();
     };
+    const place = () => {
+      if (box.current) keepOnScreen(box.current);
+    };
+    const details = box.current;
+    details?.addEventListener("toggle", place);
+    window.addEventListener("resize", place);
     document.addEventListener("pointerdown", away);
     document.addEventListener("focusin", away);
     document.addEventListener("keydown", escape);
     return () => {
+      details?.removeEventListener("toggle", place);
+      window.removeEventListener("resize", place);
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("focusin", away);
       document.removeEventListener("keydown", escape);
