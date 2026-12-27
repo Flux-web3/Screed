@@ -1,7 +1,6 @@
 """Marks a user puts on a vacancy, whichever of its adverts they saw.
 
-"Hidden" and "Not interested" are separate marks with one rule for what they cover: the
-job itself and its copies. A copy is a job that
+"Hidden" covers the job itself and its copies. A copy is a job that
 
 * the marked job was merged into, or
 * has the same employer and title, nothing that contradicts it (country, city, work mode,
@@ -26,7 +25,7 @@ from sqlalchemy.orm import Session
 from screed_api.models import Job
 
 
-def _title_key(title: str) -> str:
+def title_key_sql(title: str) -> str:
     """SQL twin of ``duplicates.title_key``; a title without Latin letters is its own key."""
     ascii_only = f"lower(regexp_replace(normalize({title}, NFKD), '[^ -~]', '', 'g'))"
     words = f"regexp_replace({ascii_only}, '[^a-z0-9]+', ' ', 'g')"
@@ -88,7 +87,7 @@ def _marked_jobs(table: str, at: str) -> str:
     JOIN companies c ON c.normalized_name = h.company_key
     CROSS JOIN LATERAL (
         SELECT id, country_code, city, work_mode, employment_type, first_seen_at FROM jobs
-        WHERE jobs.company_id = c.id AND {_title_key("jobs.title")} = h.title_key
+        WHERE jobs.company_id = c.id AND {title_key_sql("jobs.title")} = h.title_key
         OFFSET 0
     ) j
     WHERE h.user_id = ANY(:user_ids) AND {_copy(at)}
@@ -101,7 +100,7 @@ def _marks_on(table: str, at: str) -> str:
     return f"""
     WITH shown AS MATERIALIZED (
         SELECT j.id, j.country_code, j.city, j.work_mode, j.employment_type, j.first_seen_at,
-            c.normalized_name AS company_key, {_title_key("j.title")} AS title_key
+            c.normalized_name AS company_key, {title_key_sql("j.title")} AS title_key
         FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ANY(:job_ids)
     )
     SELECT h.id AS mark_id, h.job_id
@@ -127,7 +126,7 @@ def remember(table: str, at: str, *, again: str) -> TextClause:
         user_id, job_id, title, title_key, company_name, company_key, location_text,
         country_code, city, work_mode, employment_type, source_ids, {at}
     )
-    SELECT :user_id, j.id, j.title, {_title_key("j.title")}, c.name, c.normalized_name,
+    SELECT :user_id, j.id, j.title, {title_key_sql("j.title")}, c.name, c.normalized_name,
         j.location_text, j.country_code, j.city, j.work_mode, j.employment_type,
         coalesce(
             (SELECT jsonb_agg(DISTINCT js.source_id) FROM job_sources js WHERE js.job_id = j.id),

@@ -34,6 +34,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, exists, func, not_, or_, select, update
 from sqlalchemy.orm import Session
 
+from screed_api.catalogue.freshness import is_fresh
 from screed_api.models import Job, JobSource, Source
 
 #: How long a windowed source's own closing date is relied on without seeing the
@@ -171,11 +172,18 @@ def freshness_snapshot(session: Session, now: datetime) -> dict[str, object]:
             Job.status == "open"
         )
     ).one()
+    not_offered = session.scalar(
+        select(func.count()).where(
+            Job.status.in_(("open", "possibly_stale")), is_fresh(now).is_not(True)
+        )
+    )
     missing_listings = session.scalar(
         select(func.count()).select_from(JobSource).where(JobSource.missing_since.is_not(None))
     )
     return {
         "jobs_by_status": by_status,
+        #: Open at the source, but past the 30-day limit or without a publication date.
+        "open_but_not_offered": not_offered,
         "synthetic_jobs": session.scalar(select(func.count()).where(Job.is_synthetic.is_(True))),
         "missing_listings": missing_listings,
         "oldest_open_verified_at": oldest_verified,

@@ -61,6 +61,16 @@ function values(raw: RawParams, key: string): string[] {
   return (Array.isArray(value) ? value : [value]).map((v) => v.trim()).filter(Boolean);
 }
 
+/** The words for a "Date posted" filter. Every list goes back 30 days at most. */
+export const postedLabel = (days: number): string =>
+  days === 1 ? "Last 24 hours" : `Last ${days} days`;
+
+/** The value of a "Date posted" filter in a page address, if it is one of the choices. */
+export function postedWithin(raw: RawParams): number | null {
+  const days = Number(values(raw, "posted_within_days")[0]);
+  return (POSTED_WITHIN as readonly number[]).includes(days) ? days : null;
+}
+
 /**
  * Turn page search params into the API query. Unknown keys and invalid values
  * are dropped (the API would reject them with 422).
@@ -84,9 +94,8 @@ export function jobQuery(raw: RawParams, pageSize = 20): URLSearchParams {
     query.set("salary_min", salary);
     query.set("currency", currency.toUpperCase());
   }
-  const within = Number(values(raw, "posted_within_days")[0]);
-  if ((POSTED_WITHIN as readonly number[]).includes(within))
-    query.set("posted_within_days", String(within));
+  const within = postedWithin(raw);
+  if (within) query.set("posted_within_days", String(within));
   const sort = values(raw, "sort")[0];
   if (sort && (SORTS as readonly string[]).includes(sort)) query.set("sort", sort);
   const cursor = values(raw, "cursor")[0];
@@ -201,9 +210,7 @@ export function activeFilters(query: URLSearchParams): ActiveFilter[] {
         : key === "salary_min"
           ? `From ${query.get("currency") ?? ""} ${value}`
           : key === "posted_within_days"
-            ? value === "1"
-              ? "Last 24 hours"
-              : `Last ${value} days`
+            ? postedLabel(Number(value))
             : value;
     out.push({ key, value, text, without: pageHref("/jobs", rest, null) });
   }

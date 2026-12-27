@@ -391,3 +391,25 @@ def _rows(plan: dict[str, Any]) -> int:
     """Every row any step of a plan looked at."""
     seen = plan["Actual Rows"] + sum(v for k, v in plan.items() if k.startswith("Rows Removed"))
     return int(seen * plan["Actual Loops"]) + sum(_rows(p) for p in plan.get("Plans", []))
+
+
+def test_the_copy_of_a_job_that_aged_out_is_new(
+    env: NotifyEnv, ada: tuple[Headers, str, str]
+) -> None:
+    """The earlier one is not on the list any more, so nothing stands for its copy."""
+    headers, profile, best = ada
+    look(env, headers, profile)
+    env.clock.advance(hours=2)
+    copy = arrive(env, best)
+    with env.factory() as session, session.begin():
+        a, b = sorted((UUID(best), UUID(copy)))
+        session.add(
+            JobDuplicateCandidate(
+                job_a_id=a, job_b_id=b, confidence=80, evidence={},
+                detector_version=dup.DETECTOR_VERSION, status="pending", detected_at=env.clock(),
+            )
+        )  # fmt: skip
+    recalc(env, headers, profile)
+    assert copy not in ids(new(env, headers))
+    change(env, best, published_at=env.clock() - timedelta(days=30, seconds=1))
+    assert copy in ids(new(env, headers))

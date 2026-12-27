@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from importlib import resources
@@ -51,6 +51,29 @@ def load_dataset(name: str) -> tuple[dict[str, Any], ...]:
     path = resources.files("screed_api.ingestion.fixtures").joinpath(f"{name}.json")
     document = json.loads(path.read_text(encoding="utf-8"))
     return tuple(document["records"])
+
+
+def recent_dataset(name: str, now: datetime) -> list[dict[str, Any]]:
+    """The dataset as if its newest record was published in the last two days: jobs older than 30 days
+    are not offered, and the bundled dates never change. Dates that are wrong on purpose stay."""
+    records = load_dataset(name)
+    dates = [date for r in records if (date := _published(r)) is not None]
+    # Whole days only, so that a second import finds the same dates.
+    moved = timedelta(days=(now - max(dates)).days - 1)
+    return [
+        {**r, "published_at": (date + moved).isoformat()}
+        if (date := _published(r)) is not None
+        else r
+        for r in records
+    ]
+
+
+def _published(record: dict[str, Any]) -> datetime | None:
+    try:
+        date = datetime.fromisoformat(record["published_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return date if date.tzinfo is not None and date.year < 2090 else None
 
 
 def fixture_descriptor(source_key: str, display_name: str) -> ConnectorDescriptor:
@@ -178,6 +201,12 @@ def default_fixture_connectors() -> list[tuple[ConnectorDescriptor, Callable[[],
     board_a = fixture_descriptor("fixture_board_a", "Fixture Board A (synthetic)")
     board_b = fixture_descriptor("fixture_board_b", "Fixture Board B (synthetic)")
     return [
-        (board_a, lambda: FixtureConnector(board_a, load_dataset("fixture_board_a"))),
-        (board_b, lambda: FixtureConnector(board_b, load_dataset("fixture_board_b"))),
+        (
+            board_a,
+            lambda: FixtureConnector(board_a, recent_dataset("fixture_board_a", datetime.now(UTC))),
+        ),
+        (
+            board_b,
+            lambda: FixtureConnector(board_b, recent_dataset("fixture_board_b", datetime.now(UTC))),
+        ),
     ]

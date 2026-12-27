@@ -2252,34 +2252,6 @@ tbody tr:last-child > * {
 .icon-button.hide-job:hover {
   color: var(--text);
 }
-.job-card__more {
-  display: grid;
-  justify-items: end;
-}
-/* Quieter than "Save job" and the X, and always in words. */
-.job-card__mark {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-  cursor: pointer;
-}
-.job-card__mark:hover {
-  color: var(--text);
-}
-@media (pointer: coarse) {
-  .job-card__mark {
-    min-height: 44px;
-  }
-}
 .job-card__title {
   font-size: 1rem;
 }
@@ -4502,7 +4474,6 @@ figure {
 .fold__button,
 .phone-only,
 .filter-fold__button,
-.search__apply-all,
 .section-nav__more {
   display: none;
 }
@@ -4705,7 +4676,6 @@ figure {
     display: none;
   }
   .search__apply-all {
-    display: inline-flex;
     justify-content: center;
   }
 }

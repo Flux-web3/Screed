@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from screed_api import geo
-from screed_api.api.deps import DbDep, SettingsDep, ViewerDep
+from screed_api.api.deps import DbDep, NowDep, SettingsDep, ViewerDep
 from screed_api.api.schemas import (
     CompanyRef,
     JobDetail,
@@ -26,8 +26,8 @@ from screed_api.api.schemas import (
 )
 from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
 from screed_api.catalogue.duplicates import earlier_posting
+from screed_api.catalogue.freshness import availability, original_date_of
 from screed_api.catalogue.links import shown_listings
-from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.takedown import not_taken_down
 from screed_api.catalogue.viewed import viewed_ids
 from screed_api.intelligence import taxonomy
@@ -89,13 +89,10 @@ def with_credits(db: Session, summaries: list[JobSummary]) -> list[JobSummary]:
 
 
 def with_marks(db: Session, summaries: list[JobSummary], user_id: UUID) -> list[JobSummary]:
-    """Say which of these jobs this user has opened or is not interested in. Only for the
-    user's own answer."""
-    ids = [s.id for s in summaries]
-    opened, unwanted = viewed_ids(db, user_id, ids), NOT_INTERESTED.among(db, user_id, ids)
+    """Say which of these jobs this user has opened. Only for the user's own answer."""
+    opened = viewed_ids(db, user_id, [s.id for s in summaries])
     for summary in summaries:
         summary.viewed = summary.id in opened
-        summary.not_interested = summary.id in unwanted
     return summaries
 
 
@@ -109,7 +106,7 @@ def _remote_eligibility(row: Any) -> RemoteEligibility | None:
     )
 
 
-def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
+def summary_fields(row: Any, company_name: str | None, now: datetime) -> dict[str, Any]:
     return {
         "id": row.id,
         "title": row.title,
@@ -124,7 +121,10 @@ def summary_fields(row: Any, company_name: str | None) -> dict[str, Any]:
         "job_function": row.job_function,
         "skills": list(row.skills or []),
         "salary": _salary(row),
-        "published_at": row.published_at,
+        "published_at": original_date_of(row),
+        "recruiting_since": row.recruited_at,
+        "open_confirmed_at": row.open_confirmed_at,
+        "availability": availability(row, now),
         "listed_at": row.listed_at,
         "closes_at": row.closes_at,
         "status": row.status,
@@ -149,6 +149,7 @@ def search_jobs(
     db: DbDep,
     settings: SettingsDep,
     viewer: ViewerDep,
+    now: NowDep,
     q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     country: Annotated[
         list[str] | None, Query(description="ISO 3166-1 alpha-2 code; repeatable")
@@ -163,7 +164,15 @@ def search_jobs(
     skills_match: Literal["any", "all"] = "any",
     salary_min: Annotated[Decimal | None, Query(ge=0, le=100_000_000)] = None,
     currency: Annotated[str | None, Query(pattern=r"^[A-Za-z]{3}$")] = None,
-    posted_within_days: Annotated[int | None, Query(ge=1, le=365)] = None,
+    posted_within_days: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=30,
+            description="By the publication date, or the start of a confirmed new round. "
+            "Jobs without one are left out. Leave it away for every job on offer.",
+        ),
+    ] = None,
     include_stale: bool = False,
     sort: Literal["relevance", "recent", "salary"] | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
@@ -204,12 +213,12 @@ def search_jobs(
         cursor=cursor,
     )
     try:
-        statement, effective_sort, offset = build_search(params, datetime.now(UTC))
+        statement, effective_sort, offset = build_search(params, now)
     except InvalidCursor as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     rows = db.execute(statement).all()
     items = with_credits(
-        db, [JobSummary(**summary_fields(r, r.company_name)) for r in rows[:limit]]
+        db, [JobSummary(**summary_fields(r, r.company_name, now)) for r in rows[:limit]]
     )
     if viewer is not None:
         with_marks(db, items, viewer.user_id)
@@ -222,7 +231,7 @@ def search_jobs(
 
 
 @router.get("/{job_id}", response_model=JobDetail, summary="Job details with source listings")
-def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
+def get_job(job_id: UUID, db: DbDep, settings: SettingsDep, now: NowDep) -> JobDetail:
     job = db.get(Job, job_id)
     if job is None or (job.is_synthetic and not settings.fixture_sources_allowed):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
@@ -262,7 +271,7 @@ def get_job(job_id: UUID, db: DbDep, settings: SettingsDep) -> JobDetail:
     shown = shown_listings(db, [job.id]).get(job.id)
     earlier = earlier_posting(db, job)
     return JobDetail(
-        **summary_fields(job, company_name),
+        **summary_fields(job, company_name, now),
         source_credit=SourceCredit(name=shown.credit, url=shown.credit_url)
         if shown and shown.credit
         else None,

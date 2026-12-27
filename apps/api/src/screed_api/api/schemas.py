@@ -58,8 +58,21 @@ class JobSummary(BaseModel):
     job_function: str | None
     skills: list[str]
     salary: Salary | None
-    published_at: datetime | None
+    published_at: datetime | None = Field(
+        description="When the vacancy was first published. Refreshing the advert or posting it "
+        "again unchanged does not change it."
+    )
     listed_at: datetime
+    recruiting_since: datetime | None = Field(
+        default=None, description="Start of a later recruitment round the employer confirmed"
+    )
+    open_confirmed_at: datetime | None = Field(
+        default=None, description="When the employer last confirmed that applications are open"
+    )
+    availability: Literal["active", "closed", "aged_out", "undated"] = Field(
+        description="Only an active job is in search, matches and alerts. aged_out: first "
+        "published more than 30 days ago. undated: the source gives no publication date."
+    )
     closes_at: datetime | None
     status: str
     quality_score: int | None
@@ -72,11 +85,6 @@ class JobSummary(BaseModel):
         default=None,
         description="In lists: whether the signed-in user has opened the job. "
         "Null for a visitor and on the public job page.",
-    )
-    not_interested: bool | None = Field(
-        default=None,
-        description="In lists: whether the signed-in user marked the job, or a copy of it, "
-        '"Not interested". Null for a visitor and on the public job page.',
     )
 
 

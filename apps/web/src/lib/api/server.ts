@@ -39,7 +39,6 @@ import type {
   ResumeDetail,
   ResumeOut,
   HiddenJobPage,
-  NotInterestedJobPage,
   ViewedJobPage,
   OwnerDashboard,
   SupportContactOut,
@@ -109,6 +108,10 @@ export async function apiRequest(path: string, options: Options = {}): Promise<R
     Object.assign(headers, clientAddressHeaders(await forwardedFor(), clientIpRelaySecret()));
   } else {
     init.next = { revalidate: options.revalidate };
+    // After a quiet time the cache still answers once with what it has, however old that
+    // is. Jobs leave by their age, so the time is part of the key: nothing older than one
+    // period is ever shown.
+    headers["X-Cache-Period"] = String(Math.floor(Date.now() / 1000 / options.revalidate));
   }
   try {
     return await fetch(`${apiBaseUrl()}${path}`, init);
@@ -211,12 +214,6 @@ export const me = {
     authed<HiddenJobPage>(`/v1/me/hidden-jobs?${query.toString()}`),
   viewed: (query: URLSearchParams) =>
     authed<ViewedJobPage>(`/v1/me/viewed-jobs?${query.toString()}`),
-  notInterested: (query: URLSearchParams) =>
-    authed<NotInterestedJobPage>(`/v1/me/not-interested-jobs?${query.toString()}`),
-  isNotInterested: (jobId: string) =>
-    authed<{ not_interested: boolean }>(
-      `/v1/me/not-interested-jobs/${encodeURIComponent(jobId)}`,
-    ).then((state) => state.not_interested),
   isHidden: (jobId: string) =>
     authed<{ hidden: boolean }>(`/v1/me/hidden-jobs/${encodeURIComponent(jobId)}`).then(
       (state) => state.hidden,
