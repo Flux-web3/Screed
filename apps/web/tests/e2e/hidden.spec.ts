@@ -58,7 +58,7 @@ test("hidden jobs stay away on later pages, other devices and in no one else's l
     await expect(x(page, title)).toHaveCount(0);
     await page.waitForTimeout(450); // longer than the double-tap guard
   }
-  await expect(items(page)).toHaveCount(20);
+  await expect(items(page)).toHaveCount(20, { timeout: 20_000 }); // read again once for both
   await page.getByRole("link", { name: /Next page/ }).click();
   await expect(page).toHaveURL(/cursor=/);
   const all = [...first.slice(2), ...(await titles(page))];
@@ -97,6 +97,46 @@ test("matches and dashboard: X next to Save, also on the last card of the list @
   // The list is gone, the way back is not.
   await undo(page).click();
   await expect(items(page)).toHaveCount(1);
+});
+
+test("hiding many jobs in a row does not load the page again for each of them", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/jobs");
+  const before = await titles(page);
+  let loads = 0;
+  page.on("request", (request) => {
+    const headers = request.headers();
+    const page = new URL(request.url()).pathname === "/jobs";
+    if (page && headers.rsc && !headers["next-router-prefetch"]) loads++;
+  });
+  for (const title of before.slice(0, 4)) {
+    await x(page, title).click();
+    await expect(x(page, title)).toHaveCount(0);
+    await page.waitForTimeout(450); // longer than the double-tap guard
+  }
+  expect(loads).toBe(1);
+  // The free places are filled a little later, once for all of them.
+  await expect(items(page)).toHaveCount(20, { timeout: 20_000 });
+  expect(loads).toBe(2);
+  expect((await titles(page)).slice(0, 16)).toEqual(before.slice(4));
+});
+
+test("hiding, then leaving before the list was read again: no hidden job on the way back", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/jobs");
+  const before = await titles(page);
+  for (const title of before.slice(0, 2)) {
+    await x(page, title).click();
+    await expect(x(page, title)).toHaveCount(0);
+    await page.waitForTimeout(450);
+  }
+  await page.locator(".job-card__title a").first().click();
+  await expect(page).toHaveURL(/\/jobs\/.+/);
+  await page.goBack();
+  await expect(items(page)).toHaveCount(20);
+  await expect(x(page, before[1]!)).toHaveCount(0);
 });
 
 test("a double tap hides one job, not the one that moved under the finger", async ({ page }) => {
