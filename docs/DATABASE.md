@@ -38,7 +38,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 `jobs.search_vector` (a `GENERATED ALWAYS … STORED` column) and the expression/operator-class indexes `ix_jobs_search_vector`, `ix_jobs_location_text_trgm` and `ix_jobs_company_title_key` exist only in the migrations. They are listed in `screed_api.db.search` (`MIGRATION_ONLY_COLUMNS`, `MIGRATION_ONLY_INDEXES`) and excluded from autogenerate through `include_object`, so `alembic check` stays meaningful for everything else. Queries reference the vector through `JOBS_SEARCH_VECTOR`. The text-search configuration is fixed to `english`; changing it requires a new migration that recreates the column.
 
 ### Search query pattern
-- Filters always start from `status = 'open'` (plus `possibly_stale` on request) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
+- Filters always start from `status = 'open'` (plus `possibly_stale` on request), the 30-day rule (`catalogue.freshness.is_fresh`, D-165) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
 - Default ordering `listed_at DESC, id DESC` uses keyset pagination (cursor = last row's `(listed_at, id)`), which stays constant-cost at any depth.
 - `relevance` (`ts_rank_cd`) and `salary` orderings use bounded offsets (max 1000) because their keys are not stable keyset columns.
 - Salary filters and ordering compare `coalesce(salary_annual_max, salary_annual_min)` **within one currency**. Annualization multipliers: year 1, month 12, week 52, day 260, hour 2080. There is no currency conversion; jobs without a published salary never match a salary filter.

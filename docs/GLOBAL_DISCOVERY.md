@@ -88,7 +88,7 @@ Audit of production on 24 December, read-only, 1,842 Jobicy jobs, all open.
 - None of these sources covers local jobs in Nigeria or elsewhere in sub-Saharan Africa. That needs permission from a publisher or employer.
 - Platsbanken adverts are mostly in Swedish and are not confirmed as remote.
 - **Contacts in adverts:** a person's name can remain in the text, and so can the number of a line for accommodation requests, which is kept on purpose. Jobicy jobs stored before this release: see below.
-- An employer can withdraw a Himalayas job early. SCREED then shows it until its stated expiry, at most 35 days after the source last returned it.
+- **Himalayas jobs are not in search** unless another board gives their publication date or evidence was recorded for that vacancy: the source states only when a job was last updated ([D-165](DECISIONS.md)).
 - Jobicy now recommends a newer API address and describes the one SCREED uses as legacy. It still works; moving is separate work.
 
 ## Further boards: built, off, tested with real data
@@ -120,7 +120,7 @@ The database is kept, and the counts were read from it again. "Permission" is ab
 | `jobweb-gh`, `jobweb-ke` | 30, 30 | 30, 27 | Open |
 | `ugandanjobline`, `vacancymail` | 30, 30 | 29, 30 | Open |
 | `euraxess`, `naturecareers`, `sciencecareers` | 20 each | all | Open |
-| `golangprojects`, `wordpressjobs` | 15, 8 | all | Open |
+| `golangprojects`, `wordpressjobs` | 15, 8 | all | Open. Golangprojects gives no publication dates, so its jobs are not in search (D-165) |
 
 Where fewer were stored than fetched, the source returned the same job more than once, except for the refused ones: 37 of `hotnigerianjobs` and 3 of `jobweb-ke`. `devitjobs-de`, `-us`, `-uk` and `vuejobs` failed at 15:42 and were read at 15:50.
 
@@ -145,7 +145,7 @@ It added 615 jobs and changed 79 in place. No listing was lost, moved to another
 The other sources that were read again brought nothing new.
 
 ### What this means for each source
-- `teachingvacancies` had 8,328 open jobs and SCREED reads the newest 500 every 12 hours, so its coverage grows over days. Such a job stays in the search until its stated end.
+- `teachingvacancies` had 8,328 open jobs and SCREED reads the newest 500 every 12 hours, so its coverage grows over days. Such a job stays in the search until its stated end, and for 30 days from its publication at most (D-165).
 - **`pythonorg`** was not approved in this release, because 3 of the 20 jobs in its feed led to missing pages and it gives no dates. Since D-157 its connector reads the job pages, and it is approved.
 - **`teachingvacancies` says whether another page follows.** If it ever stops saying so, the jobs it sent are kept, the run ends as `partial` with `incomplete_feed`, and no job is closed.
 - Jobs without a category are common outside technology (76 to 92% of `nycjobs`, `teachingvacancies`, `platsbanken`, `nhsjobs`): SCREED has no category for health or teaching yet. Search finds them; the category filter does not.
