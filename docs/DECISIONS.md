@@ -701,3 +701,12 @@ Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a 
 - "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
 - No worker deletes a user's hidden jobs. They are deleted with the account.
 - Hidden and Viewed stay independent of each other.
+
+### D-173 — A saved search alerts on jobs found since its last check, not published since
+Correction (2026-12-28). The rule compared a job's publication date with the time of the last check. Boards publish hours before an import finds a job, so a job published before a check and imported after it never brought an alert.
+
+- What counts now is when SCREED found the job. The user's own start and the 24-hour rule (D-089) still apply.
+- The publication date decides whether the job is recent enough: more than 7 days (`NOTIFY_MAX_JOB_AGE_DAYS`), and it brings no alert, however late it arrived. This is the rule matches already had.
+- An old job is never called new. The message is headed "Saved search" and states the original date, now also when several jobs come in one message.
+- A job carries the time its import started and appears once it is saved. Each check therefore looks back one hour before the previous one, but never to before the search was saved or changed. A job already alerted is not sent again.
+- Nothing changes while alerts are off.

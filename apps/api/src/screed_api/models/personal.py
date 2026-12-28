@@ -290,7 +290,7 @@ class SavedSearch(Base):
     """A user's saved catalogue search. ``query`` holds the search filters
     (validated by ``api.saved_searches.SearchQuery``); with ``alerts_enabled``
     the worker alerts on new jobs that match it (``notifications.generation``).
-    ``checked_through`` is the alert watermark: only jobs listed after it are
+    ``checked_through`` is the alert watermark: only jobs found after it are
     considered, so saving a search never alerts on the existing backlog."""
 
     __tablename__ = "saved_searches"

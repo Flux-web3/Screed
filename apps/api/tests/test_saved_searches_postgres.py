@@ -119,6 +119,68 @@ def test_new_matching_jobs_are_alerted_once_and_delivered(env: NotifyEnv) -> Non
     assert len(history["items"]) == len(rows)
 
 
+def test_a_job_found_long_after_its_publication(env: NotifyEnv) -> None:
+    """Published before the last check, found after it: alerted once if it is recent. Never
+    as something new: the message states the date, and an older advert brings nothing."""
+    headers = linked_user(env)
+    assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
+    env.turned_on_long_ago(headers)
+    env.settings = env.settings.model_copy(update={"notify_max_job_age_days": 7})  # the default
+    now = env.clock()
+
+    def found(published: timedelta, seen: timedelta) -> None:
+        with env.factory() as session, session.begin():
+            session.execute(update(SavedSearch).values(checked_through=now - timedelta(hours=2)))
+            session.execute(
+                update(Job).values(
+                    published_at=now - published,
+                    original_published_at=now - published,
+                    listed_at=now - published,
+                    first_seen_at=now - seen,
+                )
+            )
+
+    found(timedelta(hours=9), seen=timedelta(hours=3))  # already there at the last check
+    assert env.generate().created == 0
+    for days in (8, 20):  # an old advert that an import found only now
+        found(timedelta(days=days), seen=timedelta(hours=1))
+        assert env.generate().created == 0, days
+    found(timedelta(days=3), seen=timedelta(hours=1))
+    created = env.generate().created
+    assert created >= 1
+    env.deliver()
+    text = "\n".join(env.telegram.texts(1001))
+    assert "Saved search" in text and "New job match" not in text
+    published = now - timedelta(days=3)
+    assert text.count(f"Published {published:%d %b %Y}") == created
+    assert env.generate().created == 0  # once
+
+
+def test_a_job_saved_while_the_searches_were_checked_is_not_lost(env: NotifyEnv) -> None:
+    headers = linked_user(env)
+    assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
+    env.turned_on_long_ago(headers)
+    saved_at = env.clock()
+    env.generate()  # right after saving: the backlog stays out
+    env.clock.advance(minutes=30)
+    env.generate()
+    with env.factory() as session:
+        assert session.scalar(select(SavedSearch.checked_through)) == saved_at
+    env.clock.advance(hours=3)
+    env.generate()
+    checked = env.clock()
+    with env.factory() as session, session.begin():
+        # Stamped when its import began, ten minutes before the check, and visible after it.
+        session.execute(
+            update(Job).values(
+                first_seen_at=checked - timedelta(minutes=10),
+                listed_at=checked - timedelta(hours=6),
+            )
+        )
+    env.clock.advance(minutes=5)
+    assert env.generate().created >= 1
+
+
 def test_no_alerts_when_disabled_unlinked_or_paused(env: NotifyEnv) -> None:
     headers = linked_user(env)
     sid = env.client.post(
