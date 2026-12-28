@@ -43,7 +43,7 @@ export function jobPostingJsonLd(job: JobDetail, pageUrl: string): Record<string
     "@type": "JobPosting",
     title: job.title,
     description: job.description,
-    datePosted: job.recruiting_since ?? job.published_at,
+    datePosted: job.published_at,
     hiringOrganization: { "@type": "Organization", name: job.company.name },
     identifier: { "@type": "PropertyValue", name: "SCREED", value: job.id },
     url: pageUrl,

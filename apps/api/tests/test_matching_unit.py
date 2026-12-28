@@ -346,6 +346,8 @@ def test_freshness_decays_and_possibly_stale_is_capped() -> None:
     assert (fresh.score, old.score) == (1.0, 0.0)
     assert mid.score == pytest.approx(0.5, abs=0.01)
     assert stale.score == DEFAULT_CONFIG.possibly_stale_freshness_cap
+    undated = dims(evaluate(job(dated=False), criteria(titles=["x"]), NOW))["freshness"]
+    assert (undated.score, "Published" in undated.message) == (1.0, False)
 
 
 def test_unknown_quality_is_not_positive() -> None:

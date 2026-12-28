@@ -143,8 +143,8 @@ class Job(Base):
     primary_source_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("sources.id", ondelete="SET NULL")
     )
-    # Batch 2: lifecycle and ordering. ``catalogue.freshness.listed_at``: the publication
-    # date, else first_seen_at. Maintained by ingestion so browse ordering is a plain indexed column.
+    # Batch 2: lifecycle and ordering. ``catalogue.freshness.listed_at``: the original
+    # publication date (never a later round, D-174), else first_seen_at. Maintained by ingestion so browse ordering is a plain indexed column.
     listed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -26,7 +26,7 @@ The API process can start and serve `/health/live` without a database URL. Datab
 - `GET /health/live` — process liveness only; never connects to PostgreSQL.
 - `GET /` — API service metadata.
 - `/docs` — local OpenAPI documentation.
-- `GET /v1/jobs` — search and browse open jobs. Filters: `q` (web-search syntax: quotes, `-exclude`, `or`), `country` (ISO alpha-2, repeatable), `location`, `work_mode`, `seniority`, `employment_type`, `job_function`, `company_id`, `skill` (repeatable) + `skills_match=any|all`, `salary_min` + `currency`, `posted_within_days`, `include_stale`. `sort=relevance|recent|salary` (salary requires `currency`), `limit` ≤ 50, opaque `cursor`.
+- `GET /v1/jobs` — search and browse open jobs. Filters: `q` (web-search syntax: quotes, `-exclude`, `or`), `country` (ISO alpha-2, repeatable), `location`, `work_mode`, `seniority`, `employment_type`, `job_function`, `company_id`, `skill` (repeatable) + `skills_match=any|all`, `salary_min` + `currency`, `posted_within_days` (by the original publication date), `include_stale`. `sort=relevance|recent|salary` (salary requires `currency`), `limit` ≤ 50, opaque `cursor`.
 - `GET /v1/jobs/{id}` — details, enrichment with per-field provenance, all source listings with attribution, and the preferred `apply_url`.
 - `GET /v1/companies`, `GET /v1/companies/{id}` — companies with open jobs.
 - `GET /v1/sources` — public attribution for enabled sources.

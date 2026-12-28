@@ -13,10 +13,14 @@ when an earlier advert with the same employer, title, place and text was found
 
 Only evidence that an operator checked (``catalogue.evidence``) extends it:
 
-* ``recruited_at``: the employer started a new recruitment round. It counts like a
-  publication date.
+* ``recruited_at``: the employer started a new recruitment round. The job stays for
+  ``MAX_AGE`` from its start.
 * ``open_confirmed_at``: the employer confirmed that applications are still open. The job
-  stays for ``MAX_AGE`` from that confirmation, but does not count as newly posted.
+  stays for ``MAX_AGE`` from that confirmation.
+
+Neither makes the advert newly published (D-174). "Date posted", sorting, the freshness of
+a match and what search engines read go by the original date alone. A round is stated as
+such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert_sql``).
 
 A job without a publication date and without evidence is not offered: its age is unknown.
 A source that gives only a day is read as the start of that day, so it never stays longer.
@@ -62,14 +66,9 @@ def original_date(job: Any = Job) -> ColumnElement[Any]:
     )
 
 
-def posted_at(job: Any = Job) -> ColumnElement[Any]:
-    """SQL: the publication date, or the start of a later recruitment round."""
-    return func.greatest(original_date(job), job.recruited_at)
-
-
 def is_fresh(now: datetime, job: Any = Job) -> ColumnElement[bool]:
     """SQL condition on ``job``: young enough, or kept by evidence, to be offered."""
-    return func.greatest(posted_at(job), job.open_confirmed_at) >= oldest(now)
+    return func.greatest(original_date(job), job.recruited_at, job.open_confirmed_at) >= oldest(now)
 
 
 def is_fresh_sql(alias: str) -> str:
@@ -82,12 +81,24 @@ def is_fresh_sql(alias: str) -> str:
 
 
 def posted_within(now: datetime, days: int, job: Any = Job) -> ColumnElement[bool]:
-    return posted_at(job) >= now - timedelta(days=days)
+    """Published within so many days. Never true for a job without a date."""
+    return original_date(job) >= now - timedelta(days=days)
 
 
 def listed_at(job: Any = Job) -> ColumnElement[Any]:
-    """What ``jobs.listed_at`` holds: the date lists are ordered by."""
-    return func.coalesce(posted_at(job), job.first_seen_at)
+    """What ``jobs.listed_at`` holds: the date lists are ordered by. Without a publication
+    date it is the time of discovery, which is for order only and never shown as a date."""
+    return func.coalesce(original_date(job), job.first_seen_at)
+
+
+def worth_an_alert_sql(alias: str) -> str:
+    """SQL: first published after ``:oldest_listing``, or in a recruitment round that
+    started after it. Never a job without a publication date: an alert states it."""
+    return (
+        f"{alias}.published_at IS NOT NULL AND"
+        f" greatest(least({alias}.published_at, {alias}.original_published_at),"
+        f" {alias}.recruited_at) >= :oldest_listing"
+    )
 
 
 def original_date_of(job: Any) -> datetime | None:
@@ -143,9 +154,7 @@ _INHERIT = f"""
     )
     UPDATE jobs SET
         original_published_at = reposts.first_date,
-        listed_at = coalesce(
-            greatest(reposts.first_date, jobs.recruited_at), jobs.first_seen_at
-        ),
+        listed_at = reposts.first_date,
         updated_at = :now
     FROM reposts WHERE jobs.id = reposts.id
 """
@@ -171,9 +180,8 @@ _DISCARD_UNVERIFIED = """
     UPDATE jobs SET
         published_at = dated.first_date,
         listed_at = coalesce(
-            greatest(least(dated.first_date, CASE WHEN dated.first_date IS NOT NULL
-                                                  THEN jobs.original_published_at END),
-                     jobs.recruited_at),
+            least(dated.first_date, CASE WHEN dated.first_date IS NOT NULL
+                                         THEN jobs.original_published_at END),
             jobs.first_seen_at
         ),
         updated_at = :now

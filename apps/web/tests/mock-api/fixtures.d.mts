@@ -3,6 +3,7 @@
 export const NOW: string;
 export const PASSWORD: string;
 export const JOBS: any[];
+export const AGAIN: any;
 export const COMPANIES: any[];
 export function jobId(n: number): string;
 export function companyId(n: number): string;
