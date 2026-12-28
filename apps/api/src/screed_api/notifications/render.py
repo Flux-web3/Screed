@@ -89,7 +89,9 @@ class AlertItem:
 
 
 HEADINGS = {
-    "new_match": "🆕 New job match",
+    # The match is new, the job need not be: it can have been published days before
+    # an import found it. The date is always stated.
+    "new_match": "🎯 Job match",
     "job_reopened": "🔁 Reopened job",
     "job_updated": "✏️ Updated job",
     "saved_search": "🔎 Saved search",
@@ -251,6 +253,8 @@ def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
     stated = job.eligibility not in (None, geo.UNSPECIFIED_SUMMARY)
     place = None if stated and not job.city else location_text(job)
     details = [p for p in (job.company, place, job.eligibility, salary_text(job)) if p]
+    if job.published_at:  # an advert can be days older than the alert about it
+        details.append(f"Published {_day(job.published_at)}")
     score = "" if item.kind == "saved_search" else f" · {item.score}/100"
     entry = f"\n{index}. <b>{_title(job)}</b>{score}"
     if item.kind == "job_updated":
@@ -316,7 +320,7 @@ def render_digest(
     label = {"weekly": "Weekly job digest · ", "daily": "Daily job digest · "}.get(frequency, "")
     count = total or len(items)
     if all(item.kind == "new_match" for item in items):
-        noun = f"new match{'es' if count != 1 else ''}"
+        noun = f"job match{'es' if count != 1 else ''}"
     else:
         noun = f"job alert{'s' if count != 1 else ''}"
     span = f" · {first}–{first + len(items) - 1}" if count > len(items) else ""
