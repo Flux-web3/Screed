@@ -231,15 +231,18 @@ def test_every_reference_to_a_job_is_classified() -> None:
     assert names == {
         "applications.job_id",
         "career_documents.job_id",
+        "hidden_jobs.job_id",
         "job_recruitment_evidence.job_id",
         "job_reports.job_id",
+        "not_interested_jobs.job_id",
         "notifications.job_id",
         "prep_plans.job_id",
         "saved_jobs.job_id",
+        "viewed_jobs.job_id",
     }
 
 
-def test_only_untouched_jobs_closed_long_ago_are_removed(feed: Harness) -> None:
+def test_only_untouched_jobs_published_long_ago_are_removed(feed: Harness) -> None:
     ids = job_ids(feed.factory)
     env = Env(feed.factory)
     env.clock.value = NOW
@@ -272,15 +275,17 @@ def test_only_untouched_jobs_closed_long_ago_are_removed(feed: Harness) -> None:
             )  # fmt: skip
         )
         session.add(JobReport(user_id=user, job_id=ids[4], reason="expired", created_at=NOW))
-    close_all(feed.factory, NOW)
-    assert remove(feed.factory, NOW + timedelta(days=29)) == 0  # too recent
     with feed.factory() as session, session.begin():
-        session.execute(update(Job).where(Job.id == ids[5]).values(status="open"))
-    later = NOW + timedelta(days=31)
+        published = session.scalar(select(func.min(Job.published_at)))
+        session.execute(update(Job).where(Job.id == ids[5]).values(published_at=NOW))
+        session.execute(update(Job).where(Job.id != ids[5]).values(published_at=published))
+    close_all(feed.factory, NOW)
+    assert remove(feed.factory, published + KEEP) == 0  # exactly thirty days
+    later = NOW + KEEP
     with feed.factory() as session:
         assert retention.count_removable(session, now=later, keep=KEEP) == 1
     assert remove(feed.factory, later) == 1
-    # Kept: once saved (even though unsaved), applied, notified, reported, still open.
+    # Kept: once saved (even though unsaved), applied, notified, reported, too recent.
     assert set(job_ids(feed.factory)) == {1, 2, 3, 4, 5}
     with feed.factory() as session:
         assert session.scalar(select(func.count()).select_from(JobSource)) == 5
@@ -385,8 +390,10 @@ def test_forecast_arithmetic() -> None:
     assert result["bytes_per_job"] == 20_000
     # (1,073,741,824 - 60,000,000) / (200 x 20,000) = 253 days
     assert result["days_until_limit_without_retention"] == 253
-    assert result["steady_state_jobs_with_retention"] == 12_000
-    assert result["steady_state_bytes_with_retention"] == 20_000_000 + 12_000 * 20_000
+    assert result["steady_state_jobs_with_retention"] == 6_000
+    assert result["steady_state_bytes_with_retention"] == (
+        20_000_000 + 6_000 * 20_000 + 200 * 180 * 300
+    )
     assert result["fits_with_retention"] and not capacity.is_low(result)
 
 

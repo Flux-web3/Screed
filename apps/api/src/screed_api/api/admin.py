@@ -17,7 +17,7 @@ from screed_api.api.health import database_checks
 from screed_api.api.telegram_webhook import telegram_client
 from screed_api.auth import service as auth_service
 from screed_api.auth.mailer import delivery_mode
-from screed_api.catalogue import capacity, evidence, takedown
+from screed_api.catalogue import capacity, evidence, retention, takedown
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue.coverage import coverage_report, quality_report
 from screed_api.catalogue.freshness import availability, original_date_of
@@ -809,6 +809,16 @@ def storage_snapshot(db: Any, settings: Settings, now: datetime) -> dict[str, An
             retention_days=settings.job_retention_days,
             limit_mb=settings.ops_database_limit_mb,
         ),
+    }
+
+
+@router.get("/job-retention", summary="What job retention would remove now (changes nothing)")
+def admin_job_retention(
+    db: DbDep, settings: SettingsDep, now: NowDep, days: Annotated[int | None, Query(ge=7)] = None
+) -> dict[str, Any]:
+    return {
+        "enabled": settings.job_retention_enabled,
+        **retention.report(db, now=now, keep=timedelta(days=days or settings.job_retention_days)),
     }
 
 

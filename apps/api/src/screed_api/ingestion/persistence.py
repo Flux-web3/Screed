@@ -25,7 +25,7 @@ from sqlalchemy import and_, bindparam, case, exists, func, insert, not_, or_, s
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
-from screed_api.catalogue import freshness
+from screed_api.catalogue import freshness, retention
 from screed_api.catalogue.takedown import TAKEN_DOWN
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
@@ -49,6 +49,9 @@ class SourceContext:
     urls_identify_jobs: bool
     store_raw_payload: bool
     is_synthetic: bool = False
+    #: Set while retention is on: a new job published before this would be removed at once,
+    #: so it is not stored.
+    oldest: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,10 @@ class BatchResult:
     merged: int = 0
     updated: int = 0
     unchanged: int = 0
+    #: Repeats inside a page, or of an unchanged listing that this run already stored.
     duplicates: int = 0
+    #: Not stored: removed by retention before, or published too long ago to be kept.
+    past_retention: int = 0
     rejections: list[Rejection] = field(default_factory=list)
 
     @property
@@ -262,6 +268,25 @@ class _ExistingListing:
     #: The source whose content the job shows no longer lists it.
     primary_gone: bool
     job_published_at: datetime | None
+    original_url: str
+    source_published_at: datetime | None
+    source_metadata: dict[str, Any] | None
+    url_is_job_specific: bool
+    missing_since: datetime | None
+    last_source_run_id: UUID | None
+
+    def says_the_same(self, candidate: JobCandidate, source: SourceContext) -> bool:
+        """Whether a listing with an unchanged fingerprint has nothing else to store."""
+        return (
+            not source.store_raw_payload
+            and self.canonical_url == candidate.canonical_url
+            and self.original_url == candidate.original_url
+            and self.source_published_at == candidate.published_at
+            and self.source_metadata == candidate.source_metadata
+            and self.url_is_job_specific == source.urls_identify_jobs
+            # A listing stored without a number takes the one its source now gives.
+            and (self.external_job_id is not None or candidate.external_id is None)
+        )
 
 
 def _load_existing(
@@ -283,6 +308,12 @@ def _load_existing(
             shown.missing_since.is_(None),
         ),
         Job.published_at,
+        JobSource.original_url,
+        JobSource.source_published_at,
+        JobSource.source_metadata,
+        JobSource.url_is_job_specific,
+        JobSource.missing_since,
+        JobSource.last_source_run_id,
     )
     by_ext: dict[str, _ExistingListing] = {}
     by_url: dict[str, _ExistingListing] = {}
@@ -370,6 +401,10 @@ def write_batch(
     by_ext, by_url = _load_existing(session, source.source_id, unique)
 
     listing_updates: list[dict[str, Any]] = []
+    #: Listings that only need their last sighting noted -> their job.
+    seen_only: dict[UUID, UUID] = {}
+    #: Changed listings -> their job.
+    listing_jobs: dict[UUID, UUID] = {}
     job_content_updates: list[dict[str, Any]] = []
     touched_jobs: set[UUID] = set()
     new_items: list[tuple[PreparedCandidate, UUID | None]] = []
@@ -427,23 +462,32 @@ def write_batch(
 
         fingerprint = item.fingerprint
         changed = fingerprint != existing.fingerprint
-        listing_updates.append(
-            {
-                "id": existing.id,
-                "canonical_url": candidate.canonical_url,
-                "external_job_id": existing.external_job_id or ext,
-                "original_url": candidate.original_url,
-                "source_published_at": candidate.published_at,
-                "source_fingerprint": fingerprint,
-                "source_metadata": candidate.source_metadata,
-                "raw_payload": item.raw_payload if source.store_raw_payload else None,
-                "url_is_job_specific": source.urls_identify_jobs,
-                "last_source_run_id": run_id,
-                "last_seen_at": observed_at,
-                "missing_since": None,
-                "updated_at": observed_at,
-            }
-        )
+        same = not changed and existing.says_the_same(candidate, source)
+        if same and existing.last_source_run_id == run_id and existing.missing_since is None:
+            # Searches of one source overlap: this run already stored it, moments ago.
+            result.duplicates += 1
+            continue
+        if same:
+            seen_only[existing.id] = existing.job_id
+        else:
+            listing_jobs[existing.id] = existing.job_id
+            listing_updates.append(
+                {
+                    "id": existing.id,
+                    "canonical_url": candidate.canonical_url,
+                    "external_job_id": existing.external_job_id or ext,
+                    "original_url": candidate.original_url,
+                    "source_published_at": candidate.published_at,
+                    "source_fingerprint": fingerprint,
+                    "source_metadata": candidate.source_metadata,
+                    "raw_payload": item.raw_payload if source.store_raw_payload else None,
+                    "url_is_job_specific": source.urls_identify_jobs,
+                    "last_source_run_id": run_id,
+                    "last_seen_at": observed_at,
+                    "missing_since": None,
+                    "updated_at": observed_at,
+                }
+            )
         touched_jobs.add(existing.job_id)
         state_date(existing.job_id, candidate)
         owns_content = existing.job_primary_source_id in (None, source.source_id)
@@ -485,6 +529,7 @@ def write_batch(
                 new_listings.append(_listing_row(item, job_id, source, run_id, observed_at))
             else:
                 to_create.append((item, company_id))
+        to_create = _without_removed(session, source, observed_at, to_create, result)
 
         if to_create:
             # IDs are generated here so the insert is one batched statement
@@ -521,16 +566,38 @@ def write_batch(
     if touched_jobs:
         # Several sources can list one job: lock in one order, so that imports running
         # side by side wait for each other instead of deadlocking.
-        session.execute(
-            select(Job.id)
-            .where(Job.id.in_(touched_jobs))
-            .order_by(Job.id)
-            .with_for_update(key_share=True)
+        locked = set(
+            session.scalars(
+                select(Job.id)
+                .where(Job.id.in_(touched_jobs))
+                .order_by(Job.id)
+                .with_for_update(key_share=True)
+            )
         )
+        if gone := touched_jobs - locked:
+            # Retention removed them, with their listings, since this page was looked up.
+            touched_jobs = locked
+            seen_only = {row: job for row, job in seen_only.items() if job not in gone}
+            listing_updates = [r for r in listing_updates if listing_jobs[r["id"]] not in gone]
+            job_content_updates = [r for r in job_content_updates if r["id"] not in gone]
+            new_listings = [r for r in new_listings if r["job_id"] not in gone]
+            stated = {job: date for job, date in stated.items() if job not in gone}
     if new_listings:
         session.execute(insert(JobSource).execution_options(render_nulls=True), new_listings)
     if listing_updates:
         session.execute(update(JobSource), listing_updates)
+    if seen_only:
+        session.execute(
+            update(JobSource)
+            .where(JobSource.id.in_(sorted(seen_only)))
+            .values(
+                last_source_run_id=run_id,
+                last_seen_at=observed_at,
+                missing_since=None,
+                updated_at=observed_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
     if job_content_updates:
         for row in job_content_updates:
             row["updated_at"] = observed_at
@@ -580,7 +647,61 @@ def write_batch(
             .execution_options(synchronize_session=False)
         )
     freshness.inherit_original_dates(session, observed_at, created_ids)
+    retention.inherit_removed_dates(session, observed_at, created_ids)
     return result
+
+
+def _without_removed(
+    session: Session,
+    source: SourceContext,
+    observed_at: datetime,
+    items: list[tuple[PreparedCandidate, UUID | None]],
+    result: BatchResult,
+) -> list[tuple[PreparedCandidate, UUID | None]]:
+    """New listings, less those of jobs that retention removed or would remove at once.
+
+    Asked after the existing listings were looked up: a job removed in between is then
+    found here, because its listing and this record change in one transaction."""
+    if not items:
+        return items
+
+    def keys(candidate: JobCandidate) -> set[UUID]:
+        url = candidate.canonical_url
+        return {
+            retention.listing_key(source.source_id, candidate.external_id, url),
+            retention.listing_key(source.source_id, None, url),
+        }
+
+    def url_keys(candidate: JobCandidate) -> set[UUID]:
+        return {retention.url_key(candidate.canonical_url)} if source.urls_identify_jobs else set()
+
+    listings, urls = retention.seen_again(
+        session,
+        observed_at,
+        set().union(*(keys(item.candidate) for item, _ in items)),
+        set().union(*(url_keys(item.candidate) for item, _ in items)),
+    )
+
+    def too_old(candidate: JobCandidate) -> bool:
+        date = publication_date(candidate, observed_at)
+        return (
+            source.oldest is not None
+            and date is not None
+            and date < source.oldest
+            and retention.believable(date, observed_at)
+        )
+
+    kept = [
+        (item, company)
+        for item, company in items
+        if not (
+            keys(item.candidate) & listings
+            or url_keys(item.candidate) & urls
+            or too_old(item.candidate)
+        )
+    ]
+    result.past_retention += len(items) - len(kept)
+    return kept
 
 
 def _expired_at(candidate: JobCandidate, observed_at: datetime) -> datetime | None:

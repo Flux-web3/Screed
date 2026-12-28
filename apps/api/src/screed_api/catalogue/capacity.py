@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from screed_api.catalogue.retention import REMEMBERED_FOR
+
 MIB = 1024 * 1024
 #: Every database, because the limit covers them all, and any login role can store
 #: large objects in ``postgres`` too.
@@ -23,6 +25,8 @@ TOTAL_BYTES = """(SELECT sum(pg_database_size(oid))::bigint FROM pg_database
 MIN_JOBS = 200
 #: Assumed when no source states closing dates: the lifecycle's own limit.
 FALLBACK_OPEN_DAYS = 21.0
+#: A row of ``removed_listings`` with its indexes, rounded up.
+REMEMBERED_BYTES = 300
 
 _MEASURE = text(
     f"""
@@ -66,12 +70,14 @@ def project(
     if not result["available"]:
         return result
     per_job = catalogue_bytes / jobs
-    lifetime = (open_days or FALLBACK_OPEN_DAYS) + retention_days
-    steady_jobs = max(jobs_per_day * lifetime, 1)
+    # Retention counts from publication, so the days a job is open are part of it. The few
+    # jobs that user records keep longer are not forecast.
+    steady_jobs = max(jobs_per_day * retention_days, 1)
+    remembered = jobs_per_day * REMEMBERED_FOR.days * REMEMBERED_BYTES
     # Never report less than what is already stored: deleted space is reused,
     # not returned.
     steady_bytes = max(
-        int(database_bytes - catalogue_bytes + steady_jobs * per_job), database_bytes
+        int(database_bytes - catalogue_bytes + steady_jobs * per_job + remembered), database_bytes
     )
     days = max(limit_bytes - database_bytes, 0) / (jobs_per_day * per_job)
     result |= {

@@ -166,7 +166,7 @@ def recover_runs(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Apply the documented retention policy to operational history and, when
-    enabled, to closed jobs no user ever touched."""
+    enabled, to jobs past retention that nobody refers to."""
     now = ctx.now()
     keep = timedelta(days=ctx.settings.worker_history_retention_days)
     with ctx.session_factory() as session, session.begin():
@@ -211,6 +211,8 @@ def _retain_jobs(ctx: TaskContext, now: datetime, max_batches: int = 20) -> dict
             result.removed += removed
             if removed == 0:
                 break
+        with ctx.session_factory() as session, session.begin():
+            retention.forget(session, now=now)
     return result.as_dict()
 
 

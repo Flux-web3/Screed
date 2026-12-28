@@ -308,7 +308,7 @@ A remote job's eligibility is stored as a scope: `worldwide`, `countries`, `regi
 
 Matching (since `match-2026.12.2`; for a job that names only its own country see D-126): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
 
-### D-070 — Closed jobs nobody touched can be removed; off by default
+### D-070 — Closed jobs nobody touched can be removed; off by default (replaced by D-142)
 A job is removable only when it has been closed and unseen for `JOB_RETENTION_DAYS` (30) **and** nothing refers to it: no save (even if later unsaved), application, notification, report, preparation plan, document, decided duplicate review or other job. Any foreign key to `jobs` added later protects the job automatically. Its own listings, match scores and undecided duplicate suggestions go with it. The rule is checked again inside the DELETE, under a row lock, so a save made at that moment wins. Until the owner sets `SCREED_JOB_RETENTION_ENABLED=true`, the daily prune only counts what it would remove (`job_retention` in the task run).
 
 ### D-071 — A job that left a seven-day feed is not stale
@@ -550,7 +550,17 @@ On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing it
 - The instruction is about showing jobs. It is not used to get past a technical barrier: **Jobberman** closes its job pages to programs in `robots.txt`, so the job search keeps linking to it. `remoteok`, `weworkremotely` and `pythonorg` were refused by decisions of their own, which this does not change.
 - When a publisher agrees or objects, `SOURCE_PERMISSIONS.md` says what to do. An objection means taking down the same day.
 
-The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+The numbers D-143 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+
+### D-142 — Jobs are kept for 30 days from their first publication; off by default
+Replaces D-070. A job published more than 30 days ago is not offered any more (D-165), yet it kept its text, search index and listings for good. With `JOB_RETENTION_ENABLED`, the daily prune removes such jobs (`catalogue.retention`). While it is off, which is the default, prune only counts them, and `GET /v1/admin/job-retention` shows the count by source and age.
+
+- **Which date.** The original publication date of D-165; a newer date, an update or another import never makes a job younger. A job without a date, or with an impossible one (more than three years before SCREED first saw it, or after), counts from the day SCREED first saw it.
+- **What is kept, whole and for good.** Every job a user record refers to: saved (even if later unsaved), applied, hidden, viewed, marked "Not interested", reported, notified, or used in documents or preparation. Also jobs with employer evidence, a duplicate decided by a person, a listing that was taken down, and a job that others were merged into. Any `job_id` column added later protects its job without further work, foreign key or not. Presses on Apply are counted without naming anyone and carry the job's name themselves, so they protect nothing.
+- **What was removed does not come back.** `removed_listings` keeps three hashes and three dates per listing, some 200 bytes in place of several thousand. An import recognises the listing by its number or address at that source, by the address at another board, and gives the same advert posted again under a new number the date of the first one. This also holds after retention is switched off again. A listing is forgotten 180 days after its source last returned it.
+- **Old adverts are not stored at all** while retention is on, instead of being stored and removed the same day.
+- **Repeat imports write less.** Most of an import finds listings that did not change. They now get one short statement a page that notes the sighting, and a repeat within the same run gets none and counts as a duplicate. Room on each page (`fillfactor`) and one index less let PostgreSQL leave all indexes alone. Measured with 6,000 synthetic jobs and ten repeat imports: 49 MB written instead of 2,652 MB, and the tables stayed at 103 MB instead of growing to 125 MB.
+- **It cannot be undone.** Switching retention off stops further removals; it does not bring jobs back. (2026-12-28)
 
 ### D-155 — Two free schedules start the worker, and every run reports to an outside check
 GitHub started the worker 4 to 10 hours apart, whatever was asked for. A Vercel schedule now asks GitHub every two hours to start the same workflow, with a one-hour token from Vercel Connect and no stored credential. GitHub's own schedule stays as the fallback: twelve lines, one a day each, because a daily line is the only kind seen to arrive every day. Nothing else changes: one run at a time, the same leases, limits and retries.
@@ -577,7 +587,7 @@ The X on a job card, and "Not interested" on the job page, remove the job from t
 
 - **Copies.** A job the hidden one was merged into is hidden with it. So is a job from another source with the same employer and title and nothing that contradicts it in country, city, work mode or employment type. An operator's "distinct" decision wins.
 - **Two vacancies of one source stay apart.** The exception is one that first appears after the hidden job closed or left the catalogue: that is the same vacancy posted or imported again.
-- **No link to the catalogue.** `hidden_jobs.job_id` is not a foreign key, so hiding a job does not protect it from being removed, and the stored description of the vacancy still recognises it when it returns.
+- **No link to the catalogue.** `hidden_jobs.job_id` is not a foreign key, and the stored description of the vacancy still recognises it when it returns. Since D-142, job retention keeps hidden jobs all the same.
 - "Show again" on any copy brings all of them back.
 
 The numbers D-148 and D-149 are left free for work in progress elsewhere. (2026-12-25)

@@ -137,6 +137,14 @@ Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false,
 ### An import failed with `storage_limit`
 No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more: Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. `GET /v1/admin/health` shows the size under `storage`. Room comes from job retention (`SCREED_JOB_RETENTION_ENABLED`, off), which is the owner's decision. Do not raise the limit on the Free plan.
 
+### Job retention (off)
+
+`GET /v1/admin/job-retention` shows what retention would remove now, by source and age, and how many jobs user records hold. It changes nothing; `?days=60` tries another period. The daily `maintenance:prune` task runs the removal, in batches of 500 and at most 10,000 jobs a day, only while `SCREED_JOB_RETENTION_ENABLED` is `true`.
+
+- **Before switching it on** (owner's decision): read the dry run, and take a restore point. Removed jobs come back only from one.
+- **Freed space is reused, not returned.** The database stops growing; its size does not drop.
+- **Going back to a release before `0018_job_retention`:** that release does not read `removed_listings`. If retention has already removed jobs, it stores the ones their sources still list again, with the date the source states today. Leave retention off until going back is no longer likely.
+
 ### Live sources (Batch 6)
 
 `jobicy` (in production) and nine more, plus eight Nigerian sources on the owner's decision (D-140), (off; the list is in [SOURCES.md](SOURCES.md#current-status-2026-12-24)) are approved in code. So are the sources of D-157. A source that is built but not approved, or withheld (`WITHHELD_SOURCES`, empty at present), is refused on every path, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. The other sources in `OPEN_PERMISSIONS` (23 keys) are off too; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:

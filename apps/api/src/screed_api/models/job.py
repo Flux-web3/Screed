@@ -213,7 +213,6 @@ class JobSource(Base):
             sqlite_where=text("external_job_id IS NOT NULL"),
         ),
         Index("ix_job_sources_job_id", "job_id"),
-        Index("ix_job_sources_source_last_seen", "source_id", "last_seen_at"),
         Index("ix_job_sources_canonical_url", "canonical_url"),
     )
 
@@ -345,3 +344,33 @@ class JobRecruitmentEvidence(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     withdrawn_by: Mapped[str | None] = mapped_column(String(200))
     withdrawn_reason: Mapped[str | None] = mapped_column(String(500))
+
+
+class RemovedListing(Base):
+    """A listing whose job was removed by retention (``catalogue.retention``).
+
+    Hashes instead of texts keep a row small; nothing here describes a person. Without this
+    row, a listing its source still returns would be imported as a new job.
+    """
+
+    __tablename__ = "removed_listings"
+    __table_args__ = (
+        Index(
+            "ix_removed_listings_url_key", "url_key", postgresql_where=text("url_key IS NOT NULL")
+        ),
+        Index(
+            "ix_removed_listings_content_key",
+            "content_key",
+            postgresql_where=text("content_key IS NOT NULL"),
+        ),
+    )
+
+    #: Source and its number for the listing, or the address where it has none.
+    listing_key: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    #: The advert's address, where addresses stand for one job each.
+    url_key: Mapped[UUID | None] = mapped_column(Uuid)
+    #: Employer, title, place and text: recognises the same advert posted again.
+    content_key: Mapped[UUID | None] = mapped_column(Uuid)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
