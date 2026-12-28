@@ -415,6 +415,28 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 | Encrypted backup (`ops/backup-repository`, in a separate **private** repository) | `SCREED_BACKUP_ENABLED` | none (repository secrets) | daily 03:41 UTC | One-snapshot dump, encrypt, store, reopen, restore on the runner, compare, retention. Set-up: `ops/backup-repository/README.md` |
 | Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website, admin health and Telegram webhook; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`; heartbeat |
 
+### Which code the scheduled worker runs
+
+The worker runs the release the API serves, not whatever `main` holds. Before
+it installs anything, `apps/api/scripts/worker_release.py` reads the commit
+from `$SCREED_API_URL/health/live`, checks with GitHub that it is on `main`,
+and the workflow checks out that commit. The deploy workflow migrates the
+database before it deploys the API, so the schema is never behind that code.
+A migration merged to `main` therefore waits for the next deploy instead of
+stopping every run with exit 3 (which is how #78 had to be reverted in #81).
+
+| Situation | What runs | Run |
+| --- | --- | --- |
+| `SCREED_API_URL` not set in `production-worker` (or as a repository variable) | `main`, as before | green, with a notice |
+| The API serves a commit on `main` | that commit | green; the summary names it |
+| The API does not answer, reports no commit, or GitHub does not answer | `main` | warning; exit 3 still guards the schema |
+| The API serves a commit that is **not** on `main` | nothing | red. Redeploy a commit from `main` with the deploy workflow |
+| A rollback (the API serves an older commit, the schema is `ahead`) | the older commit | green: migrations are additive |
+
+`worker.yml` itself always comes from `main`; only the code under it is the
+release. A change to the worker's command line or settings must therefore work
+with the deployed code too, or wait until it is deployed.
+
 **How health judges the worker (D-094).** `OPS_WORKER_MODE=auto`, the default, takes the mode from the worker's own latest heartbeat (`worker.mode` in admin health), so no setting on the API has to match.
 - *Scheduled* batches: silence between runs is normal. A batch does everything due when it starts, so a task or alert is overdue if it was due before the last **finished** batch started and still is, or has waited longer than the allowed gap.
 - *Continuous* worker: a heartbeat every 10 minutes, tasks at most 15 minutes late, alerts at most 30.
@@ -444,7 +466,7 @@ ran (D-092), so the same task can appear twice in one run's summary.
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
 | 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures. For an import, see "When a failed import is reported" |
-| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations)       |
+| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations). With the release pin below this only happens when the pin is off or fell back to `main` |
 | 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
 | 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
 
