@@ -1111,3 +1111,42 @@ test("viewed and hidden are two separate states, for that user only", async ({ p
   expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
   expect((await proxy(page, "me/not-interested-jobs")).status).toBe(404);
 });
+
+test("a shared job leads through the profile and the documents to a tracked application", async ({
+  page,
+  context,
+}) => {
+  await context.route(/\.example(\.(com|org|test))?\/|example\.(com|org|test)/, (route) =>
+    route.fulfill({ body: "advert" }),
+  );
+  await newAccount(page, "apply", "/jobs?q=product+designer");
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
+  const job = new URL(page.url()).pathname.split("/").pop()!;
+  await expect(page.locator("#job-apply")).toHaveAttribute("href", `/onboarding?job=${job}`);
+
+  const send = async (path: string, body: unknown, method = "POST") =>
+    expect((await proxy(page, path, { method, body })).status, path).toBeLessThan(300);
+  await send("me/profile", { headline: "Designer", summary: "Designs products." }, "PATCH");
+  await send("me/profile/experience", { title: "Designer", start_date: "2020-01-01" });
+  await send("me/profile/education", { institution: "Example University" });
+  for (const name of ["figma", "python", "react"]) await send("me/profile/skills", { name });
+  await send("me/preferences", { criteria: { titles: ["Designer"], countries: ["NG"] } });
+
+  await page.goto(`/onboarding?job=${job}`);
+  await expect(page.getByText("Your profile is ready.")).toBeVisible();
+  await page.locator("#setup-next").click();
+  await expect(page).toHaveURL(`/jobs/${job}`);
+  await page.getByRole("button", { name: "Create resume and cover letter" }).click();
+  await expect(page.getByRole("link", { name: "Open resume" })).toBeVisible();
+
+  const opened = context.waitForEvent("page");
+  await page.locator("#job-apply").click();
+  await (await opened).close();
+  const list = await proxy(page, "me/applications");
+  expect(list.body.items.map((a: { status: string }) => a.status)).toEqual(["started"]);
+  await page.getByRole("button", { name: "Yes, I applied" }).click();
+  await expect(page.getByRole("link", { name: "Application: Applied" })).toBeVisible();
+  expect((await proxy(page, "me/applications")).body.items[0].status).toBe("applied");
+  expect((await proxy(page, "me/applications/reviewed", { method: "POST" })).status).toBe(204);
+});

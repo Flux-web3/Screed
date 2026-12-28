@@ -104,6 +104,7 @@ test("opening an advert is counted once, for a visitor and for a user @mobile", 
   };
   await press();
   await expect.poll(() => mock("clicks")).toEqual([{ job: jobId(1), source, email: null }]);
+  await mock("finish-profile", { email: "ada@example.com" });
   await signIn(page, "ada@example.com", `/jobs/${jobId(1)}`);
   await press();
   await expect.poll(async () => (await mock("clicks")).length).toBe(2);

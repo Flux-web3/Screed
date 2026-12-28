@@ -26,6 +26,14 @@ const PATHS = {
       <path d="M14 3v4h4M9 12h6M9 16h6" />
     </>
   ),
+  share: (
+    <>
+      <circle cx="6" cy="12" r="2.4" />
+      <circle cx="17.5" cy="5.5" r="2.4" />
+      <circle cx="17.5" cy="18.5" r="2.4" />
+      <path d="m8.1 10.8 7.3-4.1M8.1 13.2l7.3 4.1" />
+    </>
+  ),
   profile: (
     <>
       <circle cx="12" cy="8" r="4" />
