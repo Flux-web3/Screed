@@ -20,7 +20,7 @@ Only evidence that an operator checked (``catalogue.evidence``) extends it:
 
 Neither makes the advert newly published (D-174). "Date posted", sorting, the freshness of
 a match and what search engines read go by the original date alone. A round is stated as
-such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert_sql``).
+such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert``).
 
 A job without a publication date and without evidence is not offered: its age is unknown.
 A source that gives only a day is read as the start of that day, so it never stays longer.
@@ -33,7 +33,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, null, text
+from sqlalchemy import ColumnElement, and_, case, func, null, text
 from sqlalchemy.orm import Session
 
 from screed_api.catalogue.marks import title_key_sql
@@ -91,9 +91,17 @@ def listed_at(job: Any = Job) -> ColumnElement[Any]:
     return func.coalesce(original_date(job), job.first_seen_at)
 
 
+def worth_an_alert(since: datetime, job: Any = Job) -> ColumnElement[bool]:
+    """SQL: first published after ``since``, or in a recruitment round that started after
+    it. Never a job without a publication date: an alert states it."""
+    return and_(
+        original_date(job).is_not(None),
+        func.greatest(original_date(job), job.recruited_at) >= since,
+    )
+
+
 def worth_an_alert_sql(alias: str) -> str:
-    """SQL: first published after ``:oldest_listing``, or in a recruitment round that
-    started after it. Never a job without a publication date: an alert states it."""
+    """The same condition for statements written in SQL, with ``:oldest_listing``."""
     return (
         f"{alias}.published_at IS NOT NULL AND"
         f" greatest(least({alias}.published_at, {alias}.original_published_at),"

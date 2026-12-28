@@ -557,6 +557,17 @@ def test_no_baseline_or_another_facts_version_is_never_a_change() -> None:
     assert facts.changes({**new, "v": 0, "work_mode": "remote"}, new) == []
 
 
+def test_a_digest_states_both_dates_of_an_advert_in_a_new_round() -> None:
+    job = card(
+        published_at=datetime(2026, 10, 1, tzinfo=UTC),
+        recruiting_since=datetime(2026, 12, 15, tzinfo=UTC),
+    )
+    text = render_digest(
+        [AlertItem(job, 80, "strong"), AlertItem(card(), 70, "strong")], frequency="daily"
+    ).text
+    assert "Published 01 Oct 2026 · 🔁 Recruiting again since 15 Dec 2026" in text
+
+
 def test_update_alert_and_digest_show_what_changed() -> None:
     job = card(title="Backend <Engineer>")
     alert = render_alert(

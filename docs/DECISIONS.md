@@ -727,7 +727,7 @@ Corrections (2026-12-28). "Continue with Telegram" is the main way in, and on a 
 - **Only an answer ends the wait.** Refused and expired do. A lost connection, a server error or "too many requests" does not: the page asks again, more slowly, until a minute after the request expired. The poll cookie stays as well, so an approval already given is still collected.
 - **A dropped page goes on.** A phone may unload the page while Telegram is in front. The confirmation word and the link are kept in the tab's session storage until the sign-in ends. The poll token stays in its HttpOnly cookie.
 - **Inside Telegram** an ended session is renewed by the Mini App entry, on the same page, not by the website sign-in. At most once a minute, so that a client that refuses the cookie does not go round in circles.
-- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in. `/interviews` and `/followups` open pages of their own (`/applications/interviews`, `/applications/follow-ups`), which show the same records as the bot. Interviews come from `GET /v1/me/applications/interviews`, because the overview looks only 30 days ahead.
+- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in. `/interviews` and `/followups` open pages of their own (`/applications/interviews`, `/applications/follow-ups`), which show the same records as the bot. Interviews come from `GET /v1/me/applications/interviews`, because the overview looks only 30 days ahead. The follow-ups page lists every application that is not closed, "To apply" (D-169) included, as the bot does, and states the stage.
 - **Back to the same address.** Filters, view, sorting and page are kept when a page sends the user to sign in, on the website and in the Mini App. An address of over 500 characters comes back without them.
 - **"Sign out on all devices"** is on the account page. The privacy notice and the terms had promised it. The notice now also names the career information, applications and Telegram records that SCREED stores.
 
@@ -749,7 +749,7 @@ Correction (2026-12-28). The rule compared a job's publication date with the tim
 - Nothing changes while alerts are off.
 
 ### D-174 — A new recruitment round does not make an old advert newly published
-Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Approved: the rule and its local implementation. Not approved yet: pull request, merge, deployment.
+Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Approved: the rule and its local implementation. Not approved yet: push, pull request, merge, deployment.
 
 | Date | Where | Meaning | What it decides |
 |---|---|---|---|
@@ -763,4 +763,5 @@ Owner decision (2026-12-28). It changes one point of D-165, by which a new round
 - **"Date posted"** leaves such a job out of every range up to 30 days, because its advert is older. The job is offered without the filter, and sorted at its original date.
 - **Cards and the job's page** state both dates. A match says "Published 60 days ago", not the age of the round.
 - **An alert** needs an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case it states both dates.
-- **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert about a match, and a match says that the advert states no date. Saved searches get the same rule once their own correction (D-173) is merged.
+- **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert, and a match says that the advert states no date.
+- **A saved search** with a "Date posted" filter leaves an old advert out, also in a new round.

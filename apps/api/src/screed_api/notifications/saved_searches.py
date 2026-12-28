@@ -8,8 +8,10 @@ with an apply link that SCREED found after the search's ``checked_through``
 watermark and since the user's ``new_since`` (no backlog, see ``generation``).
 Boards publish a job hours before an import finds it, so the publication date
 cannot be compared with the watermark. It decides whether the job is recent
-enough: one listed more than ``notify_max_job_age_days`` ago is never alerted,
-however late it was found, and the message states the original date.
+enough (``freshness.worth_an_alert``): one published more than
+``notify_max_job_age_days`` ago is never alerted, however late it was found,
+unless a verified recruitment round started since. The message states the
+original date and, separately, the round. An undated job is never alerted.
 Rows use the ``first`` episode key, so a job already alerted through a
 preference profile (or another saved search) is never alerted twice:
 ``uq_notifications_user_job_episode`` makes the insert a no-op.
@@ -28,6 +30,7 @@ from sqlalchemy.orm import Session, aliased
 
 from screed_api.api.saved_searches import to_params
 from screed_api.api.search import build_search
+from screed_api.catalogue.freshness import worth_an_alert
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.config import Settings
 from screed_api.models import Job, JobSource, Notification, SavedSearch
@@ -74,7 +77,7 @@ def saved_search_values(
                 Job.first_seen_at > search.checked_through,
                 and_(Job.recruited_at.is_not(None), Job.reopened_at > search.checked_through),
             ),
-            Job.listed_at >= now - timedelta(days=settings.notify_max_job_age_days),
+            worth_an_alert(now - timedelta(days=settings.notify_max_job_age_days)),
             func.greatest(Job.first_seen_at, Job.reopened_at) >= new_since[search.user_id],
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),

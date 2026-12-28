@@ -1,6 +1,6 @@
 # Completion register
 
-The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 28 December 2026: `main` at `694a907c`, which is in production, with the corrections D-171 and D-172.
+The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 28 December 2026: `main` at `694a907c`, which is in production, with D-169 to D-174, none of which is released.
 
 **How to read it**
 - *Production-verified*: seen working in production, on the release that runs there. A deployment alone is not proof.
@@ -59,7 +59,7 @@ None of them is built yet.
 | D-09 | Duplicates | Tested, not production-verified | `catalogue/duplicates.py` | `test_discovery_postgres` | D-29 |
 | D-10 | Employer, place, employment type | Partially implemented | `geo.py`, `taxonomy.py` | `test_intelligence_unit` | Job function is missing for nurses, teachers, drivers and trades. "Staff Nurse" is read as a very senior role |
 | D-11 | Salary | Tested, not production-verified | `ingestion/pay.py` | `test_pay_unit` | From structured fields only, by design |
-| D-12 | Publication date, first seen, 30 days, undated jobs | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres` | - |
+| D-12 | Original publication date, recruitment round, discovery and update kept apart (D-174); 30 days; undated jobs | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres`, `date-posted.spec`, `jsonld.test` | Release of D-174: not approved yet |
 | D-13 | Closed and expired jobs | Tested, not production-verified | `catalogue/lifecycle.py` | `test_lifecycle_worker_postgres` | - |
 | D-14 | An empty answer does not close a source's jobs | Tested, not production-verified | `pipeline.py` (D-172) | 2 new tests | Release |
 | D-15 | Rejected records and import history | Production-verified | `source_run_rejections`, `/admin/runs` | Read in production after each release | - |
@@ -71,7 +71,7 @@ None of them is built yet.
 | D-21 | Remote eligibility: worldwide, region, country, unknown | Tested, not production-verified | `eligibility.py` | `test_match_places_postgres` | - |
 | D-22 | Relocation and sponsorship offered by the job | Not started | - | - | Read them from the advert, show and filter them. Accepted when unknown stays unknown |
 | D-23 | Sorting, pages, empty lists | Tested, not production-verified | `api/search.py` | `test_search_api_postgres`, `public.spec` | - |
-| D-24 | Saved searches | Tested, not production-verified | `api/saved_searches.py` | `test_saved_searches_postgres` | Date filter and order are not kept. A job published before the last check and found after it brings no alert: corrected in a package of its own, to be released before alerts are switched on |
+| D-24 | Saved searches | Tested, not production-verified | `api/saved_searches.py` | `test_saved_searches_postgres` | Date filter and order are not kept. Release of D-173 with D-174, before alerts are switched on: approved neither for merge nor deployment |
 | D-25 | Matching by role in three levels | Partially implemented | #76 (D-167, D-168) | `test_role_search_postgres` in #76 | Release #76. Then "Python developer" as a title related to "software engineer", below the exact role (owner, 28 December) |
 | D-26 | Duties for further roles | Partially implemented | #76, `roles.py` | Product and project manager reviewed | Next: software engineer, data analyst, accountant, customer support, sales, nurse |
 | D-27 | Matching by skills, experience, level, place | Tested, not production-verified | `matching/engine.py` | `test_matching_unit` | Only the newest 5,000 candidates are scored; measure before changing |
@@ -98,7 +98,7 @@ None of them is built yet.
 | C-11 | "Track application" does not claim that you applied | Partially implemented | `TrackApplicationButton.tsx` | - | It records "applied" today. Correct it together with C-06 |
 | C-12 | Applications found elsewhere | Tested, not production-verified | `ApplicationForm` | `applications.spec` | Reading them from a link or a file is in #57 |
 | C-13 | Several contacts | Partially implemented | One contact; #57 has more | - | From #57 |
-| C-14 | Follow-ups | Tested, not production-verified | `applications/service.py` | `test_applications_postgres` | Browser test |
+| C-14 | Follow-ups, "To apply" included | Tested, not production-verified | `/applications/follow-ups`, `applications/service.py` | `test_applications_postgres`, `applications.spec`, `telegram-journeys.spec` | Release |
 | C-15 | Interviews | Partially implemented | `/applications/interviews`, `ApplicationDetailView.tsx` | `test_applications_postgres`, `applications.spec`, `telegram-journeys.spec` | The page cannot move or correct one; those of closed applications still show as coming up |
 | C-16 | Calendar | Not started | #57 | - | No migration needed. Accepted when interviews, follow-ups and closing dates appear in the user's time zone |
 | C-17 | Offers, pay, decision | Not started | #57 | - | From #57 |

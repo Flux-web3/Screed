@@ -259,6 +259,8 @@ def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
     details = [p for p in (job.company, place, job.eligibility, salary_text(job)) if p]
     if job.published_at:  # an advert can be days older than the alert about it
         details.append(f"Published {_day(job.published_at)}")
+    if job.recruiting_since:
+        details.append(f"🔁 Recruiting again since {_day(job.recruiting_since)}")
     score = "" if item.kind == "saved_search" else f" · {item.score}/100"
     entry = f"\n{index}. <b>{_title(job)}</b>{score}"
     if item.kind == "job_updated":

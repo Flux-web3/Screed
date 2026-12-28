@@ -176,3 +176,40 @@ test("the bot and its two pages show the same interviews and follow-ups", async 
     await page.waitForURL(`**/applications/${app.id}`);
   }
 });
+
+test("a follow-up of an application that is still to be sent is in the bot and on the page", async ({
+  page,
+}) => {
+  const user = new TelegramUser(page);
+  await insideTelegram(page, user.id);
+  await page.goto("/miniapp?start=applications");
+  await page.waitForURL("**/applications");
+  const title = await page.evaluate(
+    async (at) => {
+      const call = async (path: string, method = "GET", body?: unknown) => {
+        const response = await fetch(`/api/proxy/${path}`, {
+          method,
+          headers: { "Content-Type": "application/json", "x-screed-csrf": "1" },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!response.ok) throw new Error(`${path}: ${response.status}`);
+        return response.json();
+      };
+      const job = (await call("jobs?limit=1")).items[0];
+      const { application_id, status } = await call("me/applications/start", "POST", {
+        job_id: job.id,
+      });
+      if (status !== "started") throw new Error(status);
+      await call(`me/applications/${application_id}`, "PATCH", { next_follow_up_at: at });
+      return job.title as string;
+    },
+    new Date(Date.now() + 2 * 86_400_000).toISOString(),
+  );
+  const answer = await user.say("/followups");
+  expect(answer.text).toContain(title);
+  const url = new URL(answer.reply_markup!.inline_keyboard[0]![0]!.web_app!.url);
+  await page.goto(url.pathname + url.search);
+  const item = page.getByRole("region", { name: "Next 7 days" }).getByRole("listitem");
+  await expect(item).toContainText(title);
+  await expect(item).toContainText("To apply");
+});

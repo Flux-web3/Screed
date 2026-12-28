@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -326,3 +326,53 @@ def test_admin_abuse_and_report_review(env: NotifyEnv) -> None:
     assert done.status_code == 200 and done.json()["reports"] == 2
     assert env.client.get("/v1/admin/reports", headers=admin).json() == []
     assert env.client.post(url, headers=admin, json={"status": "dismissed"}).status_code == 404
+
+
+@pytest.mark.parametrize("evidence", ["applications_open", "new_round"])
+def test_an_undated_job_brings_no_alert_whatever_was_recorded(
+    env: NotifyEnv, evidence: str
+) -> None:
+    """An alert states the original publication date. Without one there is no alert (D-174)."""
+    headers = linked_user(env)
+    assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
+    env.turned_on_long_ago(headers)
+    env.settings = env.settings.model_copy(update={"notify_max_job_age_days": 7})
+    now = env.clock()
+
+    def generated(**dates: datetime | None) -> int:
+        with env.factory() as session, session.begin():
+            session.execute(update(SavedSearch).values(checked_through=now - timedelta(hours=2)))
+            session.execute(update(Job).values(first_seen_at=now - timedelta(hours=1), **dates))
+            session.execute(update(Job).values(listed_at=listed_at()))
+        return env.generate().created
+
+    recorded = {
+        "applications_open": {"open_confirmed_at": now},
+        "new_round": {"recruited_at": now - timedelta(days=2), "reopened_at": now},
+    }[evidence]
+    old = now - timedelta(days=60)
+    assert generated(published_at=None, original_published_at=None, **recorded) == 0
+    # With its original date, a verified round is a reason for an alert, an opening is not.
+    created = generated(published_at=old, original_published_at=old, **recorded)
+    assert bool(created) is (evidence == "new_round")
+    if created:
+        env.deliver()
+        text = "\n".join(env.telegram.texts(1001))
+        assert f"Published {old:%d %b %Y}" in text
+        assert f"Recruiting again since {now - timedelta(days=2):%d %b %Y}" in text
+
+
+def test_a_round_that_started_long_ago_brings_no_alert(env: NotifyEnv) -> None:
+    headers = linked_user(env)
+    assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
+    env.turned_on_long_ago(headers)
+    env.settings = env.settings.model_copy(update={"notify_max_job_age_days": 7})
+    now = env.clock()
+    old = now - timedelta(days=60)
+    with env.factory() as session, session.begin():
+        session.execute(update(SavedSearch).values(checked_through=now - timedelta(hours=2)))
+        dates = {"published_at": old, "original_published_at": old, "listed_at": old}
+        session.execute(
+            update(Job).values(recruited_at=now - timedelta(days=8), reopened_at=now, **dates)
+        )
+    assert env.generate().created == 0

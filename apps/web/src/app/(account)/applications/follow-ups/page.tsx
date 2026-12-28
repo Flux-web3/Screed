@@ -4,7 +4,7 @@ import { EmptyState } from "@/components/States";
 import { PageHead } from "@/components/ui";
 import { DateLeaf, When } from "@/components/When";
 import { me } from "@/lib/api/server";
-import { followUps } from "@/lib/applications";
+import { followUps, statusLabel } from "@/lib/applications";
 import { requireLinkedAccount } from "@/lib/guard";
 
 export const metadata = { title: "Follow-ups" };
@@ -43,6 +43,8 @@ export default async function FollowUpsPage() {
                       <p className="small muted">
                         {overdue ? <span className="due">Overdue since </span> : null}
                         <When mid={overdue} iso={app.next_follow_up_at} />
+                        {" · "}
+                        {statusLabel(app.status)}
                       </p>
                       {app.follow_up_note ? <p className="small">{app.follow_up_note}</p> : null}
                     </div>

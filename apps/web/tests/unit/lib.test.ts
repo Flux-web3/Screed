@@ -371,12 +371,13 @@ describe("follow-ups", () => {
         app("soon", "2026-12-28T12:00:00Z", "interview"),
         app("later", "2027-01-04T12:00:00Z"),
         app("none", null),
+        app("unsent", "2026-12-29T12:00:00Z", "started"),
       ],
       now,
     );
     expect(groups.map((g) => [g.title, g.overdue, g.items.map((a) => a.id)])).toEqual([
       ["Overdue", true, ["late"]],
-      ["Next 7 days", false, ["soon"]],
+      ["Next 7 days", false, ["soon", "unsent"]],
       ["Later", false, ["later"]],
     ]);
   });
