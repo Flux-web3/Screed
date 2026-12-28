@@ -112,7 +112,9 @@ class JobFacts:
 
     title: str
     status: str
+    #: The original publication date; when SCREED found the job if ``dated`` is false.
     listed_at: datetime
+    dated: bool = True
     job_function: str | None = None
     skills: tuple[str, ...] = ()
     seniority: str | None = None
@@ -700,7 +702,7 @@ def _freshness(job: JobFacts, cfg: ScoringConfig, now: datetime) -> Dimension:
         score = round(1 - (age - cfg.freshness_full_days) / span, 4)
     whole = int(age)
     when = "today" if whole == 0 else "1 day ago" if whole == 1 else f"{whole} days ago"
-    message = f"Published {when}"
+    message = f"Published {when}" if job.dated else "The advert states no publication date"
     if job.status == "possibly_stale":
         score = min(score, cfg.possibly_stale_freshness_cap)
         message += "; it may no longer be open"

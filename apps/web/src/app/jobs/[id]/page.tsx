@@ -177,6 +177,9 @@ export default async function JobPage({ params }: Props) {
           <p className="notice">
             {job.company?.name ?? "This employer"} started recruiting again on{" "}
             {formatDate(job.recruiting_since)}.
+            {job.published_at
+              ? ` The advert was first published on ${formatDate(job.published_at)}.`
+              : null}
           </p>
         ) : null}
         {offered && job.open_confirmed_at ? (

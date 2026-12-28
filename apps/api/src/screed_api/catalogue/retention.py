@@ -235,10 +235,8 @@ _INHERIT = text(
     )
     UPDATE jobs SET
         original_published_at = least(jobs.original_published_at, reposts.first_date),
-        listed_at = coalesce(
-            greatest(least(jobs.published_at, jobs.original_published_at, reposts.first_date),
-                     jobs.recruited_at),
-            jobs.first_seen_at
+        listed_at = least(
+            jobs.published_at, jobs.original_published_at, reposts.first_date
         ),
         updated_at = :now
     FROM reposts

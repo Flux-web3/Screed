@@ -26,6 +26,14 @@ describe("JobPosting JSON-LD", () => {
     expect(data).not.toHaveProperty("jobLocationType");
   });
 
+  it("states the original date of an advert that is recruiting again", () => {
+    const again = F.detail(F.AGAIN) as JobDetail;
+    expect(again.recruiting_since).toBe("2026-12-15T08:00:00Z");
+    expect(jobPostingJsonLd(again, URL)!.datePosted).toBe("2026-10-01T08:00:00Z");
+    // A round does not give a date to an advert that has none.
+    expect(jobPostingJsonLd({ ...again, published_at: null }, URL)).toBeNull();
+  });
+
   it("is never produced for synthetic, closed or incomplete listings", () => {
     expect(jobPostingJsonLd({ ...genuine, is_synthetic: true }, URL)).toBeNull();
     expect(jobPostingJsonLd({ ...genuine, status: "closed" }, URL)).toBeNull();
