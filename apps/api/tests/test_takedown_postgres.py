@@ -15,7 +15,7 @@ from support import FakeClock
 from test_search_api_postgres import make_client
 from test_source_network_postgres import HEADERS, NOW, add_source, shown, two_boards, write
 
-from screed_api.catalogue.retention import remove_batch
+from screed_api.catalogue.retention import Periods, remove_batch
 from screed_api.config import Settings
 from screed_api.ingestion import approvals
 from screed_api.ingestion.connectors.feed_boards import feed_board_connectors
@@ -123,7 +123,8 @@ def test_one_listing_stays_down_whatever_the_source_sends(
         with pg_session_factory() as session, session.begin():
             at = NOW + timedelta(days=day)
             write(session, source, at, original_url=link, description=f"New text {day}")
-            assert remove_batch(session, now=at, keep=timedelta(days=30)) == 0
+            keep = Periods(dated=timedelta(days=30), undated=timedelta(days=7))
+            assert remove_batch(session, now=at, keep=keep) == 0
     with pg_session_factory() as session:
         job, listing = one(session, "board")
         assert (job.id, job.status, job.description) == (job_id, "closed", None)

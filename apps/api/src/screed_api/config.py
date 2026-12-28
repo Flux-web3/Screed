@@ -115,10 +115,12 @@ class Settings(BaseSettings):
     lifecycle_stale_after_hours: int = Field(default=72, ge=1)
     lifecycle_close_after_days: int = Field(default=21, ge=1)
 
-    # Closed-job retention (``catalogue.retention``). Off: the daily prune task only
-    # counts what it would remove. Jobs any user touched are never removed.
+    # Retention by original publication date (``catalogue.retention``). Off: the daily prune
+    # task only counts what it would remove. Jobs any user record refers to are never removed.
     job_retention_enabled: bool = False
     job_retention_days: int = Field(default=30, ge=7)
+    #: Jobs without a publication date, counted from the day they were first seen.
+    job_retention_undated_days: int = Field(default=7, ge=7)
 
     # Background worker (Batch 2).
     #: Sources imported side by side by ``screed-worker batch``. Each uses one database

@@ -97,6 +97,7 @@ class RunReport:
     updated: int = 0
     unchanged: int = 0
     duplicates: int = 0
+    past_retention: int = 0
     retries: int = 0
     requests: int = 0
     rate_limit_wait_seconds: float = 0.0
@@ -317,6 +318,11 @@ class IngestionPipeline:
             urls_identify_jobs=descriptor.urls_identify_jobs,
             store_raw_payload=descriptor.policy.store_raw_payload,
             is_synthetic=descriptor.kind is SourceKind.FIXTURE,
+            oldest=(
+                started - timedelta(days=self.settings.job_retention_days)
+                if self.settings.job_retention_enabled
+                else None
+            ),
         )
         fetch_context = FetchContext(
             source_key=descriptor.source_key,
@@ -466,6 +472,7 @@ class IngestionPipeline:
                 report.updated += batch.updated
                 report.unchanged += batch.unchanged
                 report.duplicates += batch.duplicates
+                report.past_retention += batch.past_retention
                 report.retries += stats.retries
                 for rejection in all_rejections:
                     key = rejection.reason.value

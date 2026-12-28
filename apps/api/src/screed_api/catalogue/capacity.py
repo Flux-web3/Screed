@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from screed_api.catalogue.retention import REMEMBERED_FOR
+
 MIB = 1024 * 1024
 #: Every database, because the limit covers them all, and any login role can store
 #: large objects in ``postgres`` too.
@@ -23,6 +25,8 @@ TOTAL_BYTES = """(SELECT sum(pg_database_size(oid))::bigint FROM pg_database
 MIN_JOBS = 200
 #: Assumed when no source states closing dates: the lifecycle's own limit.
 FALLBACK_OPEN_DAYS = 21.0
+#: A row of ``removed_listings`` with its indexes, rounded up.
+REMEMBERED_BYTES = 300
 
 _MEASURE = text(
     f"""
@@ -31,6 +35,8 @@ _MEASURE = text(
              + pg_total_relation_size('job_matches') AS catalogue_bytes,
            count(*) AS jobs,
            count(*) FILTER (WHERE listed_at >= :since AND listed_at <= :now) AS recent,
+           count(*) FILTER (WHERE published_at IS NULL AND listed_at >= :since
+                            AND listed_at <= :now) AS recent_undated,
            avg(extract(epoch FROM closes_at - listed_at)) FILTER
              (WHERE closes_at > listed_at) / 86400.0 AS open_days
     FROM jobs
@@ -53,6 +59,8 @@ def project(
     retention_enabled: bool,
     retention_days: int,
     limit_bytes: int,
+    undated_per_day: float = 0,
+    undated_days: int = 7,
 ) -> dict[str, Any]:
     """Pure projection from measured figures."""
     result: dict[str, Any] = {
@@ -61,17 +69,21 @@ def project(
         "jobs_per_day": round(jobs_per_day, 1),
         "retention_enabled": retention_enabled,
         "retention_days": retention_days,
+        "undated_retention_days": undated_days,
         "available": jobs >= MIN_JOBS and jobs_per_day > 0,
     }
     if not result["available"]:
         return result
     per_job = catalogue_bytes / jobs
-    lifetime = (open_days or FALLBACK_OPEN_DAYS) + retention_days
-    steady_jobs = max(jobs_per_day * lifetime, 1)
+    # Retention counts from publication, so the days a job is open are part of it. The few
+    # jobs that user records keep longer are not forecast.
+    dated_per_day = jobs_per_day - undated_per_day
+    steady_jobs = max(dated_per_day * retention_days + undated_per_day * undated_days, 1)
+    remembered = jobs_per_day * REMEMBERED_FOR.days * REMEMBERED_BYTES
     # Never report less than what is already stored: deleted space is reused,
     # not returned.
     steady_bytes = max(
-        int(database_bytes - catalogue_bytes + steady_jobs * per_job), database_bytes
+        int(database_bytes - catalogue_bytes + steady_jobs * per_job + remembered), database_bytes
     )
     days = max(limit_bytes - database_bytes, 0) / (jobs_per_day * per_job)
     result |= {
@@ -91,6 +103,7 @@ def forecast(
     now: datetime,
     retention_enabled: bool,
     retention_days: int,
+    undated_days: int,
     limit_mb: int,
 ) -> dict[str, Any]:
     row = session.execute(_MEASURE, {"since": now - timedelta(days=7), "now": now}).one()
@@ -99,9 +112,11 @@ def forecast(
         catalogue_bytes=row.catalogue_bytes,
         jobs=row.jobs,
         jobs_per_day=row.recent / 7,
+        undated_per_day=row.recent_undated / 7,
         open_days=float(row.open_days) if row.open_days is not None else None,
         retention_enabled=retention_enabled,
         retention_days=retention_days,
+        undated_days=undated_days,
         limit_bytes=limit_mb * MIB,
     )
 

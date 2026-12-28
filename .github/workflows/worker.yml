@@ -18,8 +18,9 @@
 #
 # More *repository* variables, both off unless set to "true":
 #   SCREED_ALERTS_ENABLED         passes the bot token on, so alerts are delivered
-#   SCREED_JOB_RETENTION_ENABLED  lets the daily prune remove closed jobs that no
-#                                 user ever touched (it only counts them otherwise)
+#   SCREED_JOB_RETENTION_ENABLED  lets the daily prune remove jobs published over 30
+#                                 days ago that no user record refers to (it only
+#                                 counts them otherwise; docs/OPERATIONS.md)
 # SCREED_WORKER_ENABLED must be a repository variable too: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
