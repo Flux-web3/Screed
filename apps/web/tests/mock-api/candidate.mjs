@@ -152,7 +152,7 @@ function completeness(u, c) {
     key,
     label,
     weight,
-    done,
+    done: done || Boolean(u.ready),
     detail,
     action,
   });

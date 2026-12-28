@@ -992,6 +992,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/applications/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The user is looking at their applications
+         * @description No reminder to review them is sent for the rest of the day.
+         */
+        post: operations["applications_reviewed_v1_me_applications_reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track a job the user is about to apply to
+         * @description Used when the user opens the original advert to apply, or makes documents for the job. An application that exists already is returned unchanged.
+         */
+        post: operations["start_application_v1_me_applications_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/{application_id}": {
         parameters: {
             query?: never;
@@ -2791,7 +2831,7 @@ export interface components {
              * @default applied
              * @enum {string}
              */
-            status: "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            status: "started" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
         };
         /** ApplicationDetail */
         ApplicationDetail: {
@@ -2853,6 +2893,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */
@@ -2957,6 +3002,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */
@@ -3012,7 +3062,7 @@ export interface components {
             /** Source */
             source?: string | null;
             /** Status */
-            status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            status?: ("started" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
         };
         /** CareerDocumentDetailOut */
         CareerDocumentDetailOut: {
@@ -5760,6 +5810,14 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** StartIn */
+        StartIn: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
         /** StoredMatch */
         StoredMatch: {
             /** Category */
@@ -7938,7 +7996,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
-                status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
+                status?: ("started" | "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
                 applied_from?: string | null;
                 applied_to?: string | null;
                 location?: string | null;
@@ -8133,6 +8191,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    applications_reviewed_v1_me_applications_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_application_v1_me_applications_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobApplicationStatus"];
                 };
             };
             /** @description Validation Error */

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Agenda } from "@/components/Agenda";
 import { ApplicationPipeline } from "@/components/ApplicationPipeline";
+import { RecordReview } from "@/components/RecordReview";
 import { Pop } from "@/components/Pop";
 import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
@@ -65,6 +66,7 @@ export default async function ApplicationsPage({
   const now = new Date();
   return (
     <>
+      <RecordReview />
       <PageHead
         title="Applications"
         actions={
@@ -77,8 +79,8 @@ export default async function ApplicationsPage({
         <EmptyState title="Track your first application">
           <p>
             Keep every application in one place: status, contacts, interviews and follow-ups. Open a
-            job and choose <strong>Track application</strong>, convert a saved job, or add an
-            application you made elsewhere.
+            job and press <strong>Apply</strong>: it is tracked from then on. You can also convert a
+            saved job, or add an application you made elsewhere.
           </p>
           <p className="small">
             Saving a job never marks it as applied. Reminders for follow-ups and interviews go to
