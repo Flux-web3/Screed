@@ -76,14 +76,20 @@ def world(pg_session_factory) -> TestClient:  # noqa: ANN001
         session.flush()
         for n, (title, facts) in enumerate(WHERE.items()):
             session.add(job(company, title, n, **facts))
-    return make_client(pg_session_factory)
+    return make_client(pg_session_factory, now=NOW)
 
 
 def job(company: Company, title: str, n: int = 0, **facts: Any) -> Job:
     remote = {"work_mode": "remote"} if "remote_scope" in facts else EMPTY
     at = NOW - timedelta(minutes=n)
     values = {"company_id": company.id, "canonical_url": f"https://x.example/{title}"}
-    seen = {"listed_at": at, "first_seen_at": at, "last_seen_at": at, "last_verified_at": at}
+    seen = {
+        "published_at": at,
+        "listed_at": at,
+        "first_seen_at": at,
+        "last_seen_at": at,
+        "last_verified_at": at,
+    }
     return Job(title=title, status="open", **values, **seen, **{**remote, **facts})
 
 
@@ -160,7 +166,7 @@ def test_other_filters_still_narrow(world: TestClient) -> None:
 
 @pytest.fixture()
 def client(env: NotifyEnv) -> TestClient:
-    return make_client(env.factory)
+    return make_client(env.factory, now=env.clock())
 
 
 def test_any_role_and_any_place(client: TestClient) -> None:
@@ -242,14 +248,16 @@ def test_one_value_in_a_list_is_the_search_it_always_was() -> None:
         return f"{compiled} {compiled.params} {sort}"
 
     assert sql(q="nurse", location="Lagos") == sql(roles=("nurse",), locations=("Lagos",))
-    assert "greatest" not in sql(q="nurse")
+    # The rule about the age (D-165) has the only ones: one role needs no best of several.
+    ages = sql().count("greatest")
+    assert sql(q="nurse").count("greatest") == ages < sql(roles=("a", "b")).count("greatest")
 
 
 # --- a user's own states, saved searches, alerts and the bot --------------------------
 
 
-@pytest.mark.parametrize("state", ["hidden", "viewed", "not-interested"])
-def test_the_three_states_work_the_same(env: NotifyEnv, state: str) -> None:
+@pytest.mark.parametrize("state", ["hidden", "viewed"])
+def test_both_states_work_the_same(env: NotifyEnv, state: str) -> None:
     client = env.client
     ada = env.user("ada@example.com")
     params = {"q": ["designer", "backend"], "place": ["EMEA", "Germany", "USA"], "limit": 50}
@@ -261,10 +269,10 @@ def test_the_three_states_work_the_same(env: NotifyEnv, state: str) -> None:
     if state == "hidden":
         expected.remove(target)
     assert [item["id"] for item in after] == expected
-    marks = {i["id"]: (i["viewed"], i["not_interested"]) for i in after}
+    marks = {i["id"]: i["viewed"] for i in after}
     if state != "hidden":
-        assert marks.pop(target) == (state == "viewed", state == "not-interested")
-    assert set(marks.values()) <= {(False, False)}
+        assert marks.pop(target) is True
+    assert not any(marks.values())
 
 
 SEVERAL = {"roles": ["designer", "data analyst"], "places": ["Nigeria", "EMEA"]}
@@ -288,7 +296,7 @@ def test_a_saved_search_keeps_every_value_and_alerts_like_the_search(env: Notify
     assert len(wanted) >= 2
     # The one without a copy on another board: a copy would go quiet with it.
     skipped = next(key for key, title in wanted.items() if title == "Product Designer")
-    env.client.put(f"/v1/me/not-interested-jobs/{skipped}", headers=ada)
+    env.client.put(f"/v1/me/hidden-jobs/{skipped}", headers=ada)
     backdate(env)
     env.generate()
     alerted = {str(n.job_id) for n in env.notifications(kind="saved_search")}

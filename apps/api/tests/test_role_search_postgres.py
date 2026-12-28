@@ -58,7 +58,7 @@ def client(pg_session_factory: sessionmaker[Session]) -> TestClient:
         for number, job in enumerate(jobs):
             values: dict[str, Any] = {
                 "title": "Beekeeper", "description": "Bees.", "skills": [], "work_mode": "on_site",
-                "seniority": None, "city": None, "location_text": None,
+                "published_at": job.first_seen_at, "seniority": None, "city": None, "location_text": None,
             }  # fmt: skip
             if number < len(ADVERTS):
                 title, text, more = ADVERTS[number]
