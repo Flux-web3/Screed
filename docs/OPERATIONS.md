@@ -137,6 +137,18 @@ Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false,
 ### An import failed with `storage_limit`
 No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more: Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. `GET /v1/admin/health` shows the size under `storage`. Room comes from job retention (`SCREED_JOB_RETENTION_ENABLED`, off), which is the owner's decision. Do not raise the limit on the Free plan.
 
+### Job retention (off)
+
+`GET /v1/admin/job-retention` shows what retention would remove now, by source and age, and how many jobs user records hold. It changes nothing; `?days=60` and `?undated_days=14` try other periods. The daily `maintenance:prune` task runs the removal, in batches of 500 and at most 10,000 jobs a day, only while `SCREED_JOB_RETENTION_ENABLED` is `true`.
+
+- **Before switching it on** (owner's decision): read the dry run, and take a restore point. Removed jobs come back only from one.
+- **Freed space is reused, not returned.** The database stops growing; its size does not drop.
+- **Going back to a release before `0018_job_retention`:** set `SCREED_JOB_RETENTION_ENABLED` to `false` first.
+  - The older code reads the same switch, but it knows neither the 30-day rule nor the marks of hidden and viewed jobs, and would delete such jobs once they are closed. `worker.yml` therefore passes `false` to a release without that migration, whatever the switch says. A worker started any other way has no such guard.
+  - Imports go back with the API: the worker runs the release the API serves (["Which code the scheduled worker runs"](#which-code-the-scheduled-worker-runs)). Without `SCREED_API_URL` they go back only when `main` does. The website alone can go back at any time.
+  - Older code stores removed listings again if their source still lists them. One without a date, or with its old one, is not offered; one its source has dated anew is offered as new.
+  - Never downgrade the migration: `removed_listings` would be lost.
+
 ### Live sources (Batch 6)
 
 `jobicy` (in production) and nine more, plus eight Nigerian sources on the owner's decision (D-140), (off; the list is in [SOURCES.md](SOURCES.md#current-status-2026-12-24)) are approved in code. So are the sources of D-157. A source that is built but not approved, or withheld (`WITHHELD_SOURCES`, empty at present), is refused on every path, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. The other sources in `OPEN_PERMISSIONS` (23 keys) are off too; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
@@ -427,11 +439,11 @@ stopping every run with exit 3 (which is how #78 had to be reverted in #81).
 
 | Situation | What runs | Run |
 | --- | --- | --- |
-| `SCREED_API_URL` not set in `production-worker` (or as a repository variable) | `main`, as before | green, with a notice |
+| `SCREED_API_URL` not set in `production-worker` (or as a repository variable) | `main`, as before | as before, with a notice; exit 3 guards the schema |
 | The API serves a commit on `main` | that commit | green; the summary names it |
-| The API does not answer, reports no commit, or GitHub does not answer | `main` | warning; exit 3 still guards the schema |
+| The API or GitHub does not answer three tries, or the API reports no commit | nothing, never `main`: it may hold code nobody deployed | red; the tasks stay due for the next run. If it repeats, check the API, and that the deploy workflow deployed it |
 | The API serves a commit that is **not** on `main` | nothing | red. Redeploy a commit from `main` with the deploy workflow |
-| A rollback (the API serves an older commit, the schema is `ahead`) | the older commit | green: migrations are additive |
+| A rollback (the API serves an older commit, the schema is `ahead`) | the older commit | green: migrations are additive. Job retention: see [Job retention](#job-retention-off) |
 
 `worker.yml` itself always comes from `main`; only the code under it is the
 release. A change to the worker's command line or settings must therefore work
@@ -466,7 +478,7 @@ ran (D-092), so the same task can appear twice in one run's summary.
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
 | 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures. For an import, see "When a failed import is reported" |
-| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations). With the release pin below this only happens when the pin is off or fell back to `main` |
+| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations). With the release pin above, this only happens while the pin is off |
 | 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
 | 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
 

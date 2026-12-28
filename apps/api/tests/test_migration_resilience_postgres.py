@@ -65,6 +65,7 @@ REVISIONS = (
     "0016g_copy_index",
     "0016h_not_interested_jobs",
     "0017_job_freshness",
+    "0018_job_retention",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

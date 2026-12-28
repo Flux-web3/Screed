@@ -17,8 +17,10 @@ Inputs (environment):
 
 Outputs: ``commit`` (40 hex characters) and ``source`` (``deployed`` or ``main``).
 
-Exit 0 with a commit to run; exit 1 when the API serves a commit that is not on
-main: nothing runs with the worker's secrets until the owner has looked.
+Exit 0 with a commit to run. Exit 1, and nothing runs, when SCREED_API_URL is set but
+the release cannot be established (the API or GitHub does not answer, or the API reports
+no commit) or is not on main. main is never a stand-in for it: that could be code nobody
+has deployed. The tasks stay due for the next run.
 """
 
 from __future__ import annotations
@@ -27,13 +29,17 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 TIMEOUT_SECONDS = 20
+#: Pauses before the second and third try: a cold start or a short outage costs no run.
+RETRY_AFTER_SECONDS = (5, 15)
 
 
 class NotOnMain(Exception):
@@ -68,14 +74,11 @@ def choose(
         return Choice(None, "refused", "::error::SCREED_API_URL must start with https://")
     try:
         commit = live_commit(api_url).strip().lower()
-    except Exception as exc:  # noqa: BLE001 - any failure falls back to main
-        return Choice(main_sha, "main", f"::warning::{_fallback('the API did not answer', exc)}")
+    except Exception as exc:  # noqa: BLE001 - whatever it was, the release is unknown
+        return _unknown(f"the API did not answer ({type(exc).__name__})")
     if not SHA.match(commit):
-        return Choice(
-            main_sha,
-            "main",
-            "::warning::the API reports no release commit (was it deployed by the deploy"
-            " workflow?); the worker runs main.",
+        return _unknown(
+            "the API reports no release commit (was it deployed by the deploy workflow?)"
         )
     if commit == main_sha:
         return Choice(
@@ -92,7 +95,7 @@ def choose(
             " Redeploy a commit from main with the deploy workflow.",
         )
     except Exception as exc:  # noqa: BLE001
-        return Choice(main_sha, "main", f"::warning::{_fallback('GitHub did not answer', exc)}")
+        return _unknown(f"GitHub did not answer ({type(exc).__name__})")
     return Choice(
         commit,
         "deployed",
@@ -100,10 +103,32 @@ def choose(
     )
 
 
-def _fallback(what: str, exc: Exception) -> str:
-    # Running main is what the worker always did: if main has a migration that is not
-    # applied yet, the batch refuses the schema (exit 3) and the run fails visibly.
-    return f"{what} ({type(exc).__name__}); the worker runs main."
+def _unknown(why: str) -> Choice:
+    # Not main instead: exit 3 only stops code whose migration is missing, so any other
+    # merged but undeployed change would run in production.
+    return Choice(
+        None,
+        "refused",
+        f"::error::{why}, so the deployed release is unknown; the worker runs nothing."
+        " The tasks stay due for the next run.",
+    )
+
+
+def patiently(ask: Callable[..., Any]) -> Callable[..., Any]:
+    """Ask again after a pause when there is no answer; "not on main" is an answer."""
+
+    def asking(*args: str) -> Any:
+        for pause in RETRY_AFTER_SECONDS:
+            try:
+                return ask(*args)
+            except NotOnMain:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the last try reports it
+                print(f"no answer ({type(exc).__name__}); trying again in {pause} s")
+                time.sleep(pause)
+        return ask(*args)
+
+    return asking
 
 
 def live_commit(api_url: str) -> str:
@@ -119,7 +144,7 @@ def github_on_main(environ: dict[str, str]) -> Callable[[str, str], bool]:
     token = environ.get("GH_TOKEN", "")
 
     def on_main(commit: str, main_sha: str) -> bool:
-        repo = environ["GITHUB_REPOSITORY"]  # read only when needed; a KeyError falls back
+        repo = environ["GITHUB_REPOSITORY"]  # read only when needed
         request = urllib.request.Request(
             f"{api}/repos/{repo}/compare/{commit}...{main_sha}",
             headers={
@@ -145,8 +170,8 @@ def main(environ: dict[str, str] | None = None) -> int:
     choice = choose(
         environ.get("SCREED_API_URL", ""),
         environ.get("MAIN_SHA", ""),
-        live_commit,
-        github_on_main(environ),
+        patiently(live_commit),
+        patiently(github_on_main(environ)),
     )
     print(choice.message)
     if choice.commit is None:

@@ -307,6 +307,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 **Recovery steps**
 1. **Code:** run the *Deploy to production (manual)* workflow with the previous commit (Batch 10). Its preflight sees the schema `ahead`, skips migration, and verifies with `release verify --rollback`, which accepts exactly that state and nothing else. Or redeploy the previous commit from Render's deploy history and run `release verify --rollback` by hand.
    - Migrations are additive, so the old code runs against the new schema.
+   - The scheduled worker goes back with the API when `SCREED_API_URL` is set for it. Before going back past `0018_job_retention`, switch job retention off (`docs/OPERATIONS.md`, "Job retention").
    - A database that is "ahead" of the code is reported as `migrations: ahead`: readiness returns 503 so the mismatch is visible, while the worker logs a warning and keeps running (CI-tested).
 2. **Configuration:** revert the environment variable and redeploy.
 3. **Data written by the bad release:** decide whether to correct it with a reviewed script (preferred) or with a point-in-time restore (section 1, destructive).
@@ -631,7 +632,8 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | Ended `auth_sessions` and used or expired `auth_tokens` | `prune` task | 7 days after end | Safe default (digests; needed briefly for audit) |
 | `security_audit_events` | `prune` task, `SECURITY_AUDIT_RETENTION_DAYS` (minimum 30) | 365 days | Owner/legal (contains IP addresses and user IDs) |
 | `source_runs` | **Never pruned** | — | Owner decision. This is the provenance and ingestion history the catalogue cites; it grows by about one row per source per run. Its count is shown in `/v1/admin/health` `storage.source_runs`. |
-| Closed jobs no user ever touched, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-070); counted otherwise | Off; 30 days after closing | Owner decision |
+| Jobs no user record refers to, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-142); counted otherwise | Off; 30 days after first publication, 7 days after the first sighting for a job without a date | Owner decision |
+| `removed_listings` (hashes, no personal data) | `prune` task, only with `JOB_RETENTION_ENABLED` | 180 days after the source last returned the listing | Built in |
 | All other jobs, and companies | Never pruned; jobs are closed by lifecycle | — | Kept: users or open listings refer to them |
 | Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |
 | Encrypted backups in the private repository | `backup_drill prune`, after each verified backup; GitHub's artifact expiry as a second limit | Newest 14 verified; at most 35 days and 300 MB while backups work. Nothing is deleted unless a restore has just passed; GitHub deletes everything after 90 days | Owner/legal (an erased user persists in backups for up to 35 days, or 90 if backups keep failing) |

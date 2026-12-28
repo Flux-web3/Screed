@@ -107,7 +107,7 @@ The first production release is the branch `claude/first-release`: #53, #55 and 
 A check passed on another commit does not count.
 
 ### Around the merges
-The scheduled worker runs `main`, so a merge changes the worker before anything is deployed.
+Without `SCREED_API_URL` in `production-worker` the scheduled worker runs `main`, so a merge changes the worker before anything is deployed. With it, the worker changes with the API's deploy (`OPERATIONS.md`, "Which code the scheduled worker runs").
 1. 🔒 Set the **repository** variable `SCREED_WORKER_ENABLED` to `false` before the merge. Wait until no *Scheduled worker* run is queued or in progress. `SCREED_ALERTS_ENABLED` stays `false`.
 2. 🔒 Make a restore point of the current data.
 3. Merge and deploy. Then check `/health/ready`, and `GET /v1/admin/sources/readiness`: every new source is off.

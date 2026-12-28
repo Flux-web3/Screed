@@ -78,18 +78,52 @@ def test_without_the_api_url_the_worker_runs_main_as_before() -> None:
     [_down, _live(""), _live("not-a-commit"), _live("abc123")],
     ids=["api down", "no commit", "garbage", "short sha"],
 )
-def test_an_unknown_release_falls_back_to_main_with_a_warning(live) -> None:  # noqa: ANN001
+def test_an_unknown_release_runs_nothing_and_never_main(live) -> None:  # noqa: ANN001
     choice = release.choose("https://api.example", MAIN, live, _yes)
-    assert (choice.commit, choice.source) == (MAIN, "main")
-    assert choice.message.startswith("::warning::")
+    assert (choice.commit, choice.source) == (None, "refused")
+    assert choice.message.startswith("::error::") and "runs nothing" in choice.message
 
 
-def test_github_unreachable_falls_back_to_main() -> None:
+def test_github_unreachable_runs_nothing_and_never_main() -> None:
     def broken(_c: str, _m: str) -> bool:
         raise urllib.error.URLError("timeout")
 
     choice = release.choose("https://api.example", MAIN, _live(DEPLOYED), broken)
-    assert (choice.commit, choice.source) == (MAIN, "main")
+    assert (choice.commit, choice.source) == (None, "refused")
+    assert "GitHub did not answer" in choice.message
+
+
+@pytest.mark.parametrize(("failures", "commit"), [(0, DEPLOYED), (2, DEPLOYED), (3, None)])
+def test_a_short_outage_costs_no_run_and_a_long_one_fails_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failures: int, commit: str | None
+) -> None:
+    pauses: list[float] = []
+    asked: list[str] = []
+
+    def live(url: str) -> str:
+        asked.append(url)
+        return _down(url) if len(asked) <= failures else DEPLOYED
+
+    monkeypatch.setattr(release.time, "sleep", pauses.append)
+    monkeypatch.setattr(release, "live_commit", live)
+    monkeypatch.setattr(release, "github_on_main", lambda _environ: _yes)
+    out = tmp_path / "out"
+    code = release.main(
+        {"SCREED_API_URL": "https://a", "MAIN_SHA": MAIN, "GITHUB_OUTPUT": str(out)}
+    )
+    assert code == (0 if commit else 1)
+    assert len(asked) == min(failures, 2) + 1 and pauses == [5, 15][:failures]
+    # Without a commit the workflow has nothing to check out or to run.
+    assert out.read_text() == f"commit={commit}\nsource=deployed\n" if commit else not out.exists()
+
+
+def test_an_answer_is_not_asked_for_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_on_main(_c: str, _m: str) -> bool:
+        raise release.NotOnMain
+
+    monkeypatch.setattr(release.time, "sleep", lambda _s: pytest.fail("no reason to wait"))
+    with pytest.raises(release.NotOnMain):
+        release.patiently(not_on_main)(DEPLOYED, MAIN)
 
 
 @pytest.mark.parametrize("answer", ["false", "not-on-main"])
@@ -199,6 +233,55 @@ def test_worker_workflow_checks_out_the_chosen_release_before_installing() -> No
         "persist-credentials": False,
     }
     assert flow["permissions"] == {"contents": "read"}
+    # A refused release stops the job: no later step that runs code ignores the failure.
+    assert not any(s.get("continue-on-error") for s in steps)
+    assert [s["name"] for s in steps if "if" in s] == [
+        "Check out the deployed release",
+        "Report to the outside heartbeat",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("has_0018", "switch", "passed_on"),
+    [
+        (True, "true", "true"),
+        (True, "false", "false"),
+        (False, "true", "false"),
+        (False, "false", "false"),
+    ],
+)
+def test_a_release_from_before_0018_never_gets_the_retention_switch(
+    tmp_path: Path, has_0018: bool, switch: str, passed_on: str
+) -> None:
+    """The worker follows the API back. The older code would remove hidden and viewed jobs."""
+    flow = yaml.safe_load((ROOT / ".github/workflows/worker.yml").read_text())
+    (job,) = flow["jobs"].values()
+    step = next(s for s in job["steps"] if s.get("id") == "batch")
+    assert step["working-directory"] == "apps/api"
+    checkout = tmp_path / "apps/api"
+    (checkout / "migrations/versions").mkdir(parents=True)
+    if has_0018:
+        shutil.copy(VERSIONS / "0018_job_retention.py", checkout / "migrations/versions")
+    python = tmp_path / "python"
+    python.write_text('#!/bin/sh\necho "retention=$JOB_RETENTION_ENABLED"\n')
+    python.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=checkout,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "DATABASE_URL": "postgresql://unused",
+            "TELEGRAM_BOT_TOKEN": "",
+            "GITHUB_OUTPUT": str(tmp_path / "out"),
+            "JOB_RETENTION_ENABLED": switch,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    assert f"retention={passed_on}\n" in done.stdout
+    assert ("::warning::" in done.stdout) is (not has_0018 and switch == "true")
 
 
 # --- migration numbers --------------------------------------------------------------
@@ -206,6 +289,11 @@ def test_worker_workflow_checks_out_the_chosen_release_before_installing() -> No
 
 def test_the_migrations_on_this_branch_pass() -> None:
     assert numbers.problems() == []
+
+
+#: The newest migration here and the number after it, so the next one breaks no test.
+HEAD = max(path.stem for path in VERSIONS.glob("[0-9]*.py"))
+NEXT = f"{int(HEAD[:4]) + 1:04d}"
 
 
 def _revision(directory: Path, stem: str, down: str | None) -> None:
@@ -222,28 +310,36 @@ def versions(tmp_path: Path) -> Path:
 
 
 def test_two_branches_adding_the_same_number_fail(versions: Path) -> None:
-    # #84 and the reverted #78 both added 0018 on top of 0017_job_freshness.
-    _revision(versions, "0018_job_retention", "0017_job_freshness")
-    _revision(versions, "0018_started_applications", "0017_job_freshness")
+    _revision(versions, f"{NEXT}_one", HEAD)
+    _revision(versions, f"{NEXT}_two", HEAD)
     found = numbers.problems(versions)
-    assert any("number 0018 is already used" in line for line in found)
+    assert any(f"number {NEXT} is already used" in line for line in found)
     assert any("Alembic would have two heads" in line for line in found)
     assert numbers.main([str(versions)]) == 1
 
 
+def test_the_reverted_0018_cannot_come_back_beside_the_deployed_one(versions: Path) -> None:
+    # #78 added this one on top of 0017_job_freshness; #84's 0018 is in production.
+    assert (versions / "0018_job_retention.py").exists()
+    _revision(versions, "0018_started_applications", "0017_job_freshness")
+    found = numbers.problems(versions)
+    assert any("number 0018 is already used by 0018_job_retention.py" in line for line in found)
+    assert any("Alembic would have two heads" in line for line in found)
+
+
 def test_the_renumbered_second_migration_passes(versions: Path) -> None:
-    _revision(versions, "0018_job_retention", "0017_job_freshness")
-    _revision(versions, "0019_started_applications", "0018_job_retention")
+    _revision(versions, f"{NEXT}_one", HEAD)
+    _revision(versions, f"{int(NEXT) + 1:04d}_two", f"{NEXT}_one")
     assert numbers.problems(versions) == []
 
 
 @pytest.mark.parametrize(
     ("stem", "down", "says"),
     [
-        ("0019_skipped_ahead", "0016h_not_interested_jobs", "two heads"),
-        ("0018_wrong_parent", "0099_missing", "does not exist"),
-        ("18_short", "0017_job_freshness", "name is not"),
-        ("0015a_out_of_order", "0017_job_freshness", "do not follow their numbers"),
+        (f"{NEXT}_skipped_ahead", "0016h_not_interested_jobs", "two heads"),
+        (f"{NEXT}_wrong_parent", "0099_missing", "does not exist"),
+        ("18_short", HEAD, "name is not"),
+        ("0015a_out_of_order", HEAD, "do not follow their numbers"),
     ],
 )
 def test_a_broken_line_of_revisions_fails(versions: Path, stem: str, down: str, says: str) -> None:
@@ -253,10 +349,10 @@ def test_a_broken_line_of_revisions_fails(versions: Path, stem: str, down: str, 
 
 
 def test_a_revision_must_match_its_file_name(versions: Path) -> None:
-    (versions / "0018_named.py").write_text(
-        'revision = "0018_other"\ndown_revision = "0017_job_freshness"\n'
+    (versions / f"{NEXT}_named.py").write_text(
+        f'revision = "{NEXT}_other"\ndown_revision = "{HEAD}"\n'
     )
-    assert any("expected '0018_named'" in line for line in numbers.problems(versions))
+    assert any(f"expected '{NEXT}_named'" in line for line in numbers.problems(versions))
 
 
 def test_ci_runs_the_check_before_anything_is_installed() -> None:

@@ -20,8 +20,9 @@
 #
 # More *repository* variables, both off unless set to "true":
 #   SCREED_ALERTS_ENABLED         passes the bot token on, so alerts are delivered
-#   SCREED_JOB_RETENTION_ENABLED  lets the daily prune remove closed jobs that no
-#                                 user ever touched (it only counts them otherwise)
+#   SCREED_JOB_RETENTION_ENABLED  lets the daily prune remove jobs published over 30
+#                                 days ago that no user record refers to (it only
+#                                 counts them otherwise; docs/OPERATIONS.md)
 # SCREED_WORKER_ENABLED must be a repository variable too: GitHub evaluates the
 # job's `if` before it loads the environment's own variables.
 #
@@ -43,12 +44,14 @@
 #   loses no job: every due task runs at the next start.
 # - It runs the code of the release the API serves (vars.SCREED_API_URL, checked
 #   to be on main), not main itself, so merging a migration never stops imports
-#   before the deploy workflow has applied it. This file itself always comes from
-#   main: a change to the worker's command line must work with the deployed code.
+#   before the deploy workflow has applied it. If the release cannot be established
+#   the run fails and runs nothing: undeployed code never stands in for it. This
+#   file itself always comes from main: a change to the worker's command line must
+#   work with the deployed code.
 # - The worker refuses a database whose schema is behind its code (exit 3), so
 #   no task runs against it. The run fails, because it imported nothing; the
 #   tasks stay due for the first run after the migration. With the release pin
-#   this only happens when the pin is off or fell back to main.
+#   this only happens while the pin is off.
 name: Scheduled worker
 run-name: >-
   ${{ github.event_name == 'schedule' && 'Scheduled worker (GitHub schedule)'
@@ -115,8 +118,8 @@ jobs:
 
       # The worker runs the release the API serves, not main: the deploy workflow
       # migrates before it deploys, so the schema is never behind that code, whatever
-      # has been merged since. Without SCREED_API_URL, or when the API or GitHub does
-      # not answer, it runs main as before (exit 3 then guards the schema).
+      # has been merged since. Without SCREED_API_URL it runs main as before (exit 3
+      # then guards the schema). With it, an unknown release fails the run.
       - name: Choose the code to run (the deployed release)
         id: release
         env:
@@ -167,6 +170,12 @@ jobs:
           set -uo pipefail
           [ -n "$DATABASE_URL" ] || { echo "::error::WORKER_DATABASE_URL is not configured"; exit 1; }
           [ -n "$TELEGRAM_BOT_TOKEN" ] || unset TELEGRAM_BOT_TOKEN
+          # A release from before 0018 reads the same switch, but it knows neither the
+          # 30-day rule nor the marks of hidden and viewed jobs: it must not remove any.
+          if [ "${JOB_RETENTION_ENABLED:-}" = "true" ] && [ ! -f migrations/versions/0018_job_retention.py ]; then
+            echo "::warning::this release is older than 0018_job_retention: job retention stays off"
+            export JOB_RETENTION_ENABLED=false
+          fi
           # GitHub's shell stops at a failing command, so the exit code is caught here.
           code=0
           python -m screed_api.worker.cli batch --max-seconds 780 || code=$?
