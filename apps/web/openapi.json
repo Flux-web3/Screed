@@ -11044,6 +11044,23 @@
             }
           },
           {
+            "in": "query",
+            "name": "undated_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 7,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undated Days"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,

@@ -631,7 +631,7 @@ Audit of every pruning rule (Batch 8). "Safe default" means operational data wit
 | Ended `auth_sessions` and used or expired `auth_tokens` | `prune` task | 7 days after end | Safe default (digests; needed briefly for audit) |
 | `security_audit_events` | `prune` task, `SECURITY_AUDIT_RETENTION_DAYS` (minimum 30) | 365 days | Owner/legal (contains IP addresses and user IDs) |
 | `source_runs` | **Never pruned** | — | Owner decision. This is the provenance and ingestion history the catalogue cites; it grows by about one row per source per run. Its count is shown in `/v1/admin/health` `storage.source_runs`. |
-| Jobs no user record refers to, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-142); counted otherwise | Off; 30 days after first publication | Owner decision |
+| Jobs no user record refers to, with their listings and match scores | `prune` task, only with `JOB_RETENTION_ENABLED` (D-142); counted otherwise | Off; 30 days after first publication, 7 days after the first sighting for a job without a date | Owner decision |
 | `removed_listings` (hashes, no personal data) | `prune` task, only with `JOB_RETENTION_ENABLED` | 180 days after the source last returned the listing | Built in |
 | All other jobs, and companies | Never pruned; jobs are closed by lifecycle | — | Kept: users or open listings refer to them |
 | Users and their profiles, saved jobs, matches, settings, channels | Kept until the user deletes the account; **no inactivity deletion** | — | Owner/legal (inactive-account policy) |

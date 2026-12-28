@@ -28,6 +28,7 @@ pytestmark = pytest.mark.postgres
 NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
 STALE, CLOSE = timedelta(hours=72), timedelta(days=21)
 KEEP = timedelta(days=30)
+PERIODS = retention.Periods(dated=KEEP, undated=timedelta(days=7))
 
 
 def listing(n: int, geo: str | None, **overrides: Any) -> dict[str, Any]:
@@ -223,7 +224,7 @@ def job_ids(factory: Any) -> dict[int, UUID]:
 
 def remove(factory: Any, at: datetime) -> int:
     with factory() as session, session.begin():
-        return retention.remove_batch(session, now=at, keep=KEEP)
+        return retention.remove_batch(session, now=at, keep=PERIODS)
 
 
 def test_every_reference_to_a_job_is_classified() -> None:
@@ -283,7 +284,7 @@ def test_only_untouched_jobs_published_long_ago_are_removed(feed: Harness) -> No
     assert remove(feed.factory, published + KEEP) == 0  # exactly thirty days
     later = NOW + KEEP
     with feed.factory() as session:
-        assert retention.count_removable(session, now=later, keep=KEEP) == 1
+        assert retention.count_removable(session, now=later, keep=PERIODS) == 1
     assert remove(feed.factory, later) == 1
     # Kept: once saved (even though unsaved), applied, notified, reported, too recent.
     assert set(job_ids(feed.factory)) == {1, 2, 3, 4, 5}
@@ -404,6 +405,9 @@ def test_forecast_warns_only_when_action_is_needed_and_never_guesses() -> None:
     assert capacity.is_low(nearly_full)
     flood = forecast(jobs_per_day=2000.0, retention_enabled=True)
     assert not flood["fits_with_retention"] and capacity.is_low(flood)
+    # Jobs without a date leave sooner, so more of them fit.
+    mixed = forecast(jobs_per_day=1000, undated_per_day=400)
+    assert mixed["steady_state_jobs_with_retention"] == 600 * 30 + 400 * 7
     assert forecast(database_bytes=2 * 1024**3)["days_until_limit_without_retention"] == 0
 
 

@@ -139,7 +139,7 @@ No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (
 
 ### Job retention (off)
 
-`GET /v1/admin/job-retention` shows what retention would remove now, by source and age, and how many jobs user records hold. It changes nothing; `?days=60` tries another period. The daily `maintenance:prune` task runs the removal, in batches of 500 and at most 10,000 jobs a day, only while `SCREED_JOB_RETENTION_ENABLED` is `true`.
+`GET /v1/admin/job-retention` shows what retention would remove now, by source and age, and how many jobs user records hold. It changes nothing; `?days=60` and `?undated_days=14` try other periods. The daily `maintenance:prune` task runs the removal, in batches of 500 and at most 10,000 jobs a day, only while `SCREED_JOB_RETENTION_ENABLED` is `true`.
 
 - **Before switching it on** (owner's decision): read the dry run, and take a restore point. Removed jobs come back only from one.
 - **Freed space is reused, not returned.** The database stops growing; its size does not drop.

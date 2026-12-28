@@ -6332,6 +6332,7 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number | null;
+                undated_days?: number | null;
             };
             header?: {
                 authorization?: string | null;

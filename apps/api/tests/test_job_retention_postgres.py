@@ -12,10 +12,10 @@ from sqlalchemy import event, func, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
 from test_accounts_postgres import ADMIN_TOKEN, Env
-from test_job_operations_postgres import KEEP, NOW, job_ids, listing, page, remove
+from test_job_operations_postgres import KEEP, NOW, PERIODS, job_ids, listing, page, remove
 from test_live_sources_postgres import Harness, Responses, build, ready
 
-from screed_api.catalogue import retention
+from screed_api.catalogue import freshness, retention
 from screed_api.config import Settings
 from screed_api.ingestion import persistence
 from screed_api.ingestion.connectors import jobicy
@@ -31,6 +31,7 @@ from screed_api.models import (
     SourceRun,
 )
 from screed_api.models.owner import ApplyClick
+from screed_api.models.personal import JobReport, ViewedJob
 
 pytestmark = pytest.mark.postgres
 
@@ -62,7 +63,7 @@ def dated(n: int, published: datetime | None, **more: Any) -> dict[str, Any]:
 
 def past(harness: Harness, at: datetime) -> set[int]:
     with harness.factory() as session:
-        titles = session.scalars(select(Job.title).where(retention.past_retention(at, KEEP)))
+        titles = session.scalars(select(Job.title).where(retention.past_retention(at, PERIODS)))
         return {int(title.rsplit(" ", 1)[1]) for title in titles}
 
 
@@ -157,10 +158,17 @@ def test_missing_and_invalid_dates_count_from_the_first_sighting(harness: Harnes
     assert [kinds[f"Backend Engineer {n}"] for n in (1, 2, 3, 4)] == [
         "undated", "in_future", "too_old", "dated",
     ]  # fmt: skip
-    assert past(harness, NOW + KEEP) == set()
+    # Without a date: exactly seven days are kept. With an impossible one: thirty.
+    assert past(harness, NOW + 7 * DAY) == set()
+    assert remove(harness.factory, NOW + 7 * DAY) == 0
+    assert past(harness, NOW + 7 * DAY + timedelta(seconds=1)) == {1}
+    assert past(harness, NOW + KEEP) == {1}
     assert past(harness, NOW + KEEP + timedelta(seconds=1)) == {1, 2, 3, 4}
-    # An undated job never goes while it is on record for less than thirty days.
-    assert remove(harness.factory, NOW + KEEP) == 0
+    # Seen again every day, it does not get younger. A date it is given later counts.
+    run(harness, NOW + 6 * DAY, dated(1, None))
+    assert past(harness, NOW + 8 * DAY) == {1}
+    run(harness, NOW + 6 * DAY + timedelta(hours=9), dated(1, NOW + 5 * DAY))
+    assert past(harness, NOW + 8 * DAY) == set()
 
 
 # --- user records --------------------------------------------------------------------------------
@@ -205,6 +213,42 @@ def test_hidden_viewed_and_old_marks_keep_the_job_and_its_text(harness: Harness)
     # Their source may go on listing them: they are updated as before, not refused.
     report = run(harness, NOW + 400 * DAY, dated(1, NOW), dated(2, NOW), enabled=True)
     assert (report.inserted, report.unchanged, report.past_retention) == (0, 2, 0)
+
+
+@pytest.mark.parametrize("published", [NOW, None], ids=["dated", "undated"])
+def test_saved_applied_hidden_viewed_and_reported_jobs_stay(
+    harness: Harness, published: datetime | None
+) -> None:
+    run(harness, NOW, *[dated(n, published) for n in range(1, 8)])
+    ids = job_ids(harness.factory)
+    env = Env(harness.factory)
+    env.clock.value = NOW
+    headers = env.user("ada@example.com")
+
+    def call(method: str, path: str, **more: Any) -> None:
+        answer = env.client.request(method, f"/v1/me/{path}", headers=headers, **more)
+        assert answer.status_code < 300, (path, answer.text)
+
+    call("PUT", f"saved-jobs/{ids[1]}")
+    call("PUT", f"saved-jobs/{ids[2]}")
+    call("DELETE", f"saved-jobs/{ids[2]}")
+    call("POST", "applications", json={"job_id": str(ids[3])})
+    call("PUT", f"hidden-jobs/{ids[4]}")
+    call("PUT", f"viewed-jobs/{ids[5]}")
+    with harness.factory() as session, session.begin():
+        user = env.user_id("ada@example.com")
+        session.add(JobReport(user_id=user, job_id=ids[6], reason="expired", created_at=NOW))
+    before = {path: env.client.get(f"/v1/me/{path}", headers=headers).json()["items"]
+              for path in ("saved-jobs", "applications", "hidden-jobs")}  # fmt: skip
+    later = NOW + (31 * DAY if published else 8 * DAY)
+    assert remove(harness.factory, later) == 1  # only the one nobody touched
+    assert remove(harness.factory, NOW + 400 * DAY) == 0
+    assert set(job_ids(harness.factory)) == {1, 2, 3, 4, 5, 6}
+    for path, items in before.items():
+        assert env.client.get(f"/v1/me/{path}", headers=headers).json()["items"] == items != []
+    with harness.factory() as session:
+        assert session.scalar(select(func.count()).select_from(ViewedJob)) == 1
+        assert session.scalar(select(func.count()).select_from(JobReport)) == 1
 
 
 def test_what_the_detector_merged_goes_and_what_a_person_decided_stays(boards: Boards) -> None:
@@ -283,6 +327,44 @@ def test_a_removed_advert_is_recognised_by_number_address_and_text(boards: Board
     dates = {job.canonical_url[-1]: job.original_published_at for job in boards.jobs()}
     assert dates == {"2": NOW, "3": None}
     assert remove(boards.factory, later) == 1
+
+
+def test_an_undated_job_does_not_come_back_with_a_date(boards: Boards) -> None:
+    boards.write("one", NOW, advert(1, None))
+    later = NOW + 8 * DAY
+    assert remove(boards.factory, later) == 1
+    for date in (None, later, NOW - DAY):  # the same listing, still undated or dated now
+        assert boards.write("one", later, advert(1, date)).past_retention == 1
+    # Posted again under another number and address. With a date it counts from the day the
+    # first one was seen, not as posted today; without one it is not offered at all.
+    batch = boards.write(
+        "one", later, advert(2, later, title="Payments Engineer 1"),
+        advert(3, None, title="Payments Engineer 1"),
+    )  # fmt: skip
+    assert batch.inserted == 2
+    two, three = sorted(boards.jobs(), key=lambda job: job.canonical_url)
+    assert (two.published_at, two.original_published_at, two.listed_at) == (later, NOW, NOW)
+    assert (three.published_at, three.original_published_at) == (None, None)
+    with boards.factory() as session:
+
+        def shown(at: datetime, *more: Any) -> set[UUID]:
+            return set(session.scalars(select(Job.id).where(freshness.is_fresh(at), *more)))
+
+        assert shown(later) == {two.id}
+        assert shown(later, freshness.posted_within(later, 7)) == set()
+        assert shown(NOW + KEEP + timedelta(seconds=1)) == set()
+    assert remove(boards.factory, NOW + KEEP + timedelta(seconds=1)) == 2
+
+
+def test_a_repost_after_an_impossible_date_counts_from_the_first_sighting(boards: Boards) -> None:
+    boards.write("one", NOW, advert(1, NOW))
+    with boards.factory() as session, session.begin():
+        session.execute(update(Job).values(published_at=NOW - 4000 * DAY))
+    later = NOW + 31 * DAY
+    assert remove(boards.factory, later) == 1
+    boards.write("one", later, advert(2, later, title="Payments Engineer 1"))
+    (again,) = boards.jobs()
+    assert again.original_published_at == NOW
 
 
 def test_an_address_that_stands_for_many_jobs_blocks_nothing(boards: Boards) -> None:
@@ -389,7 +471,7 @@ def test_batches_are_bounded(harness: Harness) -> None:
     removed = []
     for _ in range(4):
         with harness.factory() as session, session.begin():
-            removed.append(retention.remove_batch(session, now=later, keep=KEEP, limit=2))
+            removed.append(retention.remove_batch(session, now=later, keep=PERIODS, limit=2))
     assert removed == [2, 2, 1, 0]
 
 
@@ -414,8 +496,14 @@ def test_the_dry_run_says_what_the_run_then_does(harness: Harness) -> None:
     assert source["source_key"] == "jobicy"
     assert {k: v for k, v in body["totals"].items() if v} == {
         "jobs": 5, "undated": 1, "invalid_date": 1, "15_to_30_days": 1, "31_to_60_days": 4,
-        "past_retention": 4, "to_remove": 3, "past_retention_but_kept": 1,
+        "past_retention": 4, "to_remove": 3, "past_retention_but_kept": 1, "undated_to_remove": 1,
     }  # fmt: skip
+    assert (body["retention_days"], body["undated_retention_days"]) == (30, 7)
+    env.clock.value = NOW + 10 * DAY
+    for query, expected in (("", 1), ("?undated_days=14", 0), ("?days=9", 4)):
+        admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+        assert env.client.get(path + query, headers=admin).json()["totals"]["to_remove"] == expected
+    env.clock.value = later
     assert body["referred_to_by"]["hidden_jobs"] == {"jobs": 1, "past_retention": 1}
     assert body["referred_to_by"]["saved_jobs"] == {"jobs": 0, "past_retention": 0}
     assert len(job_ids(harness.factory)) == 5  # it changed nothing

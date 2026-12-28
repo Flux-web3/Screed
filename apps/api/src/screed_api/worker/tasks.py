@@ -200,7 +200,10 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _retain_jobs(ctx: TaskContext, now: datetime, max_batches: int = 20) -> dict[str, Any]:
-    keep = timedelta(days=ctx.settings.job_retention_days)
+    keep = retention.Periods(
+        dated=timedelta(days=ctx.settings.job_retention_days),
+        undated=timedelta(days=ctx.settings.job_retention_undated_days),
+    )
     result = retention.RetentionResult(enabled=ctx.settings.job_retention_enabled)
     with ctx.session_factory() as session:
         result.eligible = retention.count_removable(session, now=now, keep=keep)

@@ -6,9 +6,9 @@ since. By then it is out of the search, the matches and the alerts anyway (D-165
 module frees the space. Dates are handled as follows:
 
 * **dated**: counted from the original publication date;
-* **no date**, or one nobody can rely on (``date_kind``): counted from the day SCREED
-  first saw the job, so such a job is never removed earlier than ``JOB_RETENTION_DAYS``
-  after it was found.
+* **an impossible date** (``date_kind``): counted from the day SCREED first saw the job;
+* **no date**: also counted from that day, but only ``JOB_RETENTION_UNDATED_DAYS``. Such a
+  job is never offered, so nobody misses it.
 
 A job past retention is **kept as it is**, with its text, when
 
@@ -64,6 +64,14 @@ DERIVED_TABLES = frozenset(
 ANONYMOUS_TABLES = frozenset({ApplyClick.__tablename__})
 
 
+@dataclass(frozen=True)
+class Periods:
+    """How long jobs are kept: with a publication date (or an impossible one), and without."""
+
+    dated: timedelta
+    undated: timedelta
+
+
 # --- age -----------------------------------------------------------------------------------------
 
 
@@ -108,11 +116,14 @@ def protecting_columns() -> list[Any]:
     return columns
 
 
-def past_retention(now: datetime, keep: timedelta) -> ColumnElement[bool]:
-    return age_from() < now - keep
+def past_retention(now: datetime, keep: Periods) -> ColumnElement[bool]:
+    return case(
+        (freshness.original_date().is_(None), Job.first_seen_at < now - keep.undated),
+        else_=age_from() < now - keep.dated,
+    )
 
 
-def removable(now: datetime, keep: timedelta) -> ColumnElement[bool]:
+def removable(now: datetime, keep: Periods) -> ColumnElement[bool]:
     other = aliased(Job)
     review = JobDuplicateCandidate
     return and_(
@@ -151,9 +162,9 @@ def url_key(url: str) -> UUID:
 
 def _content_key(job: str) -> str:
     """SQL: employer, title, place and text, as ``freshness`` compares a repost.
-    NULL where that comparison would not be made."""
+    NULL where the text says too little to compare."""
     return rf"""
-        CASE WHEN {job}.company_id IS NOT NULL AND {job}.published_at IS NOT NULL
+        CASE WHEN {job}.company_id IS NOT NULL
               AND length({job}.description) >= {freshness.SAME_TEXT_FROM}
         THEN CAST(md5(concat_ws('|', {job}.company_id, {title_key_sql(f"{job}.title")},
             lower(coalesce({job}.country_code, '')), lower(coalesce({job}.city, '')),
@@ -173,8 +184,13 @@ _REMEMBER = text(
            CASE WHEN l.url_is_job_specific
                 THEN CAST(md5('url:' || l.canonical_url) AS uuid) END,
            {_content_key("j")},
+           -- Without a date to rely on: the job existed when it was first seen.
            CASE WHEN j.published_at IS NOT NULL
-                THEN least(j.published_at, j.original_published_at) END,
+                 AND least(j.published_at, j.original_published_at)
+                     BETWEEN j.first_seen_at - CAST(:oldest AS interval)
+                         AND j.first_seen_at + CAST(:future AS interval)
+                THEN least(j.published_at, j.original_published_at)
+                ELSE j.first_seen_at END,
            l.last_seen_at, :now
     FROM job_sources l JOIN jobs j ON j.id = l.job_id
     WHERE j.id = ANY(:job_ids)
@@ -227,6 +243,7 @@ _INHERIT = text(
         updated_at = :now
     FROM reposts
     WHERE jobs.id = reposts.id
+      AND jobs.published_at IS NOT NULL
       AND reposts.first_date < least(jobs.published_at, jobs.original_published_at)
     """  # noqa: S608 - constants only
 )
@@ -264,11 +281,11 @@ class RetentionResult:
         return asdict(self)
 
 
-def count_removable(session: Session, *, now: datetime, keep: timedelta) -> int:
+def count_removable(session: Session, *, now: datetime, keep: Periods) -> int:
     return session.scalar(select(func.count()).select_from(Job).where(removable(now, keep))) or 0
 
 
-def remove_batch(session: Session, *, now: datetime, keep: timedelta, limit: int = 500) -> int:
+def remove_batch(session: Session, *, now: datetime, keep: Periods, limit: int = 500) -> int:
     """Remove up to ``limit`` jobs in the caller's transaction."""
     condition = removable(now, keep)
     ids = list(
@@ -285,7 +302,10 @@ def remove_batch(session: Session, *, now: datetime, keep: timedelta, limit: int
     # The lock blocks new references; this second look sees any that were committed while
     # the first one was choosing rows.
     ids = list(session.scalars(select(Job.id).where(Job.id.in_(ids), condition)))
-    session.execute(_REMEMBER, {"job_ids": ids, "now": now})
+    session.execute(
+        _REMEMBER,
+        {"job_ids": ids, "now": now, "oldest": OLDEST_BELIEVABLE, "future": FUTURE_TOLERANCE},
+    )
     return (
         session.execute(
             delete(Job).where(Job.id.in_(ids)).execution_options(synchronize_session=False)
@@ -297,7 +317,7 @@ def remove_batch(session: Session, *, now: datetime, keep: timedelta, limit: int
 # --- dry run -------------------------------------------------------------------------------------
 
 
-def report(session: Session, *, now: datetime, keep: timedelta) -> dict[str, Any]:
+def report(session: Session, *, now: datetime, keep: Periods) -> dict[str, Any]:
     """What retention would do now, by the same conditions as the real run. Changes nothing."""
     kind = date_kind()
     age = func.extract("epoch", now - age_from()) / 86400.0
@@ -319,6 +339,7 @@ def report(session: Session, *, now: datetime, keep: timedelta) -> dict[str, Any
             count(age > 60).label("over_60_days"),
             count(old).label("past_retention"),
             count(gone).label("to_remove"),
+            count(gone, kind == "undated").label("undated_to_remove"),
             count(old, ~gone).label("past_retention_but_kept"),
         )
         .select_from(Job)
@@ -333,7 +354,8 @@ def report(session: Session, *, now: datetime, keep: timedelta) -> dict[str, Any
         if name != "source_key"
     }
     return {
-        "retention_days": keep.days,
+        "retention_days": keep.dated.days,
+        "undated_retention_days": keep.undated.days,
         "totals": totals,
         "sources": sources,
         # Jobs in the catalogue that records refer to. One job can be in several.
