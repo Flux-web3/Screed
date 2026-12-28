@@ -138,7 +138,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 
 | ID | Requirement | Status | Where | Evidence | Left |
 |---|---|---|---|---|---|
-| I-01 | Imports run the released version | Partially implemented | #85 | All its checks but one had passed when this was written | Merge, then `SCREED_API_URL` for the worker |
+| I-01 | Imports run the released version | Partially implemented | #85 | All five required checks pass | Merge, then `SCREED_API_URL` for the worker |
 | I-02 | Imports start on time | Partially implemented | `worker.yml`; #74 | GitHub starts them hours late | Owner decides about #74 (starts from Vercel) |
 | I-03 | Schema not ready is a failure (exit 3) | Production-verified | `worker/batch.py` | Seen in production on 28 December, nothing written | - |
 | I-04 | Partial and total failure are told apart | Tested, not production-verified | `pipeline.py` | `test_ingestion_postgres` | - |
