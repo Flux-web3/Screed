@@ -261,7 +261,10 @@ def test_alert_shows_full_facts_and_buttons() -> None:
     assert "USD 100,000–150,000 / year" in text and "Published 01 Dec 2026" in text
     assert "a; b" in text and "c" not in text.split("Why:")[1]  # at most two reasons
     buttons = [b for row in message.reply_markup["inline_keyboard"] for b in row]
-    assert {"text": "Apply", "url": "https://jobs.example/apply?id=1&x=2"} in buttons
+    app = {"url": f"https://screed.example/miniapp?start=job_{job.id}"}
+    assert {"text": "Apply", "web_app": app} in buttons  # tracked on the job's page (D-169)
+    direct = render_alert(AlertItem(job, 91, "strong", ()), web_url=None).reply_markup
+    assert "https://jobs.example/apply?id=1&x=2" in str(direct)
     assert {"text": "View on SCREED", "url": f"https://screed.example/jobs/{job.id}"} in buttons
     assert all(len(b.get("callback_data", "")) <= 64 for b in buttons)
 
@@ -598,7 +601,7 @@ def test_consolidated_messages_never_cut_a_job_off() -> None:
         assert text_length(message.text) <= MAX_MESSAGE_LENGTH
         for i in range(start, start + size):  # in order, whole title, link and credit
             assert f"\n{i + 1}. <b>Job {i} " in message.text and f" end{i}.</b>" in message.text
-        assert message.text.count("https://jobicy.com/jobs/") == size
+        assert message.text.count("https://screed.example/jobs/") == size
         assert message.text.count("via <a") == size
         start += size
         if start < 55:  # split only because the next job does not fit
@@ -610,14 +613,13 @@ def test_link_addresses_do_not_count_but_the_number_of_links_does() -> None:
     long_link = card(
         title="Dev",
         company="Acme",
-        apply_url="https://jobicy.com/jobs/" + "x" * 900,
         source_credit="Jobicy",
-        source_credit_url="https://jobicy.com",
+        source_credit_url="https://jobicy.com/" + "x" * 600,
     )
     items = [AlertItem(long_link, 80, "strong")] * 60
     sizes = digest_parts(items, web_url="https://screed.example")
-    assert sizes == [24, 24, 12]  # four links or bold parts per job
-    text = render_digest(items[:24], frequency="daily", web_url="https://screed.example").text
+    assert sizes == [32, 28]  # three links or bold parts per job
+    text = render_digest(items[:32], frequency="daily", web_url="https://screed.example").text
     assert len(text) > MAX_MESSAGE_LENGTH > text_length(text)
     assert text.count("<b>") + text.count("<a ") <= MAX_ENTITIES
     assert digest_parts([], web_url=None) == []
