@@ -701,3 +701,10 @@ Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a 
 - "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
 - No worker deletes a user's hidden jobs. They are deleted with the account.
 - Hidden and Viewed stay independent of each other.
+
+### D-172 — An empty answer is not a list of closed jobs
+Correction (2026-12-28). A source that sends its complete list has the jobs it leaves out marked as gone. When such a source answered with nothing usable, for example after a change of format, the import counted as a success and all its jobs left the lists.
+
+- **The import is partial** (`empty_snapshot`) if it took nothing in while the source still showed 10 listings or more (`EMPTY_SNAPSHOT_FLOOR`). No job is marked as gone, the source is `degraded`, and it is named among the sources that need attention.
+- **A small board may be empty.** Below 10 listings an empty answer is believed: an employer can close its last jobs.
+- **"Highest salary" needs a currency**, because salaries are never converted. The search sends the currency without a minimum as well, and the option says that it needs one. Before, choosing it without a currency gave an error.
