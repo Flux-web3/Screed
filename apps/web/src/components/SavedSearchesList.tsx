@@ -24,7 +24,10 @@ export function SavedSearchesList({ initial }: { initial: SavedSearchOut[] }) {
   if (items.length === 0) {
     return (
       <EmptyState title="No saved searches yet">
-        <p>Run a search, then choose “Save search” to be told about new jobs that match it.</p>
+        <p>
+          Run a search, then choose “Save search” to be told when SCREED finds more jobs that match
+          it.
+        </p>
         <Link className="button" href="/jobs">
           Search jobs
         </Link>

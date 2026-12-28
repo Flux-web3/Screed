@@ -6,7 +6,7 @@ const EMAIL = "ada@example.com";
 
 test.beforeEach(() => mock("reset"));
 
-const section = (page: Page) => page.getByRole("region", { name: /^New since your last visit/ });
+const section = (page: Page) => page.getByRole("region", { name: /^Found since your last visit/ });
 const cards = (page: Page) => page.locator("[data-hideable]");
 const shown = (page: Page) =>
   cards(page).evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.hideable!));
@@ -54,8 +54,8 @@ test("many new jobs: five on top, all of them one press away, page by page", asy
   const ids = await shown(page);
   expect(new Set(ids).size).toBe(ids.length);
 
-  await section(page).getByRole("link", { name: "Show all 21 new jobs" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("New since your last visit");
+  await section(page).getByRole("link", { name: "Show all 21 newly found jobs" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Found since your last visit");
   await expect(cards(page)).toHaveCount(20);
   await expectAccessible(page);
   const all = await shown(page);
@@ -67,7 +67,7 @@ test("many new jobs: five on top, all of them one press away, page by page", asy
 
 test("nothing new is one quiet line", async ({ page }) => {
   await withPreferences(page, 0);
-  await expect(page.getByText(/No new jobs since your last visit/)).toBeVisible();
+  await expect(page.getByText(/No jobs found since your last visit/)).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   await expect(cards(page)).toHaveCount(3);
 });

@@ -331,7 +331,7 @@ export function TelegramDemo() {
       <div className="phone">
         <p className="phone__bar">SCREED bot</p>
         <div className="bubble">
-          <b>New match</b>
+          <b>Match found</b>
           <br />
           The job, its score and the reasons, with a link to the listing.
         </div>

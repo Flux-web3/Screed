@@ -55,7 +55,7 @@ from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.3"
+MODEL_BASE_VERSION = "match-2026.12.4"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -692,6 +692,11 @@ def _salary(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFailu
 
 def _freshness(job: JobFacts, cfg: ScoringConfig, now: datetime) -> Dimension:
     w = cfg.weight("freshness")
+    if not job.dated:  # when SCREED found it, or a new round, says nothing about its age
+        message = "The advert states no publication date"
+        if job.status == "possibly_stale":
+            message += "; it may no longer be open"
+        return Dimension("freshness", "Freshness", w, "unknown", None, message)
     age = _days((now - job.listed_at).total_seconds())
     if age <= cfg.freshness_full_days:
         score = 1.0
@@ -702,7 +707,7 @@ def _freshness(job: JobFacts, cfg: ScoringConfig, now: datetime) -> Dimension:
         score = round(1 - (age - cfg.freshness_full_days) / span, 4)
     whole = int(age)
     when = "today" if whole == 0 else "1 day ago" if whole == 1 else f"{whole} days ago"
-    message = f"Published {when}" if job.dated else "The advert states no publication date"
+    message = f"Published {when}"
     if job.status == "possibly_stale":
         score = min(score, cfg.possibly_stale_freshness_cap)
         message += "; it may no longer be open"

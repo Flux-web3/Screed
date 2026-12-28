@@ -62,7 +62,10 @@ class JobSummary(BaseModel):
         description="When the vacancy was first published. Refreshing the advert or posting it "
         "again unchanged does not change it."
     )
-    listed_at: datetime
+    listed_at: datetime = Field(
+        description="For order only. Without `published_at` it is when SCREED found the job, "
+        "so never show it as a publication date."
+    )
     recruiting_since: datetime | None = Field(
         default=None, description="Start of a later recruitment round the employer confirmed"
     )

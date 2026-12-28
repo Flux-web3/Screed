@@ -711,9 +711,9 @@ def test_quiet_hours_and_digests_schedule_delivery(env: NotifyEnv) -> None:
     result = env.deliver()
     assert result.sent == 12 and result.messages == 2  # one consolidated message each
     digest = env.telegram.texts(2002)
-    assert len(digest) == 1 and "Daily job digest · 6 new matches" in digest[0]
+    assert len(digest) == 1 and "Daily job digest · 6 job matches" in digest[0]
     (immediate,) = env.telegram.texts(1001)
-    assert immediate.startswith("<b>📬 6 new matches</b>")
+    assert immediate.startswith("<b>📬 6 job matches</b>")
     assert bob is not None
 
 
@@ -737,7 +737,7 @@ def test_no_daily_cap_and_everything_due_arrives_in_one_message(env: NotifyEnv) 
     result = env.deliver()
     assert (result.sent, result.rescheduled, result.messages) == (6, 0, 1)
     (text,) = env.telegram.texts()
-    assert text.startswith("<b>📬 6 new matches</b>")
+    assert text.startswith("<b>📬 6 job matches</b>")
     titles = [n.eligibility for n in env.notifications()]
     assert len(titles) == 6 and text.count(">Apply</a>") == 6 and text.count(">Details</a>") == 6
     scores = [int(m) for m in re.findall(r"· (\d+)/100", text)]
@@ -774,7 +774,7 @@ def test_claim_batch_size_never_splits_a_users_alerts(env: NotifyEnv) -> None:
     env.generate()
     result = env.deliver()
     assert (result.sent, result.messages) == (12, 2)
-    assert all(t.startswith("<b>📬 6 new matches</b>") for t in env.telegram.texts())
+    assert all(t.startswith("<b>📬 6 job matches</b>") for t in env.telegram.texts())
     assert env.deliver().messages == 0  # nothing is sent twice
 
 
@@ -828,7 +828,7 @@ def test_successful_delivery_records_the_telegram_message_id(env: NotifyEnv) -> 
     )
     assert all(n.lease_owner is None for n in rows)
     message = env.telegram.sent[0]
-    assert message["chat_id"] == 1001 and "New job match" in message["text"]
+    assert message["chat_id"] == 1001 and "Job match" in message["text"]
     assert "Apply" in str(message["reply_markup"]) and "https://screed.example/jobs/" in str(
         message["reply_markup"]
     )
@@ -1532,7 +1532,7 @@ def _with_matches(env: NotifyEnv, **alert_settings: Any) -> tuple[dict[str, str]
 def test_turning_alerts_on_sends_no_backlog_only_jobs_found_afterwards(env: NotifyEnv) -> None:
     headers, profile_id = _with_matches(env)
     env.message("/alerts on")
-    assert "New jobs that match you 50% or better" in env.telegram.texts()[-1]
+    assert "Jobs found from now on that match you 50% or better" in env.telegram.texts()[-1]
     assert "stay in the app" in env.telegram.texts()[-1]
     env.telegram.sent.clear()
     assert env.generate().created == 0

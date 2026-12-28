@@ -431,7 +431,7 @@ def _on_alerts(ctx: _Ctx, value: str, message_id: Any) -> tuple[str | None, str]
     answer: str
     if value in ("on", "off"):
         _apply(ctx, enabled=value == "on")
-        answer = "Alerts are on, for new jobs from now" if value == "on" else "Alerts are off"
+        answer = "Alerts are on, for jobs found from now" if value == "on" else "Alerts are off"
     elif name == "min" and choice in {str(n) for n in SCORE_CHOICES}:
         _apply(ctx, min_score=int(choice))
         answer = f"Matches of {choice}% and above"
@@ -477,7 +477,7 @@ def _alerts_scope(ctx: _Ctx) -> str:
     assert ctx.user is not None
     eff = schedule.effective(service.settings_row(ctx.session, ctx.user.id), ctx.settings)
     return (
-        f"New jobs that match you {eff.min_score}% or better will arrive here. "
+        f"Jobs found from now on that match you {eff.min_score}% or better will arrive here. "
         "Jobs found before now stay in the app."
     )
 

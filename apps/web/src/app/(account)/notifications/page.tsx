@@ -14,7 +14,7 @@ import { pageHref, type RawParams } from "@/lib/search";
 export const metadata = { title: "Alerts" };
 
 const KINDS: Record<string, string> = {
-  new_match: "New match",
+  new_match: "Match found",
   job_reopened: "Reopened job",
   job_updated: "Updated job",
 };

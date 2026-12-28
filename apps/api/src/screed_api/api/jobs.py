@@ -24,7 +24,7 @@ from screed_api.api.schemas import (
     Salary,
     SourceCredit,
 )
-from screed_api.api.search import InvalidCursor, SearchParams, build_search, next_cursor
+from screed_api.api.search import InvalidCursor, SearchParams, next_cursor, search_rows
 from screed_api.catalogue.duplicates import earlier_posting
 from screed_api.catalogue.freshness import availability, original_date_of
 from screed_api.catalogue.links import shown_listings
@@ -213,10 +213,9 @@ def search_jobs(
         cursor=cursor,
     )
     try:
-        statement, effective_sort, offset = build_search(params, now)
+        rows, effective_sort, offset = search_rows(db, params, now)
     except InvalidCursor as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
-    rows = db.execute(statement).all()
     items = with_credits(
         db, [JobSummary(**summary_fields(r, r.company_name, now)) for r in rows[:limit]]
     )

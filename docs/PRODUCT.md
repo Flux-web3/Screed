@@ -19,7 +19,7 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 - Offer a job for 30 days from its original publication date. An older one needs evidence from the employer (D-165).
 - Search titles, keywords, employers and descriptions.
 - Filter by geography, remote/hybrid/on-site, employment type, seniority, salary and date.
-- Sort by newest and relevance; salary sort only where salary is disclosed.
+- Sort by date posted (jobs whose advert states no date come last) and relevance; salary sort only where salary is disclosed.
 - Paginated results and responsive job cards.
 - Show source, original URL, published date when known, first-seen and last-verified timestamps.
 

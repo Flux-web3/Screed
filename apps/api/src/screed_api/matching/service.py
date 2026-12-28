@@ -131,6 +131,7 @@ def candidate_query(
         conditions.append(
             or_(Job.employment_type.is_(None), Job.employment_type.in_(criteria.employment_types))
         )
+    # Which jobs are evaluated, not how they are ranked: an undated job keeps its chance.
     return (
         select(*columns)
         .where(and_(*conditions))
