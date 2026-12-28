@@ -4,8 +4,12 @@ Called from ``generation.generate_batch`` for the same eligible users (active,
 alerts on and not paused, an active Telegram channel), in the same transaction.
 For each saved search with alerts enabled, the catalogue query of
 ``GET /v1/jobs`` runs with the stored filters, restricted to genuine, open jobs
-with an apply link listed after the search's ``checked_through`` watermark and
-found since the user's ``new_since`` (no backlog, see ``generation``).
+with an apply link that SCREED found after the search's ``checked_through``
+watermark and since the user's ``new_since`` (no backlog, see ``generation``).
+Boards publish a job hours before an import finds it, so the publication date
+cannot be compared with the watermark. It decides whether the job is recent
+enough: one listed more than ``notify_max_job_age_days`` ago is never alerted,
+however late it was found, and the message states the original date.
 Rows use the ``first`` episode key, so a job already alerted through a
 preference profile (or another saved search) is never alerted twice:
 ``uq_notifications_user_job_episode`` makes the insert a no-op.
@@ -14,7 +18,7 @@ preference profile (or another saved search) is never alerted twice:
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -29,6 +33,7 @@ from screed_api.config import Settings
 from screed_api.models import Job, JobSource, Notification, SavedSearch
 
 PER_SEARCH_LIMIT = 20
+IMPORT_OVERLAP = timedelta(hours=1)
 
 
 def saved_search_values(
@@ -66,9 +71,10 @@ def saved_search_values(
         statement = statement.where(
             # A new recruitment round is recorded some time after it started.
             or_(
-                Job.listed_at > search.checked_through,
+                Job.first_seen_at > search.checked_through,
                 and_(Job.recruited_at.is_not(None), Job.reopened_at > search.checked_through),
             ),
+            Job.listed_at >= now - timedelta(days=settings.notify_max_job_age_days),
             func.greatest(Job.first_seen_at, Job.reopened_at) >= new_since[search.user_id],
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),
@@ -97,10 +103,14 @@ def saved_search_values(
 
 
 def advance(session: Session, search_ids: list[UUID], now: datetime) -> None:
+    """Jobs carry the time their import started and appear when it is saved, so the next
+    check looks back ``IMPORT_OVERLAP``. Never to before the search was saved or changed."""
     if search_ids:
         session.execute(
             update(SavedSearch)
             .where(SavedSearch.id.in_(search_ids))
-            .values(checked_through=now)
+            .values(
+                checked_through=func.greatest(SavedSearch.checked_through, now - IMPORT_OVERLAP)
+            )
             .execution_options(synchronize_session=False)
         )

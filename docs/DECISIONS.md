@@ -737,3 +737,13 @@ Correction (2026-12-28). A source that sends its complete list has the jobs it l
 - **The import is partial** (`empty_snapshot`) if it took nothing in while the source still showed 10 listings or more (`EMPTY_SNAPSHOT_FLOOR`). No job is marked as gone, the source is `degraded`, and it is named among the sources that need attention.
 - **A small board may be empty.** Below 10 listings an empty answer is believed: an employer can close its last jobs.
 - **"Highest salary" needs a currency**, because salaries are never converted. The search sends the currency without a minimum as well, and the option says that it needs one. Before, choosing it without a currency gave an error.
+
+### D-173 — A saved search alerts on jobs found since its last check, not published since
+Correction (2026-12-28). The rule compared a job's publication date with the time of the last check. Boards publish hours before an import finds a job, so a job published before a check and imported after it never brought an alert.
+
+- What counts now is when SCREED found the job. The user's own start and the 24-hour rule (D-089) still apply.
+- The publication date decides whether the job is recent enough: more than 7 days (`NOTIFY_MAX_JOB_AGE_DAYS`), and it brings no alert, however late it arrived. This is the rule matches already had.
+- Seven days is a limit on what is worth a message, not a claim that the job is new. So no alert says "new job" any more, matches included ("Job match"). A repost counts from its first advert.
+- An old job is never called new. The message is headed "Saved search" and states the original date, now also when several jobs come in one message.
+- A job carries the time its import started and appears once it is saved. Each check therefore looks back one hour before the previous one, but never to before the search was saved or changed. A job already alerted is not sent again.
+- Nothing changes while alerts are off.

@@ -284,7 +284,7 @@ def test_salary_variants() -> None:
 def test_digest_shows_everything_escaped() -> None:
     items = [AlertItem(card(title=f"Job {i} <x>"), 80, "strong") for i in range(30)]
     message = render_digest(items, frequency="weekly")
-    assert message.text.startswith("<b>📬 Weekly job digest · 30 new matches</b>")
+    assert message.text.startswith("<b>📬 Weekly job digest · 30 job matches</b>")
     assert message.text.count("&lt;x&gt;") == 30 and "<x>" not in message.text
 
 
@@ -597,7 +597,7 @@ def test_consolidated_messages_never_cut_a_job_off() -> None:
     for size in sizes:
         part = items[start : start + size]
         message = render_digest(part, frequency="daily", web_url=web, first=start + 1, total=55)
-        assert f"55 new matches · {start + 1}–{start + size}</b>" in message.text
+        assert f"55 job matches · {start + 1}–{start + size}</b>" in message.text
         assert text_length(message.text) <= MAX_MESSAGE_LENGTH
         for i in range(start, start + size):  # in order, whole title, link and credit
             assert f"\n{i + 1}. <b>Job {i} " in message.text and f" end{i}.</b>" in message.text
