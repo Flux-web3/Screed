@@ -213,7 +213,9 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
                   ? "Relevance"
                   : sort === "recent"
                     ? "Date posted, newest first"
-                    : "Highest salary"}
+                    : query.has("currency")
+                      ? "Highest salary"
+                      : "Highest salary (needs a currency above)"}
               </option>
             ))}
           </select>

@@ -97,6 +97,14 @@ describe("search params", () => {
     expect(query.get("limit")).toBe("20");
   });
 
+  it("sorts by salary only within one currency, which needs no minimum", () => {
+    const sorted = jobQuery({ sort: "salary", currency: "ngn" });
+    expect([sorted.get("sort"), sorted.get("currency")]).toEqual(["salary", "NGN"]);
+    expect(hasFilters(sorted)).toBe(false);
+    expect(jobQuery({ sort: "salary" }).has("sort")).toBe(false); // the API refuses it
+    expect(jobQuery({ currency: "NGN" }).has("currency")).toBe(false);
+  });
+
   it("requires a currency for a salary filter and ignores bad numbers", () => {
     expect(jobQuery({ salary_min: "5000" }).has("salary_min")).toBe(false);
     expect(jobQuery({ salary_min: "-5", currency: "USD" }).has("salary_min")).toBe(false);

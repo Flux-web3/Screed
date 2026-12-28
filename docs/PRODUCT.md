@@ -66,21 +66,13 @@ Alerts are opt-in (D-089): connecting the bot does not start them; the user turn
 - Claiming all online vacancies are indexed.
 - Presenting salary, posting date or job availability that a source has not evidenced.
 
-## Open product decisions
-- Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
-- Initial approved source list and rights. Batch 6 evidence (`docs/SOURCES.md`): no implemented source is shown to cover Nigeria at useful volume. Owner questions:
-  - Which employers (Greenhouse/Lever boards) should SCREED ask for permission, and in which markets?
-  - Approve Jobicy (remote roles, free, attribution + Jobicy apply links) as the first live source?
-  - Pursue an Adzuna licence (paid; country coverage for Africa unverified)?
-  - Contact Nigerian job boards (e.g. MyJobMag, Jobberman) for a partner feed?
-  - Is SCREED willing to launch remote-first while local Nigerian coverage depends on partnerships?
-- Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
-- Salary currencies and pay-period normalization.
-- Whether application tracking is part of the first public MVP.
-- Monetization and feature entitlements; no pricing is approved.
-- Transactional email provider (Batch 7). Until one is chosen, SCREED states plainly that email verification and reset by email are unavailable, and never claims that an email was sent.
-- Privacy notice and terms (Batch 7). Factual drafts are published at `/privacy` and `/terms`. The controller identity, legal bases, governing law and retention commitments await owner/legal decisions.
-- Worker hosting for launch: paid Render worker vs a free scheduled alternative (`docs/DEPLOYMENT.md`).
+## Decisions since the first version
+- Nigerian jobs first, then international jobs open to Nigerians.
+- Telegram is the account, and registration is public (TELEGRAM_FIRST.md, D-171).
+- Sources are approved one by one: SOURCES.md and SOURCE_PERMISSIONS.md.
+- Hosting on Vercel and Neon; imports on GitHub Actions (D-066).
 
-## Launch readiness
-See `docs/LAUNCH_READINESS.md`. Every launch item is classified as implemented and verified, prepared, awaiting an owner decision, or blocked externally. Nothing is deployed or production verified.
+Open decisions are listed in [COMPLETION.md](COMPLETION.md). The controller identity, legal bases, governing law and retention commitments of the privacy notice and the terms, and pricing, still await the owner.
+
+## Status
+SCREED is in production. See [COMPLETION.md](COMPLETION.md) for what is verified and what is left.

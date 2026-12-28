@@ -710,3 +710,10 @@ Corrections (2026-12-28). "Continue with Telegram" is the main way in, and on a 
 - **Inside Telegram** an ended session is renewed by the Mini App entry, on the same page, not by the website sign-in. At most once a minute, so that a client that refuses the cookie does not go round in circles.
 - **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in.
 - **"Sign out on all devices"** is on the account page. The privacy notice and the terms had promised it. The notice now also names the career information, applications and Telegram records that SCREED stores.
+
+### D-172 — An empty answer is not a list of closed jobs
+Correction (2026-12-28). A source that sends its complete list has the jobs it leaves out marked as gone. When such a source answered with nothing usable, for example after a change of format, the import counted as a success and all its jobs left the lists.
+
+- **The import is partial** (`empty_snapshot`) if it took nothing in while the source still showed 10 listings or more (`EMPTY_SNAPSHOT_FLOOR`). No job is marked as gone, the source is `degraded`, and it is named among the sources that need attention.
+- **A small board may be empty.** Below 10 listings an empty answer is believed: an employer can close its last jobs.
+- **"Highest salary" needs a currency**, because salaries are never converted. The search sends the currency without a minimum as well, and the option says that it needs one. Before, choosing it without a currency gave an error.
