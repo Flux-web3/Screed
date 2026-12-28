@@ -143,7 +143,11 @@ No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (
 
 - **Before switching it on** (owner's decision): read the dry run, and take a restore point. Removed jobs come back only from one.
 - **Freed space is reused, not returned.** The database stops growing; its size does not drop.
-- **Going back to a release before `0018_job_retention`:** that release does not read `removed_listings`. If retention has already removed jobs, it stores the ones their sources still list again, with the date the source states today. Leave retention off until going back is no longer likely.
+- **Going back to a release before `0018_job_retention`:** imports run the code on `main`, not the deployed one.
+  - The API or website alone can go back at any time. The worker still reads `removed_listings`.
+  - Before `main` itself goes back, set `SCREED_JOB_RETENTION_ENABLED` to `false`. The older code reads the same switch, but it knows neither the 30-day rule nor the marks of hidden and viewed jobs, and would delete such jobs once they are closed.
+  - Older code on `main` stores removed listings again if their source still lists them. One without a date, or with its old one, is not offered; one its source has dated anew is offered as new.
+  - Never downgrade the migration: `removed_listings` would be lost.
 
 ### Live sources (Batch 6)
 
