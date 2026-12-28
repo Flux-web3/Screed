@@ -8,6 +8,8 @@ const PRIVATE = [
   "/onboarding",
   "/matches",
   "/saved",
+  "/viewed",
+  "/hidden",
   "/searches",
   "/applications",
   "/prep",
@@ -23,6 +25,7 @@ const PRIVATE = [
   "/register",
   "/auth/",
   "/admin",
+  "/owner",
 ];
 
 export default function robots(): MetadataRoute.Robots {

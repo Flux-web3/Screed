@@ -171,7 +171,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   expect((await proxy(page, "me")).status).toBe(401);
@@ -419,7 +419,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   expect(await signedIn(page)).toBe(200);
   await page.goto("/account");
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(await held()).toEqual([]);
 

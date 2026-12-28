@@ -45,8 +45,8 @@ export default function TermsPage() {
       <section>
         <h2>Your account</h2>
         <p>
-          Keep your password secret. You can sign out every device, export your data and delete your
-          account at any time from the account page.
+          If your account has a password, keep it secret. You can sign out on all devices, export
+          your data and delete your account at any time from the account page.
         </p>
         <Pending>
           minimum age, acceptable-use rules and the grounds for suspending an account.
@@ -56,8 +56,9 @@ export default function TermsPage() {
       <section>
         <h2>Telegram</h2>
         <p>
-          Alerts by Telegram are optional and need you to link your Telegram account. You can unlink
-          it at any time.
+          SCREED works with your Telegram account: you sign in with it, and alerts arrive there. An
+          account made with email has to connect Telegram before it can use the workspace. Alerts
+          are optional, and you can turn them off at any time.
         </p>
       </section>
 

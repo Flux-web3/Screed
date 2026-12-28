@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ApiError } from "@/lib/api/errors";
 import { authAction, errorMessage } from "@/lib/client";
@@ -14,6 +14,28 @@ type State =
   | { kind: "error"; message: string };
 
 const POLL_MS = 2000;
+/** The pause doubles up to this while the server or the connection fails. */
+const MAX_POLL_MS = 15_000;
+/** The API keeps an approval for a minute after the request expired. */
+const GRACE_MS = 60_000;
+const STORED = "screed:tg-login";
+
+/** A phone may drop this page while Telegram is in front. It picks the sign-in up again. */
+function stored(): Started | null {
+  try {
+    const started = JSON.parse(sessionStorage.getItem(STORED) ?? "null") as Started | null;
+    return started && Date.parse(started.expires_at) > Date.now() ? started : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Only an answer about the request itself ends the wait: refused, expired or not valid. */
+function isFinal(caught: unknown): boolean {
+  if (!(caught instanceof ApiError)) return false;
+  const { status } = caught;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
 
 /**
  * "Continue with Telegram": the website asks the SCREED bot to approve this
@@ -27,44 +49,91 @@ export function TelegramLogin({
   label?: string;
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
-  const timer = useRef<number | null>(null);
+  const waitingFor = state.kind === "waiting" ? state.started : null;
 
-  useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    // After the first render, which must equal the server's.
+    const again = window.setTimeout(() => {
+      const started = stored();
+      if (started) setState({ kind: "waiting", started });
+    });
+    return () => window.clearTimeout(again);
+  }, []);
 
-  const poll = async () => {
-    try {
-      const result = await authAction<{ status: string }>("telegram-login", { action: "poll" });
-      if (result.status === "approved") {
-        setState({ kind: "done" });
-        window.location.assign(next);
-        return;
+  // Asks until the user has answered in Telegram. A lost connection, a server error or
+  // "too many requests" says nothing about that answer, so it only waits longer.
+  useEffect(() => {
+    if (!waitingFor) return;
+    let stopped = false;
+    let asking = false;
+    let failures = 0;
+    let timer = 0;
+    const finish = (result: State) => {
+      stopped = true;
+      sessionStorage.removeItem(STORED);
+      setState(result);
+    };
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void poll(), Math.min(POLL_MS * 2 ** failures, MAX_POLL_MS));
+    };
+    const poll = async () => {
+      if (stopped || asking) return;
+      asking = true;
+      try {
+        const result = await authAction<{ status: string }>("telegram-login", { action: "poll" });
+        if (stopped) return;
+        failures = 0;
+        if (result.status === "approved") {
+          finish({ kind: "done" });
+          window.location.assign(next);
+          return;
+        }
+      } catch (caught) {
+        if (stopped) return;
+        failures += 1;
+        const expired = caught instanceof ApiError && caught.status === 410;
+        const declined = caught instanceof ApiError && caught.status === 403;
+        const over = Date.parse(waitingFor.expires_at) + GRACE_MS <= Date.now();
+        if (isFinal(caught) || over) {
+          finish({
+            kind: "error",
+            message:
+              expired || (over && !isFinal(caught))
+                ? "That sign-in expired. Start again."
+                : declined
+                  ? "Sign-in was declined in Telegram."
+                  : errorMessage(caught),
+          });
+          return;
+        }
+      } finally {
+        asking = false;
       }
-      timer.current = window.setTimeout(() => void poll(), POLL_MS);
-    } catch (caught) {
-      const expired = caught instanceof ApiError && caught.status === 410;
-      setState({
-        kind: "error",
-        message: expired
-          ? "That sign-in expired. Start again."
-          : caught instanceof ApiError && caught.status === 403
-            ? "Sign-in was declined in Telegram."
-            : errorMessage(caught),
-      });
-    }
-  };
+      later();
+    };
+    // Back from Telegram, or online again: ask at once.
+    const now = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    later();
+    document.addEventListener("visibilitychange", now);
+    window.addEventListener("online", now);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", now);
+      window.removeEventListener("online", now);
+    };
+  }, [waitingFor, next]);
 
   const start = async () => {
     setState({ kind: "starting" });
     try {
       const started = await authAction<Started>("telegram-login", { action: "start" });
+      sessionStorage.setItem(STORED, JSON.stringify(started));
       setState({ kind: "waiting", started });
       window.open(started.deep_link, "_blank", "noopener");
-      timer.current = window.setTimeout(() => void poll(), POLL_MS);
     } catch (caught) {
       setState({ kind: "error", message: errorMessage(caught) });
     }
@@ -91,6 +160,16 @@ export function TelegramLogin({
         >
           Open Telegram
         </a>
+        <button
+          type="button"
+          className="linklike"
+          onClick={() => {
+            sessionStorage.removeItem(STORED);
+            setState({ kind: "idle" });
+          }}
+        >
+          Start again
+        </button>
         <p className="muted tg-login__waiting">
           <span className="spinner" aria-hidden="true" /> Waiting for approval…
         </p>

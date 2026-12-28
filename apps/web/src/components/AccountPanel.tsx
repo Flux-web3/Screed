@@ -12,6 +12,8 @@ import { telegramWebApp } from "@/lib/telegram";
 
 import { Status } from "./States";
 
+const METHODS: Record<string, string> = { telegram: "Telegram", email: "Email" };
+
 const SIGN_IN_AGAIN = {
   website:
     "To protect your account, deleting it needs a sign-in from the last 15 minutes. Sign in again with Telegram and you will come back to this page.",
@@ -43,6 +45,21 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
     } finally {
       setBusy(false);
     }
+  };
+
+  const signOutEverywhere = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api("auth/logout-all", { method: "POST" });
+    } catch (caught) {
+      setMessage({ text: errorMessage(caught), tone: "error" });
+      setBusy(false);
+      return;
+    }
+    await authAction("logout").catch(() => null); // Removes this browser's cookie.
+    router.push("/");
+    router.refresh();
   };
 
   const saveProfile = (event: FormEvent<HTMLFormElement>) => {
@@ -89,11 +106,19 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
           <section className="panel" aria-labelledby="email-title">
             <h2 id="email-title">Sign-in</h2>
             <p>
-              {account.email ?? "No email"}{" "}
-              {account.email_verified ? (
-                <span className="badge badge--strong">Verified</span>
+              {account.email ? (
+                <>
+                  {account.email}{" "}
+                  {account.email_verified ? (
+                    <span className="badge badge--strong">Verified</span>
+                  ) : (
+                    <span className="badge badge--warn">Not verified</span>
+                  )}
+                </>
+              ) : account.identities.some((i) => i.provider === "telegram") ? (
+                "You sign in with Telegram. No email or password is needed."
               ) : (
-                <span className="badge badge--warn">Not verified</span>
+                "This account has no way to sign in. Connect Telegram to it."
               )}
             </p>
             {!account.email_verified && account.email ? (
@@ -113,8 +138,17 @@ export function AccountPanel({ account, profile }: { account: AccountOut; profil
             ) : null}
             <p className="small muted">
               Linked sign-in methods:{" "}
-              {account.identities.map((i) => i.provider).join(", ") || "none"}
+              {account.identities.map((i) => METHODS[i.provider] ?? i.provider).join(", ") ||
+                "none"}
             </p>
+            <button
+              type="button"
+              className="button button--secondary button--small tag--fit"
+              disabled={busy}
+              onClick={signOutEverywhere}
+            >
+              Sign out on all devices
+            </button>
           </section>
 
           <form className="panel form" onSubmit={saveProfile} aria-labelledby="profile-title">

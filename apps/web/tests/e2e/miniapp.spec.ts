@@ -95,7 +95,7 @@ test("signing out of the Mini App removes its cookie and ends the session @mobil
   await page.waitForURL("**/dashboard");
   expect(await sessions(context)).toHaveLength(1);
   await page.goto("/more");
-  await page.getByRole("button", { name: "Sign out" }).last().click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(await sessions(context)).toEqual([]);
   expect(await mock("tokens")).toEqual([]);
@@ -173,6 +173,28 @@ test("an expired Mini App session is cleared by the first refused request", asyn
   await mock("revoke-sessions");
   expect(await page.evaluate(async () => (await fetch("/api/proxy/me")).status)).toBe(401);
   expect(await sessions(context)).toEqual([]);
+});
+
+test("an ended Mini App session is renewed, on the page it ended on @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("revoke-sessions");
+  await page.goto("/saved");
+  await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
+  // A client that keeps losing its session is not sent round in circles.
+  await mock("revoke-sessions");
+  await page.goto("/saved");
+  await expect(page.getByRole("button", { name: "Continue with Telegram" })).toBeVisible();
+});
+
+test("a Telegram account is not told that its email is missing or not verified", async ({
+  page,
+}) => {
+  await openInTelegram(page, LINKED);
+  await page.waitForURL("**/dashboard");
+  await page.goto("/account");
+  await expect(page.getByText("You sign in with Telegram.")).toBeVisible();
+  await expect(page.getByText("Not verified")).toHaveCount(0);
 });
 
 test("an account without a password is deleted by typing DELETE @mobile", async ({

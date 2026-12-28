@@ -134,7 +134,7 @@ test("the label is there after signing in again, and not for the next person", a
   const before = await titles(page);
   await open(page, before[0]);
   await page.locator("summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await signIn(page, "grace@example.com", "/jobs");
   await expect.poll(() => titles(page)).toEqual(before);

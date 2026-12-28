@@ -594,10 +594,18 @@ def test_bot_commands_use_the_linked_account(env: AppEnv) -> None:
     env.message("/applications")
     text = env.telegram.texts(1001)[-1]
     assert "Applications</b> (1)" in text and "Interview: 1" in text
-    assert "https://screed.example/applications" in str(env.telegram.sent[-1]["reply_markup"])
+    # The Mini App knows the user. A plain link opens a browser that may not.
+    opens = {"web_app": {"url": "https://screed.example/miniapp?start=applications"}}
+    workspace = [[{"text": "Open workspace", **opens}]]
+    assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
     env.message("/interviews")
     assert "onsite" in env.telegram.texts(1001)[-1]
+    assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
     env.message("/followups")
     assert "overdue" in env.telegram.texts(1001)[-1]
+    assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
+    env.message("/profile")
+    (button,) = env.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0]
+    assert button["web_app"] == {"url": "https://screed.example/miniapp?start=profile"}
     env.message("/applications", tg=2002)  # an unlinked Telegram user sees nothing
     assert "Acme" not in env.telegram.texts(2002)[-1]

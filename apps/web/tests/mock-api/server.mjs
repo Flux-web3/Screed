@@ -145,6 +145,7 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/sign-in-too-old")
     return ((state.signInTooOld = body.value), send(res, 204));
   if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
+  if (path === "/__mock/tg-login") return send(res, 200, Object.assign(state.tgLogin, body));
   if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
@@ -291,6 +292,29 @@ const server = createServer(async (req, res) => {
     user(body.email);
     return send(res, 200, issue(body.email));
   }
+  if (method === "POST" && path === "/v1/auth/telegram/login") {
+    state.tgLogin = { status: "pending", fail: [], polls: 0 };
+    return send(res, 201, {
+      deep_link: "https://t.me/screed_test_bot?start=login_abc",
+      poll_token: "poll-token",
+      confirm_word: "MANGO",
+      expires_at: new Date(Date.now() + 300_000).toISOString(),
+    });
+  }
+  if (method === "POST" && path === "/v1/auth/telegram/login/poll") {
+    const login = state.tgLogin;
+    if (!login || body?.poll_token !== "poll-token" || login.status === "expired")
+      return error(res, 410, "This sign-in request expired. Start again.", "gone");
+    login.polls += 1;
+    const failure = login.fail.shift();
+    if (failure) return error(res, failure, "Try again later", "temporary");
+    if (login.status === "refused")
+      return error(res, 403, "Sign-in was declined in Telegram.", "forbidden");
+    if (login.status === "pending") return send(res, 202, { status: "pending" });
+    state.tgLogin = null; // An approval is collected once.
+    user(F.TELEGRAM_ACCOUNT).telegramLinked = true;
+    return send(res, 200, issue(F.TELEGRAM_ACCOUNT));
+  }
   if (method === "POST" && path === "/v1/auth/telegram/miniapp") {
     state.lastInitData = body?.init_data ?? null;
     const raw = String(body?.init_data ?? "");
@@ -339,6 +363,7 @@ const server = createServer(async (req, res) => {
     path.startsWith("/v1/me") ||
     path.startsWith("/v1/owner") ||
     path === "/v1/auth/logout" ||
+    path === "/v1/auth/logout-all" ||
     path === "/v1/auth/email-verification/request"
   ) {
     if (!email) return error(res, 401, "Not authenticated", "not_authenticated");
@@ -386,6 +411,10 @@ const server = createServer(async (req, res) => {
       : Number(url.searchParams.get("days") || 30);
     const last = to || F.NOW.slice(0, 10);
     return send(res, 200, F.ownerDashboard(count, last, state.ownerPresses));
+  }
+  if (method === "POST" && path === "/v1/auth/logout-all") {
+    for (const [key, owner] of state.tokens) if (owner === email) state.tokens.delete(key);
+    return send(res, 204);
   }
   if (method === "POST" && path === "/v1/auth/logout")
     return (state.tokens.delete(token), send(res, 204));
