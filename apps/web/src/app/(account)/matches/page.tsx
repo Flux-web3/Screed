@@ -20,7 +20,7 @@ import { pageHref, postedWithin, type RawParams } from "@/lib/search";
 
 export const metadata = { title: "Matches" };
 
-/** New jobs above the list. The rest are one press away and also in their place below. */
+/** Newly found jobs above the list. The rest are one press away and also in their place below. */
 const NEW_ABOVE = 5;
 
 const SORTS = ["score", "posted", "recent"] as const;
@@ -195,7 +195,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
               <select id="sort" name="sort" defaultValue={sort}>
                 <option value="score">Best match</option>
                 <option value="posted">Date posted, newest first</option>
-                <option value="recent">Newest matches</option>
+                <option value="recent">Most recently found</option>
               </select>
             </div>
           </div>
@@ -241,11 +241,11 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
         <section className="new-matches" aria-labelledby="new-matches">
           <div className="section-head">
             <h2 id="new-matches">
-              New since your last visit <span className="new-matches__count">{news.total}</span>
+              Found since your last visit <span className="new-matches__count">{news.total}</span>
             </h2>
             {news.total > news.items.length ? (
               <Link href={`/matches?view=new&preference_id=${selected.id}`}>
-                Show all {news.total} new jobs
+                Show all {news.total} newly found jobs
               </Link>
             ) : null}
           </div>
@@ -253,7 +253,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
         </section>
       ) : news && page?.items.length ? (
         <p className="small muted new-matches__none">
-          No new jobs since your last visit (<When mid iso={news.since} />
+          No jobs found since your last visit (<When mid iso={news.since} />
           ).
         </p>
       ) : null}
@@ -279,7 +279,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
                 ? "Best matches"
                 : sort === "posted"
                   ? "By date posted"
-                  : "Newest matches"}
+                  : "Most recently found"}
             </h2>
           ) : null}
           <MatchList items={page.items} saved={saved} now={now} />
@@ -332,7 +332,7 @@ function ChosenPlaces({
   );
 }
 
-/** Every new job, best first. */
+/** Every newly found job, best first. */
 async function AllNew({ preferenceId, cursor }: { preferenceId: string; cursor: string | null }) {
   const query = new URLSearchParams({ preference_id: preferenceId, limit: "20" });
   if (cursor) query.set("cursor", cursor);
@@ -341,7 +341,8 @@ async function AllNew({ preferenceId, cursor }: { preferenceId: string; cursor: 
   try {
     fresh = await me.newMatches(query);
   } catch (caught) {
-    error = caught instanceof ApiError ? caught.message : "The new jobs could not be loaded.";
+    error =
+      caught instanceof ApiError ? caught.message : "The newly found jobs could not be loaded.";
   }
   const saved = fresh?.items.length ? await me.savedIds() : new Set<string>();
   const page = new URLSearchParams({ view: "new", preference_id: preferenceId });
@@ -349,7 +350,7 @@ async function AllNew({ preferenceId, cursor }: { preferenceId: string; cursor: 
   return (
     <HideJobs>
       <PageHead
-        title="New since your last visit"
+        title="Found since your last visit"
         crumbs={[{ href: all, label: "Matches" }]}
         lede={
           fresh?.since && fresh.total ? (
@@ -365,7 +366,7 @@ async function AllNew({ preferenceId, cursor }: { preferenceId: string; cursor: 
         <RecordVisit preferenceId={preferenceId} seenThrough={cursor ? null : fresh.seen_through} />
       ) : null}
       {fresh && !fresh.items.length ? (
-        <EmptyState title="Nothing new right now">
+        <EmptyState title="Nothing newly found right now">
           <Link href={all}>See all matches</Link>
         </EmptyState>
       ) : null}

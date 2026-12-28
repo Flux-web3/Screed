@@ -4156,6 +4156,7 @@
             "title": "Last Verified At"
           },
           "listed_at": {
+            "description": "For order only. Without `published_at` it is when SCREED found the job, so never show it as a publication date.",
             "format": "date-time",
             "title": "Listed At",
             "type": "string"
@@ -4613,6 +4614,7 @@
             "title": "Job Function"
           },
           "listed_at": {
+            "description": "For order only. Without `published_at` it is when SCREED found the job, so never show it as a publication date.",
             "format": "date-time",
             "title": "Listed At",
             "type": "string"

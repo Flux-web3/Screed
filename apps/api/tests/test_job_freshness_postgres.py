@@ -190,6 +190,82 @@ def test_matches_and_saved_jobs_sort_by_date_posted(env: NotifyEnv) -> None:
     assert jobs[0] in pages(saved)
 
 
+@pytest.mark.postgres
+def test_undated_adverts_come_after_every_dated_one_by_date_posted(env: NotifyEnv) -> None:
+    """Kept by evidence and found a moment ago, and still below an advert of 29 days."""
+    now = env.clock()
+    jobs = search(env)
+    undated = jobs[1::3]
+    for n, job_id in enumerate(jobs):
+        date = None if job_id in undated else now - (n * 7 % 29) * DAY
+        found = now - n * timedelta(minutes=1)
+        change(env, job_id, published_at=date, listed_at=date or found, first_seen_at=found)
+    for job_id in undated:
+        assert new_round(env, job_id).status_code == 201
+    ada = env.user("ada@example.com")
+    recalc(env, ada, create_profile(env, ada, BROAD)["id"])
+    for job_id in jobs:
+        env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
+    dated = [i for i in jobs if i not in undated]
+    dated.sort(key=lambda i: jobs.index(i) * 7 % 29)
+    expected = dated + undated  # the undated: last found first
+
+    def pages(url: str, limit: int, **params: Any) -> list[str]:
+        found: list[str] = []
+        while True:
+            answer = env.client.get(url, headers=ada, params={"limit": limit, **params})
+            assert answer.status_code == 200, answer.text
+            found += [item.get("job", item)["id"] for item in answer.json()["items"]]
+            if not answer.json()["next_cursor"]:
+                return found
+            params["cursor"] = answer.json()["next_cursor"]
+
+    # Pages that end before, at and after the last dated job.
+    for limit in (1, 2, 3, len(dated) - 1, len(dated), len(dated) + 1, 50):
+        assert pages("/v1/jobs", limit) == expected, limit
+        assert pages("/v1/me/saved-jobs", limit, sort="posted") == expected, limit
+        mine = pages("/v1/me/recommendations", limit, sort="posted")
+        assert mine == [i for i in expected if i in mine], limit
+        assert set(mine) & set(undated) and set(mine) & set(dated)
+        assert set(mine) == set(pages("/v1/me/recommendations", limit))
+    assert set(pages("/v1/jobs", 50, posted_within_days=30)) == set(dated)
+    # The statement by itself has the same order as the two reads, on every page.
+    from screed_api.api.search import SearchParams, build_search, next_cursor, search_rows
+
+    with env.factory() as session:
+        cursor, seen = None, 0
+        while True:
+            params = SearchParams(include_synthetic=True, limit=2, cursor=cursor)
+            statement, sort, offset = build_search(params, now)
+            rows = session.execute(statement).all()
+            assert [r.id for r in rows] == [r.id for r in search_rows(session, params, now)[0]]
+            seen += len(rows[:2])
+            if not (cursor := next_cursor(rows, params, sort, offset)):
+                break
+    assert seen == len(jobs)
+    # As good a hit: the dated one first.
+    words = pages("/v1/jobs", 50, q="engineer", sort="relevance")
+    assert set(words) & set(undated)
+
+
+@pytest.mark.postgres
+def test_browsing_by_date_posted_reads_an_index_for_each_group(env: NotifyEnv) -> None:
+    from sqlalchemy import text
+
+    from screed_api.api.search import SearchParams, build_search
+
+    with env.factory() as session, session.begin():
+        session.execute(text("SET LOCAL enable_seqscan = off"))
+        session.execute(text("SET LOCAL enable_bitmapscan = off"))
+        for dated in (True, False):
+            statement, _, _ = build_search(SearchParams(), env.clock(), dated=dated)
+            sql = statement.compile(
+                dialect=session.get_bind().dialect, compile_kwargs={"literal_binds": True}
+            )
+            plan = "\n".join(session.scalars(text("EXPLAIN " + str(sql).replace(":", "\\:"))))
+            assert "ix_jobs_status_listed_at" in plan and "Sort" not in plan, plan
+
+
 # --- every active surface ---------------------------------------------------------------------
 
 

@@ -3,8 +3,10 @@
 All filtering, ranking and pagination run in PostgreSQL; nothing loads the
 catalogue into memory. Pagination is opaque-cursor based:
 
-* ``recent`` (default without ``q``): keyset on ``(listed_at, id)`` — stable
-  and index-backed (``ix_jobs_status_listed_at``) at any depth;
+* ``recent`` (default without ``q``): by date posted, then the jobs whose advert states
+  no date (D-174). Keyset on ``(listed_at, id)`` within each of the two groups, which
+  ``search_rows`` reads one after the other: stable and index-backed
+  (``ix_jobs_status_listed_at``) at any depth;
 * ``relevance`` and ``salary``: bounded offset (``MAX_OFFSET``), because rank
   and nullable salary ordering are not keyset-friendly.
 """
@@ -21,11 +23,25 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import Select, and_, any_, case, cast, func, literal, or_, select, tuple_
+from sqlalchemy import (
+    Select,
+    and_,
+    any_,
+    case,
+    cast,
+    false,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REGCONFIG, TEXT
+from sqlalchemy.orm import Session
 
 from screed_api.catalogue.eligibility import open_to
-from screed_api.catalogue.freshness import is_fresh, posted_within
+from screed_api.catalogue.freshness import is_dated, is_fresh, posted_within
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.db.search import JOBS_SEARCH_VECTOR, SEARCH_CONFIG
 from screed_api.models import Company, Job
@@ -137,8 +153,11 @@ _SPACED_DASH = re.compile(r"(?<!\S)-+(?!\S)")
 _EXCLUSION = re.compile(r"(?<!\S)-\S")
 
 
-def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], SortName, int]:
-    """Return (statement fetching limit+1 rows, sort, offset)."""
+def build_search(
+    params: SearchParams, now: datetime, *, dated: bool | None = None
+) -> tuple[Select[Any], SortName, int]:
+    """Return (statement fetching limit+1 rows, sort, offset). ``dated`` keeps, by date
+    posted, to one of the two groups, which the index can serve."""
     sort = params.effective_sort
     statuses = ("open", "possibly_stale") if params.include_stale else ("open",)
     conditions: list[Any] = [Job.status.in_(statuses), is_fresh(now)]
@@ -213,8 +232,21 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
                 after = (datetime.fromisoformat(payload["t"]), UUID(payload["i"]))
             except (KeyError, TypeError, ValueError):
                 raise InvalidCursor("malformed cursor") from None
-            conditions.append(tuple_(Job.listed_at, Job.id) < after)
-        order = (Job.listed_at.desc(), Job.id.desc())
+            past_dated = payload.get("d") is False
+            place = tuple_(Job.listed_at, Job.id) < after
+            if dated is None:
+                conditions.append(
+                    and_(not_(is_dated()), place) if past_dated else or_(not_(is_dated()), place)
+                )
+            elif dated:
+                conditions.append(false() if past_dated else place)
+            elif past_dated:
+                conditions.append(place)
+        if dated is None:
+            order = (is_dated().desc(), Job.listed_at.desc(), Job.id.desc())
+        else:
+            conditions.append(is_dated() if dated else not_(is_dated()))
+            order = (Job.listed_at.desc(), Job.id.desc())
     else:
         if payload is not None:
             offset = payload.get("o")
@@ -222,14 +254,14 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
                 raise InvalidCursor("cursor offset out of range")
         if sort == "relevance":
             statement = statement.add_columns(rank.label("rank"))
-            order = (rank.desc(), Job.listed_at.desc(), Job.id.desc())
+            order = (rank.desc(), is_dated().desc(), Job.listed_at.desc(), Job.id.desc())
         else:
             # Salary ordering is per currency (the API requires one) and only
             # over jobs that publish a salary; unknown salaries are excluded,
             # never ranked as if they were zero or infinite.
             salary = func.coalesce(Job.salary_annual_max, Job.salary_annual_min)
             conditions.append(salary.is_not(None))
-            order = (salary.desc(), Job.listed_at.desc(), Job.id.desc())
+            order = (salary.desc(), is_dated().desc(), Job.listed_at.desc(), Job.id.desc())
 
     statement = (
         statement.where(and_(*conditions)).order_by(*order).offset(offset).limit(params.limit + 1)
@@ -237,12 +269,35 @@ def build_search(params: SearchParams, now: datetime) -> tuple[Select[Any], Sort
     return statement, sort, offset
 
 
+def search_rows(
+    session: Session, params: SearchParams, now: datetime
+) -> tuple[list[Any], SortName, int]:
+    """Up to limit+1 rows in the order asked for, with the sort and the offset."""
+    statement, sort, offset = build_search(params, now)
+    if sort != "recent":
+        return list(session.execute(statement)), sort, offset
+    rows: list[Any] = []
+    # A filter by date posted finds no undated job.
+    for dated in (True,) if params.posted_within_days is not None else (True, False):
+        if missing := params.limit + 1 - len(rows):
+            statement, _, _ = build_search(params, now, dated=dated)
+            rows += session.execute(statement.limit(missing))
+    return rows, sort, offset
+
+
 def next_cursor(rows: list[Any], params: SearchParams, sort: SortName, offset: int) -> str | None:
     if len(rows) <= params.limit:
         return None
     if sort == "recent":
         last = rows[params.limit - 1]
-        return encode_cursor({"s": "recent", "t": last.listed_at.isoformat(), "i": str(last.id)})
+        return encode_cursor(
+            {
+                "s": "recent",
+                "d": last.published_at is not None,
+                "t": last.listed_at.isoformat(),
+                "i": str(last.id),
+            }
+        )
     new_offset = offset + params.limit
     if new_offset > MAX_OFFSET:
         return None

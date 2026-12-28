@@ -172,7 +172,7 @@ async function Results({ query }: { query: URLSearchParams }) {
       ) : null}
       {page && filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
         <div className="panel panel--box">
-          <h3>Get told about new jobs like these</h3>
+          <h3>Get told when more jobs like these are found</h3>
           <SaveSearchButton
             query={savedSearchQuery(query)}
             suggestedName={query.get("q") || "My search"}

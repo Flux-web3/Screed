@@ -346,8 +346,22 @@ def test_freshness_decays_and_possibly_stale_is_capped() -> None:
     assert (fresh.score, old.score) == (1.0, 0.0)
     assert mid.score == pytest.approx(0.5, abs=0.01)
     assert stale.score == DEFAULT_CONFIG.possibly_stale_freshness_cap
-    undated = dims(evaluate(job(dated=False), criteria(titles=["x"]), NOW))["freshness"]
-    assert (undated.score, "Published" in undated.message) == (1.0, False)
+
+
+def test_an_undated_advert_gets_no_points_for_freshness_and_keeps_its_relevance() -> None:
+    wanted = criteria(**FULL)
+    new, undated = evaluate(job(), wanted, NOW), evaluate(job(dated=False), wanted, NOW)
+    aged = evaluate(job(listed_at=NOW - timedelta(days=40)), wanted, NOW)
+    fresh = dims(undated)["freshness"]
+    assert (fresh.status, fresh.score) == ("unknown", None)
+    assert fresh.message == "The advert states no publication date"
+    assert fresh.message in undated.explanation()["missing_information"]
+    # No better than an old advert, however recently it was found. Nothing else differs.
+    assert undated.score == aged.score < new.score
+    assert {k: d for k, d in dims(undated).items() if k != "freshness"} == {
+        k: d for k, d in dims(new).items() if k != "freshness"
+    }
+    assert undated.category == aged.category != "insufficient_information"
 
 
 def test_unknown_quality_is_not_positive() -> None:

@@ -520,7 +520,7 @@ test("a job that came since the last visit is shown first, once, on every device
   await page.goto("/matches");
   await visit;
   const fresh = (view: Page) =>
-    view.getByRole("region", { name: /^New since your last visit/ }).locator(".job-list > li");
+    view.getByRole("region", { name: /^Found since your last visit/ }).locator(".job-list > li");
   await expect(fresh(page)).toHaveCount(1);
   expect(await hrefs(page)).toEqual(ranking); // the best one, then the others in their order
 
@@ -533,7 +533,7 @@ test("a job that came since the last visit is shown first, once, on every device
   // Everything has been seen: hours later it is not new again.
   python(["scripts/integration_db.py", "return-later", email]);
   await page.goto("/matches");
-  await expect(page.getByText(/No new jobs since your last visit/)).toBeVisible();
+  await expect(page.getByText(/No jobs found since your last visit/)).toBeVisible();
   await expect(fresh(page)).toHaveCount(0);
   expect(await hrefs(page)).toEqual(ranking);
 });

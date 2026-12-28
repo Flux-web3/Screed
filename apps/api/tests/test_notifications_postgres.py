@@ -1532,7 +1532,7 @@ def _with_matches(env: NotifyEnv, **alert_settings: Any) -> tuple[dict[str, str]
 def test_turning_alerts_on_sends_no_backlog_only_jobs_found_afterwards(env: NotifyEnv) -> None:
     headers, profile_id = _with_matches(env)
     env.message("/alerts on")
-    assert "New jobs that match you 50% or better" in env.telegram.texts()[-1]
+    assert "Jobs found from now on that match you 50% or better" in env.telegram.texts()[-1]
     assert "stay in the app" in env.telegram.texts()[-1]
     env.telegram.sent.clear()
     assert env.generate().created == 0

@@ -59,7 +59,7 @@ None of them is built yet.
 | D-09 | Duplicates | Tested, not production-verified | `catalogue/duplicates.py` | `test_discovery_postgres` | D-29 |
 | D-10 | Employer, place, employment type | Partially implemented | `geo.py`, `taxonomy.py` | `test_intelligence_unit` | Job function is missing for nurses, teachers, drivers and trades. "Staff Nurse" is read as a very senior role |
 | D-11 | Salary | Tested, not production-verified | `ingestion/pay.py` | `test_pay_unit` | From structured fields only, by design |
-| D-12 | Original publication date, recruitment round, discovery and update kept apart (D-174); 30 days; undated jobs | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres`, `date-posted.spec`, `jsonld.test` | Release of D-174: not approved yet |
+| D-12 | Original publication date, recruitment round, discovery and update kept apart (D-174); 30 days; undated jobs last by date posted and without points for freshness | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres`, `test_matching_unit`, `date-posted.spec`, `jsonld.test`, `found-not-new.test` | Release of D-174: not approved yet |
 | D-13 | Closed and expired jobs | Tested, not production-verified | `catalogue/lifecycle.py` | `test_lifecycle_worker_postgres` | - |
 | D-14 | An empty answer does not close a source's jobs | Tested, not production-verified | `pipeline.py` (D-172) | 2 new tests | Release |
 | D-15 | Rejected records and import history | Production-verified | `source_run_rejections`, `/admin/runs` | Read in production after each release | - |
@@ -78,7 +78,7 @@ None of them is built yet.
 | D-28 | Matching by industry and qualifications | Not started | - | Stored in the profile, not used | Use them in the score. Accepted with tests for wrong and missed matches |
 | D-29 | Merging a duplicate keeps saves, plans and documents | Partially implemented | `catalogue/duplicates.py` | `test_job_states_postgres` | A save on the closed copy can stay hidden; plans and documents are not moved |
 | D-30 | Match explained | Tested, not production-verified | `matching/engine.py`, match page | `test_matching_unit`, `account.spec` | - |
-| D-31 | New since your last visit, above the best matches | Tested, not production-verified | `matching/visits.py`, `matches/page.tsx` | `new-matches.spec` | Owner's signed-in check |
+| D-31 | Found since your last visit, above the best matches | Tested, not production-verified | `matching/visits.py`, `matches/page.tsx` | `new-matches.spec` | Owner's signed-in check |
 | D-32 | Links to Jobberman and MyJobNigeria searches | Tested, not production-verified | `jobs/page.tsx` | `public.spec` | With #76: hide them when another country is chosen as a place |
 
 ## 2. Job and career management

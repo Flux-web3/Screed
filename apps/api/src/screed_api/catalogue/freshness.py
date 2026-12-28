@@ -21,6 +21,8 @@ Only evidence that an operator checked (``catalogue.evidence``) extends it:
 Neither makes the advert newly published (D-174). "Date posted", sorting, the freshness of
 a match and what search engines read go by the original date alone. A round is stated as
 such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert``).
+An undated job that evidence keeps is found too, but after every dated one by date posted,
+and without points for freshness.
 
 A job without a publication date and without evidence is not offered: its age is unknown.
 A source that gives only a day is read as the start of that day, so it never stays longer.
@@ -66,6 +68,11 @@ def original_date(job: Any = Job) -> ColumnElement[Any]:
     )
 
 
+def is_dated(job: Any = Job) -> ColumnElement[bool]:
+    """SQL: some source stated when the job was published. By date posted, these come first."""
+    return job.published_at.is_not(None)
+
+
 def is_fresh(now: datetime, job: Any = Job) -> ColumnElement[bool]:
     """SQL condition on ``job``: young enough, or kept by evidence, to be offered."""
     return func.greatest(original_date(job), job.recruited_at, job.open_confirmed_at) >= oldest(now)
@@ -87,7 +94,8 @@ def posted_within(now: datetime, days: int, job: Any = Job) -> ColumnElement[boo
 
 def listed_at(job: Any = Job) -> ColumnElement[Any]:
     """What ``jobs.listed_at`` holds: the date lists are ordered by. Without a publication
-    date it is the time of discovery, which is for order only and never shown as a date."""
+    date it is the time of discovery, which orders undated jobs among themselves, after all
+    dated ones (``is_dated``), and is never shown as a date."""
     return func.coalesce(original_date(job), job.first_seen_at)
 
 

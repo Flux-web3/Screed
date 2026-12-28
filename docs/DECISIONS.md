@@ -618,7 +618,9 @@ The owner adds, edits, orders, switches and deletes contacts at `/owner/contacts
 - Only the stored role (D-152) opens the editor, and the API decides it on every request. Every change is a security event.
 - The page reads the list afresh each time, so a contact that is switched off is gone at once. There can be 20 contacts. (2026-12-25)
 
-### D-154 — "New since your last visit" stands above the ranked matches
+### D-154 — "Found since your last visit" stands above the ranked matches
+*The section was called "New since your last visit" until D-174: a job SCREED just found can have been published earlier.*
+
 The matches page starts with the jobs that came since the user's previous visit: the best five, and a link to all of them. The ranked list follows under it. Scores and order do not change.
 
 - **A visit** belongs to one preference profile and is stored on the server, so all devices and the Mini App agree. It ends after 30 minutes without looking at the matches. During a visit the section stays, so opening a job and going back does not lose it. At the next visit those jobs are not new again.
@@ -749,14 +751,14 @@ Correction (2026-12-28). The rule compared a job's publication date with the tim
 - Nothing changes while alerts are off.
 
 ### D-174 — A new recruitment round does not make an old advert newly published
-Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Approved: the rule and its local implementation. Not approved yet: push, pull request, merge, deployment.
+Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. Approved: the rules and their local implementation. Not approved yet: push, pull request, merge, deployment.
 
 | Date | Where | Meaning | What it decides |
 |---|---|---|---|
 | Original publication | `original_date`: the earlier of `published_at` and `original_published_at` | When the vacancy was first published | "Posted", "Date posted", sorting, the freshness of a match, `datePosted` for search engines, the 7 days of alerts |
 | Recruitment round | `recruited_at` | When a new round started, from recorded evidence only | "Recruiting again since", 30 more days of being offered, one alert of its own |
 | Confirmed opening | `open_confirmed_at` | When the employer confirmed that applications are open | 30 more days of being offered |
-| Discovery | `first_seen_at` | When SCREED first found the advert | Which jobs an alert has not looked at. Order of undated jobs. Never shown as a publication date |
+| Discovery | `first_seen_at` | When SCREED first found the advert | Which jobs an alert has not looked at. What is called "found". Order of undated jobs among themselves. Never shown as a publication date |
 | Import and update | `last_seen_at`, `last_verified_at`, `content_changed_at`, `updated_at`, `reopened_at` | When something was read or changed | Upkeep, new matching, alert episodes. Never a publication date or a round |
 
 - **`listed_at`** holds the original publication date, or for an undated job the time of discovery. It no longer takes the round's date. No migration: production has no round recorded, and imports write the column again.
@@ -765,3 +767,6 @@ Owner decision (2026-12-28). It changes one point of D-165, by which a new round
 - **An alert** needs an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case it states both dates.
 - **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert, and a match says that the advert states no date.
 - **A saved search** with a "Date posted" filter leaves an old advert out, also in a new round.
+- **By date posted, undated jobs come after all dated ones**, in search, saved jobs and matches. So do equally good hits and equal salaries. Among themselves the last found comes first. They stay in every list that has no date filter.
+- **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points, its category rules and its chance of being evaluated are the same.
+- **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.
