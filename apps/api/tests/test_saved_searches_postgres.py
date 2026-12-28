@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from test_notifications_postgres import NotifyEnv
 from test_notifications_postgres import env as notify_env
 
+from screed_api.catalogue.freshness import listed_at
 from screed_api.models import Job, JobReport, SavedSearch, UserNotificationSettings
 
 pytestmark = pytest.mark.postgres
@@ -150,10 +151,65 @@ def test_a_job_found_long_after_its_publication(env: NotifyEnv) -> None:
     assert created >= 1
     env.deliver()
     text = "\n".join(env.telegram.texts(1001))
-    assert "Saved search" in text and "New job match" not in text
+    assert "Saved search" in text and not re.search(r"\bnew\b|🆕", text, re.IGNORECASE)
     published = now - timedelta(days=3)
     assert text.count(f"Published {published:%d %b %Y}") == created
     assert env.generate().created == 0  # once
+    # An alert changes neither when the job was published nor when it was found.
+    with env.factory() as session:
+        kept = session.execute(
+            select(Job.published_at, Job.original_published_at, Job.first_seen_at).distinct()
+        ).all()
+    assert kept == [(published, published, now - timedelta(hours=1))]
+
+
+def test_a_repost_is_as_old_as_its_first_advert(env: NotifyEnv) -> None:
+    """The board says "published today"; the vacancy was first published nine days ago."""
+    headers = linked_user(env)
+    assert env.client.post("/v1/me/saved-searches", headers=headers, json=DESIGN).status_code == 201
+    env.turned_on_long_ago(headers)
+    env.settings = env.settings.model_copy(update={"notify_max_job_age_days": 7})
+    now = env.clock()
+
+    def first_published(days: int) -> None:
+        with env.factory() as session, session.begin():
+            session.execute(update(SavedSearch).values(checked_through=now - timedelta(hours=2)))
+            session.execute(
+                update(Job).values(
+                    published_at=now,
+                    original_published_at=now - timedelta(days=days),
+                    first_seen_at=now - timedelta(hours=1),
+                )
+            )
+            session.execute(update(Job).values(listed_at=listed_at()))
+
+    first_published(9)
+    assert env.generate().created == 0
+    first_published(5)
+    assert env.generate().created >= 1
+    env.deliver()
+    text = "\n".join(env.telegram.texts(1001))
+    assert f"Published {now - timedelta(days=5):%d %b %Y}" in text
+    assert f"Published {now:%d %b %Y}" not in text
+
+
+def test_matches_follow_the_same_age_rule_and_are_not_called_new(env: NotifyEnv) -> None:
+    env.subscriber()
+    env.settings = env.settings.model_copy(update={"notify_max_job_age_days": 7})
+    now = env.clock()
+    for days, expected in ((8, False), (6, True)):
+        with env.factory() as session, session.begin():
+            date = now - timedelta(days=days)
+            session.execute(
+                update(Job).values(
+                    published_at=date, original_published_at=date, listed_at=date, first_seen_at=now
+                )
+            )
+        assert (env.generate().created > 0) is expected, days
+    env.deliver()
+    text = "\n".join(env.telegram.texts(1001))
+    assert f"Published {now - timedelta(days=6):%d %b %Y}" in text
+    assert not re.search(r"\bnew (job )?match|🆕", text, re.IGNORECASE)
 
 
 def test_a_job_saved_while_the_searches_were_checked_is_not_lost(env: NotifyEnv) -> None:

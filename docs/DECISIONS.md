@@ -707,6 +707,7 @@ Correction (2026-12-28). The rule compared a job's publication date with the tim
 
 - What counts now is when SCREED found the job. The user's own start and the 24-hour rule (D-089) still apply.
 - The publication date decides whether the job is recent enough: more than 7 days (`NOTIFY_MAX_JOB_AGE_DAYS`), and it brings no alert, however late it arrived. This is the rule matches already had.
+- Seven days is a limit on what is worth a message, not a claim that the job is new. So no alert says "new job" any more, matches included ("Job match"). A repost counts from its first advert.
 - An old job is never called new. The message is headed "Saved search" and states the original date, now also when several jobs come in one message.
 - A job carries the time its import started and appears once it is saved. Each check therefore looks back one hour before the previous one, but never to before the search was saved or changed. A job already alerted is not sent again.
 - Nothing changes while alerts are off.
