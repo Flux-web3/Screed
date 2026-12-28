@@ -29,7 +29,8 @@ createServer((req, res) => {
     switch (match[1]) {
       case "sendMessage": {
         const message_id = nextId++;
-        sent.push({ chat_id: payload.chat_id, text: payload.text, message_id });
+        const { chat_id, text, reply_markup } = payload;
+        sent.push({ chat_id, text, message_id, reply_markup });
         return reply(res, 200, {
           ok: true,
           result: { message_id, chat: { id: payload.chat_id }, date: 0 },

@@ -204,6 +204,18 @@ export function handleApplications(u, method, path, url, body, send, error) {
     });
     return true;
   }
+  if (path === "/v1/me/applications/interviews") {
+    const upcoming = apps.flatMap((a) =>
+      a.interviews
+        .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
+        .map((i) => ({ ...i, company_name: a.company_name, job_title: a.job_title })),
+    );
+    send(
+      200,
+      upcoming.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)),
+    );
+    return true;
+  }
   if (path === "/v1/me/applications/analytics") {
     const by_status = {};
     for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;

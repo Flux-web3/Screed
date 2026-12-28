@@ -13,7 +13,7 @@ export default async function NewAnswerPage({
 }: {
   searchParams: Promise<{ plan?: string; question?: string }>;
 }) {
-  await requireLinkedAccount("/prep/answers/new");
+  await requireLinkedAccount("/prep/answers/new", searchParams);
   const { plan, question } = await searchParams;
   const planId = plan && UUID.test(plan) ? plan : undefined;
   const detail = planId ? await me.prepPlan(planId).catch(() => null) : null;

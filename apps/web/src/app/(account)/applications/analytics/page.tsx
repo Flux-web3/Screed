@@ -51,7 +51,7 @@ export default async function AnalyticsPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/applications/analytics");
+  await requireLinkedAccount("/applications/analytics", searchParams);
   const raw = await searchParams;
   const query = new URLSearchParams();
   for (const key of ["start", "end"]) {

@@ -25,7 +25,7 @@ export default async function ApplicationsPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/applications");
+  await requireLinkedAccount("/applications", searchParams);
   const raw = await searchParams;
   const view = text(raw, "view") === "list" ? "list" : "board";
   const query = new URLSearchParams({ limit: "200" });

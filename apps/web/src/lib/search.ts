@@ -90,14 +90,17 @@ export function jobQuery(raw: RawParams, pageSize = 20): URLSearchParams {
   for (const skill of values(raw, "skill").slice(0, 10)) query.append("skill", skill.slice(0, 80));
   const salary = values(raw, "salary_min")[0];
   const currency = values(raw, "currency")[0];
-  if (salary && /^\d{1,9}$/.test(salary) && currency && /^[A-Za-z]{3}$/.test(currency)) {
-    query.set("salary_min", salary);
-    query.set("currency", currency.toUpperCase());
+  const sort = values(raw, "sort")[0];
+  // Salaries are never converted, so an amount and "Highest salary" both need a currency.
+  if (currency && /^[A-Za-z]{3}$/.test(currency)) {
+    const amount = salary && /^\d{1,9}$/.test(salary);
+    if (amount) query.set("salary_min", salary);
+    if (amount || sort === "salary") query.set("currency", currency.toUpperCase());
   }
   const within = postedWithin(raw);
   if (within) query.set("posted_within_days", String(within));
-  const sort = values(raw, "sort")[0];
-  if (sort && (SORTS as readonly string[]).includes(sort)) query.set("sort", sort);
+  if (sort === "salary" ? query.has("currency") : (SORTS as readonly string[]).includes(sort ?? ""))
+    query.set("sort", sort!);
   const cursor = values(raw, "cursor")[0];
   if (cursor && cursor.length <= 500) query.set("cursor", cursor);
   const companyId = values(raw, "company_id")[0];
@@ -117,7 +120,7 @@ export function pageHref(basePath: string, query: URLSearchParams, cursor: strin
 }
 
 export function hasFilters(query: URLSearchParams): boolean {
-  return [...query.keys()].some((k) => k !== "limit" && k !== "cursor" && k !== "sort");
+  return [...query.keys()].some((k) => !["limit", "cursor", "sort", "currency"].includes(k));
 }
 
 /** The URL filters of /jobs as a saved-search query (`POST /v1/me/saved-searches`). */

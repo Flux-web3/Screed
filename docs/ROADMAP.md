@@ -1,5 +1,7 @@
 # SCREED Roadmap and Acceptance Gates
 
+> **Historical.** This describes the builds up to 20 December 2026, before the first deployment. Its statements about what is deployed, approved or verified no longer hold. Current status and order of work: [COMPLETION.md](COMPLETION.md).
+
 ## Delivery batches and status
 Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*, *integrated* (merged to `main`), *deployed*, *production verified*. These are never used interchangeably.
 

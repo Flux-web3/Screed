@@ -4,7 +4,7 @@ Automated job discovery with a searchable website, Telegram bot and Telegram Min
 
 SCREED collects vacancies from supported public and authorized sources, normalizes and deduplicates listings, lets candidates search and save opportunities, and delivers preference-based alerts through Telegram.
 
-> Repository status: Builds 0–1 and Batches 1–10 (API, ingestion, job intelligence and search, accounts and matching, notifications and Telegram bot, website and Mini App, live-source connectors, production hardening, recovery tooling, source-coverage readiness and the release candidate) are **merged to `main`** in merge commit [`4e16c63`](https://github.com/Flux-web3/Screed/commit/4e16c6320965cd1586f0d2356c6245ba42146015) (PR #14), with all required CI checks passing. **Nothing is deployed**: the hosting is being set up (Neon created; Vercel replaces Render, D-066). No live job source is approved (`APPROVED_SOURCES` is empty) and production refuses synthetic fixture sources, so a production deployment would currently have **no real job catalogue**. No real Telegram bot, email delivery, worker hosting or billing is configured. Synthetic fixture jobs exist only in local development and tests, labelled as such. This repository is public by owner choice.
+> Status: in production on Vercel and Neon, with daily imports. Not complete. What works, what is tested and what is left is in the [completion register](docs/COMPLETION.md).
 
 ## Product surfaces
 - Website: Full responsive job-search platform.
@@ -47,27 +47,12 @@ The production database plan must be selected from measured workload, capacity a
 - [Infrastructure readiness (R2)](docs/INFRASTRUCTURE_READINESS.md)
 - [Private staging runbook (R2)](docs/PRIVATE_STAGING_RUNBOOK.md)
 - [Launch readiness checklist](docs/LAUNCH_READINESS.md)
-- [Roadmap and acceptance gates](docs/ROADMAP.md)
+- [Completion register: status and what is left](docs/COMPLETION.md)
+- [Roadmap of the first builds (historical)](docs/ROADMAP.md)
 - [Decision log](docs/DECISIONS.md)
 
-## Current build status
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the full batch table.
-
-| Milestone | Status |
-|---|---|
-| Build 0 — Repository and engineering foundation | Integrated on `main` |
-| Build 1 — API and database foundation | Integrated on `main` (`4e16c63`) |
-| Build 2 — Source connector framework (fixtures only) | Integrated on `main` |
-| Batch 2 — Job intelligence, search API, worker | Integrated on `main` |
-| Batch 3 — Accounts, auth, preferences, saved jobs, matching engine (API only) | Integrated on `main` |
-| Batch 4 — Notifications and Telegram bot | Integrated on `main`; tested against a mocked Telegram API only; **not verified with a real bot** |
-| Batch 5 — Website and Telegram Mini App (Next.js) | Integrated on `main`; tested against a mock API and real web⇄API⇄PostgreSQL integration tests; **not deployed; not verified inside Telegram** |
-| Batch 6 — Live source connectors (Greenhouse, Lever, Adzuna, Jobicy), source kill switch | Integrated on `main`; tested against recorded fixtures; **no source approved, enabled or run live** ([docs/SOURCES.md](docs/SOURCES.md)) |
-| Batch 7 — Production hardening and launch readiness | Integrated on `main`; **not deployed** ([docs/LAUNCH_READINESS.md](docs/LAUNCH_READINESS.md)) |
-| Batch 8 — Data recovery and operational resilience | Integrated on `main`; recovery tested on disposable PostgreSQL in CI; **no drill on Neon** ([docs/RECOVERY.md](docs/RECOVERY.md)) |
-| Batch 9 — Source coverage and quality readiness | Integrated on `main`; coverage not measurable until a source is approved ([docs/SOURCE_COVERAGE.md](docs/SOURCE_COVERAGE.md)) |
-| Batch 10 — Release candidate and production launch readiness | Integrated on `main`; deploy workflow prepared and manual-only; **never run** ([docs/PRODUCTION_LAUNCH.md](docs/PRODUCTION_LAUNCH.md)) |
-| R2 — Infrastructure and private staging readiness | Planned; nothing provisioned ([docs/INFRASTRUCTURE_READINESS.md](docs/INFRASTRUCTURE_READINESS.md), [docs/PRIVATE_STAGING_RUNBOOK.md](docs/PRIVATE_STAGING_RUNBOOK.md)) |
+## Current status
+See the [completion register](docs/COMPLETION.md).
 
 ## Security and source policy
 Never commit secrets, database URLs, bot tokens, private user data or production exports. Integrate only sources whose APIs, feeds or page access permit the intended use. Preserve source attribution and original application URLs. Do not bypass access controls or anti-bot protections.

@@ -24,7 +24,7 @@ export default async function NotificationsPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/notifications");
+  await requireLinkedAccount("/notifications", searchParams);
   const raw = await searchParams;
   const query = new URLSearchParams({ limit: "20" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);

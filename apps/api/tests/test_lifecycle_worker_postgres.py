@@ -25,6 +25,7 @@ from screed_api.ingestion.contracts import (
     ConnectorDescriptor,
     ConnectorError,
     FetchContext,
+    RawListing,
     SourceKind,
     SourcePage,
 )
@@ -161,6 +162,51 @@ def test_partial_run_never_marks_listings_missing(pg_session_factory) -> None:
     assert report.status == "partial" and report.missing_marked == 0
     with pg_session_factory() as session:
         assert session.scalar(select(func.count()).where(JobSource.missing_since.is_not(None))) == 0
+
+
+class Unusable(FixtureConnector):
+    """Answers, but with records that no longer have the expected fields."""
+
+    def fetch_page(self, cursor: str | None, context: FetchContext) -> SourcePage:
+        return SourcePage(
+            listings=[RawListing(payload={"changed": True}, external_id="X-1")], next_cursor=None
+        )
+
+
+@pytest.mark.parametrize("broken", ["empty", "unusable"])
+def test_a_broken_answer_does_not_take_a_whole_source_away(
+    pg_session_factory, monkeypatch, broken: str
+) -> None:
+    from screed_api.ingestion import pipeline
+    from screed_api.ingestion.attention import PASSING_ERRORS
+
+    first = run_board(pg_session_factory)
+    descriptor = fixture_descriptor(BOARD_A, "board a (synthetic)")
+
+    def answer(hours: int) -> Any:
+        connector = (
+            FixtureConnector(descriptor, [])
+            if broken == "empty"
+            else Unusable(descriptor, list(load_dataset(BOARD_A)))
+        )
+        return run_board(pg_session_factory, connector=connector, at=T0 + timedelta(hours=hours))
+
+    monkeypatch.setattr(pipeline, "EMPTY_SNAPSHOT_FLOOR", first.accepted)
+    report = answer(1)
+    assert (report.status, report.error_code) == ("partial", "empty_snapshot")
+    assert report.missing_marked == 0
+    with pg_session_factory() as session:
+        assert session.scalar(select(func.count()).where(JobSource.missing_since.is_not(None))) == 0
+        assert session.scalar(select(Source.health_status)) == "degraded"
+    assert "empty_snapshot" not in PASSING_ERRORS  # so the operator is told
+
+    # The next good import is an ordinary one.
+    assert run_board(pg_session_factory, at=T0 + timedelta(hours=2)).status == "succeeded"
+
+    # A small board can really be empty.
+    monkeypatch.setattr(pipeline, "EMPTY_SNAPSHOT_FLOOR", first.accepted + 1)
+    report = answer(3)
+    assert report.status == "succeeded" and report.missing_marked == first.accepted
 
 
 def test_repeated_cursor_ends_run_as_partial(pg_session_factory) -> None:

@@ -68,7 +68,7 @@ function Ranking({
 
 /** The API decides who may see this, from a role stored for the account. */
 export default async function OwnerPage({ searchParams }: { searchParams: Promise<RawParams> }) {
-  await requireAccount("/owner");
+  await requireAccount("/owner", searchParams);
   const query = ownerQuery(await searchParams);
   let data: OwnerDashboard | null = null;
   let problem: string | null = null;

@@ -5,9 +5,18 @@ import { redirect } from "next/navigation";
 import { ApiError } from "./api/errors";
 import { me, sessionToken } from "./api/server";
 import type { AccountOut } from "./api/types";
+import { withQuery } from "./navigation";
+import type { RawParams } from "./search";
 
-/** Signed-in pages: redirect to sign-in when there is no valid session. */
-export async function requireAccount(path: string): Promise<AccountOut> {
+/**
+ * Signed-in pages: redirect to sign-in when there is no valid session. `params` are the
+ * page's own, so that filters, view and sort order are there again after signing in.
+ */
+export async function requireAccount(
+  page: string,
+  params?: Promise<RawParams>,
+): Promise<AccountOut> {
+  const path = withQuery(page, await params);
   const login = `/login?next=${encodeURIComponent(path)}`;
   if (!(await sessionToken())) redirect(login);
   try {
@@ -25,9 +34,13 @@ export async function requireAccount(path: string): Promise<AccountOut> {
  * either runs onboarding or explains that Telegram is unavailable. Accounts that
  * are already linked are never affected.
  */
-export async function requireLinkedAccount(path: string): Promise<AccountOut> {
-  const account = await requireAccount(path);
+export async function requireLinkedAccount(
+  page: string,
+  params?: Promise<RawParams>,
+): Promise<AccountOut> {
+  const account = await requireAccount(page, params);
   const status = await me.telegram();
-  if (!status.linked) redirect(`/telegram?next=${encodeURIComponent(path)}`);
+  if (!status.linked)
+    redirect(`/telegram?next=${encodeURIComponent(withQuery(page, await params))}`);
   return account;
 }

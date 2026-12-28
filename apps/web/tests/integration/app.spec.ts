@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 /**
  * Real web ⇄ API ⇄ PostgreSQL integration tests (see playwright.integration.config.ts).
  *
@@ -11,6 +10,8 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
 import { expect, test, type Page } from "@playwright/test";
+
+import { initData } from "./telegram-user";
 
 import { API_PORT, INTEGRATION_API_ENV, TELEGRAM_PORT } from "../../playwright.integration.config";
 
@@ -171,7 +172,7 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   expect((await proxy(page, "me")).status).toBe(401);
@@ -388,19 +389,6 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   // Signed as Telegram signs it, with the suite's own bot token: the real API verifies it.
   const telegramId = 910_000 + Math.floor(Math.random() * 80_000);
   const signedIn = async (target: Page) => {
-    const fields: Record<string, string> = {
-      auth_date: String(Math.floor(Date.now() / 1000)),
-      query_id: "integration",
-      user: JSON.stringify({ id: telegramId, first_name: "Synthetic" }),
-    };
-    const key = createHmac("sha256", "WebAppData")
-      .update(INTEGRATION_API_ENV.TELEGRAM_BOT_TOKEN)
-      .digest();
-    const text = Object.keys(fields)
-      .sort()
-      .map((name) => `${name}=${fields[name]}`)
-      .join("\n");
-    const hash = createHmac("sha256", key).update(text).digest("hex");
     await target.goto("/jobs");
     return target.evaluate(
       async (init_data) =>
@@ -411,7 +399,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
             body: JSON.stringify({ init_data }),
           })
         ).status,
-      new URLSearchParams({ ...fields, hash }).toString(),
+      initData(telegramId),
     );
   };
   const held = async () => (await context.cookies()).filter((c) => c.name === "screed_session");
@@ -419,7 +407,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   expect(await signedIn(page)).toBe(200);
   await page.goto("/account");
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(await held()).toEqual([]);
 

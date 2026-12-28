@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/Brand";
 import { ApiError } from "@/lib/api/errors";
 import { authAction } from "@/lib/client";
+import { safeNext } from "@/lib/navigation";
 import { MINIAPP_FLAG, routeForStartParam, telegramWebApp } from "@/lib/telegram";
 
 type State =
@@ -44,10 +45,10 @@ export function MiniAppEntry() {
         if (cancelled) return;
         // The start parameter only chooses a page; it grants nothing. Bot buttons
         // that open the Mini App directly pass it as ?start= instead.
-        const start =
-          app.initDataUnsafe?.start_param ??
-          new URLSearchParams(window.location.search).get("start");
-        window.location.replace(routeForStartParam(start));
+        // `next` is the page on which a session ended (MiniAppReturn).
+        const query = new URLSearchParams(window.location.search);
+        const start = app.initDataUnsafe?.start_param ?? query.get("start");
+        window.location.replace(safeNext(query.get("next"), routeForStartParam(start)));
       } catch (caught) {
         if (cancelled) return;
         const code = caught instanceof ApiError ? caught.code : "";

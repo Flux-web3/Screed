@@ -14,11 +14,11 @@ import {
   runsQuery,
 } from "@/lib/admin";
 import { errorFromBody } from "@/lib/api/errors";
-import { isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
+import { followUps, isoToLocalInput, localInputToIso, rateText } from "@/lib/applications";
 import { clientAddressHeaders, csrfOk, proxyDecision, requestOrigin } from "@/lib/bff";
 import { productionConfigProblems } from "@/lib/config";
 import { formatDate, freshness, locationText, salaryText } from "@/lib/format";
-import { safeNext } from "@/lib/navigation";
+import { safeNext, withQuery } from "@/lib/navigation";
 import { formFromProfile, payloadFromForm, splitList } from "@/lib/preferences";
 import { hasFilters, jobQuery, pageHref, savedSearchQuery, searchHref } from "@/lib/search";
 import { clearSession, sessionCookieOptions, sessionTokens, startSession } from "@/lib/session";
@@ -95,6 +95,14 @@ describe("search params", () => {
     expect(query.get("sort")).toBe("salary");
     expect(query.has("unknown")).toBe(false);
     expect(query.get("limit")).toBe("20");
+  });
+
+  it("sorts by salary only within one currency, which needs no minimum", () => {
+    const sorted = jobQuery({ sort: "salary", currency: "ngn" });
+    expect([sorted.get("sort"), sorted.get("currency")]).toEqual(["salary", "NGN"]);
+    expect(hasFilters(sorted)).toBe(false);
+    expect(jobQuery({ sort: "salary" }).has("sort")).toBe(false); // the API refuses it
+    expect(jobQuery({ currency: "NGN" }).has("currency")).toBe(false);
   });
 
   it("requires a currency for a salary filter and ignores bad numbers", () => {
@@ -326,11 +334,61 @@ describe("navigation", () => {
   });
 });
 
+describe("the address to come back to", () => {
+  it.each([
+    [undefined, "/applications"],
+    [{}, "/applications"],
+    [{ view: "list", status: undefined }, "/applications?view=list"],
+    [
+      { q: "R&D = ok", mode: ["remote", "hybrid"] },
+      "/applications?q=R%26D+%3D+ok&mode=remote&mode=hybrid",
+    ],
+    [{ q: "x".repeat(600) }, "/applications"],
+  ])("withQuery(%j) = %s", (params, expected) => {
+    const address = withQuery("/applications", params);
+    expect(address).toBe(expected);
+    expect(safeNext(address)).toBe(expected);
+  });
+
+  it("cannot be led to another site by a parameter", () => {
+    const address = withQuery("/login", { next: "//evil.example" });
+    expect(new URL(address, "https://screed.example").host).toBe("screed.example");
+  });
+});
+
+describe("follow-ups", () => {
+  it("are grouped by date, without closed applications", () => {
+    const now = new Date("2026-12-28T12:00:00Z");
+    const app = (id: string, next_follow_up_at: string | null, status = "applied") => ({
+      id,
+      status,
+      next_follow_up_at,
+    });
+    const groups = followUps(
+      [
+        app("late", "2026-12-28T11:59:00Z"),
+        app("closed", "2026-12-28T10:00:00Z", "rejected"),
+        app("soon", "2026-12-28T12:00:00Z", "interview"),
+        app("later", "2027-01-04T12:00:00Z"),
+        app("none", null),
+      ],
+      now,
+    );
+    expect(groups.map((g) => [g.title, g.overdue, g.items.map((a) => a.id)])).toEqual([
+      ["Overdue", true, ["late"]],
+      ["Next 7 days", false, ["soon"]],
+      ["Later", false, ["later"]],
+    ]);
+  });
+});
+
 describe("telegram", () => {
   it("maps start parameters to routes, never to arbitrary URLs", () => {
     expect(routeForStartParam(undefined)).toBe("/dashboard");
     expect(routeForStartParam("saved")).toBe("/saved");
     expect(routeForStartParam("applications")).toBe("/applications");
+    expect(routeForStartParam("interviews")).toBe("/applications/interviews");
+    expect(routeForStartParam("followups")).toBe("/applications/follow-ups");
     expect(routeForStartParam("alerts")).toBe("/notifications");
     expect(routeForStartParam("job_00000000-0000-4000-8000-000000000001")).toBe(
       "/jobs/00000000-0000-4000-8000-000000000001",

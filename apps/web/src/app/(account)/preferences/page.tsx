@@ -12,7 +12,7 @@ export default async function PreferencesPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/preferences");
+  await requireLinkedAccount("/preferences", searchParams);
   const [profiles, asked] = await Promise.all([me.preferences(), searchParams]);
   const editing = profiles.find((profile) => profile.id === asked.edit) ?? null;
   const adding = asked.new !== undefined && profiles.length < MAX_PROFILES;

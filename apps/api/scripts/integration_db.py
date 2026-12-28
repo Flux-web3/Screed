@@ -1,6 +1,6 @@
 """Test-only database helper for the web integration suite.
 
-    python scripts/integration_db.py expire-sessions EMAIL
+    python scripts/integration_db.py expire-sessions EMAIL_OR_TELEGRAM_ID
     python scripts/integration_db.py return-later EMAIL [--new-match]
 
 ``expire-sessions`` moves every live session of one account into the past, to
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with get_session_factory()() as session, session.begin():
             user_ids = select(UserIdentity.user_id).where(
-                UserIdentity.provider == "email",
+                UserIdentity.provider == ("telegram" if args.email.isdigit() else "email"),
                 UserIdentity.provider_subject == args.email.lower(),
             )
             if args.command == "return-later":

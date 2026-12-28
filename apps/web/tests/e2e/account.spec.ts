@@ -45,7 +45,7 @@ test("register, sign in, sign out", async ({ page, context }) => {
   );
 
   await open(page, "Account");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
 });
@@ -393,7 +393,7 @@ test("without bot configuration, unlinked users are held at an explained gate", 
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
   await expectAccessible(page);
   await open(page, "Account");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });
 

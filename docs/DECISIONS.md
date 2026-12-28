@@ -701,3 +701,20 @@ Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a 
 - "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
 - No worker deletes a user's hidden jobs. They are deleted with the account.
 - Hidden and Viewed stay independent of each other.
+
+### D-171 — Signing in survives the switch to Telegram and back
+Corrections (2026-12-28). "Continue with Telegram" is the main way in, and on a phone it takes the user out of the browser.
+
+- **Only an answer ends the wait.** Refused and expired do. A lost connection, a server error or "too many requests" does not: the page asks again, more slowly, until a minute after the request expired. The poll cookie stays as well, so an approval already given is still collected.
+- **A dropped page goes on.** A phone may unload the page while Telegram is in front. The confirmation word and the link are kept in the tab's session storage until the sign-in ends. The poll token stays in its HttpOnly cookie.
+- **Inside Telegram** an ended session is renewed by the Mini App entry, on the same page, not by the website sign-in. At most once a minute, so that a client that refuses the cookie does not go round in circles.
+- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in. `/interviews` and `/followups` open pages of their own (`/applications/interviews`, `/applications/follow-ups`), which show the same records as the bot. Interviews come from `GET /v1/me/applications/interviews`, because the overview looks only 30 days ahead.
+- **Back to the same address.** Filters, view, sorting and page are kept when a page sends the user to sign in, on the website and in the Mini App. An address of over 500 characters comes back without them.
+- **"Sign out on all devices"** is on the account page. The privacy notice and the terms had promised it. The notice now also names the career information, applications and Telegram records that SCREED stores.
+
+### D-172 — An empty answer is not a list of closed jobs
+Correction (2026-12-28). A source that sends its complete list has the jobs it leaves out marked as gone. When such a source answered with nothing usable, for example after a change of format, the import counted as a success and all its jobs left the lists.
+
+- **The import is partial** (`empty_snapshot`) if it took nothing in while the source still showed 10 listings or more (`EMPTY_SNAPSHOT_FLOOR`). No job is marked as gone, the source is `degraded`, and it is named among the sources that need attention.
+- **A small board may be empty.** Below 10 listings an empty answer is believed: an employer can close its last jobs.
+- **"Highest salary" needs a currency**, because salaries are never converted. The search sends the currency without a minimum as well, and the option says that it needs one. Before, choosing it without a currency gave an error.

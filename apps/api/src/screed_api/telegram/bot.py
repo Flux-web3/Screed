@@ -683,12 +683,12 @@ def _cmd_saved(ctx: _Ctx, _: str) -> None:
 
 
 def _workspace_markup(
-    settings: Settings, path: str = "/applications", label: str = "Open workspace"
+    settings: Settings, start: str = "applications", label: str = "Open workspace"
 ) -> dict[str, Any] | None:
-    if not settings.public_web_url:
-        return None
-    url = settings.public_web_url.rstrip("/") + path
-    return {"inline_keyboard": [[{"text": label, "url": url}]]}
+    """In the Mini App, where the user is signed in. A plain link would open a browser
+    that may not know them."""
+    button = _miniapp_button(settings, start, label)
+    return {"inline_keyboard": [[button]]} if button else None
 
 
 def _cmd_applications(ctx: _Ctx, _: str) -> None:
@@ -739,8 +739,9 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
         .order_by(ApplicationInterview.scheduled_at)
         .limit(LIST_LIMIT)
     ).all()
+    markup = _workspace_markup(ctx.settings, "interviews", "Open interviews")
     if not rows:
-        ctx.say("No upcoming interviews.", _workspace_markup(ctx.settings))
+        ctx.say("No upcoming interviews.", markup)
         return
     lines = ["<b>Upcoming interviews</b>"]
     for interview, company, title in rows:
@@ -749,7 +750,7 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
             f"• {esc(when)} — {esc(title[:80])} · {esc(company[:60])} ({esc(interview.kind)})"
         )
     lines.append(f"Times in {esc(eff.timezone)}.")
-    ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
+    ctx.say("\n".join(lines), markup)
 
 
 def _cmd_followups(ctx: _Ctx, _: str) -> None:
@@ -766,8 +767,9 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
         .order_by(Application.next_follow_up_at)
         .limit(LIST_LIMIT)
     ).all()
+    markup = _workspace_markup(ctx.settings, "followups", "Open follow-ups")
     if not rows:
-        ctx.say("No follow-ups due in the next 7 days.", _workspace_markup(ctx.settings))
+        ctx.say("No follow-ups due in the next 7 days.", markup)
         return
     lines = ["<b>Follow-ups</b>"]
     for app in rows:
@@ -777,7 +779,7 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
         lines.append(
             f"• {esc(when)}{overdue} — {esc(app.job_title[:80])} · {esc(app.company_name[:60])}"
         )
-    ctx.say("\n".join(lines), _workspace_markup(ctx.settings))
+    ctx.say("\n".join(lines), markup)
 
 
 def _cmd_workspace(ctx: _Ctx, _: str) -> None:
@@ -865,7 +867,7 @@ def _cmd_profile(ctx: _Ctx, _: str) -> None:
     for step in report["improvements"][:3]:
         lines.append(f"• {esc(step['label'])}: {esc(step['detail'])}")
     lines.append("\n<i>This measures completeness, not suitability for a job.</i>")
-    ctx.say("\n".join(lines), _workspace_markup(ctx.settings, "/profile", "Open profile"))
+    ctx.say("\n".join(lines), _workspace_markup(ctx.settings, "profile", "Open profile"))
 
 
 def _miniapp_button(settings: Settings, start: str, label: str) -> dict[str, Any] | None:
