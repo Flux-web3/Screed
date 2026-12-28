@@ -27,13 +27,14 @@ from uuid import UUID
 
 from sqlalchemy import Select, and_, case, delete, exists, false, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from screed_api import geo
 from screed_api.catalogue.eligibility import open_to
 from screed_api.catalogue.freshness import is_fresh
 from screed_api.config import Settings
-from screed_api.intelligence import description_to_text
+from screed_api.intelligence import description_to_text, roles
+from screed_api.intelligence.role_sql import describes
 from screed_api.matching.engine import DEFAULT_CONFIG, JobFacts, ScoringConfig, evaluate
 from screed_api.models import Job, JobMatch, PreferenceProfile, User
 from screed_api.preferences import Criteria, profile_criteria
@@ -66,7 +67,18 @@ _FACT_COLUMNS = (
 )
 
 
-def facts_from_row(row: Any, description: str | None = None) -> JobFacts:
+def _describing(session: Session, wanted: Iterable[str], *jobs: Any) -> dict[UUID, set[str]]:
+    """Which of these roles the adverts describe (level 3 of ``roles``), by job."""
+    found: dict[UUID, set[str]] = {}
+    for role in wanted:
+        for job_id in session.scalars(select(Job.id).where(describes(role), *jobs)):
+            found.setdefault(job_id, set()).add(role)
+    return found
+
+
+def facts_from_row(
+    row: Any, description: str | None = None, described: Iterable[str] = ()
+) -> JobFacts:
     return JobFacts(
         title=row.title,
         status=row.status,
@@ -87,11 +99,14 @@ def facts_from_row(row: Any, description: str | None = None) -> JobFacts:
         salary_annual_max=row.salary_annual_max,
         quality_score=row.quality_score,
         description_text=description_to_text(description) if description else "",
+        describes=frozenset(described),
     )
 
 
 def facts_for_job(job: Job) -> JobFacts:
-    return facts_from_row(job, job.description)
+    session = object_session(job)
+    described = _describing(session, roles.DUTIES, Job.id == job.id) if session else {}
+    return facts_from_row(job, job.description, described.get(job.id, ()))
 
 
 def candidate_query(
@@ -196,11 +211,16 @@ def recalculate(
     rows = session.execute(
         candidate_query(settings, criteria, now, changed_since=changed_since)
     ).all()
+    wanted = {role for title in criteria.titles for role in roles.described_roles(title)}
+    described = _describing(session, sorted(wanted), Job.status != "closed")
     keep: list[dict[str, Any]] = []
     drop: list[UUID] = []
     for row in rows:
         outcome = evaluate(
-            facts_from_row(row, getattr(row, "description", None)), criteria, now, config
+            facts_from_row(row, getattr(row, "description", None), described.get(row.id, ())),
+            criteria,
+            now,
+            config,
         )
         result.evaluated += 1
         if outcome.category == "ineligible" or outcome.score < settings.match_min_stored_score:

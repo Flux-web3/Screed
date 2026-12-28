@@ -50,7 +50,7 @@ def say(env: NotifyEnv, headers: Headers, profile: str, **body: Any) -> None:
 def arrive(env: NotifyEnv, like: str, **values: Any) -> str:
     """A job like another one, imported now."""
     now = env.clock()
-    values = {"title": f"Data Analyst {uuid4()}", **values}
+    values = {"title": f"Backend Engineer {uuid4()}", **values}
     return clone(env, like, first_seen_at=now, listed_at=now, content_changed_at=now, **values)
 
 

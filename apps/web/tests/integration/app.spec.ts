@@ -55,12 +55,14 @@ async function signIn(page: Page, email: string, next = "/dashboard") {
   await page.waitForURL(`**${next}`);
 }
 
-let chatIds = 0;
+/** Never the same twice, also after a restarted worker. Random numbers met now and then, and
+ * the API rightly refuses to link one Telegram account to two users. */
+let lastId = Date.now();
 
 /** A Telegram update as the real bot webhook receives it. */
 function telegramUpdate(chatId: number, text: string) {
   return {
-    update_id: chatId * 10 + ++chatIds,
+    update_id: ++lastId,
     message: {
       message_id: 1,
       date: 0,
@@ -75,7 +77,7 @@ function telegramUpdate(chatId: number, text: string) {
 async function linkTelegram(page: Page): Promise<number> {
   const link = await proxy(page, "me/telegram/link", { method: "POST" });
   expect(link.status).toBe(201);
-  const chatId = 700_000 + Math.floor(Math.random() * 100_000) + ++chatIds;
+  const chatId = ++lastId;
   const accepted = await page.request.post(`${API}/v1/telegram/webhook`, {
     headers: { "X-Telegram-Bot-Api-Secret-Token": INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET },
     data: telegramUpdate(chatId, `/start ${link.body.code}`),
@@ -177,6 +179,30 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   expect((await proxy(page, "me")).status).toBe(401);
 });
 
+test("several roles and locations find what each of them finds", async ({ page }) => {
+  const ids = async (query: string) => {
+    await page.goto(`/jobs?${query}`);
+    await expect(page.locator(".job-list > li, .empty-state").first()).toBeVisible();
+    const links = page.locator(".job-list > li .job-card__title a, .job-list a.job-card__title");
+    return links.evaluateAll((all) => all.map((link) => link.getAttribute("href")!));
+  };
+  await page.goto("/jobs");
+  await page.getByLabel("Keywords").fill("platform engineer, designer");
+  await page.getByLabel("Location").fill("Nigeria, EMEA");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/q=platform\+engineer&q=designer&place=Nigeria&place=EMEA/);
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+  const both = await ids("q=platform+engineer&q=designer&place=Nigeria&place=EMEA");
+  expect(both.length).toBeGreaterThan(0);
+  expect(new Set(both).size).toBe(both.length);
+  const each = new Set<string>();
+  for (const q of ["platform+engineer", "designer"])
+    for (const place of ["Nigeria", "EMEA"])
+      for (const id of await ids(`q=${q}&place=${place}`)) each.add(id);
+  for (const id of both) expect(each).toContain(id);
+  if (both.length < 20) expect(both.length).toBe(each.size);
+});
+
 test("search lists real API results, filters, paginates and opens details", async ({ page }) => {
   await page.goto("/jobs");
   await expect(page.getByText("Showing 20 jobs.")).toBeVisible();
@@ -196,7 +222,12 @@ test("search lists real API results, filters, paginates and opens details", asyn
   await expect(page.locator(".job-list > li").first()).toBeVisible();
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);
-  for (const title of titles) expect(title).toMatch(/Platform Engineer/);
+  // The role itself first, then roles close to it, and nothing else.
+  const role = titles.filter((title) => /Platform Engineer/.test(title));
+  expect(role.length).toBeGreaterThan(0);
+  expect(titles.slice(0, role.length)).toEqual(role);
+  for (const title of titles.slice(role.length))
+    expect(title).toMatch(/DevOps|Reliability|Platform/);
 
   await page.goto("/jobs?work_mode=on_site");
   await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();
@@ -274,7 +305,8 @@ test("alert settings, Telegram linking, and no alerts for synthetic listings", a
   // Link exactly as production does: a one-time code, confirmed by a webhook update.
   const link = await proxy(page, "me/telegram/link", { method: "POST" });
   expect(link.status).toBe(201);
-  const chatId = 700_000 + Math.floor(Math.random() * 100_000);
+  const chatId = (lastId += 100); // The numbers up to the next hundred are used below.
+  lastId += 100;
   const update = (text: string, updateId: number) => ({
     ...telegramUpdate(chatId, text),
     update_id: updateId,
