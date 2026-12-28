@@ -249,7 +249,7 @@ def test_undated_adverts_come_after_every_dated_one_by_date_posted(env: NotifyEn
 
 
 @pytest.mark.postgres
-def test_browsing_by_date_posted_reads_an_index_for_each_group(env: NotifyEnv) -> None:
+def test_browsing_by_date_posted_can_read_each_group_in_order_from_an_index(env: NotifyEnv) -> None:
     from sqlalchemy import text
 
     from screed_api.api.search import SearchParams, build_search
@@ -257,6 +257,8 @@ def test_browsing_by_date_posted_reads_an_index_for_each_group(env: NotifyEnv) -
     with env.factory() as session, session.begin():
         session.execute(text("SET LOCAL enable_seqscan = off"))
         session.execute(text("SET LOCAL enable_bitmapscan = off"))
+        # For a handful of rows sorting can be cheaper. What counts is that it is not needed.
+        session.execute(text("SET LOCAL enable_sort = off"))
         for dated in (True, False):
             statement, _, _ = build_search(SearchParams(), env.clock(), dated=dated)
             sql = statement.compile(
