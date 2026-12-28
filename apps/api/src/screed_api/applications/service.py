@@ -638,6 +638,25 @@ def job_states(session: Session, job_ids: list[UUID], now: datetime) -> dict[UUI
     return states
 
 
+def upcoming_interviews(
+    session: Session, user_id: UUID, now: datetime, *, within: timedelta | None, limit: int
+) -> list[dict[str, Any]]:
+    """Scheduled interviews that are still to come, the next one first."""
+    rows = session.execute(
+        select(ApplicationInterview, Application.company_name, Application.job_title)
+        .join(Application, Application.id == ApplicationInterview.application_id)
+        .where(
+            ApplicationInterview.user_id == user_id,
+            ApplicationInterview.status == "scheduled",
+            ApplicationInterview.scheduled_at >= now,
+            *([ApplicationInterview.scheduled_at < now + within] if within else []),
+        )
+        .order_by(ApplicationInterview.scheduled_at, ApplicationInterview.id)
+        .limit(limit)
+    ).all()
+    return [{"interview": i, "company_name": c, "job_title": t} for i, c, t in rows]
+
+
 def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
     counts = dict(
         session.execute(
@@ -646,18 +665,6 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
             .group_by(Application.status)
         ).all()
     )
-    upcoming = session.execute(
-        select(ApplicationInterview, Application.company_name, Application.job_title)
-        .join(Application, Application.id == ApplicationInterview.application_id)
-        .where(
-            ApplicationInterview.user_id == user_id,
-            ApplicationInterview.status == "scheduled",
-            ApplicationInterview.scheduled_at >= now,
-            ApplicationInterview.scheduled_at < now + timedelta(days=30),
-        )
-        .order_by(ApplicationInterview.scheduled_at)
-        .limit(20)
-    ).all()
     overdue = session.scalars(
         select(Application)
         .where(
@@ -689,9 +696,9 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
     return {
         "total": sum(counts.values()),
         "by_status": counts,
-        "upcoming_interviews": [
-            {"interview": i, "company_name": c, "job_title": t} for i, c, t in upcoming
-        ],
+        "upcoming_interviews": upcoming_interviews(
+            session, user_id, now, within=timedelta(days=30), limit=20
+        ),
         "overdue_follow_ups": list(overdue),
         "follow_ups_due_soon": list(due_soon),
         "recently_updated": list(recent),

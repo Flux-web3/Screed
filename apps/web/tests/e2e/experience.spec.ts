@@ -387,6 +387,8 @@ const PAGES = [
   "/applications?view=list",
   "/applications/new",
   "/applications/analytics",
+  "/applications/interviews",
+  "/applications/follow-ups",
   "/prep",
   "/prep/answers",
   "/prep/answers/new",

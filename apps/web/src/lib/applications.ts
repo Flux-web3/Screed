@@ -88,3 +88,25 @@ export function rateText(rate: { value: number | null; reason: string | null }):
   if (rate.value === null) return `Not enough data (${rate.reason ?? "too few applications"})`;
   return `${(rate.value * 100).toFixed(1)}%`;
 }
+
+const WEEK_MS = 7 * 86_400_000;
+
+/** Planned follow-ups of open applications, in the order given: overdue, this week, later. */
+export function followUps<T extends { status: string; next_follow_up_at: string | null }>(
+  applications: T[],
+  now: Date,
+): { title: string; overdue: boolean; items: T[] }[] {
+  const planned = applications.filter(
+    (a) => a.next_follow_up_at && (OPEN_STATUSES as readonly string[]).includes(a.status),
+  );
+  const wait = (a: T) => new Date(a.next_follow_up_at!).getTime() - now.getTime();
+  return [
+    { title: "Overdue", overdue: true, items: planned.filter((a) => wait(a) < 0) },
+    {
+      title: "Next 7 days",
+      overdue: false,
+      items: planned.filter((a) => wait(a) >= 0 && wait(a) < WEEK_MS),
+    },
+    { title: "Later", overdue: false, items: planned.filter((a) => wait(a) >= WEEK_MS) },
+  ].filter((group) => group.items.length);
+}

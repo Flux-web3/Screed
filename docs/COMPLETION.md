@@ -99,7 +99,7 @@ None of them is built yet.
 | C-12 | Applications found elsewhere | Tested, not production-verified | `ApplicationForm` | `applications.spec` | Reading them from a link or a file is in #57 |
 | C-13 | Several contacts | Partially implemented | One contact; #57 has more | - | From #57 |
 | C-14 | Follow-ups | Tested, not production-verified | `applications/service.py` | `test_applications_postgres` | Browser test |
-| C-15 | Interviews | Partially implemented | `ApplicationDetailView.tsx` | `test_applications_postgres` | The page cannot move or correct one; those of closed applications still show as coming up |
+| C-15 | Interviews | Partially implemented | `/applications/interviews`, `ApplicationDetailView.tsx` | `test_applications_postgres`, `applications.spec`, `telegram-journeys.spec` | The page cannot move or correct one; those of closed applications still show as coming up |
 | C-16 | Calendar | Not started | #57 | - | No migration needed. Accepted when interviews, follow-ups and closing dates appear in the user's time zone |
 | C-17 | Offers, pay, decision | Not started | #57 | - | From #57 |
 | C-18 | Reminders | Partially implemented | `applications/reminders.py` | `test_applications_postgres` | Off. An edit can send a delivered reminder again: correct it before they are switched on |

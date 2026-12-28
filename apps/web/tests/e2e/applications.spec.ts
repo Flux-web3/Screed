@@ -115,3 +115,48 @@ test("another user's application is not found", async ({ page }) => {
   const response = await page.goto("/applications/00000000-0000-4000-a000-000000000999");
   expect(response?.status()).toBe(404);
 });
+
+test("interviews and follow-ups have pages of their own @mobile", async ({ page }) => {
+  await signIn(page, "ada@example.com", "/applications/interviews");
+  await expect(page.getByRole("heading", { name: "No interviews to come" })).toBeVisible();
+  await expectAccessible(page);
+  await page.goto("/applications/follow-ups");
+  await expect(page.getByRole("heading", { name: "No follow-ups planned" })).toBeVisible();
+  await expectAccessible(page);
+
+  const app = await page.evaluate(async () => {
+    const send = async (path: string, body: unknown) =>
+      (
+        await fetch(`/api/proxy/me/applications${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-screed-csrf": "1" },
+          body: JSON.stringify(body),
+        })
+      ).json();
+    const day = 86_400_000;
+    const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+    const app = await send("", {
+      company_name: "Globex",
+      job_title: "Designer",
+      next_follow_up_at: at(-2),
+    });
+    await send(`/${app.id}/interviews`, {
+      scheduled_at: at(9),
+      kind: "phone",
+      duration_minutes: 30,
+    });
+    await send(`/${app.id}/interviews`, { scheduled_at: at(3), kind: "video" });
+    return app.id as string;
+  });
+  await page.goto("/applications/interviews");
+  const interviews = page.getByRole("list", { name: "Interviews to come" }).getByRole("listitem");
+  await expect(interviews).toHaveCount(2);
+  await expect(interviews.first()).toContainText("video"); // the next one first
+  await expect(interviews.last()).toContainText("phone, 30 minutes");
+  await expectAccessible(page);
+  await page.goto("/applications/follow-ups");
+  await expect(page.getByRole("region", { name: "Overdue" })).toContainText("Overdue since");
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Designer, Globex" }).click();
+  await page.waitForURL(`**/applications/${app}`);
+});

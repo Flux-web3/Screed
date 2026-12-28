@@ -15,7 +15,7 @@ export default async function TelegramPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireAccount("/telegram");
+  await requireAccount("/telegram", searchParams);
   const raw = await searchParams;
   const next = safeNext(raw.next);
   const status = await me.telegram();

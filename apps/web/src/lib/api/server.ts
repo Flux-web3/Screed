@@ -229,6 +229,8 @@ export const me = {
   application: (id: string) =>
     authed<ApplicationDetail>(`/v1/me/applications/${encodeURIComponent(id)}`),
   applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
+  interviews: () =>
+    authed<ApplicationOverview["upcoming_interviews"]>("/v1/me/applications/interviews"),
   applicationAnalytics: (query: URLSearchParams) =>
     authed<ApplicationAnalytics>(`/v1/me/applications/analytics?${query.toString()}`),
   profileOverview: () => authed<ProfileOverview>("/v1/me/profile/overview"),

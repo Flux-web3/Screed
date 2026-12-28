@@ -12,7 +12,7 @@ import { pageHref, postedWithin, type RawParams } from "@/lib/search";
 export const metadata = { title: "Saved jobs" };
 
 export default async function SavedPage({ searchParams }: { searchParams: Promise<RawParams> }) {
-  await requireLinkedAccount("/saved");
+  await requireLinkedAccount("/saved", searchParams);
   const raw = await searchParams;
   const query = new URLSearchParams({ limit: "100" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);

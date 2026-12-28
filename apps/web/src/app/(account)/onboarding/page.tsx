@@ -25,7 +25,7 @@ export default async function OnboardingPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/onboarding");
+  await requireLinkedAccount("/onboarding", searchParams);
   const requested = (await searchParams).step;
   const [completeness, resumes, settings] = await Promise.all([
     me.completeness(),

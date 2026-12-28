@@ -99,6 +99,8 @@ describe("workspace map", () => {
   it("finds the most specific section for nested pages", () => {
     const at = (path: string) => sectionFor(areaFor(path)!, path)?.href;
     expect(at("/applications/analytics")).toBe("/applications/analytics");
+    expect(at("/applications/interviews")).toBe("/applications/interviews");
+    expect(at("/applications/follow-ups")).toBe("/applications/follow-ups");
     expect(at("/applications/123")).toBe("/applications");
     expect(at("/companies/1")).toBe("/jobs");
     expect(at("/preferences")).toBe("/profile/preferences");

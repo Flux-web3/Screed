@@ -47,6 +47,8 @@ export const AREAS: Area[] = [
     match: ["/applications"],
     sections: [
       { href: "/applications", label: "Pipeline", hint: "Every application by stage" },
+      { href: "/applications/interviews", label: "Interviews", hint: "Every interview to come" },
+      { href: "/applications/follow-ups", label: "Follow-ups", hint: "Who to write to, and when" },
       { href: "/applications/analytics", label: "Analytics", hint: "Response and interview rates" },
     ],
   },

@@ -467,20 +467,35 @@ def create_application(
     return _detail(db, settings, app, now)
 
 
+def _interviews(rows: list[dict[str, Any]]) -> list[UpcomingInterview]:
+    return [
+        UpcomingInterview(
+            **InterviewOut.model_validate(row["interview"]).model_dump(),
+            company_name=row["company_name"],
+            job_title=row["job_title"],
+        )
+        for row in rows
+    ]
+
+
+@router.get(
+    "/interviews",
+    response_model=list[UpcomingInterview],
+    summary="Every interview still to come (at most 100), the next one first",
+)
+def get_interviews(principal: PrincipalDep, db: DbDep, now: NowDep) -> list[UpcomingInterview]:
+    return _interviews(
+        service.upcoming_interviews(db, principal.user_id, now, within=None, limit=100)
+    )
+
+
 @router.get("/overview", response_model=Overview, summary="Workspace overview")
 def get_overview(principal: PrincipalDep, db: DbDep, now: NowDep) -> Overview:
     data = service.overview(db, principal.user_id, now)
     return Overview(
         total=data["total"],
         by_status=data["by_status"],
-        upcoming_interviews=[
-            UpcomingInterview(
-                **InterviewOut.model_validate(u["interview"]).model_dump(),
-                company_name=u["company_name"],
-                job_title=u["job_title"],
-            )
-            for u in data["upcoming_interviews"]
-        ],
+        upcoming_interviews=_interviews(data["upcoming_interviews"]),
         overdue_follow_ups=_outs(db, data["overdue_follow_ups"], now),
         follow_ups_due_soon=_outs(db, data["follow_ups_due_soon"], now),
         recently_updated=_outs(db, data["recently_updated"], now),

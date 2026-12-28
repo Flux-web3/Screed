@@ -78,8 +78,9 @@ test("a session that ended inside Telegram is renewed on the same page", async (
     { cwd: "../api", env: { ...process.env, ...INTEGRATION_API_ENV }, encoding: "utf8" },
   );
   expect(expired).toContain("expired 1 session(s)");
-  await page.goto("/applications");
-  await page.waitForURL("**/applications");
+  const filtered = "/applications?view=list&status=interview&q=Example+%26+Co";
+  await page.goto(filtered);
+  await page.waitForURL((url) => url.pathname + url.search === filtered);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Applications");
   expect(await signedInAs(page)).toBe(200);
   expect(await cookie()).not.toBe(before);
@@ -115,8 +116,8 @@ test("sign out on all devices ends every session of that account only", async ({
 
 for (const [command, path, heading] of [
   ["/applications", "/applications", "Applications"],
-  ["/interviews", "/applications", "Applications"],
-  ["/followups", "/applications", "Applications"],
+  ["/interviews", "/applications/interviews", "Interviews"],
+  ["/followups", "/applications/follow-ups", "Follow-ups"],
   ["/profile", "/profile", "Your profile"],
 ] as const)
   test(`the bot's ${command} button opens the page, signed in`, async ({ page }) => {
@@ -130,3 +131,48 @@ for (const [command, path, heading] of [
     await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
     expect(await signedInAs(page)).toBe(200);
   });
+
+test("the bot and its two pages show the same interviews and follow-ups", async ({ page }) => {
+  const user = new TelegramUser(page);
+  await insideTelegram(page, user.id);
+  await page.goto("/miniapp?start=applications");
+  await page.waitForURL("**/applications");
+  const send = (path: string, body: unknown) =>
+    page.evaluate(
+      async ([path, body]) => {
+        const response = await fetch(`/api/proxy/${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-screed-csrf": "1" },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(`${path}: ${response.status}`);
+        return response.json();
+      },
+      [path, body] as const,
+    );
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const app = await send("me/applications", {
+    company_name: "Example Works",
+    job_title: "Data Analyst",
+    next_follow_up_at: inDays(2),
+    follow_up_note: "Ask about the start date",
+  });
+  // Beyond the 30 days that the overview looks ahead.
+  await send(`me/applications/${app.id}/interviews`, { scheduled_at: inDays(45), kind: "video" });
+  for (const [command, items] of [
+    ["/interviews", "Interviews to come"],
+    ["/followups", "Next 7 days"],
+  ] as const) {
+    const answer = await user.say(command);
+    expect(answer.text).toContain("Data Analyst");
+    const url = new URL(answer.reply_markup!.inline_keyboard[0]![0]!.web_app!.url);
+    await page.goto(url.pathname + url.search);
+    const list =
+      command === "/interviews"
+        ? page.getByRole("list", { name: items })
+        : page.getByRole("region", { name: items }).getByRole("list");
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await list.getByRole("link", { name: "Data Analyst, Example Works" }).click();
+    await page.waitForURL(`**/applications/${app.id}`);
+  }
+});

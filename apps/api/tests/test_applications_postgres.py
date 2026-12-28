@@ -258,6 +258,28 @@ def test_delete_removes_history(env: AppEnv) -> None:
 # --- interviews and reminders ---------------------------------------------------------------
 
 
+def test_every_interview_to_come_is_listed(env: AppEnv) -> None:
+    """The overview looks 30 days ahead; the list, like the bot, has no end."""
+    ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
+    app = env.manual(ada)
+    for days in (45, 3):
+        env.client.post(
+            f"{APPS}/{app['id']}/interviews",
+            headers=ada,
+            json={"scheduled_at": iso(env.clock() + timedelta(days=days))},
+        )
+    listed = env.client.get(f"{APPS}/interviews", headers=ada).json()
+    assert [i["application_id"] for i in listed] == [app["id"]] * 2
+    assert listed[0]["scheduled_at"] < listed[1]["scheduled_at"]
+    assert listed[0]["company_name"] == app["company_name"]
+    overview = env.client.get(f"{APPS}/overview", headers=ada).json()
+    assert overview["upcoming_interviews"] == listed[:1]
+    env.clock.advance(days=4)
+    assert env.client.get(f"{APPS}/interviews", headers=ada).json() == listed[1:]
+    assert env.client.get(f"{APPS}/interviews", headers=bob).json() == []
+    assert env.client.get(f"{APPS}/interviews").status_code == 401
+
+
 def test_interviews_move_the_pipeline_and_schedule_reminders(env: AppEnv) -> None:
     ada = env.user("ada@example.com")
     app = env.manual(ada)
@@ -295,6 +317,7 @@ def test_interviews_move_the_pipeline_and_schedule_reminders(env: AppEnv) -> Non
     ).json()
     assert env.reminder_rows(kind="interview", status="pending") == []
     assert "interview_cancelled" in [e["kind"] for e in detail["events"]]
+    assert env.client.get(f"{APPS}/interviews", headers=ada).json() == []
     # An interview booked within 24 hours is reminded now.
     soon = env.clock() + timedelta(hours=3)
     env.client.post(f"{APPS}/{app['id']}/interviews", headers=ada, json={"scheduled_at": iso(soon)})
@@ -599,11 +622,11 @@ def test_bot_commands_use_the_linked_account(env: AppEnv) -> None:
     workspace = [[{"text": "Open workspace", **opens}]]
     assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
     env.message("/interviews")
+    assert "miniapp?start=interviews" in str(env.telegram.sent[-1]["reply_markup"])
     assert "onsite" in env.telegram.texts(1001)[-1]
-    assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
     env.message("/followups")
+    assert "miniapp?start=followups" in str(env.telegram.sent[-1]["reply_markup"])
     assert "overdue" in env.telegram.texts(1001)[-1]
-    assert env.telegram.sent[-1]["reply_markup"]["inline_keyboard"] == workspace
     env.message("/profile")
     (button,) = env.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0]
     assert button["web_app"] == {"url": "https://screed.example/miniapp?start=profile"}

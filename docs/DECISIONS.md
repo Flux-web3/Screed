@@ -708,7 +708,8 @@ Corrections (2026-12-28). "Continue with Telegram" is the main way in, and on a 
 - **Only an answer ends the wait.** Refused and expired do. A lost connection, a server error or "too many requests" does not: the page asks again, more slowly, until a minute after the request expired. The poll cookie stays as well, so an approval already given is still collected.
 - **A dropped page goes on.** A phone may unload the page while Telegram is in front. The confirmation word and the link are kept in the tab's session storage until the sign-in ends. The poll token stays in its HttpOnly cookie.
 - **Inside Telegram** an ended session is renewed by the Mini App entry, on the same page, not by the website sign-in. At most once a minute, so that a client that refuses the cookie does not go round in circles.
-- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in.
+- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in. `/interviews` and `/followups` open pages of their own (`/applications/interviews`, `/applications/follow-ups`), which show the same records as the bot. Interviews come from `GET /v1/me/applications/interviews`, because the overview looks only 30 days ahead.
+- **Back to the same address.** Filters, view, sorting and page are kept when a page sends the user to sign in, on the website and in the Mini App. An address of over 500 characters comes back without them.
 - **"Sign out on all devices"** is on the account page. The privacy notice and the terms had promised it. The notice now also names the career information, applications and Telegram records that SCREED stores.
 
 ### D-172 — An empty answer is not a list of closed jobs

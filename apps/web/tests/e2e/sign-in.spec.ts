@@ -90,3 +90,14 @@ test("signing out on all devices ends every session of the account only", async 
   await expect(other.getByRole("button", { name: "Sign out on all devices" })).toBeVisible();
   await Promise.all([phone.context().close(), other.context().close()]);
 });
+
+test("filters, sorting and view are back after signing in", async ({ page }) => {
+  const address = "/applications?view=list&sort=company&q=R%26D";
+  await page.goto(address);
+  await page.waitForURL((url) => url.pathname === "/login");
+  expect(new URL(page.url()).searchParams.get("next")).toBe(address);
+  await page.getByRole("button", { name: "Continue with Telegram" }).click();
+  await expect(page.getByText("MANGO")).toBeVisible();
+  await mock("tg-login", { status: "approved" });
+  await page.waitForURL((url) => url.pathname + url.search === address);
+});
