@@ -92,6 +92,8 @@ CATALOGUE_TABLES = (
     "hidden_jobs",
     "viewed_jobs",
     "not_interested_jobs",
+    "job_recruitment_evidence",
+    "removed_listings",
     "match_visits",
     "apply_clicks",
     "support_contacts",

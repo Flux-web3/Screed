@@ -19,6 +19,7 @@ from test_search_api_postgres import ingest
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import marks
 from screed_api.catalogue.hidden import HIDDEN_JOBS
+from screed_api.ingestion.connectors import build_default_registry
 from screed_api.models import (
     HiddenJob,
     Job,
@@ -27,6 +28,8 @@ from screed_api.models import (
     JobSource,
     Notification,
 )
+from screed_api.worker import tasks
+from screed_api.worker.tasks import TaskContext
 
 pytestmark = pytest.mark.postgres
 
@@ -454,6 +457,51 @@ def test_the_hidden_list_pages_and_shows_all_again(env: NotifyEnv) -> None:
     assert listed(env, bob)["total"] == 1
 
 
+@pytest.mark.parametrize("days", [3, 4, 29, 400])
+def test_a_hidden_job_can_always_be_found_and_shown_again(env: NotifyEnv, days: int) -> None:
+    """Whatever time passes and whatever the worker does, no job stays hidden unseen."""
+    ada = env.user("ada@example.com")
+    everything = search(env)
+    first, second = everything[0], everything[2]
+    hide(env, ada, first)
+    hide(env, ada, second)
+    env.clock.advance(days=days)
+    ctx = TaskContext(
+        registry=build_default_registry(),
+        pipeline_factory=lambda: None,  # type: ignore[arg-type,return-value]
+        settings=env.settings,
+        session_factory=env.factory,
+        now=env.clock,
+    )
+    tasks.lifecycle(ctx, {})
+    for job in (first, second):  # still offered, however long ago it was hidden
+        change(env, job, status="open", closed_at=None, published_at=env.clock())
+    ada = {"Authorization": f"Bearer {env.login('ada@example.com').json()['access_token']}"}
+    page = listed(env, ada)
+    assert ({i["job_id"] for i in page["items"]}, page["total"]) == ({first, second}, 2)
+    assert not {first, second} & set(search(env, ada))
+    show(env, ada, first)
+    assert first in search(env, ada) and second not in search(env, ada)
+    assert env.client.delete("/v1/me/hidden-jobs", headers=ada).status_code == 204
+    assert {first, second} <= set(search(env, ada))
+
+
+@pytest.mark.parametrize("ended", ["closed", "aged_out", "dropped"])
+def test_the_list_still_names_a_job_that_is_not_offered(env: NotifyEnv, ended: str) -> None:
+    ada = env.user("ada@example.com")
+    target = by_external(env, "A-1003")
+    hide(env, ada, target)
+    match ended:
+        case "closed":
+            change(env, target, status="closed", closed_at=env.clock())
+        case "aged_out":
+            change(env, target, published_at=env.clock() - timedelta(days=31))
+        case "dropped":
+            with env.factory() as session, session.begin():
+                session.execute(delete(Job).where(Job.id == UUID(target)))
+    assert [i["job_id"] for i in listed(env, ada)["items"]] == [target]
+
+
 def test_export_and_account_deletion_cover_hidden_jobs(env: NotifyEnv) -> None:
     ada, bob = env.user("ada@example.com"), env.user("bob@example.com")
     target = by_external(env, "A-1002")
@@ -494,7 +542,7 @@ def test_the_title_key_is_the_one_duplicate_review_uses(env: NotifyEnv) -> None:
     ]
     with env.factory() as session:
         for title in titles:
-            key = session.scalar(text(f"SELECT {marks._title_key(':t')}"), {"t": title})
+            key = session.scalar(text(f"SELECT {marks.title_key_sql(':t')}"), {"t": title})
             assert key == dup.title_key(title), title
 
 

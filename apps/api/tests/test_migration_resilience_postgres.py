@@ -13,9 +13,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from recovery_support import (
     API_ROOT,
@@ -62,6 +64,8 @@ REVISIONS = (
     "0016f_viewed_jobs",
     "0016g_copy_index",
     "0016h_not_interested_jobs",
+    "0017_job_freshness",
+    "0018_job_retention",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -234,6 +238,26 @@ def test_hidden_and_viewed_rows_are_not_touched_by_the_not_interested_table(
         assert rows(url) == before
 
 
+def test_the_freshness_columns_change_no_row(head_schema: dict[str, Any]) -> None:
+    """0017 adds empty columns and a table; marks of the deprecated kind stay as they are."""
+    with scratch_database("screed_fresh") as url:
+        alembic(url, "upgrade", "0016h_not_interested_jobs")
+        seed_at(url, "0016h_not_interested_jobs")
+        execute(url, "INSERT INTO not_interested_jobs " + MARK.format(at="not_interested_at", n=3))
+        before = seeded_rows(url)
+        marks = scalar(url, "SELECT json_agg(t)::text FROM not_interested_jobs t")
+        file = scalar(url, "SELECT pg_relation_filenode('jobs')")
+        alembic(url, "upgrade", "head")
+        assert scalar(url, "SELECT pg_relation_filenode('jobs')") == file  # not rewritten
+        assert seeded_rows(url) == before
+        assert scalar(url, "SELECT json_agg(t)::text FROM not_interested_jobs t") == marks
+        assert scalar(url, "SELECT count(*) FROM hidden_jobs") == 0
+        alembic(url, "downgrade", "0016h_not_interested_jobs")
+        assert seeded_rows(url) == before
+        alembic(url, "upgrade", "head")
+        assert schema(url) == head_schema
+
+
 def test_full_downgrade_to_base_and_back_on_an_empty_database(
     head_schema: dict[str, Any],
 ) -> None:
@@ -391,6 +415,49 @@ def test_worker_refuses_a_database_that_is_behind_the_code() -> None:
         assert ran.returncode == 0, ran.stderr
         # Seven maintenance tasks, two fixtures, sixty approved-but-off live sources.
         assert len(json.loads(ran.stdout)["ran"]) == 76
+
+
+def test_a_scheduled_run_that_a_pending_migration_stops_is_not_reported_as_a_success(
+    tmp_path: Path,
+) -> None:
+    """The workflow's own shell step around the real worker: green only if it did its work."""
+    flow = yaml.safe_load((API_ROOT.parents[1] / ".github/workflows/worker.yml").read_text())
+    (job,) = flow["jobs"].values()
+    step = next(s for s in job["steps"] if s.get("id") == "batch")
+    python = tmp_path / "python"  # the test database has no restricted role
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@" --allow-owner-role\n')
+    python.chmod(0o755)
+    output = tmp_path / "output"
+
+    def scheduled_run(url: str) -> subprocess.CompletedProcess[str]:
+        output.unlink(missing_ok=True)
+        env = child_env(url, ENVIRONMENT="test", TELEGRAM_BOT_TOKEN="", GITHUB_OUTPUT=str(output))
+        return subprocess.run(
+            ["bash", "-e", "-c", step["run"]],  # the options GitHub uses
+            cwd=API_ROOT,
+            env={**env, "PATH": f"{tmp_path}:{env['PATH']}"},
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+
+    with scratch_database("screed_behind_scheduled") as url:
+        alembic(url, "upgrade", "head")
+        alembic(url, "downgrade", "-1")
+        stopped = scheduled_run(url)
+        assert '"outcome": "schema_not_ready"' in stopped.stdout
+        assert scalar(url, "SELECT count(*) FROM source_runs") == 0
+        assert not output.exists()  # nor does the outside heartbeat count it as done
+        assert stopped.returncode == 3, stopped.stdout[-500:]
+        assert "::error::" in stopped.stdout
+
+        alembic(url, "upgrade", "head")
+        ran = scheduled_run(url)
+        # Sources that are switched off are skipped on purpose: that is no failure.
+        assert ran.returncode == 0, ran.stdout[-2000:] + ran.stderr[-2000:]
+        assert '"skipped"' in ran.stdout and "::error::" not in ran.stdout
+        assert output.read_text() == "finished=true\n"
 
 
 def test_database_ahead_of_the_code_is_reported_and_tolerated() -> None:

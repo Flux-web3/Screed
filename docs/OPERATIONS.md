@@ -137,6 +137,18 @@ Preferred: `POST /v1/admin/sources/{source_key}/status` with `{"enabled": false,
 ### An import failed with `storage_limit`
 No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (900 MB) or more: Neon Free stops at 1 GB, and a full database would also stop sign-ins and applications. Everything except imports keeps working. `GET /v1/admin/health` shows the size under `storage`. Room comes from job retention (`SCREED_JOB_RETENTION_ENABLED`, off), which is the owner's decision. Do not raise the limit on the Free plan.
 
+### Job retention (off)
+
+`GET /v1/admin/job-retention` shows what retention would remove now, by source and age, and how many jobs user records hold. It changes nothing; `?days=60` and `?undated_days=14` try other periods. The daily `maintenance:prune` task runs the removal, in batches of 500 and at most 10,000 jobs a day, only while `SCREED_JOB_RETENTION_ENABLED` is `true`.
+
+- **Before switching it on** (owner's decision): read the dry run, and take a restore point. Removed jobs come back only from one.
+- **Freed space is reused, not returned.** The database stops growing; its size does not drop.
+- **Going back to a release before `0018_job_retention`:** imports run the code on `main`, not the deployed one.
+  - The API or website alone can go back at any time. The worker still reads `removed_listings`.
+  - Before `main` itself goes back, set `SCREED_JOB_RETENTION_ENABLED` to `false`. The older code reads the same switch, but it knows neither the 30-day rule nor the marks of hidden and viewed jobs, and would delete such jobs once they are closed.
+  - Older code on `main` stores removed listings again if their source still lists them. One without a date, or with its old one, is not offered; one its source has dated anew is offered as new.
+  - Never downgrade the migration: `removed_listings` would be lost.
+
 ### Live sources (Batch 6)
 
 `jobicy` (in production) and nine more, plus eight Nigerian sources on the owner's decision (D-140), (off; the list is in [SOURCES.md](SOURCES.md#current-status-2026-12-24)) are approved in code. So are the sources of D-157. A source that is built but not approved, or withheld (`WITHHELD_SOURCES`, empty at present), is refused on every path, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. The other sources in `OPEN_PERMISSIONS` (23 keys) are off too; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
@@ -179,7 +191,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | Task key                    | Default interval              | Setting                                                                 | Does                                                                                                                                                                                                     |
 | --------------------------- | ----------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ingest:<source_key>`       | 60 min                        | `WORKER_INGESTION_INTERVAL_MINUTES`                                     | One ingestion run. Fixture sources only where fixtures are allowed and `WORKER_SCHEDULE_FIXTURE_SOURCES=true`; live sources only when approved in code (they still need `sources.is_enabled`).           |
-| `maintenance:lifecycle`     | 60 min                        | `WORKER_LIFECYCLE_INTERVAL_MINUTES`                                     | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21).                                                                                                      |
+| `maintenance:lifecycle`     | 60 min                        | `WORKER_LIFECYCLE_INTERVAL_MINUTES`                                     | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21). Also takes away dates that are not publication dates, and dates unchanged reposts by their first advert (D-165).                                                                                                      |
 | `maintenance:reclassify`    | 6 h                           | `WORKER_RECLASSIFY_INTERVAL_MINUTES`                                    | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500.                                                                                                                     |
 | `maintenance:recover_runs`  | max(1 h, stale-run threshold) | —                                                                       | Mark ingestion runs without a recent heartbeat `failed/abandoned`.                                                                                                                                       |
 | `maintenance:prune`         | 24 h                          | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows.                                                                  |
@@ -213,6 +225,15 @@ Set `ADMIN_API_TOKEN` (a long random value, server-side only) to enable; unset m
 | `GET /v1/admin/runs/{id}/rejections`            | Recorded rejection samples with reason codes.                                                                                                                                                                                                                              |
 | `GET /v1/admin/worker`                          | Schedules, recent task runs and worker heartbeats.                                                                                                                                                                                                                         |
 | `GET /v1/admin/jobs/quality`                    | Quality-score buckets, quality-flag counts and the number of jobs not yet classified by the current version.                                                                                                                                                               |
+
+### An older job is still open (D-165)
+A job leaves search and alerts 30 days after its original publication. Only what the **employer** says about that one vacancy keeps it or brings it back:
+
+1. Find the statement: in writing to SCREED, on the employer's own careers page, or in the employer's own announcement. A board that still lists the job, a newer "updated" date, the same advert posted again, or the advert itself do not count and are refused where the API can tell.
+2. `POST /v1/admin/jobs/{job_id}/recruitment-evidence` with `kind` (`applications_open` or `new_round`), `basis` (`employer_statement`, `employer_careers_page` or `employer_announcement`), `source` (who said it), `reference` (the https address, or where the written statement is kept), `statement` (the words), `verified_at` and `operator`. A `new_round` also needs `round_label` and `round_started_at`.
+3. `GET` on the same address shows the job's dates and every record.
+
+`applications_open` keeps the job for 30 days from `verified_at` and does not make it new. `new_round` counts from its start and can bring an alert. The API cannot check that the words are true: the operator answers for that. A mistake is withdrawn, never deleted: `POST /v1/admin/recruitment-evidence/{evidence_id}/withdraw` with `operator` and `reason`.
 
 ### Accounts (Batch 3)
 
@@ -435,7 +456,7 @@ ran (D-092), so the same task can appear twice in one run's summary.
 | ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 0    | All due tasks ran, or the deadline or a stop came first (the rest stay due for the next run) | None                                                                            |
 | 1    | At least one task failed                                                                     | It retries with backoff on later runs; `tasks_failing` appears after 3 failures. For an import, see "When a failed import is reported" |
-| 3    | Schema behind the code                                                                       | Reported as a warning, not a failure. Run the deploy workflow (migrations)      |
+| 3    | Schema behind the code                                                                       | The run fails: nothing was imported. Run the deploy workflow (migrations)       |
 | 4    | Owner-level database credentials                                                             | Replace `WORKER_DATABASE_URL` with the `screed_app` pooled URL (`db.roles`)     |
 | 5    | Database unavailable after 4 backoff retries                                                 | Neon status and compute limits; the next run retries                            |
 

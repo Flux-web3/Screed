@@ -308,7 +308,7 @@ A remote job's eligibility is stored as a scope: `worldwide`, `countries`, `regi
 
 Matching (since `match-2026.12.2`; for a job that names only its own country see D-126): a remote job closed to all the user's countries is `ineligible`. A user who would relocate still sees it, capped at 74 (never "strong") with the reason. Unspecified eligibility is unknown, earns no points and is reported as missing. The country filter in search and saved searches now includes remote jobs open to that country.
 
-### D-070 — Closed jobs nobody touched can be removed; off by default
+### D-070 — Closed jobs nobody touched can be removed; off by default (replaced by D-142)
 A job is removable only when it has been closed and unseen for `JOB_RETENTION_DAYS` (30) **and** nothing refers to it: no save (even if later unsaved), application, notification, report, preparation plan, document, decided duplicate review or other job. Any foreign key to `jobs` added later protects the job automatically. Its own listings, match scores and undecided duplicate suggestions go with it. The rule is checked again inside the DELETE, under a row lock, so a save made at that moment wins. Until the owner sets `SCREED_JOB_RETENTION_ENABLED=true`, the daily prune only counts what it would remove (`job_retention` in the task run).
 
 ### D-071 — A job that left a seven-day feed is not stale
@@ -550,7 +550,17 @@ On 25 December 2026, told that MyJobNigeria's terms forbid storing or showing it
 - The instruction is about showing jobs. It is not used to get past a technical barrier: **Jobberman** closes its job pages to programs in `robots.txt`, so the job search keeps linking to it. `remoteok`, `weworkremotely` and `pythonorg` were refused by decisions of their own, which this does not change.
 - When a publisher agrees or objects, `SOURCE_PERMISSIONS.md` says what to do. An objection means taking down the same day.
 
-The numbers D-142 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+The numbers D-143 to D-145 belong to the data-lifecycle branch. (2026-12-25)
+
+### D-142 — Jobs are kept for 30 days from their first publication; off by default
+Replaces D-070. A job published more than 30 days ago is not offered any more (D-165), yet it kept its text, search index and listings for good. With `JOB_RETENTION_ENABLED`, the daily prune removes such jobs (`catalogue.retention`). While it is off, which is the default, prune only counts them, and `GET /v1/admin/job-retention` shows the count by source and age.
+
+- **Which date.** The original publication date of D-165; a newer date, an update or another import never makes a job younger. A job with an impossible date (more than three years before SCREED first saw it, or after) counts from the day SCREED first saw it. **A job without a date is kept for 7 days from that day** (`JOB_RETENTION_UNDATED_DAYS`, owner decision, 2026-12-28): it is never offered, and most of them come from one source.
+- **What is kept, whole and for good.** Every job a user record refers to: saved (even if later unsaved), applied, hidden, viewed, marked "Not interested", reported, notified, or used in documents or preparation. Also jobs with employer evidence, a duplicate decided by a person, a listing that was taken down, and a job that others were merged into. Any `job_id` column added later protects its job without further work, foreign key or not. Presses on Apply are counted without naming anyone and carry the job's name themselves, so they protect nothing.
+- **What was removed does not come back.** `removed_listings` keeps three hashes and three dates per listing, about 250 bytes in place of some 10,000. An import recognises the listing by its number or address at that source, by the address at another board, and gives the same advert posted again under a new number the date of the first one. For a job that had no date, that is the day it was first seen, so a repost with a date is not taken for a new vacancy. A repost is recognised by employer, title, place and a text of 200 characters or more; a changed text is another vacancy. This also holds after retention is switched off again. A removed listing also stays away when its source later gives it a date. It is forgotten 180 days after its source last returned it.
+- **Old adverts are not stored at all** while retention is on, instead of being stored and removed the same day.
+- **Repeat imports write less.** Most of an import finds listings that did not change. They now get one short statement a page that notes the sighting, and a repeat within the same run gets none and counts as a duplicate. Room on each page (`fillfactor`) and one index less let PostgreSQL leave all indexes alone. Measured with 6,000 synthetic jobs and ten repeat imports: 49 MB written instead of 2,652 MB, and the tables stayed at 103 MB instead of growing to 125 MB.
+- **It cannot be undone.** Switching retention off stops further removals; it does not bring jobs back. (2026-12-28)
 
 ### D-155 — Two free schedules start the worker, and every run reports to an outside check
 GitHub started the worker 4 to 10 hours apart, whatever was asked for. A Vercel schedule now asks GitHub every two hours to start the same workflow, with a one-hour token from Vercel Connect and no stored credential. GitHub's own schedule stays as the fallback: twelve lines, one a day each, because a daily line is the only kind seen to arrive every day. Nothing else changes: one run at a time, the same leases, limits and retries.
@@ -571,13 +581,13 @@ Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the 
 MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25)
 
 ### D-150 — "Not interested" hides a job, and its copies, for one user
-**Changed by D-164:** the button that does this is now called "Hide". "Not interested" is a mark of its own and hides nothing.
+**Changed by D-164 and D-165:** the button that does this is now called "Hide", and "Not interested" no longer exists.
 
 The X on a job card, and "Not interested" on the job page, remove the job from that user's search results, matches, open-job counts, bot answers and alerts, including alerts already queued. Saved jobs, applications and the job's own page are never filtered. The filter is part of the database query (`catalogue.hidden`), so pages stay full and no job is skipped or repeated.
 
 - **Copies.** A job the hidden one was merged into is hidden with it. So is a job from another source with the same employer and title and nothing that contradicts it in country, city, work mode or employment type. An operator's "distinct" decision wins.
 - **Two vacancies of one source stay apart.** The exception is one that first appears after the hidden job closed or left the catalogue: that is the same vacancy posted or imported again.
-- **No link to the catalogue.** `hidden_jobs.job_id` is not a foreign key, so hiding a job does not protect it from being removed, and the stored description of the vacancy still recognises it when it returns.
+- **No link to the catalogue.** `hidden_jobs.job_id` is not a foreign key, and the stored description of the vacancy still recognises it when it returns. Since D-142, job retention keeps hidden jobs all the same.
 - "Show again" on any copy brings all of them back.
 
 The numbers D-148 and D-149 are left free for work in progress elsewhere. (2026-12-25)
@@ -616,6 +626,7 @@ The matches page starts with the jobs that came since the user's previous visit:
 - **New** means matched for the first time after that calculation and imported at about that time or later. So edited preferences, a new score or a reopened job make nothing new. Jobs the user hid, saved or applied to are left out, and so are likely copies of a job already listed.
 - **No job twice on the page.** The ranked list leaves out the jobs shown above it, on every page; the others keep their order. `GET /v1/me/recommendations` does this only when asked (`without_new`), so the dashboard and the Telegram bot are as before.
 - A first visit shows the ranked list alone. A list narrowed with filters shows exactly what was asked for, without the section. (2026-12-25)
+- **It never costs the list.** If the question what is new fails, the page asks for the ranked matches again without it. In production it did fail once thousands of matches were new: every new match was compared with every match, and the request ran into the time limit. Which jobs are copies of a listed one is now worked out once per request, from the suspected pairs, whose jobs are looked up by id alone. Left to choose, PostgreSQL compared all jobs with all jobs whenever its statistics were from the middle of a big import. (2026-12-27)
 
 ### D-160 — Matches by location, and regions in the profile
 The matches page has a location filter: remote jobs by region, and countries, with a search and the number of matches beside each. "Add to my profile" makes the ticked places part of the matching.
@@ -651,6 +662,8 @@ Owner request: people did not notice that they can keep several preference profi
 - "Edit preferences" is a button, and it opens the form of that profile directly instead of the list. (2026-12-25)
 
 ### D-164 — Viewed, Hidden and Not interested are three separate states
+**Changed by D-165:** "Not interested" was removed. Viewed and Hidden are as described here.
+
 The owner decided (2026-12-25) that a job can be in any combination of the three, and that setting or clearing one never changes another:
 
 | | Viewed | Hidden | Not interested |
@@ -670,6 +683,24 @@ The owner decided (2026-12-25) that a job can be in any combination of the three
 - Saved jobs, applications and reminders do not depend on any of the three.
 - **Speed.** Lists ask about the jobs of their page only. Finding the marks of a user who has 5,000 in each state takes about 2 ms a page of 20, in a catalogue of 40,000 jobs. (2026-12-25)
 
+### D-165 — A job is offered for 30 days from its original publication date
+Owner decision (2026-12-26). A job leaves search, matches, new matches, counts, the bot and all alerts once it was first published more than 30 days ago, even if its source still lists it.
+
+- **One rule in one place.** `catalogue.freshness.is_fresh` is part of every query that offers jobs. A job leaves by the clock alone: no worker has to run and no status changes. The website's cache holds an answer for one minute at most, so it cannot show a job longer than that.
+- **Which date.** The earliest date a source stated for the listing (`published_at`). When it was imported, updated or last seen never counts, and a later import cannot move the date forward. When the same employer posts an advert with the same title, place and text again, the new one gets the date of the first (`original_published_at`).
+- **Unclear dates.** A job without a publication date is not offered. A date without a time is read as the start of that day in UTC, so it never stays longer. A time without a zone is read as UTC. A date slightly in the future is read as now; one further ahead is refused, as before.
+- **Sources whose date is not the publication date.** Himalayas documents its date as the time of the last update, so it is not used and Himalayas jobs are undated (`published_at_unverified`). That includes the ones stored earlier: every import and the regular upkeep take away a date that only such a source gave (`discard_unverified_dates`). If another board also lists the job, the earliest known date stands. What the source stated stays with its listing. The owner decided (2026-12-27) that there is no exemption for the source as a whole: one of its jobs is offered only after evidence for that vacancy was recorded as below. MyCareersFuture states both the original date and that of the current posting: the original one counts.
+- **Exceptions need evidence from the employer** (`catalogue.evidence`, admin API only): that applications are still open, or that a new recruitment round started. The record holds what was said, where, when it was verified and by whom, and the round. A confirmed opening keeps the job for 30 days from the confirmation, but does not make it newly posted. A new round has its own date, counts as newly posted and can bring an alert. The original date is never overwritten. A crawl, a changed "updated" date, an unchanged repost, a source that says "open" and a link to the advert itself are refused. Evidence can be withdrawn, and the record stays.
+- **What a user keeps.** Nothing of the user's is deleted. Saved jobs, applications, notes, follow-ups and interview preparation stay, and the advert is shown as "No longer active". Its page stays, without "Apply" and hidden from search engines.
+- **"Date posted"** is a filter in search, matches, new matches and saved jobs (24 hours, 3, 7, 14 or 30 days, or all), and matches and saved jobs can be sorted by it. Search without words is sorted by it anyway.
+- **"Not interested" is gone** from the website, the Mini App, the bot, the API, the export and the alert rules. "Hide" is the only way to remove a job. The table `not_interested_jobs` stays, unused, until its removal is reviewed on its own. Its records were not turned into hidden jobs. The account export says why it leaves the table out.
+
+### D-166 — A hidden job stays on the list until its user shows it again
+Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a hidden job from the page after 3 days. The job had to stay out of the user's lists, so after those days nobody could find it any more to bring it back.
+
+- "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
+- No worker deletes a user's hidden jobs. They are deleted with the account.
+- Hidden and Viewed stay independent of each other.
 ### D-167 — Several roles and several places in one search
 Owner request (2026-12-25): "I want to be able to add multiple locations, and multiple roles whenever I make searches." Up to five of each. A job is found when it matches any role and any place; every other filter narrows as before.
 

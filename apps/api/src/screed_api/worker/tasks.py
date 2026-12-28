@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from screed_api.applications import reminders as application_reminders
 from screed_api.auth.service import prune_auth_records
-from screed_api.catalogue import capacity, duplicates, retention
+from screed_api.catalogue import capacity, duplicates, freshness, retention
 from screed_api.catalogue.lifecycle import refresh_lifecycle
 from screed_api.catalogue.reclassify import reclassify_batch
 from screed_api.config import Settings
@@ -112,7 +112,10 @@ def lifecycle(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
             stale_after=timedelta(hours=ctx.settings.lifecycle_stale_after_hours),
             close_after=timedelta(days=ctx.settings.lifecycle_close_after_days),
         )
-    return result.as_dict()
+    with ctx.session_factory() as session, session.begin():
+        discarded = freshness.discard_unverified_dates(session, ctx.now())
+        dated = freshness.inherit_original_dates(session, ctx.now())
+    return result.as_dict() | {"unverified_dates_discarded": discarded, "reposts_dated": dated}
 
 
 def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
@@ -163,7 +166,7 @@ def recover_runs(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     """Apply the documented retention policy to operational history and, when
-    enabled, to closed jobs no user ever touched."""
+    enabled, to jobs past retention that nobody refers to."""
     now = ctx.now()
     keep = timedelta(days=ctx.settings.worker_history_retention_days)
     with ctx.session_factory() as session, session.begin():
@@ -197,7 +200,10 @@ def prune(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _retain_jobs(ctx: TaskContext, now: datetime, max_batches: int = 20) -> dict[str, Any]:
-    keep = timedelta(days=ctx.settings.job_retention_days)
+    keep = retention.Periods(
+        dated=timedelta(days=ctx.settings.job_retention_days),
+        undated=timedelta(days=ctx.settings.job_retention_undated_days),
+    )
     result = retention.RetentionResult(enabled=ctx.settings.job_retention_enabled)
     with ctx.session_factory() as session:
         result.eligible = retention.count_removable(session, now=now, keep=keep)
@@ -208,6 +214,8 @@ def _retain_jobs(ctx: TaskContext, now: datetime, max_batches: int = 20) -> dict
             result.removed += removed
             if removed == 0:
                 break
+        with ctx.session_factory() as session, session.begin():
+            retention.forget(session, now=now)
     return result.as_dict()
 
 

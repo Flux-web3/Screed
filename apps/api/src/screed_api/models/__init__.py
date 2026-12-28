@@ -34,7 +34,13 @@ from screed_api.models.documents import (
     DocumentEvent,
     DocumentVersion,
 )
-from screed_api.models.job import Job, JobDuplicateCandidate, JobSource
+from screed_api.models.job import (
+    Job,
+    JobDuplicateCandidate,
+    JobRecruitmentEvidence,
+    JobSource,
+    RemovedListing,
+)
 from screed_api.models.notification import (
     Notification,
     NotificationChannel,
@@ -95,6 +101,8 @@ __all__ = [
     "Job",
     "JobDuplicateCandidate",
     "JobMatch",
+    "JobRecruitmentEvidence",
+    "RemovedListing",
     "JobSource",
     "Notification",
     "NotificationChannel",

@@ -33,13 +33,17 @@ const UNDO_MS = 10_000;
 /** After a card leaves, the next one moves under the same finger: ignore a double tap. */
 const DOUBLE_TAP_MS = 400;
 
+/** Reading the page again takes about ten requests. Someone clearing a long list would use up
+ * the requests allowed per minute, so it is done once for all jobs hidden in this time. */
+const REFRESH_MS = 15_000;
+
 const cards = () => [...document.querySelectorAll<HTMLElement>("[data-hideable]")];
 const focusCard = (card: HTMLElement | undefined) =>
   card?.querySelector<HTMLElement>("[data-hide]")?.focus({ preventScroll: true });
 
 /**
  * Wraps a list of jobs the user can clear. A card leaves at once, the server is told, and
- * the page is read again so the next job takes the free place. It must stay mounted when
+ * the page is read again so the next jobs take the free places. It must stay mounted when
  * the list becomes empty, or "Undo" would go with the last card.
  */
 export function HideJobs({ children }: { children: ReactNode }) {
@@ -52,6 +56,22 @@ export function HideJobs({ children }: { children: ReactNode }) {
   const wanted = useRef<string | null>(null);
   // One request at a time: "Undo" pressed at once must not overtake the hiding.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  const refreshed = useRef(-Infinity);
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const refresh = useCallback(() => {
+    clearTimeout(waiting.current);
+    waiting.current = undefined;
+    refreshed.current = Date.now();
+    router.refresh();
+  }, [router]);
+  // Left before that: the page is read again now, or "Back" would show the hidden jobs.
+  useEffect(
+    () => () => {
+      if (waiting.current !== undefined) refresh();
+    },
+    [refresh],
+  );
 
   const mark = (id: string, hidden: boolean) =>
     setGone((before) => {
@@ -66,7 +86,10 @@ export function HideJobs({ children }: { children: ReactNode }) {
       queue.current = queue.current.then(async () => {
         try {
           await api(`me/hidden-jobs/${job.id}`, { method: hidden ? "PUT" : "DELETE" });
-          router.refresh();
+          const left = refreshed.current + REFRESH_MS - Date.now();
+          // "Undo" needs its card back, and an empty list the next jobs.
+          if (!hidden || left <= 0 || !cards().length) refresh();
+          else waiting.current ??= setTimeout(refresh, left);
         } catch (caught) {
           mark(job.id, !hidden);
           setNotice({ job, error: errorMessage(caught) });
@@ -74,7 +97,7 @@ export function HideJobs({ children }: { children: ReactNode }) {
         }
       });
     },
-    [router],
+    [refresh],
   );
 
   const hide = useCallback(
