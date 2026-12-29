@@ -187,7 +187,8 @@ class Job(Base):
     content_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    #: Last time a closed job was listed again (Batch 4): a new alert episode.
+    #: A new alert episode: when a source listed the closed job again (Batch 4), or when the
+    #: latest recruitment round that was not withdrawn was recorded (``catalogue.evidence``).
     reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Set when an operator confirmed this vacancy duplicates another; the job is
     #: then closed with ``closed_reason='duplicate'`` and its listings moved.

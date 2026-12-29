@@ -98,12 +98,16 @@ test("saved jobs: filtered and sorted by date posted, and an old advert stays @m
 for (const [n, title, why] of [
   [90, "Archivist", "first published on 10 Nov 2026, more than 30 days ago"],
   [91, "Curator", "its publication date is not known"],
+  [93, "Bookbinder", "its publication date is not known"],
+  [94, "Conservator", "This job is closed"],
+  [95, "Registrar", "first published on 1 Sept 2026, more than 30 days ago"],
 ] as const)
   test(`${title}: the page of a job that is no longer offered says why and has no Apply`, async ({
     page,
   }) => {
     await page.goto(`/jobs/${jobId(n)}`);
     await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/null|recruiting again|confirmed on/i);
     await expect(page.getByRole("link", { name: /Apply|full advert/ })).toHaveCount(0);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
@@ -140,4 +144,23 @@ test("the card of such an advert states both dates, and it is not among the new 
     await page.goto(`/saved?posted_within_days=${days}`);
     await expect(card).toHaveCount(0);
   }
+});
+
+test("a card says recruiting again only while the job is offered @mobile", async ({ page }) => {
+  await signIn(page, "ada@example.com", "/saved");
+  for (const n of [92, 93, 94, 95]) await call(page, `me/saved-jobs/${jobId(n)}`, "PUT");
+  await page.goto("/saved");
+  await expect(titles(page)).toHaveCount(4);
+  const card = (title: string) => page.locator(".job-card", { hasText: title });
+  await expect(card("Librarian")).toContainText("Recruiting again since 15 Dec 2026");
+  for (const [title, state] of [
+    ["Bookbinder", "No longer active"],
+    ["Conservator", "Closed"],
+    ["Registrar", "No longer active"],
+  ] as const) {
+    await expect(card(title)).toContainText(state);
+    await expect(card(title)).not.toContainText(/Recruiting again|null/);
+  }
+  // The original date stays a fact.
+  await expect(card("Registrar").getByText(/^Posted \d+ days ago$/)).toBeVisible();
 });
