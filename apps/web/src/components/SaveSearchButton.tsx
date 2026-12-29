@@ -32,7 +32,7 @@ export function SaveSearchButton({
             method: "POST",
             body: { name, query, alerts_enabled: true },
           });
-          setMessage("Search saved. New matching jobs will be sent as alerts.");
+          setMessage("Search saved. Matching jobs found from now on will be sent as alerts.");
         } catch (caught) {
           setError(true);
           if (caught instanceof ApiError && caught.status === 401) setNeedsSignIn(true);

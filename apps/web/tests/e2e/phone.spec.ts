@@ -92,6 +92,9 @@ test("a wide screen shows every section and no fold buttons", async ({ page }) =
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, "ada@example.com", "/notifications");
   await expect(page.getByRole("heading", { name: "Alert history" })).toBeVisible();
+  // Found, not published: the alert says nothing about the age of the advert.
+  await expect(page.getByRole("cell", { name: "Match found" }).first()).toBeVisible();
+  await expect(page.getByText("New match")).toHaveCount(0);
   await expect(page.locator(".fold__body").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Alert history" })).toHaveCount(0);
   await page.goto("/jobs");

@@ -117,13 +117,13 @@ export const AGAIN = job(92, {
   published_at: "2026-10-01T08:00:00Z",
   recruiting_since: "2026-12-15T08:00:00Z",
   open_confirmed_at: "2026-12-16T08:00:00Z",
+  listed_at: "2026-10-01T08:00:00Z",
   is_synthetic: false,
 });
 export const findJob = (id) => [...JOBS, ...PAST, AGAIN].find((j) => j.id === id);
-/** Posted (or recruiting again) at most so many days before `NOW`. */
+/** First published at most so many days before `NOW`. */
 export const postedWithin = (job, days) =>
-  !days ||
-  Date.parse(NOW) - Date.parse(job.recruiting_since ?? job.published_at) <= days * 86_400_000;
+  !days || Date.parse(NOW) - Date.parse(job.published_at) <= days * 86_400_000;
 
 export function detail(summary) {
   return {

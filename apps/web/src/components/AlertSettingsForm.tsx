@@ -99,8 +99,8 @@ export function AlertSettingsForm({
             <span>Send me job alerts on Telegram</span>
           </label>
           <span id="enabled-hint" className="hint">
-            Off until you turn them on. You then get new jobs only; jobs found earlier stay in your
-            matches.
+            Off until you turn them on. You then get jobs SCREED finds from that moment; jobs found
+            earlier stay in your matches.
           </span>
           <label className="check">
             <input

@@ -70,7 +70,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from sqlalchemy.types import Uuid
 
-from screed_api.catalogue.freshness import is_fresh_sql, oldest
+from screed_api.catalogue.freshness import is_fresh_sql, oldest, worth_an_alert_sql
 from screed_api.catalogue.hidden import HIDDEN_JOBS
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
@@ -116,7 +116,7 @@ CANDIDATES = text(
       AND {is_fresh_sql("j")}
       AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM hidden)
       AND (j.closes_at IS NULL OR j.closes_at > :now)
-      AND j.listed_at >= :oldest_listing
+      AND {worth_an_alert_sql("j")}
       -- Never the backlog (greatest() ignores a NULL reopened_at).
       AND greatest(j.first_seen_at, j.reopened_at) >= greatest(s.created_at, :new_since)
       AND EXISTS (SELECT 1 FROM job_sources js

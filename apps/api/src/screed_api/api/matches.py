@@ -28,7 +28,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select, tuple_
 
 from screed_api import geo
 from screed_api.api.account_schemas import (
@@ -48,7 +48,7 @@ from screed_api.api.preferences_api import default_profile, matching_state, owne
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.eligibility import UNSTATED, in_places, is_place, places_of
-from screed_api.catalogue.freshness import availability, posted_within
+from screed_api.catalogue.freshness import availability, is_dated, posted_within
 from screed_api.catalogue.hidden import not_hidden
 from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
@@ -213,28 +213,31 @@ def recommendations(
         statement = statement.where(in_places(place))
 
     key_name = {"score": "score", "recent": "first_matched_at", "posted": "listed_at"}[sort]
-    key_column: Any = getattr(Job if sort == "posted" else JobMatch, key_name)
+    keys: tuple[Any, ...]
+    if sort == "posted":  # the jobs whose advert states no date come last (D-174)
+        keys = (is_dated(), Job.listed_at, JobMatch.job_id)
+    else:
+        keys = (getattr(JobMatch, key_name), JobMatch.job_id)
     if cursor:
         try:
             payload = decode_cursor(cursor, sort)  # type: ignore[arg-type]
             after_id = UUID(payload["i"])
             raw = payload["k"]
-            after_key: Any = int(raw) if sort == "score" else _parse_time(raw)
+            after: tuple[Any, ...] = (int(raw) if sort == "score" else _parse_time(raw), after_id)
         except (InvalidCursor, KeyError, TypeError, ValueError):
             raise _invalid_cursor() from None
-        statement = statement.where(
-            or_(key_column < after_key, and_(key_column == after_key, JobMatch.job_id < after_id))
-        )
-    rows = db.execute(
-        statement.order_by(key_column.desc(), JobMatch.job_id.desc()).limit(limit + 1)
-    ).all()
+        if sort == "posted":
+            after = (payload.get("d") is not False, *after)
+        statement = statement.where(tuple_(*keys) < after)
+    rows = db.execute(statement.order_by(*(key.desc() for key in keys)).limit(limit + 1)).all()
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
         last = rows[-1]
         key = getattr(last, key_name)
         key = key if sort == "score" else key.isoformat()
-        next_cursor = encode_cursor({"s": sort, "k": key, "i": str(last.id)})
+        place = {"s": sort, "k": key, "i": str(last.id)}
+        next_cursor = encode_cursor({**place, "d": last.published_at is not None})
     items = _summaries(db, rows, principal.user_id, now)
     return RecommendationPage(
         preference_id=profile.id,

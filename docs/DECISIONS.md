@@ -618,7 +618,9 @@ The owner adds, edits, orders, switches and deletes contacts at `/owner/contacts
 - Only the stored role (D-152) opens the editor, and the API decides it on every request. Every change is a security event.
 - The page reads the list afresh each time, so a contact that is switched off is gone at once. There can be 20 contacts. (2026-12-25)
 
-### D-154 — "New since your last visit" stands above the ranked matches
+### D-154 — "Found since your last visit" stands above the ranked matches
+*The section was called "New since your last visit" until D-174: a job SCREED just found can have been published earlier.*
+
 The matches page starts with the jobs that came since the user's previous visit: the best five, and a link to all of them. The ranked list follows under it. Scores and order do not change.
 
 - **A visit** belongs to one preference profile and is stored on the server, so all devices and the Mini App agree. It ends after 30 minutes without looking at the matches. During a visit the section stays, so opening a job and going back does not lose it. At the next visit those jobs are not new again.
@@ -690,7 +692,7 @@ Owner decision (2026-12-26). A job leaves search, matches, new matches, counts, 
 - **Which date.** The earliest date a source stated for the listing (`published_at`). When it was imported, updated or last seen never counts, and a later import cannot move the date forward. When the same employer posts an advert with the same title, place and text again, the new one gets the date of the first (`original_published_at`).
 - **Unclear dates.** A job without a publication date is not offered. A date without a time is read as the start of that day in UTC, so it never stays longer. A time without a zone is read as UTC. A date slightly in the future is read as now; one further ahead is refused, as before.
 - **Sources whose date is not the publication date.** Himalayas documents its date as the time of the last update, so it is not used and Himalayas jobs are undated (`published_at_unverified`). That includes the ones stored earlier: every import and the regular upkeep take away a date that only such a source gave (`discard_unverified_dates`). If another board also lists the job, the earliest known date stands. What the source stated stays with its listing. The owner decided (2026-12-27) that there is no exemption for the source as a whole: one of its jobs is offered only after evidence for that vacancy was recorded as below. MyCareersFuture states both the original date and that of the current posting: the original one counts.
-- **Exceptions need evidence from the employer** (`catalogue.evidence`, admin API only): that applications are still open, or that a new recruitment round started. The record holds what was said, where, when it was verified and by whom, and the round. A confirmed opening keeps the job for 30 days from the confirmation, but does not make it newly posted. A new round has its own date, counts as newly posted and can bring an alert. The original date is never overwritten. A crawl, a changed "updated" date, an unchanged repost, a source that says "open" and a link to the advert itself are refused. Evidence can be withdrawn, and the record stays.
+- **Exceptions need evidence from the employer** (`catalogue.evidence`, admin API only): that applications are still open, or that a new recruitment round started. The record holds what was said, where, when it was verified and by whom, and the round. A confirmed opening keeps the job for 30 days from the confirmation, but does not make it newly posted. A new round has its own date and can bring an alert. It does not make the advert newly posted (D-174, which replaced the opposite rule of 2026-12-26). The original date is never overwritten. A crawl, a changed "updated" date, an unchanged repost, a source that says "open" and a link to the advert itself are refused. Evidence can be withdrawn, and the record stays.
 - **What a user keeps.** Nothing of the user's is deleted. Saved jobs, applications, notes, follow-ups and interview preparation stay, and the advert is shown as "No longer active". Its page stays, without "Apply" and hidden from search engines.
 - **"Date posted"** is a filter in search, matches, new matches and saved jobs (24 hours, 3, 7, 14 or 30 days, or all), and matches and saved jobs can be sorted by it. Search without words is sorted by it anyway.
 - **"Not interested" is gone** from the website, the Mini App, the bot, the API, the export and the alert rules. "Hide" is the only way to remove a job. The table `not_interested_jobs` stays, unused, until its removal is reviewed on its own. Its records were not turned into hidden jobs. The account export says why it leaves the table out.
@@ -701,3 +703,40 @@ Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a 
 - "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
 - No worker deletes a user's hidden jobs. They are deleted with the account.
 - Hidden and Viewed stay independent of each other.
+
+### D-174 — A new recruitment round does not make an old advert newly published
+Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. On 2026-12-29 the owner approved, one after the other:
+
+1. the push of commit `ca29fae4` and a draft pull request for it (#89);
+2. after its review, the rule for matching below, as a local correction;
+3. the push of that correction (`af2b8652`) and a new description of the pull request;
+4. after a second review, corrections of this text and further tests, locally only.
+
+Not approved: marking the pull request ready, merging it, deploying it. Each needs an approval of its own. Alerts and retention are switched off and stay so.
+
+| Date | Where | Meaning | What it decides |
+|---|---|---|---|
+| Original publication | `original_date`: the earlier of `published_at` and `original_published_at` | When the vacancy was first published | "Posted", "Date posted", sorting, the freshness of a match, `datePosted` for search engines, the 7 days of alerts |
+| Recruitment round | `recruited_at` | When a new round started, from recorded evidence only | "Recruiting again since", 30 more days of being offered, one alert of its own |
+| Confirmed opening | `open_confirmed_at` | When the employer confirmed that applications are open | 30 more days of being offered |
+| Discovery | `first_seen_at` | When SCREED first found the advert | Which jobs an alert has not looked at. What is called "found". Order of undated jobs among themselves. Never shown as a publication date |
+| Import and update | `last_seen_at`, `last_verified_at`, `content_changed_at`, `updated_at`, `reopened_at` | When something was read or changed | Upkeep, new matching, alert episodes. Never a publication date or a round |
+
+- **`listed_at`** holds the original publication date, or for an undated job the time of discovery. It no longer takes the round's date. No migration: production has no round recorded, and imports write the column again.
+- **"Date posted"** leaves such a job out of every range up to 30 days, because its advert is older. The job is offered without the filter, and sorted at its original date.
+- **Cards and the job's page** state both dates. A match says "Published 60 days ago", not the age of the round.
+- **Alerts about matches** need an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case they state both dates.
+- **Alerts of saved searches do not follow this rule yet.** Here they have no limit of 7 days and can be about an undated advert. Their correction is in pull request #88 (decision D-173 there). Merging #88 and #89 as they are is not enough: a saved search would then leave out an old advert in a new round, and could still bring an undated one. #88 also has to use the rule for matches, and to state "Recruiting again since" when several jobs come in one message. This must be done before alerts are switched on.
+- **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert about a match, and a match says that the advert states no date.
+- **By date posted, undated jobs come after all dated ones**, in search, saved jobs and matches. So do equally good hits and equal salaries. Among themselves the last found comes first. They stay in every list that has no date filter.
+- **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points and its category rules are the same.
+- **Matching evaluates two groups of jobs** for a profile, each job once.
+  - *Ordinary candidates:* the newest `MATCH_MAX_CANDIDATES` (5,000), by publication date, or by discovery for an undated job. The limit is the same for all of them: an older job, dated or not, can fall outside it.
+  - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. Several records for one job count once.
+  - *No upper limit is enforced* for the second group, so a profile can have more than 5,000 jobs evaluated. An operator checks and records each one by hand, so few are expected, but nothing guarantees it. Time grew about in step with their number on a synthetic catalogue of 24,788 jobs: for one profile 255 ms without any and 315 ms with 1,000 in the first measurement, 309 ms with 1,000 and 665 ms with 8,000 in a later one. These were measured on a development machine, not in production.
+- **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.
+- **Known and not corrected.** These are older than this decision and need a change of their own:
+  - A round that is withdrawn and recorded again brings a second alert.
+  - Withdrawing a round leaves `reopened_at` as it was, so a recent job can still bring a "Reopened job" alert.
+  - When the evidence of an undated job ends, its page says "first published on null".
+  - A card can say "Recruiting again since" for a job that is no longer active.

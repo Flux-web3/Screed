@@ -55,7 +55,7 @@ from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.3"
+MODEL_BASE_VERSION = "match-2026.12.4"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -112,7 +112,9 @@ class JobFacts:
 
     title: str
     status: str
+    #: The original publication date; when SCREED found the job if ``dated`` is false.
     listed_at: datetime
+    dated: bool = True
     job_function: str | None = None
     skills: tuple[str, ...] = ()
     seniority: str | None = None
@@ -690,6 +692,11 @@ def _salary(job: JobFacts, c: Criteria, cfg: ScoringConfig, hard: list[HardFailu
 
 def _freshness(job: JobFacts, cfg: ScoringConfig, now: datetime) -> Dimension:
     w = cfg.weight("freshness")
+    if not job.dated:  # when SCREED found it, or a new round, says nothing about its age
+        message = "The advert states no publication date"
+        if job.status == "possibly_stale":
+            message += "; it may no longer be open"
+        return Dimension("freshness", "Freshness", w, "unknown", None, message)
     age = _days((now - job.listed_at).total_seconds())
     if age <= cfg.freshness_full_days:
         score = 1.0

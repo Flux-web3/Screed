@@ -3909,6 +3909,7 @@ export interface components {
             /**
              * Listed At
              * Format: date-time
+             * @description For order only. Without `published_at` it is when SCREED found the job, so never show it as a publication date.
              */
             listed_at: string;
             /** Listings */
@@ -4030,6 +4031,7 @@ export interface components {
             /**
              * Listed At
              * Format: date-time
+             * @description For order only. Without `published_at` it is when SCREED found the job, so never show it as a publication date.
              */
             listed_at: string;
             /** Location Text */

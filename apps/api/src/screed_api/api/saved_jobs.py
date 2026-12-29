@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from screed_api.api.account_schemas import SavedJobOut, SavedJobPage
@@ -22,12 +22,16 @@ from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
-from screed_api.catalogue.freshness import posted_within
+from screed_api.catalogue.freshness import is_dated, posted_within
 from screed_api.models import Company, Job, SavedJob
 
 router = APIRouter(prefix="/v1/me/saved-jobs", tags=["saved jobs"])
 
-_SORTS: dict[str, Any] = {"saved": SavedJob.saved_at, "posted": Job.listed_at}
+#: By date posted, the jobs whose advert states no date come last (D-174).
+_SORTS: dict[str, tuple[Any, ...]] = {
+    "saved": (SavedJob.saved_at, SavedJob.id),
+    "posted": (is_dated(), Job.listed_at, SavedJob.id),
+}
 
 
 def _visible_job(db: DbDep, job_id: UUID, fixtures_allowed: bool) -> Job:
@@ -74,27 +78,24 @@ def list_saved_jobs(
     statement = _saved_statement(principal.user_id, settings.fixture_sources_allowed)
     if posted_within_days is not None:
         statement = statement.where(posted_within(now, posted_within_days))
-    key = _SORTS[sort]
+    keys = _SORTS[sort]
     if cursor:
         try:
             payload = decode_cursor(cursor, sort)  # type: ignore[arg-type]
-            after_at = datetime.fromisoformat(payload["t"])
-            after_id = UUID(payload["i"])
+            after: tuple[Any, ...] = (datetime.fromisoformat(payload["t"]), UUID(payload["i"]))
         except (InvalidCursor, KeyError, TypeError, ValueError):
             raise HTTPException(422, "Invalid cursor") from None
-        statement = statement.where(
-            or_(
-                key < after_at,
-                and_(key == after_at, SavedJob.id < after_id),
-            )
-        )
-    rows = db.execute(statement.order_by(key.desc(), SavedJob.id.desc()).limit(limit + 1)).all()
+        if sort == "posted":
+            after = (payload.get("d") is not False, *after)
+        statement = statement.where(tuple_(*keys) < after)
+    rows = db.execute(statement.order_by(*(key.desc() for key in keys)).limit(limit + 1)).all()
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
         last = rows[-1]
         at = last.saved_at if sort == "saved" else last.listed_at
-        next_cursor = encode_cursor({"s": sort, "t": at.isoformat(), "i": str(last.saved_id)})
+        place = {"s": sort, "t": at.isoformat(), "i": str(last.saved_id)}
+        next_cursor = encode_cursor({**place, "d": last.published_at is not None})
     items = [_out(row, now) for row in rows]
     with_marks(db, with_credits(db, [item.job for item in items]), principal.user_id)
     return SavedJobPage(items=items, next_cursor=next_cursor, limit=limit)

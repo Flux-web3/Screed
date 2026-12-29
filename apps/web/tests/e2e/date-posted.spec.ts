@@ -117,5 +117,27 @@ test("an old advert that is recruiting again says since when, and can be applied
   await page.goto(`/jobs/${jobId(92)}`);
   await expect(page.getByText("started recruiting again on 15 Dec 2026")).toBeVisible();
   await expect(page.getByText("confirmed on 16 Dec 2026 that applications are open")).toBeVisible();
+  await expect(page.getByText("The advert was first published on 1 Oct 2026.")).toBeVisible();
+  await expect(page.getByText(/^Posted \d+ days ago$/)).toBeVisible();
   await expect(page.locator("#job-apply")).toBeVisible();
+  const data = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(JSON.parse(data!).datePosted).toBe("2026-10-01T08:00:00Z");
+});
+
+test("the card of such an advert states both dates, and it is not among the new ones @mobile", async ({
+  page,
+}) => {
+  await signIn(page, "ada@example.com", "/saved");
+  for (const n of [1, 92]) await call(page, `me/saved-jobs/${jobId(n)}`, "PUT");
+  await page.goto("/saved?sort=posted");
+  await expect(titles(page)).toHaveText(["Senior Backend Engineer", "Librarian"]);
+  const card = page.locator(".job-card", { hasText: "Librarian" });
+  await expect(card).toContainText("Recruiting again since 15 Dec 2026");
+  await expect(card.getByText(/^Posted \d+ days ago$/)).toBeVisible();
+  await expect(page.locator(".job-card", { hasText: "Backend" })).not.toContainText("Recruiting");
+  await expectAccessible(page);
+  for (const days of [1, 30]) {
+    await page.goto(`/saved?posted_within_days=${days}`);
+    await expect(card).toHaveCount(0);
+  }
 });

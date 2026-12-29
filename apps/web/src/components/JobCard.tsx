@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import type { JobSummary } from "@/lib/api/types";
 import { unavailable } from "@/lib/availability";
-import { freshness } from "@/lib/format";
+import { formatDate, freshness } from "@/lib/format";
 
 import { JobFacts } from "./JobFacts";
 import { SourceCredit } from "./SourceCredit";
@@ -42,7 +42,7 @@ export function JobCard({
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const state = unavailable(job);
-  const posted = freshness(job.recruiting_since ?? job.published_at, now);
+  const posted = freshness(job.published_at, now);
   return (
     <article className="job-card" aria-labelledby={`job-${job.id}`} data-compact={compact}>
       <span className="monogram" aria-hidden="true">
@@ -57,10 +57,9 @@ export function JobCard({
             <Link href={`/companies/${job.company.id}`}>{job.company.name}</Link>
           ) : null}
           <ViewedLabel jobId={job.id} viewed={job.viewed ?? null} />
-          {posted ? (
-            <span>
-              {job.recruiting_since ? posted.replace("Posted", "Recruiting again:") : posted}
-            </span>
+          {posted ? <span>{posted}</span> : null}
+          {job.recruiting_since ? (
+            <span>Recruiting again since {formatDate(job.recruiting_since)}</span>
           ) : null}
           {job.source_credit ? (
             <span>

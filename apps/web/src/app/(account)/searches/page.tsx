@@ -12,7 +12,7 @@ export default async function SavedSearchesPage() {
     <>
       <PageHead
         title="Saved searches"
-        lede="With alerts on, new jobs that match are sent to you on Telegram. You can keep up to 10."
+        lede="With alerts on, matching jobs that SCREED finds from then on are sent to you on Telegram. You can keep up to 10."
       />
       <SavedSearchesList initial={items} />
     </>

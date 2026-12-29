@@ -39,7 +39,8 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 
 ### Search query pattern
 - Filters always start from `status = 'open'` (plus `possibly_stale` on request), the 30-day rule (`catalogue.freshness.is_fresh`, D-165) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
-- Default ordering `listed_at DESC, id DESC` uses keyset pagination (cursor = last row's `(listed_at, id)`), which stays constant-cost at any depth.
+- `listed_at` is the original publication date, else `first_seen_at`, which orders undated jobs among themselves only. A new recruitment round (`recruited_at`) does not change it (D-174).
+- Default ordering: jobs with a publication date by `listed_at DESC, id DESC`, then the undated ones in the same way (D-174). `search_rows` reads the two groups one after the other, the second only when a page is not full, so both use the index: one `ORDER BY` over both would sort the whole catalogue. Keyset pagination (cursor = group and `(listed_at, id)` of the last row) stays constant-cost at any depth.
 - `relevance` (`ts_rank_cd`) and `salary` orderings use bounded offsets (max 1000) because their keys are not stable keyset columns.
 - Salary filters and ordering compare `coalesce(salary_annual_max, salary_annual_min)` **within one currency**. Annualization multipliers: year 1, month 12, week 52, day 260, hour 2080. There is no currency conversion; jobs without a published salary never match a salary filter.
 - Only the list columns needed for a result card are selected.
@@ -48,7 +49,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 ### Account and matching query patterns (Batch 3)
 - Session lookup is one indexed query on `auth_sessions.token_hash` joined to `users`; `last_used_at` is written at most every 5 minutes per session.
 - Saved jobs and recommendations use keyset pagination (`(saved_at, id)`, `(score, job_id)` / `(first_matched_at, job_id)`) joined to `jobs`/`companies` for card columns in a single query (no N+1).
-- Recalculation reads candidates in one query (open/possibly-stale jobs that the 30-day rule of D-165 still offers, at most `MATCH_MAX_CANDIDATES`), scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
+- Recalculation reads candidates in one query (open/possibly-stale jobs that the 30-day rule of D-165 still offers): the newest `MATCH_MAX_CANDIDATES`, and beside them all jobs with a standing record in `job_recruitment_evidence`, without an upper limit (D-174). It scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
 - Downgrading 0004 drops all account tables (account data is lost by design) and `jobs.content_changed_at`; catalogue data is preserved (verified in CI).
 
 ### Notification query patterns (Batch 4)
