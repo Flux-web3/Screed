@@ -18,7 +18,8 @@
     "api:types": "openapi-typescript openapi.json -o src/lib/api/schema.ts",
     "api:types:check": "openapi-typescript openapi.json -o .api-schema-check.ts && node scripts/compare-files.mjs src/lib/api/schema.ts .api-schema-check.ts",
     "e2e": "playwright test",
-    "test:integration": "playwright test -c playwright.integration.config.ts"
+    "test:integration": "playwright test -c playwright.integration.config.ts",
+    "prepare": "cd ../.. && husky apps/web/.husky || true"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -36,6 +37,7 @@
     "ajv-formats": "3.0.1",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
+    "husky": "9.1.7",
     "openapi-typescript": "7.13.0",
     "prettier": "3.10.3",
     "typescript": "5.9.3",
