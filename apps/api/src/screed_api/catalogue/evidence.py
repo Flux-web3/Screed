@@ -19,10 +19,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from screed_api.catalogue.freshness import MAX_AGE, listed_at, original_date_of
+from screed_api.catalogue.freshness import MAX_AGE, listed_at, oldest, original_date_of
 from screed_api.ingestion.normalization import canonicalize_url
 from screed_api.models import Job, JobRecruitmentEvidence, JobSource
 
@@ -137,6 +137,16 @@ def apply(session: Session, job: Job, now: datetime) -> None:
     session.flush()
     job.listed_at = select(listed_at()).where(Job.id == job.id).scalar_subquery()
     session.flush()
+
+
+def kept_jobs(now: datetime) -> Select[tuple[UUID]]:
+    """The jobs an employer's word keeps on offer now: by a record that was not withdrawn and
+    is at most ``MAX_AGE`` old. The dates on the job alone are not enough."""
+    said = JobRecruitmentEvidence
+    since = func.coalesce(said.round_started_at, said.verified_at)
+    return select(said.job_id).where(
+        said.withdrawn_at.is_(None), since >= oldest(now), since <= now
+    )
 
 
 def of_job(session: Session, job_id: UUID) -> list[JobRecruitmentEvidence]:
