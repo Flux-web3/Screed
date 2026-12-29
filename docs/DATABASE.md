@@ -50,7 +50,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 ### Account and matching query patterns (Batch 3)
 - Session lookup is one indexed query on `auth_sessions.token_hash` joined to `users`; `last_used_at` is written at most every 5 minutes per session.
 - Saved jobs and recommendations use keyset pagination (`(saved_at, id)`, `(score, job_id)` / `(first_matched_at, job_id)`) joined to `jobs`/`companies` for card columns in a single query (no N+1).
-- Recalculation reads candidates in one query (open/possibly-stale jobs that the 30-day rule of D-165 still offers): the newest `MATCH_MAX_CANDIDATES`, and beside them the jobs with a standing record in `job_recruitment_evidence` (D-174). It scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
+- Recalculation reads candidates in one query (open/possibly-stale jobs that the 30-day rule of D-165 still offers): the newest `MATCH_MAX_CANDIDATES`, and beside them all jobs with a standing record in `job_recruitment_evidence`, without an upper limit (D-174). It scores in memory and writes with batched `INSERT … ON CONFLICT` (500 rows) plus set-based deletes, in one short transaction per profile. The worker locks due profiles with `FOR UPDATE SKIP LOCKED`.
 - Downgrading 0004 drops all account tables (account data is lost by design) and `jobs.content_changed_at`; catalogue data is preserved (verified in CI).
 
 ### Notification query patterns (Batch 4)

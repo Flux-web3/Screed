@@ -751,7 +751,14 @@ Correction (2026-12-28). The rule compared a job's publication date with the tim
 - Nothing changes while alerts are off.
 
 ### D-174 — A new recruitment round does not make an old advert newly published
-Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. On 2026-12-29 the owner approved the push of commit `ca29fae4` and a draft pull request for it (#89), and after its review the rule for matching below, as a local correction. Not approved yet: the push of that correction, merge, deployment.
+Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. On 2026-12-29 the owner approved, one after the other:
+
+1. the push of commit `ca29fae4` and a draft pull request for it (#89);
+2. after its review, the rule for matching below, as a local correction;
+3. the push of that correction (`af2b8652`) and a new description of the pull request;
+4. after a second review, corrections of this text and further tests, locally only.
+
+Not approved: marking the pull request ready, merging it, deploying it. Each needs an approval of its own. Alerts and retention are switched off and stay so.
 
 | Date | Where | Meaning | What it decides |
 |---|---|---|---|
@@ -764,12 +771,19 @@ Owner decision (2026-12-28). It changes one point of D-165, by which a new round
 - **`listed_at`** holds the original publication date, or for an undated job the time of discovery. It no longer takes the round's date. No migration: production has no round recorded, and imports write the column again.
 - **"Date posted"** leaves such a job out of every range up to 30 days, because its advert is older. The job is offered without the filter, and sorted at its original date.
 - **Cards and the job's page** state both dates. A match says "Published 60 days ago", not the age of the round.
-- **An alert** needs an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case it states both dates.
+- **Alerts about matches** need an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case they state both dates.
+- **Alerts of saved searches** follow the same rule here, because this branch joins D-173 with this decision: `worth_an_alert` in place of the limit on `listed_at` that D-173 has by itself, and "Recruiting again since" also when several jobs come in one message. Neither pull request #88 nor #89 has that alone. With both merged as they are, a saved search would leave out an old advert in a new round and could bring an undated one. So this must be part of the release of both, before alerts are switched on.
 - **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert, and a match says that the advert states no date.
 - **A saved search** with a "Date posted" filter leaves an old advert out, also in a new round.
 - **By date posted, undated jobs come after all dated ones**, in search, saved jobs and matches. So do equally good hits and equal salaries. Among themselves the last found comes first. They stay in every list that has no date filter.
 - **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points and its category rules are the same.
 - **Matching evaluates two groups of jobs** for a profile, each job once.
   - *Ordinary candidates:* the newest `MATCH_MAX_CANDIDATES` (5,000), by publication date, or by discovery for an undated job. The limit is the same for all of them: an older job, dated or not, can fall outside it.
-  - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. An operator checks and records each one by hand, so they are few.
+  - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. Several records for one job count once.
+  - *No upper limit is enforced* for the second group, so a profile can have more than 5,000 jobs evaluated. An operator checks and records each one by hand, so few are expected, but nothing guarantees it. Time grew about in step with their number on a synthetic catalogue of 24,788 jobs: for one profile 255 ms without any and 315 ms with 1,000 in the first measurement, 309 ms with 1,000 and 665 ms with 8,000 in a later one. These were measured on a development machine, not in production.
 - **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.
+- **Known and not corrected.** These are older than this decision and need a change of their own:
+  - A round that is withdrawn and recorded again brings a second alert.
+  - Withdrawing a round leaves `reopened_at` as it was, so a recent job can still bring a "Reopened job" alert.
+  - When the evidence of an undated job ends, its page says "first published on null".
+  - A card can say "Recruiting again since" for a job that is no longer active.
