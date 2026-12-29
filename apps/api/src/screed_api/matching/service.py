@@ -10,8 +10,8 @@ A profile's matches are recalculated
   stamps changes with its observation time, which can precede its commit).
 
 Candidates are open or possibly-stale jobs recent enough to be offered
-(``catalogue.freshness``; at most ``MATCH_MAX_CANDIDATES``, newest
-first), never synthetic jobs where fixtures are not allowed. Results with a
+(``catalogue.freshness``): at most ``MATCH_MAX_CANDIDATES``, newest first, and beside
+them the few that verified evidence from the employer keeps on offer (D-174), never synthetic jobs where fixtures are not allowed. Results with a
 category of ``ineligible`` or a score below ``MATCH_MIN_STORED_SCORE`` are not
 stored. Each call runs in the caller's transaction; scoring happens in memory
 between one candidate query and a constant number of batched writes.
@@ -25,11 +25,12 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, case, delete, exists, false, func, or_, select
+from sqlalchemy import Select, and_, case, delete, exists, false, func, or_, select, union_all
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from screed_api import geo
+from screed_api.catalogue import evidence
 from screed_api.catalogue.eligibility import open_to
 from screed_api.catalogue.freshness import is_fresh
 from screed_api.config import Settings
@@ -131,13 +132,19 @@ def candidate_query(
         conditions.append(
             or_(Job.employment_type.is_(None), Job.employment_type.in_(criteria.employment_types))
         )
-    # Which jobs are evaluated, not how they are ranked: an undated job keeps its chance.
-    return (
-        select(*columns)
-        .where(and_(*conditions))
+    candidates = select(*columns).where(and_(*conditions))
+    kept = evidence.kept_jobs(now)
+    ordinary = (
+        candidates.where(Job.id.not_in(kept))
         .order_by(Job.listed_at.desc(), Job.id.desc())
         .limit(settings.match_max_candidates)
     )
+    # A job that is recruiting again is as old as its advert (D-174), so among the newest it
+    # would be left out, and a full run would delete its matches. An operator checked each of
+    # these by hand, so they are few.
+    verified = candidates.where(Job.id.in_(kept))
+    every = union_all(select(ordinary.subquery()), select(verified.subquery())).subquery()
+    return select(every).order_by(every.c.listed_at.desc(), every.c.id.desc())
 
 
 @dataclass

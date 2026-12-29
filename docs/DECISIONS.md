@@ -751,7 +751,7 @@ Correction (2026-12-28). The rule compared a job's publication date with the tim
 - Nothing changes while alerts are off.
 
 ### D-174 — A new recruitment round does not make an old advert newly published
-Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. Approved: the rules and their local implementation. Not approved yet: push, pull request, merge, deployment.
+Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. On 2026-12-29 the owner approved the push of commit `ca29fae4` and a draft pull request for it (#89), and after its review the rule for matching below, as a local correction. Not approved yet: the push of that correction, merge, deployment.
 
 | Date | Where | Meaning | What it decides |
 |---|---|---|---|
@@ -768,5 +768,8 @@ Owner decision (2026-12-28). It changes one point of D-165, by which a new round
 - **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert, and a match says that the advert states no date.
 - **A saved search** with a "Date posted" filter leaves an old advert out, also in a new round.
 - **By date posted, undated jobs come after all dated ones**, in search, saved jobs and matches. So do equally good hits and equal salaries. Among themselves the last found comes first. They stay in every list that has no date filter.
-- **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points, its category rules and its chance of being evaluated are the same.
+- **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points and its category rules are the same.
+- **Matching evaluates two groups of jobs** for a profile, each job once.
+  - *Ordinary candidates:* the newest `MATCH_MAX_CANDIDATES` (5,000), by publication date, or by discovery for an undated job. The limit is the same for all of them: an older job, dated or not, can fall outside it.
+  - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. An operator checks and records each one by hand, so they are few.
 - **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.

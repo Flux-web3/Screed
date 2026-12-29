@@ -23,7 +23,16 @@ from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import evidence, freshness
 from screed_api.catalogue.lifecycle import freshness_snapshot
 from screed_api.ingestion.connectors.fixture import load_dataset
-from screed_api.models import Job, JobMatch, JobRecruitmentEvidence, JobSource, Source
+from screed_api.matching.service import candidate_query, recalculate
+from screed_api.models import (
+    Job,
+    JobMatch,
+    JobRecruitmentEvidence,
+    JobSource,
+    PreferenceProfile,
+    Source,
+)
+from screed_api.preferences import Criteria
 
 env = pytest.fixture(name="env")(notify_env.__wrapped__)
 
@@ -1005,3 +1014,149 @@ def test_the_real_clock_decides_without_a_test_clock(pg_session_factory: Any) ->
 test_the_real_clock_decides_without_a_test_clock = pytest.mark.postgres(
     test_the_real_clock_decides_without_a_test_clock
 )
+
+
+# --- matching looks at the newest jobs, and at those an employer's word keeps -------------------
+
+
+CAP = 5
+
+
+def evaluated(
+    env: NotifyEnv, *, cap: int = CAP, changed_since: datetime | None = None
+) -> list[str]:
+    settings = env.settings.model_copy(update={"match_max_candidates": cap})
+    criteria = Criteria(titles=["Engineer"])
+    query = candidate_query(settings, criteria, env.clock(), changed_since=changed_since)
+    with env.factory() as session:
+        return [str(row.id) for row in session.execute(query)]
+
+
+@pytest.fixture
+def crowd(env: NotifyEnv) -> list[str]:
+    """Every job on offer, newest first: published 3, 3.1, 3.2, … days ago."""
+    jobs = search(env)
+    assert len(jobs) > CAP + 3
+    for n, job_id in enumerate(jobs):
+        date = env.clock() - (3 + n / 10) * DAY
+        change(env, job_id, published_at=date, listed_at=date, first_seen_at=date)
+    assert evaluated(env) == jobs[:CAP]
+    return jobs
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("kind", ["applications_open", "new_round"])
+@pytest.mark.parametrize("age", [60, None])
+def test_a_job_kept_by_evidence_is_evaluated_beside_the_newest(
+    env: NotifyEnv, crowd: list[str], age: int | None, kind: str
+) -> None:
+    job_id, newest = crowd[0], crowd[1 : CAP + 1]
+    date = None if age is None else env.clock() - age * DAY
+    found = env.clock() - 20 * DAY
+    change(env, job_id, published_at=date, first_seen_at=found, listed_at=date or found)
+    send = new_round if kind == "new_round" else record
+    assert send(env, job_id).status_code == 201
+    # Beside the limit, so it takes no place from another. Once, whatever was recorded.
+    assert evaluated(env) == [*newest, job_id]
+    assert record(env, job_id).status_code == new_round(env, job_id).status_code == 201
+    assert evaluated(env) == evaluated(env) == [*newest, job_id]
+    # Without the limit in the way: every job once, in the same order.
+    assert evaluated(env, cap=100) == [*crowd[1:], job_id]
+    # An incremental run has the same two groups.
+    since = env.clock() - timedelta(minutes=1)
+    assert job_id in evaluated(env, changed_since=since)
+
+
+@pytest.mark.postgres
+def test_a_recent_job_with_evidence_is_evaluated_once(env: NotifyEnv, crowd: list[str]) -> None:
+    assert record(env, crowd[1]).status_code == 201
+    assert evaluated(env) == crowd[: CAP + 1]  # the next ordinary one moves up
+
+
+@pytest.mark.postgres
+def test_jobs_without_a_standing_record_stay_under_the_limit(
+    env: NotifyEnv, crowd: list[str]
+) -> None:
+    now = env.clock()
+    last, undated, claimed, opened = crowd[-1], crowd[-2], crowd[-3], crowd[-4]
+    found = now - 20 * DAY
+    change(env, last, published_at=now - 29 * DAY, listed_at=now - 29 * DAY)
+    change(env, undated, published_at=None, listed_at=found, first_seen_at=found)
+    # Dates on the job that no record explains: on offer by the 30-day rule, no exception.
+    for job_id, field in ((claimed, "recruited_at"), (opened, "open_confirmed_at")):
+        change(env, job_id, published_at=now - 60 * DAY, listed_at=now - 60 * DAY,
+               **{field: now - DAY})  # fmt: skip
+    # Seen, updated and opened again by an import.
+    change(env, last, last_seen_at=now, updated_at=now, content_changed_at=now, reopened_at=now)
+    assert {last, claimed, opened} <= set(search(env))
+    assert evaluated(env) == crowd[:CAP]
+    # An undated advert SCREED has just found is among the newest, by discovery.
+    change(env, undated, listed_at=now, first_seen_at=now, recruited_at=now - DAY)
+    assert evaluated(env) == [undated, *crowd[: CAP - 1]]
+
+
+@pytest.mark.postgres
+def test_withdrawn_and_expired_evidence_gives_no_exception(
+    env: NotifyEnv, crowd: list[str]
+) -> None:
+    job_id = crowd[-1]
+    sent = new_round(env, job_id)
+    assert evaluated(env) == [*crowd[:CAP], job_id]
+    withdrawn = env.client.post(
+        f"/v1/admin/recruitment-evidence/{sent.json()['id']}/withdraw",
+        headers=ADMIN,
+        json={"operator": "ada", "reason": "It was another vacancy"},
+    )
+    assert withdrawn.status_code == 200
+    assert evaluated(env) == crowd[:CAP]
+    # The round started 2 days ago: 28 more days and not a moment longer.
+    assert new_round(env, job_id).status_code == 201
+    env.clock.advance(days=28)
+    for n, other in enumerate(crowd):  # the job itself is young enough by its own date
+        date = env.clock() - (3 + n / 10) * DAY
+        change(env, other, published_at=date, listed_at=date)
+    assert evaluated(env) == [*crowd[:CAP], job_id]
+    env.clock.advance(microseconds=1)
+    assert evaluated(env) == crowd[:CAP]
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("age", [60, None])
+def test_daily_full_runs_keep_the_match_of_a_job_that_recruits_again(
+    env: NotifyEnv, age: int | None
+) -> None:
+    ada = env.user("ada@example.com")
+    profile = UUID(create_profile(env, ada, BROAD)["id"])
+    recalc(env, ada, str(profile))
+    job_id = recommendations(env, ada)["items"][0]["job"]["id"]
+    others = [i for i in search(env) if i != job_id]
+    settings = env.settings.model_copy(update={"match_max_candidates": 3})
+
+    def run() -> dict[str, Any]:
+        for n, other in enumerate(others):  # imports go on: there are always newer jobs
+            date = env.clock() - n * timedelta(hours=1)
+            change(env, other, published_at=date, listed_at=date)
+        with env.factory() as session, session.begin():
+            result = recalculate(
+                session, settings, session.get(PreferenceProfile, profile), env.clock()
+            )
+        assert result.mode == "full" and result.evaluated <= 4
+        with env.factory() as session:
+            rows = session.scalars(select(JobMatch).where(JobMatch.preference_id == profile))
+            return {str(m.job_id): m.first_matched_at for m in rows}
+
+    env.clock.advance(days=1, seconds=1)
+    date = None if age is None else env.clock() - age * DAY
+    found = env.clock() - 20 * DAY
+    change(env, job_id, published_at=date, first_seen_at=found, listed_at=date or found)
+    assert new_round(env, job_id).status_code == 201
+    first = run()[job_id]
+    for _ in range(5):
+        env.clock.advance(days=1, seconds=1)
+        matches = run()
+        assert matches[job_id] == first and len(matches) <= 4  # the same match, not a new one
+    # The round ends its 30 days after its start: the match goes then, not before.
+    env.clock.advance(days=22)
+    assert job_id in run()
+    env.clock.advance(days=1, seconds=1)
+    assert job_id not in run()
