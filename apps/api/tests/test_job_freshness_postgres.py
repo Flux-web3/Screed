@@ -252,7 +252,7 @@ def test_undated_adverts_come_after_every_dated_one_by_date_posted(env: NotifyEn
             if not (cursor := next_cursor(rows, params, sort, offset)):
                 break
     assert seen == len(jobs)
-    # As good a hit: the dated one first.
+    # A search by words finds the undated ones too.
     words = pages("/v1/jobs", 50, q="engineer", sort="relevance")
     assert set(words) & set(undated)
 
@@ -1161,3 +1161,171 @@ def test_daily_full_runs_keep_the_match_of_a_job_that_recruits_again(
     assert job_id in run()
     env.clock.advance(days=1, seconds=1)
     assert job_id not in run()
+
+
+# --- equal hits, equal salaries and dates in the future ------------------------------------------
+
+
+def adverts(env: NotifyEnv, records: dict[str, dict[str, Any]], *, at: datetime) -> dict[str, str]:
+    """Imports adverts that read alike, each from an employer of its own. Returns their ids."""
+    template = load_dataset("fixture_board_a")[2]
+    rows = [
+        {
+            **template, "id": name, "title": "Zookeeper", "url": f"https://zoo.example/{name}",
+            "company": {"name": f"Zoo {name}"}, "published_at": None, **values,
+        }
+        for name, values in records.items()
+    ]  # fmt: skip
+    ingest(env.factory, f"fixture_zoo_{at:%d%H%M}", rows, at=at)
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(is_synthetic=False))
+        found = session.execute(
+            select(JobSource.external_job_id, JobSource.job_id).where(
+                JobSource.external_job_id.in_(records)
+            )
+        )
+        return {name: str(job_id) for name, job_id in found}
+
+
+def assert_order(env: NotifyEnv, expected: list[str], **params: Any) -> None:
+    """The same order on pages of any size, each job once (``search`` checks that), twice over."""
+    for limit in (1, 2, 3, 4, len(expected), 50, 3):
+        assert search(env, limit=limit, **params) == expected, limit
+
+
+SAME_DAY = 6
+
+
+def equal_adverts(env: NotifyEnv, salaries: list[Any]) -> tuple[list[str], dict[str, str]]:
+    """Dated and undated adverts in the order wanted between equals: by date posted, then the
+    undated by discovery, then by id. All undated ones were found after the dated were published."""
+    now = env.clock()
+    ages = [3] * SAME_DAY + [9, 5]
+    pay = (salaries[n % len(salaries)] for n in range(100))
+    dated = adverts(
+        env,
+        {
+            f"D{n}": {"published_at": (now - age * DAY).isoformat(), "salary": next(pay)}
+            for n, age in enumerate(ages)
+        },
+        at=now - 2 * DAY,
+    )
+    first = adverts(env, {"U0": {"salary": next(pay)}}, at=now - DAY)
+    last = adverts(env, {f"U{n}": {"salary": next(pay)} for n in range(1, SAME_DAY)}, at=now)
+    for job_id in (first | last).values():
+        assert record(env, job_id).status_code == 201
+    same_day = sorted((dated[f"D{n}"] for n in range(SAME_DAY)), reverse=True)
+    expected = [*same_day, dated["D7"], dated["D6"], *sorted(last.values(), reverse=True)]
+    return [*expected, first["U0"]], dated | first | last
+
+
+@pytest.mark.postgres
+def test_equally_good_hits_are_ordered_by_date_and_then_the_undated(env: NotifyEnv) -> None:
+    expected, _ = equal_adverts(env, [None])
+    assert_order(env, expected, q="zookeeper", sort="relevance")
+    # A better hit comes first, whatever its date.
+    better = adverts(env, {"B": {"title": "Zookeeper zookeeper"}}, at=env.clock())["B"]
+    assert record(env, better).status_code == 201
+    assert_order(env, [better, *expected], q="zookeeper", sort="relevance")
+
+
+@pytest.mark.postgres
+def test_equal_salaries_are_ordered_by_date_and_then_the_undated(env: NotifyEnv) -> None:
+    def pay(low: int | None, high: int | None, period: str = "year", currency: str = "NGN") -> Any:
+        return {"min": low, "max": high, "period": period, "currency": currency}
+
+    # The same yearly amount: as the end of a range, as the only amount, and by the month.
+    equal = [pay(100, 600_000), pay(600_000, None), pay(None, 50_000, "month")]
+    expected, _ = equal_adverts(env, equal)
+    now = env.clock()
+    today = {"published_at": now.isoformat()}
+    others = adverts(
+        env,
+        {
+            "more": {**today, "published_at": (now - 20 * DAY).isoformat(), "salary": pay(1, 700_000)},
+            "less": {**today, "salary": pay(1, 500_000)},
+            "unstated": {**today, "salary": None},
+            "no-amount": {**today, "salary": pay(None, None)},
+            "other-currency": {**today, "salary": pay(1, 600_000, currency="USD")},
+        },
+        at=now + timedelta(minutes=1),
+    )  # fmt: skip
+    # The amount comes first. A job without one, or in another currency, is left out.
+    wanted = [others["more"], *expected, others["less"]]
+    assert_order(env, wanted, sort="salary", currency="NGN")
+
+
+@pytest.mark.postgres
+def test_a_publication_date_in_the_future_gives_no_advantage(env: NotifyEnv) -> None:
+    now = env.clock()
+    first = adverts(
+        env,
+        {
+            "ahead": {"published_at": (now + timedelta(hours=20)).isoformat()},
+            "now": {"published_at": now.isoformat()},
+            "before": {"published_at": (now - timedelta(hours=1)).isoformat()},
+            "missing": {},
+            "far-ahead": {"published_at": (now + 2 * DAY).isoformat()},
+            "unreadable": {"published_at": "next week"},
+        },
+        at=now,
+    )
+    # A date that cannot be true or read is refused, and the rest of the import is not.
+    assert set(first) == {"ahead", "now", "before", "missing"}
+    later = adverts(
+        env,
+        {"later": {"published_at": (now + timedelta(hours=1)).isoformat()}},
+        at=now + timedelta(hours=2),
+    )["later"]
+
+    def shown(name: str) -> Any:
+        return env.client.get(f"/v1/jobs/{first[name]}").json()["published_at"]
+
+    # Never later than the moment it was seen. What the source stated is kept as it was.
+    assert shown("ahead") == shown("now") and shown("missing") is None
+    with env.factory() as session:
+        listing = select(JobSource).where(JobSource.job_id == UUID(first["ahead"]))
+        assert session.scalars(listing).one().source_published_at == now + timedelta(hours=20)
+
+    env.clock.advance(hours=2)
+    level = sorted((first["ahead"], first["now"]), reverse=True)
+    expected = [later, *level, first["before"]]
+    assert_order(env, expected, q="zookeeper", sort="recent")
+    assert_order(env, expected, q="zookeeper", sort="relevance")
+    # An advert without a date is not offered at all without evidence.
+    assert record(env, first["missing"]).status_code == 201
+    assert_order(env, [*expected, first["missing"]], q="zookeeper", sort="recent")
+
+    # It leaves "last 24 hours" with the advert published when it was seen, not 20 hours later.
+    env.clock.advance(hours=22, minutes=30)
+    assert_order(env, [later], q="zookeeper", sort="recent", posted_within_days=1)
+    # And it is as fresh for a match, days later.
+    env.clock.advance(days=12)
+    ada = env.user("ada@example.com")
+    recalc(env, ada, create_profile(env, ada, {"titles": ["Zookeeper"]})["id"])
+    scores = {i["job"]["id"]: i["score"] for i in recommendations(env, ada, limit=50)["items"]}
+    assert scores[first["ahead"]] == scores[first["now"]]
+
+    def freshness_of(name: str) -> dict[str, Any]:
+        match = env.client.get(f"/v1/me/matches/{first[name]}", headers=ada).json()
+        (found,) = [d for d in match["evaluation"]["breakdown"] if d["dimension"] == "freshness"]
+        return found
+
+    assert freshness_of("ahead") == freshness_of("now")
+    assert "Published 13 days ago" in str(freshness_of("ahead"))
+
+
+@pytest.mark.postgres
+def test_evidence_dated_in_the_future_gives_no_exception(env: NotifyEnv, crowd: list[str]) -> None:
+    """The admin API refuses it. A record written some other way must not count either."""
+    job_id = crowd[-1]
+    ahead = env.clock() + timedelta(hours=1)
+    assert record(env, job_id, verified_at=ahead).status_code == 422
+    sent = record(env, job_id)
+    with env.factory() as session, session.begin():
+        entry = session.get(JobRecruitmentEvidence, UUID(sent.json()["id"]))
+        assert evaluated(env) == [*crowd[:CAP], job_id]
+        entry.verified_at = ahead
+    assert evaluated(env) == crowd[:CAP]
+    env.clock.advance(hours=1)
+    assert evaluated(env) == [*crowd[:CAP], job_id]
