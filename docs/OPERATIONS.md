@@ -287,7 +287,7 @@ A job leaves search and alerts 30 days after its original publication. Only what
 ### New classification rules
 A release with another `CLASSIFIER_VERSION` or matching version needs no command.
 
-- **Jobs** are classified again by `maintenance:reclassify` (500 every 6 hours by default) or, sooner, when their source is imported again. Until then a job keeps its former labels. `GET /v1/admin/jobs/quality` counts only jobs with no version at all, so count progress with `SELECT classifier_version, count(*) FROM jobs GROUP BY 1`.
+- **Jobs** are classified again by `maintenance:reclassify` (up to 10,000 every 6 hours by default, in batches of 500) or, sooner, when their source is imported again. Until then a job keeps its former labels. `GET /v1/admin/jobs/quality` counts only jobs with no version at all, so count progress with `SELECT classifier_version, count(*) FROM jobs GROUP BY 1`.
 - **Matches** of every profile are worked out again in full, because the matching version is part of each stored match.
 - **To measure the rules:** `python scripts/evaluate_classification.py [file] --errors` in `apps/api` with `PYTHONPATH=src`. It reads files only.
 - **Going back** to the version before needs no change to the database. It classifies the jobs again by its own rules. It does not know `source_value`, so for a job whose title overruled the label that label is lost until the source sends a changed advert.
