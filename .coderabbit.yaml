@@ -1,25 +1,65 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: "en-US"
 reviews:
-  profile: "assertive"
-  request_changes_workflow: true
+  profile: "chill"
+  # Findings only. CodeRabbit never approves; approval stays with a person.
+  auto_approvals:
+    enabled: false
+    approve_on_skipped_review: false
+    allow_author_approval: false
+  # A review that stops on an error shows as failed instead of passing quietly.
+  review_status: true
+  fail_commit_status: true
   auto_review:
     enabled: true
     drafts: false
+    # Do not stop reviewing a long pull request without a person noticing.
+    auto_pause_after_reviewed_commits: 0
+  # CodeRabbit does not write code or commit to branches.
+  finishing_touches:
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    simplify:
+      enabled: false
+    unit_tests:
+      enabled: false
   path_instructions:
     - path: "**/*"
       instructions: |
-        Act as a strict senior engineer and security reviewer. Prioritize correctness, security,
-        data integrity, reliability, maintainability, accessibility and regression risk.
-        Treat authentication, authorization, secrets, cryptography, payments, financial logic,
-        personal data, database migrations, background jobs, external integrations, deployment
-        and infrastructure as high-risk. Require server-side authorization for protected
-        operations; validate untrusted input; use parameterized queries; prevent injection,
-        SSRF, path traversal, privilege escalation, IDOR, race conditions and replay.
-        Check transaction boundaries, idempotency, retries, timeouts, resource limits, failure
-        handling, observability and rollback safety. Never expose secrets or sensitive data.
-        Require tests for meaningful behavior changes, edge cases, negative paths and regressions.
-        Flag TODOs, stubs, skipped tests, weakened assertions, unsafe casts, swallowed exceptions,
-        silent fallbacks and disabled security controls. Identify breaking API/schema changes.
-        Explain concrete impact and actionable remediation. Do not invent defects; distinguish
-        confirmed bugs from risks and assumptions.
+        Report only defects you can support from the code: name the file and line, the input or
+        state that triggers it, the concrete impact and a fix. Label anything unproven as a risk.
+        Do not comment on formatting, naming or style, and do not repeat what CI already reports.
+        Prioritise authentication, server-side authorisation, secrets, cryptography, personal data,
+        payments, injection, SSRF, path traversal, IDOR, replay, race conditions, transaction
+        boundaries, idempotency, retries, timeouts, resource limits, swallowed errors and rollback.
+        Flag breaking API or schema changes and accessibility regressions.
+        Flag skipped or weakened tests, and behaviour changes that have no regression test.
+        Flag documentation that the change makes wrong. Never repeat a secret in a comment.
+    - path: ".github/**"
+      instructions: |
+        Treat as high risk. Flag pull_request_target, wider permissions, secrets reachable from
+        pull requests, untrusted input in run steps, actions not pinned to a full commit SHA,
+        and anything that weakens a required check, an approval gate or a deployment gate.
+    - path: "apps/api/migrations/**"
+      instructions: |
+        Treat as high risk. Flag edits to migrations that have already been released, destructive
+        or locking operations, data loss, missing backfills, and code that breaks while the old
+        and new versions run together. Expect a test on a populated database.
+    - path: "**/{package.json,pyproject.toml,requirements*.txt,package-lock.json,pnpm-lock.yaml,bun.lock}"
+      instructions: |
+        Flag new install scripts, unexplained new packages, unpinned or git/URL sources, names
+        that resemble popular packages, and lockfile changes that do not match the manifest.
+    - path: "apps/api/**"
+      instructions: |
+        A job's original publication date must never be replaced by a discovery or reopening date,
+        and an old advert must never be presented or alerted as new. Flag code that reports an
+        application as submitted without evidence, that sends notifications while alerts are
+        disabled, or that activates a job source by default.
+    - path: ".coderabbit.yaml"
+      instructions: |
+        Flag any change that enables automatic approval or automatic code changes, or that
+        excludes files from review.
