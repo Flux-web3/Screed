@@ -127,11 +127,12 @@ def availability(job: Any, now: datetime) -> Availability:
     """What a page about this job says. Takes a job or a row with its columns."""
     if job.status == "closed":
         return "closed"
-    dates = (original_date_of(job), job.recruited_at, job.open_confirmed_at)
-    known = [date for date in dates if date is not None]
-    if not known:
-        return "undated"
-    return "active" if max(known) >= oldest(now) else "aged_out"
+    original = original_date_of(job)
+    dates = (original, job.recruited_at, job.open_confirmed_at)
+    if any(date is not None and date >= oldest(now) for date in dates):
+        return "active"
+    # Evidence that ended says nothing about when the advert was published.
+    return "undated" if original is None else "aged_out"
 
 
 def _same(name: str) -> str:

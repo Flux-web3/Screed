@@ -110,6 +110,29 @@ export const PAST = [
     availability: "undated",
     is_synthetic: false,
   }),
+  // What an employer once confirmed, about jobs that are no longer offered.
+  job(93, {
+    title: "Bookbinder",
+    published_at: null,
+    recruiting_since: "2026-11-05T08:00:00Z",
+    open_confirmed_at: "2026-11-06T08:00:00Z",
+    availability: "aged_out",
+    is_synthetic: false,
+  }),
+  job(94, {
+    title: "Conservator",
+    published_at: "2026-10-01T08:00:00Z",
+    recruiting_since: "2026-12-15T08:00:00Z",
+    status: "closed",
+    is_synthetic: false,
+  }),
+  job(95, {
+    title: "Registrar",
+    published_at: "2026-09-01T08:00:00Z",
+    recruiting_since: "2026-11-05T08:00:00Z",
+    availability: "aged_out",
+    is_synthetic: false,
+  }),
 ];
 /** An old advert whose employer started recruiting again. */
 export const AGAIN = job(92, {

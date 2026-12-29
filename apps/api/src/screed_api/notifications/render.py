@@ -184,9 +184,10 @@ def _facts(job: JobCard) -> list[str]:
         lines.append(f"💰 {esc(salary)}")
     if job.published_at:
         lines.append(f"🗓 Published {_day(job.published_at)}")
-    if job.recruiting_since:
+    # What an employer said once is no statement about a job that is no longer offered.
+    if job.recruiting_since and job.availability == "active":
         lines.append(f"🔁 Recruiting again since {_day(job.recruiting_since)}")
-    if job.open_confirmed_at:
+    if job.open_confirmed_at and job.availability == "active":
         lines.append(f"✅ Employer confirmed it is open on {_day(job.open_confirmed_at)}")
     credit = credit_html(job)
     if credit:

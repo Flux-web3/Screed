@@ -782,8 +782,19 @@ Not approved: marking the pull request ready, merging it, deploying it. Each nee
   - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. Several records for one job count once.
   - *No upper limit is enforced* for the second group, so a profile can have more than 5,000 jobs evaluated. An operator checks and records each one by hand, so few are expected, but nothing guarantees it. Time grew about in step with their number on a synthetic catalogue of 24,788 jobs: for one profile 255 ms without any and 315 ms with 1,000 in the first measurement, 309 ms with 1,000 and 665 ms with 8,000 in a later one. These were measured on a development machine, not in production.
 - **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.
-- **Known and not corrected.** These are older than this decision and need a change of their own:
-  - A round that is withdrawn and recorded again brings a second alert.
-  - Withdrawing a round leaves `reopened_at` as it was, so a recent job can still bring a "Reopened job" alert.
-  - When the evidence of an undated job ends, its page says "first published on null".
-  - A card can say "Recruiting again since" for a job that is no longer active.
+- **Four older defects** that the review of this decision found are corrected by D-175: second alerts, alerts about withdrawn rounds, "first published on null", and "Recruiting again since" on inactive jobs.
+
+### D-175 — One recruitment round, one alert; a withdrawn round brings none
+Four corrections the owner asked for (2026-12-29), made locally on top of D-174. The rules for telling rounds apart and for who counts as told are the developer's proposal, and the owner has not decided on them. Not approved: pushing, merging or deploying them. Alerts and retention stay switched off. No migration, and no change to the 30 days, the 7 days or the original date.
+
+- **What was wrong.** `reopened_at` names the alert episode. Every record of a round set it to that moment, and nothing set it back. A round that was withdrawn and recorded again, or confirmed by a second record, was therefore a new episode for users who had been told about it. A withdrawn round remained an episode.
+- **`reopened_at` follows the records.** It is the time the latest standing round was recorded, or the time a source listed the closed job again, if that was later. Withdrawing sets it back.
+- **The same round** is one that starts on the same day (UTC), or has the same name as a record withdrawn before it, with a start at most 30 days apart. So a corrected name or a corrected start is the same round. If both change, it is another one. The same name a year later is another round too.
+- **A user is told once.** No alert follows when the user already has one that was created since the round was first recorded. That counts alerts about a copy that was merged into the job. A user who was never told still gets one, also when the correction comes days later: for them it is the first news.
+- **A queued alert about a withdrawn round is cancelled** (`round_withdrawn`) before it is sent. If it was never tried, it does not count as told. After an attempt it does, because it can have arrived.
+- **After a withdrawal** a job is judged as itself. A recent one can bring its ordinary alert to users who have none yet, and never "Reopened job".
+- **Saved searches** use the same episode as matches. Before, a match and a saved search for one round brought two alerts.
+- **Changes are still announced** ("Updated job") to a user who was told before the correction.
+- **An undated job stays undated.** When its evidence ends, `availability` is `undated`, not `aged_out`. The page then says that the publication date is not known, and says so too if it gets `aged_out` without a date.
+- **What an employer once confirmed** ("Recruiting again since", "Employer confirmed it is open") is stated only while the job is offered: on cards, on the job's page and in Telegram. The API still returns the dates.
+- **Known limit.** A round recorded after a source listed the closed job again takes the place of that earlier time. If the round is withdrawn, the earlier reopening brings no alert to a user who has not had one. This errs on the side of silence, and only matters between two runs of the worker.
