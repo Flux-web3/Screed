@@ -141,9 +141,9 @@ export default async function JobPage({ params }: Props) {
           <p className="notice notice--warning" role="status">
             {job.availability === "closed"
               ? `This job is closed${job.closed_at ? ` (since ${formatDate(job.closed_at)})` : ""}. It is shown for reference only.`
-              : job.availability === "aged_out"
+              : job.availability === "aged_out" && job.published_at
                 ? `This job is no longer active on SCREED: it was first published on ${formatDate(job.published_at)}, more than 30 days ago. It is shown for reference only.`
-                : job.availability === "undated"
+                : !offered
                   ? "This job is no longer active on SCREED: its publication date is not known. It is shown for reference only."
                   : "This listing has not been re-confirmed recently and may be closed."}
           </p>

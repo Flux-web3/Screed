@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { JobSummary } from "@/lib/api/types";
-import { unavailable } from "@/lib/availability";
+import { isOffered, unavailable } from "@/lib/availability";
 import { formatDate, freshness } from "@/lib/format";
 
 import { JobFacts } from "./JobFacts";
@@ -58,7 +58,7 @@ export function JobCard({
           ) : null}
           <ViewedLabel jobId={job.id} viewed={job.viewed ?? null} />
           {posted ? <span>{posted}</span> : null}
-          {job.recruiting_since ? (
+          {isOffered(job) && job.recruiting_since ? (
             <span>Recruiting again since {formatDate(job.recruiting_since)}</span>
           ) : null}
           {job.source_credit ? (

@@ -11,16 +11,24 @@ An import can never write here. That a source still lists the job, a changed "up
 date, a crawl, or the same advert posted again is not evidence; neither is a link to the
 job's own advert. The original publication date is copied into the record and never
 changed on the job. A record is withdrawn, not deleted.
+
+A new round is a reason of its own for an alert, once per user (D-175). ``jobs.reopened_at``
+is when the latest standing round was recorded, or when a source listed the closed job
+again, if that was later. A round that is recorded again is the same round (``_SAME_ROUND``):
+who was told about it is not told twice, and who was not still can be.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Collection
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, bindparam, func, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
+from sqlalchemy.types import Uuid
 
 from screed_api.catalogue.freshness import MAX_AGE, listed_at, oldest, original_date_of
 from screed_api.ingestion.normalization import canonicalize_url
@@ -30,6 +38,21 @@ Kind = Literal["applications_open", "new_round"]
 #: Who said it, always the employer: in writing to SCREED, on its own careers page, or in
 #: a public announcement of its own.
 Basis = Literal["employer_statement", "employer_careers_page", "employer_announcement"]
+
+
+#: SQL: ``p`` and ``c`` record one round of one job. They start on the same day, or ``p``
+#: was withdrawn before ``c`` was recorded under the same name, which corrects its start.
+#: The same name more than ``MAX_AGE`` apart is another round, like a yearly intake.
+_SAME_ROUND = f"""
+    p.job_id = c.job_id AND p.kind = 'new_round' AND c.kind = 'new_round'
+    AND ((p.round_started_at AT TIME ZONE 'UTC')::date
+            = (c.round_started_at AT TIME ZONE 'UTC')::date
+         OR (p.withdrawn_at <= c.created_at
+             AND lower(regexp_replace(btrim(p.round_label), '\\s+', ' ', 'g'))
+                 = lower(regexp_replace(btrim(c.round_label), '\\s+', ' ', 'g'))
+             AND abs(extract(epoch FROM p.round_started_at - c.round_started_at))
+                 <= {MAX_AGE.total_seconds():.0f}))
+"""
 
 
 class EvidenceRefused(ValueError):
@@ -104,8 +127,8 @@ def record(
     session.add(entry)
     session.flush()
     apply(session, job, now)
-    if kind == "new_round":
-        job.reopened_at = now  # A new alert episode; "still open" is not news.
+    if kind == "new_round":  # "Still open" is not news.
+        _set_episode(session, job)
     return entry
 
 
@@ -122,7 +145,67 @@ def withdraw(
     job = session.scalar(select(Job).where(Job.id == entry.job_id).with_for_update())
     if job is not None:
         apply(session, job, now)
+        if entry.kind == "new_round":
+            _set_episode(session, job)
     return entry
+
+
+def _set_episode(session: Session, job: Job) -> None:
+    """Set ``reopened_at`` to what its rounds say that were not withdrawn.
+
+    A time that no record has is when a source listed the closed job again: it stays,
+    unless a round was recorded later. Then it is forgotten, and withdrawing that round
+    brings no alert about it."""
+    rounds = session.execute(
+        select(JobRecruitmentEvidence.created_at, JobRecruitmentEvidence.withdrawn_at).where(
+            JobRecruitmentEvidence.job_id == job.id, JobRecruitmentEvidence.kind == "new_round"
+        )
+    ).all()
+    episodes = [r.created_at for r in rounds if r.withdrawn_at is None]
+    if job.reopened_at is not None and job.reopened_at not in {r.created_at for r in rounds}:
+        episodes.append(job.reopened_at)
+    job.reopened_at = max(episodes, default=None)
+    session.flush()
+
+
+def episode_key(reopened_at: datetime | None) -> str:
+    """What identifies the reason for an alert about a job: ``jobs.reopened_at``."""
+    if reopened_at is None:
+        return "first"
+    return f"reopen:{reopened_at.astimezone(UTC):%Y%m%dT%H%M%S.%f}"
+
+
+def episode_key_sql(alias: str) -> str:
+    return (
+        f"CASE WHEN {alias}.reopened_at IS NULL THEN 'first' ELSE 'reopen:'"
+        f" || to_char({alias}.reopened_at AT TIME ZONE 'UTC', 'YYYYMMDD\"T\"HH24MISS.US') END"
+    )
+
+
+def episode_since_sql(alias: str) -> str:
+    """SQL: since when an alert about the job is about its present episode: the first time
+    its round was recorded, or ``reopened_at``, which is NULL for the first episode."""
+    return f"""CASE WHEN {alias}.recruited_at IS NULL THEN {alias}.reopened_at ELSE coalesce(
+        (SELECT min(p.created_at) FROM job_recruitment_evidence c
+         JOIN job_recruitment_evidence p ON {_SAME_ROUND}
+         WHERE c.job_id = {alias}.id AND c.created_at = {alias}.reopened_at),
+        {alias}.reopened_at) END"""
+
+
+_WITHDRAWN = text(
+    f"""
+    SELECT p.job_id, p.created_at FROM job_recruitment_evidence p
+    WHERE p.job_id = ANY(:job_ids) AND p.kind = 'new_round' AND p.withdrawn_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM job_recruitment_evidence c
+                      WHERE c.withdrawn_at IS NULL AND {_SAME_ROUND})
+    """
+).bindparams(bindparam("job_ids", type_=ARRAY(Uuid(as_uuid=True))))
+
+
+def withdrawn_episodes(session: Session, job_ids: Collection[UUID]) -> set[tuple[UUID, str]]:
+    """The job and ``episode_key`` of every round that was withdrawn and not recorded again."""
+    rows = session.execute(_WITHDRAWN, {"job_ids": list(job_ids)})
+    return {(row.job_id, episode_key(row.created_at)) for row in rows}
 
 
 def apply(session: Session, job: Job, now: datetime) -> None:

@@ -6,9 +6,9 @@ For each saved search with alerts enabled, the catalogue query of
 ``GET /v1/jobs`` runs with the stored filters, restricted to genuine, open jobs
 with an apply link listed after the search's ``checked_through`` watermark and
 found since the user's ``new_since`` (no backlog, see ``generation``).
-Rows use the ``first`` episode key, so a job already alerted through a
-preference profile (or another saved search) is never alerted twice:
-``uq_notifications_user_job_episode`` makes the insert a no-op.
+Rows use the same episode key as an alert through a preference profile, so a
+job that both (or two saved searches) find in one run is alerted once:
+``uq_notifications_user_job_episode`` makes the second insert a no-op.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from screed_api.api.saved_searches import to_params
@@ -29,6 +29,27 @@ from screed_api.config import Settings
 from screed_api.models import Job, JobSource, Notification, SavedSearch
 
 PER_SEARCH_LIMIT = 20
+
+#: An alert that was cancelled unsent because its round was withdrawn told nobody anything.
+#: After an attempt to send it, it can have arrived.
+NEVER_TOLD = "round_withdrawn"
+
+
+def told_sql(alias: str) -> str:
+    return (
+        f"NOT ({alias}.status = 'cancelled' AND {alias}.status_reason = '{NEVER_TOLD}'"
+        f" AND {alias}.attempt_count = 0)"
+    )
+
+
+def _told() -> ColumnElement[bool]:
+    return not_(
+        and_(
+            Notification.status == "cancelled",
+            Notification.status_reason == NEVER_TOLD,
+            Notification.attempt_count == 0,
+        )
+    )
 
 
 def saved_search_values(
@@ -63,7 +84,7 @@ def saved_search_values(
             continue
         statement, _, _ = build_search(params, now)
         duplicate = aliased(Job)
-        statement = statement.where(
+        statement = statement.add_columns(Job.reopened_at).where(
             # A new recruitment round is recorded some time after it started.
             or_(
                 Job.listed_at > search.checked_through,
@@ -73,12 +94,15 @@ def saved_search_values(
             or_(Job.closes_at.is_(None), Job.closes_at > now),
             exists().where(JobSource.job_id == Job.id, JobSource.missing_since.is_(None)),
             not_hidden(search.user_id),
-            ~exists().where(Notification.user_id == search.user_id, Notification.job_id == Job.id),
+            ~exists().where(
+                Notification.user_id == search.user_id, Notification.job_id == Job.id, _told()
+            ),
             # Nor about a vacancy the user was alerted to under a merged duplicate.
             ~exists().where(
                 Notification.user_id == search.user_id,
                 Notification.job_id == duplicate.id,
                 duplicate.duplicate_of_job_id == Job.id,
+                _told(),
             ),
         )
         rows = session.execute(statement).all()
