@@ -35,6 +35,7 @@ from screed_api.catalogue.eligibility import open_to
 from screed_api.catalogue.freshness import is_fresh
 from screed_api.config import Settings
 from screed_api.intelligence import description_to_text
+from screed_api.intelligence.titles import OUTSIDE_VOCABULARY
 from screed_api.matching.engine import DEFAULT_CONFIG, JobFacts, ScoringConfig, evaluate
 from screed_api.models import Job, JobMatch, PreferenceProfile, User
 from screed_api.preferences import Criteria, profile_criteria
@@ -65,18 +66,30 @@ _FACT_COLUMNS = (
     Job.salary_annual_max,
     Job.quality_score,
     Job.content_changed_at,
+    # Only the two parts matching reads: the whole document is much larger.
+    Job.field_provenance["job_function"].label("function_provenance"),
+    Job.field_provenance["seniority"].label("seniority_provenance"),
 )
 
 
 def facts_from_row(row: Any, description: str | None = None) -> JobFacts:
+    """``row`` is a row of the candidate query, or anything with the columns of ``Job``."""
+    whole = getattr(row, "field_provenance", None) or {}
+    function = getattr(row, "function_provenance", None) or whole.get("job_function") or {}
+    level = getattr(row, "seniority_provenance", None) or whole.get("seniority") or {}
     return JobFacts(
         title=row.title,
         status=row.status,
         listed_at=row.listed_at,
         dated=row.published_at is not None,
         job_function=row.job_function,
+        also_functions=tuple(function.get("also") or ()),
+        function_outside=function.get("reason") == OUTSIDE_VOCABULARY,
         skills=tuple(row.skills or ()),
         seniority=row.seniority,
+        also_seniorities=tuple(level.get("also") or ()),
+        seniority_from_source=level.get("origin") == "source"
+        and (level.get("confidence") or 1) < 1,
         employment_type=row.employment_type,
         work_mode=row.work_mode,
         country_code=row.country_code,

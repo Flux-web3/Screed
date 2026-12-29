@@ -2,18 +2,24 @@
 
 Inputs are the job's stored columns. A column counts as *source-supplied* only
 when its field provenance says so, so a value previously inferred by an older
-rule set is re-inferred rather than treated as explicit.
+rule set is re-inferred rather than treated as explicit. A seniority label the source
+gave is kept across runs, also when the title or the vocabulary overruled it.
+
+``content_changed_at`` makes every user's match with the job be worked out again, so it
+moves only when something matching reads has changed (D-176).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from screed_api.intelligence import CLASSIFIER_VERSION, EnrichmentInput, enrich
+from screed_api.matching.service import facts_from_row
 from screed_api.models import Job
 
 
@@ -22,7 +28,16 @@ def _explicit(job: Job, field_name: str) -> Any:
     if job.classifier_version is None:
         # Rows written before enrichment existed hold source values only.
         return getattr(job, field_name)
-    return getattr(job, field_name) if provenance.get("origin") == "source" else None
+    if provenance.get("origin") == "source":
+        return getattr(job, field_name)
+    # Overruled by the title, or not in our vocabulary: still what the source said.
+    return provenance.get("source_value") or provenance.get("raw")
+
+
+def _what_matching_reads(job: Job, columns: dict[str, Any]) -> tuple[Any, ...]:
+    """The job as matching and update alerts would see it with ``columns`` in place."""
+    row = SimpleNamespace(**{c.key: getattr(job, c.key) for c in Job.__table__.columns} | columns)
+    return facts_from_row(row), row.required_qualifications, row.preferred_qualifications
 
 
 def _explicit_skills(job: Job) -> list[str]:
@@ -64,9 +79,11 @@ def reclassify_batch(session: Session, *, limit: int = 500) -> int:
             has_location=bool(job.country_code or job.city or job.location_text),
             published_at=job.published_at,
         )
-        updates.append(
-            {"id": job.id, **enrich(data).as_columns(), "content_changed_at": changed_at}
-        )
+        columns = enrich(data).as_columns()
+        same = _what_matching_reads(job, {}) == _what_matching_reads(job, columns)
+        # Always sent, so that the batch stays one statement.
+        columns["content_changed_at"] = job.content_changed_at if same else changed_at
+        updates.append({"id": job.id, **columns})
     if updates:
         session.execute(update(Job), updates)
     return len(updates)

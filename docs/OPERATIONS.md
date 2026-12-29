@@ -192,7 +192,7 @@ screed-worker status   # schedules, last outcomes and worker heartbeats as JSON
 | --------------------------- | ----------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ingest:<source_key>`       | 60 min                        | `WORKER_INGESTION_INTERVAL_MINUTES`                                     | One ingestion run. Fixture sources only where fixtures are allowed and `WORKER_SCHEDULE_FIXTURE_SOURCES=true`; live sources only when approved in code (they still need `sources.is_enabled`).           |
 | `maintenance:lifecycle`     | 60 min                        | `WORKER_LIFECYCLE_INTERVAL_MINUTES`                                     | Expire/stale/close/reopen jobs (`LIFECYCLE_STALE_AFTER_HOURS`=72, `LIFECYCLE_CLOSE_AFTER_DAYS`=21). Also takes away dates that are not publication dates, and dates unchanged reposts by their first advert (D-165).                                                                                                      |
-| `maintenance:reclassify`    | 6 h                           | `WORKER_RECLASSIFY_INTERVAL_MINUTES`                                    | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500.                                                                                                                     |
+| `maintenance:reclassify`    | 6 h                           | `WORKER_RECLASSIFY_INTERVAL_MINUTES`                                    | Re-enrich jobs whose `classifier_version` is missing or outdated, in batches of 500. Matches are worked out again only for jobs whose facts changed (D-176). See "New classification rules" below. |
 | `maintenance:recover_runs`  | max(1 h, stale-run threshold) | —                                                                       | Mark ingestion runs without a recent heartbeat `failed/abandoned`.                                                                                                                                       |
 | `maintenance:prune`         | 24 h                          | `WORKER_HISTORY_RETENTION_DAYS`=30, `SECURITY_AUDIT_RETENTION_DAYS`=365 | Delete old `task_runs`, old runs' rejection samples, expired/used auth sessions and tokens, and old audit events. Never catalogue rows.                                                                  |
 | `maintenance:matching`      | 60 min                        | `MATCH_REFRESH_INTERVAL_MINUTES`                                        | Recalculate stored matches for due preference profiles (Batch 3).                                                                                                                                        |
@@ -282,6 +282,15 @@ A job leaves search and alerts 30 days after its original publication. Only what
   ([recovery](#jobicys-answer-was-not-recorded)).
 - `INGESTION_MAX_REQUESTS_PER_RUN` caps fetch attempts per run, retries included. A
   run that reaches the cap ends `partial` with `request_budget_exhausted`.
+
+
+### New classification rules
+A release with another `CLASSIFIER_VERSION` or matching version needs no command.
+
+- **Jobs** are classified again by `maintenance:reclassify` (500 every 6 hours by default) or, sooner, when their source is imported again. Until then a job keeps its former labels. `GET /v1/admin/jobs/quality` counts only jobs with no version at all, so count progress with `SELECT classifier_version, count(*) FROM jobs GROUP BY 1`.
+- **Matches** of every profile are worked out again in full, because the matching version is part of each stored match.
+- **To measure the rules:** `python scripts/evaluate_classification.py [file] --errors` in `apps/api` with `PYTHONPATH=src`. It reads files only.
+- **Going back** to the version before needs no change to the database. It classifies the jobs again by its own rules. It does not know `source_value`, so for a job whose title overruled the label that label is lost until the source sends a changed advert.
 
 ## Telegram bot and alerts (Batch 4)
 
