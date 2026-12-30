@@ -1,0 +1,37 @@
+# Checks staged files only and never changes them.
+# Skip once with: git commit --no-verify
+# git runs in the repository root, so this also works in linked worktrees.
+staged() {
+  dir=$1
+  shift
+  git diff --cached --name-only --relative="$dir" --diff-filter=ACMR "$@"
+}
+need() {
+  [ -x "$1" ] && return
+  echo "Commit stopped: $1 is missing. Install the project's dependencies and commit again." >&2
+  exit 1
+}
+
+# Website: the same linter and formatter as CI.
+if [ -n "$(staged apps/web -- 'apps/web/*.ts' 'apps/web/*.tsx' 'apps/web/*.js' 'apps/web/*.mjs')" ]; then
+  need apps/web/node_modules/.bin/eslint
+  staged apps/web -z -- 'apps/web/*.ts' 'apps/web/*.tsx' 'apps/web/*.js' 'apps/web/*.mjs' |
+    (cd apps/web && xargs -0 node_modules/.bin/eslint --no-warn-ignored)
+fi
+if [ -n "$(staged apps/web -- apps/web)" ]; then
+  need apps/web/node_modules/.bin/prettier
+  staged apps/web -z -- apps/web |
+    (cd apps/web && xargs -0 node_modules/.bin/prettier --check --ignore-unknown)
+fi
+
+# API: CI runs the same ruff check. The commit stops when ruff is not installed.
+if [ -n "$(staged apps/api -- 'apps/api/src/*.py' 'apps/api/tests/*.py' 'apps/api/migrations/*.py')" ]; then
+  if command -v ruff > /dev/null 2>&1; then
+    staged apps/api -z -- 'apps/api/src/*.py' 'apps/api/tests/*.py' 'apps/api/migrations/*.py' |
+      (cd apps/api && xargs -0 ruff check)
+  else
+    echo "Commit stopped: ruff is not on PATH, so the staged Python files cannot be checked." >&2
+    echo "Activate the API virtual environment (pip install -e 'apps/api[dev]') and commit again." >&2
+    exit 1
+  fi
+fi
