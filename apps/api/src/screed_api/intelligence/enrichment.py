@@ -3,7 +3,9 @@
 Precedence for every field:
 
 1. **source** — a value the source supplied explicitly (normalized to the
-   controlled vocabulary) always wins;
+   controlled vocabulary) wins. One exception (D-176): a job board's seniority
+   label gives way to a level the advert's own title states, and stays in the
+   provenance as ``source_value``;
 2. **inferred / extracted** — the highest-confidence proposal from the
    registered extractors, if at or above ``MIN_CONFIDENCE``;
 3. otherwise the field stays unknown (``None`` / empty).
@@ -30,10 +32,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from typing import Any, Protocol
 
-from screed_api.intelligence import taxonomy
+from screed_api.intelligence import taxonomy, titles
 
-CLASSIFIER_VERSION = "rules-2026.12.1"
+CLASSIFIER_VERSION = "rules-2026.12.10"
 MIN_CONFIDENCE = 0.5
+#: A source's seniority label that the title neither confirms nor contradicts.
+SOURCE_LABEL_CONFIDENCE = 0.7
 MAX_LIST_ITEMS = 30
 MAX_ITEM_LENGTH = 500
 
@@ -85,6 +89,8 @@ class Proposal:
     confidence: float
     rule: str
     origin: str = "inferred"  # or "extracted"
+    #: Further values that hold just as well (job function, seniority range).
+    also: tuple[str, ...] = ()
 
 
 class Extractor(Protocol):
@@ -197,9 +203,17 @@ class RuleBasedExtractor:
     def propose(self, data: EnrichmentInput, text: str) -> list[Proposal]:
         title = data.title
         proposals: list[Proposal] = []
-        proposals += _first_rule(taxonomy.SENIORITY_RULES, title, "seniority")
+        for name, reading in (
+            ("seniority", titles.read_seniority(title)),
+            ("job_function", titles.read_function(title)),
+        ):
+            if reading.value is not None:
+                proposals.append(
+                    Proposal(
+                        name, reading.value, reading.confidence, reading.rule, also=reading.also
+                    )
+                )
         proposals += _first_rule(taxonomy.EMPLOYMENT_RULES, title, "employment_type")
-        proposals += _first_rule(taxonomy.FUNCTION_RULES, title, "job_function")
         location_and_title = f"{title}\n{data.location_text or ''}"
         proposals += _first_rule(taxonomy.WORK_MODE_RULES, location_and_title, "work_mode")
 
@@ -335,16 +349,29 @@ def enrich(data: EnrichmentInput, extractors: Sequence[Extractor] | None = None)
             if current is None or proposal.confidence > current[0].confidence:
                 best[proposal.field] = (proposal, value, f"{extractor.name}@{extractor.version}")
 
+    _settle_seniority(data, result, provenance, best)
     for name in ("seniority", "employment_type", "work_mode", "job_function"):
         if getattr(result, name) is None and name in best:
             proposal, value, by = best[name]
             setattr(result, name, value)
+            kept = provenance.get(name, {})
             provenance[name] = {
                 "origin": proposal.origin,
                 "confidence": proposal.confidence,
                 "rule": proposal.rule,
                 "by": by,
             }
+            if also := [v for v in proposal.also if v in _VOCABULARIES[name] and v != value]:
+                provenance[name]["also"] = also
+            if source_value := kept.get("source_value") or kept.get("raw"):
+                provenance[name]["source_value"] = source_value
+    if result.job_function is None:
+        provenance["job_function"] = {
+            "origin": "unknown",
+            "reason": titles.read_function(data.title).reason,
+        }
+    if result.seniority is None:
+        provenance.setdefault("seniority", {"origin": "unknown", "reason": titles.NOT_STATED})
 
     skills = list(source_skills)
     if source_skills:
@@ -390,6 +417,38 @@ def enrich(data: EnrichmentInput, extractors: Sequence[Extractor] | None = None)
     result.field_provenance = provenance
     result.quality_score, result.quality_flags = _quality(data, result, text)
     return result
+
+
+def _settle_seniority(
+    data: EnrichmentInput,
+    result: Enrichment,
+    provenance: dict[str, dict[str, Any]],
+    best: dict[str, tuple[Proposal, Any, str]],
+) -> None:
+    """Weigh a source's seniority label against the advert's own title.
+
+    Job boards add such labels themselves. A level the title states is the employer's
+    word and wins; without one the label stays, marked as less certain.
+    """
+    label = result.seniority
+    if label is None:
+        return
+    proposal = best["seniority"][0] if "seniority" in best else None
+    stated = proposal is not None and proposal.rule.startswith("title:")
+    if proposal is not None and stated:
+        if label == proposal.value:
+            return
+        result.seniority = None  # The title's level is filled in by the caller.
+        provenance["seniority"] = {"source_value": label}
+    elif titles.contradicts_source(data.title, label):
+        result.seniority = None
+        provenance["seniority"] = {
+            "origin": "unknown",
+            "reason": titles.SOURCE_NOT_SUPPORTED,
+            "source_value": label,
+        }
+    else:
+        provenance["seniority"]["confidence"] = SOURCE_LABEL_CONFIDENCE
 
 
 def _quality(data: EnrichmentInput, result: Enrichment, text: str) -> tuple[int, list[str]]:

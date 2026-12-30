@@ -28,7 +28,10 @@ gave nothing to judge relevance by, or when unknown data carries at least
 ``insufficient_unknown_share`` of the applicable preference weight;
 ``ineligible`` on any hard-constraint failure. A title match alone cannot make
 a strong match: without a function or skills signal the score is capped at
-``title_only_cap``; with no title, function or skill overlap at all (where
+``title_only_cap``. A *partial* title (some of the words, or related work such as Python
+Developer for Software Engineer) without a skill in common is capped lower, at
+``partial_title_cap``, and a job that only shares the function lower still, at
+``function_only_cap``: the exact title always comes first (D-176). With no title, function or skill overlap at all (where
 the user stated any) the score is capped at ``no_relevance_cap`` (weak).
 
 Remote eligibility (``screed_api.geo``): a remote job the source limits to
@@ -47,15 +50,16 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from screed_api import geo
-from screed_api.intelligence import taxonomy
+from screed_api.intelligence import taxonomy, titles
 from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.4"
+MODEL_BASE_VERSION = "match-2026.12.10"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -78,12 +82,16 @@ class ScoringConfig:
     strong_threshold: int = 75
     partial_threshold: int = 50
     title_only_cap: int = 74
+    partial_title_cap: int = 64
+    function_only_cap: int = 59
     no_relevance_cap: int = 49
     #: A remote job whose country evidence is against the user, but does not rule
     #: them out, is never a strong match.
     location_conflict_cap: int = 74
     insufficient_unknown_share: float = 0.4
     alternative_title_factor: float = 0.8
+    related_title_score: float = 0.5
+    secondary_function_score: float = 0.5
     required_skill_weight: float = 2.0
     preferred_skill_weight: float = 1.0
     freshness_full_days: int = 3
@@ -116,8 +124,16 @@ class JobFacts:
     listed_at: datetime
     dated: bool = True
     job_function: str | None = None
+    #: Further functions the title names just as plainly.
+    also_functions: tuple[str, ...] = ()
+    #: The title says what the work is, and it is none of our functions.
+    function_outside: bool = False
     skills: tuple[str, ...] = ()
     seniority: str | None = None
+    #: The other end of a stated range ("Senior/Principal").
+    also_seniorities: tuple[str, ...] = ()
+    #: The level is a job board's label; the advert's title states none.
+    seniority_from_source: bool = False
     employment_type: str | None = None
     work_mode: str | None = None
     country_code: str | None = None
@@ -244,9 +260,29 @@ _TITLE_STOPWORDS = frozenset(
 )
 
 
+#: Words that say what kind of post it is, not what work it is. Sharing only these
+#: ("Software Engineer" and "Mechanical Engineer") is no likeness.
+_GENERIC_WORDS = frozenset(
+    """administrator advisor agent analyst assistant associate consultant coordinator developer
+    director engineer executive expert manager member officer operator professional
+    representative specialist supervisor team technician trainee worker""".split()
+)
+#: Spellings of the same thing.
+_SAME_WORDS = (
+    (re.compile(r"(?<![/\d])(?<!\d[- ])\bhr\b"), "human resources"),
+    (re.compile(r"\badmin\b"), "administrative"),
+    (re.compile(r"\bdata cent(?:er|re)\b"), "datacentre"),
+    (re.compile(r"\b(full|front|back)[- ]?(stack|end)\b"), r"\1\2"),
+)
+
+
+@lru_cache(maxsize=4096)
 def title_tokens(value: str) -> frozenset[str]:
     tokens = set()
-    for word in _WORD.findall(value.casefold()):
+    text = value.casefold()
+    for pattern, spelling in _SAME_WORDS:
+        text = pattern.sub(spelling, text)
+    for word in _WORD.findall(text):
         if word in _TITLE_STOPWORDS:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
@@ -263,9 +299,39 @@ def title_similarity(preferred: str, job_title: str) -> float:
     if not wanted or not have:
         return 0.0
     common = wanted & have
+    if common <= _GENERIC_WORDS and not wanted <= _GENERIC_WORDS:
+        return 0.0
+    if (
+        common != wanted
+        and "software" in titles.role_fields(preferred)
+        and "software" not in titles.role_fields(job_title)
+    ):
+        return 0.0  # "Software Engineering Trainer", "Software Sales Executive"
     coverage = len(common) / len(wanted)
     precision = len(common) / len(have)
     return coverage * (0.7 + 0.3 * precision)
+
+
+def related_titles(preferred: str, job_title: str) -> bool:
+    """Different titles for work in the same field: "Software Engineer", "Python Developer"."""
+    return bool(titles.role_fields(preferred) & titles.role_fields(job_title))
+
+
+def _other_engineering(job_title: str, c: Criteria) -> bool:
+    """Software for someone in civil engineering, or the other way round.
+
+    Only when every title the user gave names its field and the job's title does too:
+    "Engineer" or "Systems Engineer" could be either.
+    """
+    here = titles.role_fields(job_title)
+    wanted = [titles.role_fields(t) for t in (*c.titles, *c.alternative_titles)]
+    if not here or not wanted or not all(wanted):
+        return False
+    everything = frozenset[str]().union(*wanted)
+    physical = titles.PHYSICAL_FIELDS
+    return (here <= physical and everything == {"software"}) or (
+        here == {"software"} and everything <= physical
+    )
 
 
 def _contains_phrase(text: str, phrase: str) -> bool:
@@ -291,18 +357,20 @@ def _title(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
     w = cfg.weight("title")
     if not (c.titles or c.alternative_titles):
         return Dimension("title", "Job title", w, "not_applicable", None, "No title preference")
-    best, best_title, alternative = 0.0, None, False
-    for preferred in c.titles:
-        s = title_similarity(preferred, job.title)
-        if s > best:
-            best, best_title, alternative = s, preferred, False
-    for preferred in c.alternative_titles:
-        s = title_similarity(preferred, job.title) * cfg.alternative_title_factor
-        if s > best:
-            best, best_title, alternative = s, preferred, True
+    best, best_title, alternative, related = 0.0, None, False, False
+    for group, factor in ((c.titles, 1.0), (c.alternative_titles, cfg.alternative_title_factor)):
+        for preferred in group:
+            s, is_related = title_similarity(preferred, job.title), False
+            if s < cfg.related_title_score and related_titles(preferred, job.title):
+                s, is_related = cfg.related_title_score, True
+            if s * factor > best:
+                best, best_title = s * factor, preferred
+                alternative, related = factor != 1.0, is_related
     score = round(best, 4)
     if score >= 0.8:
         message = f"Strong title match with “{best_title}”"
+    elif related:
+        message = f"Related to “{best_title}”, though not the same role"
     elif score >= 0.4:
         kind = "alternative title" if alternative else "title"
         message = f"Partial match with your {kind} “{best_title}”"
@@ -311,7 +379,9 @@ def _title(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
     status = "matched" if score >= 0.8 else "partial" if score >= 0.4 else "unmatched"
     if status == "unmatched":
         score = 0.0
-    return Dimension("title", "Job title", w, status, score, message)
+    return Dimension(
+        "title", "Job title", w, status, score, message, {"related": True} if related else {}
+    )
 
 
 def _function(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
@@ -321,10 +391,21 @@ def _function(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
             "job_function", "Job function", w, "not_applicable", None, "No function preference"
         )
     if not job.job_function:
+        if job.function_outside:
+            message = "This kind of work is outside your functions"
+            return Dimension("job_function", "Job function", w, "unmatched", 0.0, message)
         return Dimension(
             "job_function", "Job function", w, "unknown", None, "Job function not identified"
         )
     label = job.job_function.replace("_", " ")
+    if job.job_function == "engineering" and _other_engineering(job.title, c):
+        message = "A different kind of engineering from your target roles"
+        return Dimension("job_function", "Job function", w, "unmatched", 0.0, message)
+    second = next((f for f in job.also_functions if f in c.job_functions), None)
+    if second and job.job_function not in c.job_functions:
+        message = f"Partly a {second.replace('_', ' ')} role, as preferred"
+        score = cfg.secondary_function_score
+        return Dimension("job_function", "Job function", w, "partial", score, message)
     if job.job_function in c.job_functions:
         return Dimension(
             "job_function",
@@ -383,7 +464,15 @@ def _seniority(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
     if not job.seniority or job.seniority not in taxonomy.SENIORITY_LEVELS:
         return Dimension("seniority", "Seniority", w, "unknown", None, "Seniority not stated")
     levels = taxonomy.SENIORITY_LEVELS
-    distance = min(abs(levels.index(job.seniority) - levels.index(s)) for s in c.seniorities)
+    stated = [job.seniority, *(s for s in job.also_seniorities if s in levels)]
+    distance, level = min(
+        (abs(levels.index(here) - levels.index(s)), levels.index(here))
+        for s in c.seniorities
+        for here in stated
+    )
+    name = levels[level].capitalize()
+    # Whose word it is: the employer's, or a label the job board added.
+    by = " (the job board's label)" if job.seniority_from_source else ""
     if distance == 0:
         return Dimension(
             "seniority",
@@ -391,7 +480,7 @@ def _seniority(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
             w,
             "matched",
             1.0,
-            f"{job.seniority.capitalize()} level is compatible",
+            f"{name} level{by} is compatible",
         )
     if distance == 1:
         return Dimension(
@@ -400,7 +489,7 @@ def _seniority(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
             w,
             "partial",
             0.5,
-            f"{job.seniority.capitalize()} level is adjacent to your preference",
+            f"{name} level{by} is adjacent to your preference",
         )
     return Dimension(
         "seniority",
@@ -408,7 +497,7 @@ def _seniority(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
         w,
         "unmatched",
         0.0,
-        f"{job.seniority.capitalize()} level does not fit your preference",
+        f"{name} level{by} does not fit your preference",
     )
 
 
@@ -783,6 +872,13 @@ def evaluate(
     if title_only and score > config.title_only_cap:
         score = config.title_only_cap
         notes.append("Only the title matches; add functions or skills for a stronger signal")
+    no_skill = by_key["skills"].status not in ("matched", "partial")
+    if no_skill and by_key["title"].status == "partial" and score > config.partial_title_cap:
+        score = config.partial_title_cap
+        notes.append("Not the exact role you named, and no skill of yours is mentioned")
+    elif no_skill and by_key["title"].status == "unmatched" and score > config.function_only_cap:
+        score = config.function_only_cap
+        notes.append("Only the job function matches, not the role you named")
     relevance = [
         by_key[key] for key in RELEVANCE_DIMENSIONS if by_key[key].status != "not_applicable"
     ]
