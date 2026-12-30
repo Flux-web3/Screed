@@ -5,7 +5,8 @@ and its copies leave with it (``catalogue.marks``). Saved jobs, applications and
 own page are never filtered.
 
 It is the only way a user removes a job, and it is undone with "Show again". Having opened
-a job (``catalogue.viewed``) has nothing to do with it and changes no list and no alert.
+a job (``catalogue.viewed``) and "Not interested" (``catalogue.not_interested``) are marks
+of their own.
 
 A hidden job stays on the page "Hidden jobs" until its user shows it again (D-166). Nothing
 expires: a job that is kept out of someone's lists must always be on a list where they can

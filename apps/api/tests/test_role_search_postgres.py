@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from test_search_api_postgres import ingest, make_client, titles
 
+from screed_api.intelligence import advert
 from screed_api.models import Job
 
 pytestmark = pytest.mark.postgres
@@ -62,7 +63,10 @@ def client(pg_session_factory: sessionmaker[Session]) -> TestClient:
             }  # fmt: skip
             if number < len(ADVERTS):
                 title, text, more = ADVERTS[number]
+                # As the import does: the duties are read before the advert is shortened.
+                described = advert.described_roles(text or "")
                 values |= {"title": title, "description": text or "Work.", **more}
+                values["described_roles"] = described
             for name, value in values.items():
                 setattr(job, name, value)
     assert len(jobs) > len(ADVERTS)

@@ -2,6 +2,7 @@
 export const STATUSES = [
   "started",
   "applied",
+  "screening",
   "assessment",
   "interview",
   "offer",
@@ -9,12 +10,13 @@ export const STATUSES = [
   "withdrawn",
 ] as const;
 /** The stages of an application that was sent. "started" comes before, two others close it. */
-export const OPEN_STATUSES = ["applied", "assessment", "interview", "offer"] as const;
+export const OPEN_STATUSES = ["applied", "screening", "assessment", "interview", "offer"] as const;
 export type ApplicationStatus = (typeof STATUSES)[number];
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
   started: "To apply",
   applied: "Applied",
+  screening: "Screening",
   assessment: "Assessment",
   interview: "Interview",
   offer: "Offer",
@@ -52,7 +54,41 @@ export const EVENT_LABELS: Record<string, string> = {
   interview_cancelled: "Interview cancelled",
   reminder_added: "Reminder added",
   reminder_cancelled: "Reminder cancelled",
+  materials_updated: "Documents chosen",
+  archived: "Archived",
+  unarchived: "Taken out of the archive",
+  contact_added: "Contact added",
+  contact_updated: "Contact changed",
+  contact_removed: "Contact removed",
+  offer_updated: "Offer updated",
+  offer_removed: "Offer removed",
 };
+
+export const DECISION_LABELS = {
+  open: "Not answered yet",
+  negotiating: "Negotiating",
+  accepted: "Accepted",
+  declined: "Declined",
+  lapsed: "Lapsed or withdrawn",
+} as const;
+export const PERIOD_LABELS = {
+  hour: "hour",
+  day: "day",
+  week: "week",
+  month: "month",
+  year: "year",
+} as const;
+
+/** "NGN 450,000 a month", as the user entered it. */
+export function offerText(offer: {
+  amount: number | null;
+  currency: string | null;
+  pay_period: string | null;
+}): string | null {
+  if (offer.amount === null || !offer.currency || !offer.pay_period) return null;
+  const amount = new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(offer.amount);
+  return `${offer.currency} ${amount} ${offer.pay_period === "hour" ? "an" : "a"} ${offer.pay_period}`;
+}
 
 export const JOB_STATE_LABELS: Record<string, string> = {
   active: "Listing active",

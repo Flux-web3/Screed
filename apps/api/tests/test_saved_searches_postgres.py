@@ -313,7 +313,9 @@ def test_admin_abuse_and_report_review(env: NotifyEnv) -> None:
         job_id = session.scalars(select(Job.id).limit(1)).one()
     for headers, reason in ((ada, "expired"), (bob, "spam")):
         env.client.post(f"/v1/jobs/{job_id}/report", headers=headers, json={"reason": reason})
+    assert env.login("ada@example.com", "not her password").status_code == 401
     abuse = env.client.get("/v1/admin/abuse", headers=admin).json()
+    assert abuse["failed_sign_ins"] == {"last_hour": 1, "last_24h": 1, "last_7d": 1}
     assert abuse["registrations"]["last_hour"] == 2 and abuse["accounts"] == {"active": 2}
     assert abuse["open_job_reports"] == {"expired": 1, "spam": 1}
     assert "ada@" not in str(abuse)

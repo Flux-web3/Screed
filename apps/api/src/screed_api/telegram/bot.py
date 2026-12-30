@@ -28,6 +28,7 @@ from screed_api.api.search import SearchParams, build_search
 from screed_api.applications import review as application_review
 from screed_api.auth.service import has_password
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.not_interested import NOT_INTERESTED, not_unwanted
 from screed_api.catalogue.viewed import view, viewed_ids
 from screed_api.config import Settings
 from screed_api.matching.engine import evaluate
@@ -44,7 +45,7 @@ from screed_api.models import (
     User,
     UserNotificationSettings,
 )
-from screed_api.models.application import APPLICATION_STATUSES, CLOSED_STATUSES
+from screed_api.models.application import APPLICATION_STATUSES, running
 from screed_api.notifications import schedule, service
 from screed_api.notifications.cards import load_cards
 from screed_api.notifications.render import (
@@ -621,6 +622,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
     job_ids = [row.job_id for row in rows]
     cards = load_cards(ctx.session, job_ids, ctx.now)
     opened = viewed_ids(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
+    unwanted = NOT_INTERESTED.among(ctx.session, ctx.user.id, job_ids) if ctx.user else set()
     lines = [f"<b>{title}</b>"]
     buttons = []
     for index, row in enumerate(rows, start=1):
@@ -628,6 +630,7 @@ def _job_list(ctx: _Ctx, rows: list[Any], title: str, empty: str) -> None:
         details = [p for p in (card.company, card.location_text, salary_text(card)) if p]
         score = f" · {row.score}/100" if getattr(row, "score", None) is not None else ""
         mark = " · Viewed" if row.job_id in opened else ""
+        mark += " · Not interested" if row.job_id in unwanted else ""
         mark += "" if card.availability == "active" else f" · {NO_LONGER[card.availability][0]}"
         lines.append(f"\n{index}. <b>{esc(card.title[:200])}</b>{score}{mark}")
         facts = [esc(p) for p in details] + [c for c in (credit_html(card),) if c]
@@ -657,6 +660,7 @@ def _matches(ctx: _Ctx, *, by_score: bool) -> list[Any]:
             current_match_condition(profile, ctx.now),
             JobMatch.user_id == profile.user_id,
             not_hidden(profile.user_id),
+            not_unwanted(profile.user_id),
         )
     )
     if not ctx.settings.fixture_sources_allowed:
@@ -725,7 +729,7 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
     counts = dict(
         ctx.session.execute(
             select(Application.status, func.count())
-            .where(Application.user_id == ctx.user.id)
+            .where(Application.user_id == ctx.user.id, Application.archived_at.is_(None))
             .group_by(Application.status)
         ).all()
     )
@@ -742,7 +746,7 @@ def _cmd_applications(ctx: _Ctx, _: str) -> None:
             lines.append(f"• {status_text(name)}: {counts[name]}")
     recent = ctx.session.scalars(
         select(Application)
-        .where(Application.user_id == ctx.user.id)
+        .where(Application.user_id == ctx.user.id, Application.archived_at.is_(None))
         .order_by(Application.updated_at.desc(), Application.id.desc())
         .limit(LIST_LIMIT)
     ).all()
@@ -764,7 +768,7 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
             ApplicationInterview.user_id == ctx.user.id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at >= ctx.now,
-            Application.status.not_in(CLOSED_STATUSES),
+            running(),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(LIST_LIMIT)
@@ -792,7 +796,7 @@ def _cmd_followups(ctx: _Ctx, _: str) -> None:
             Application.user_id == ctx.user.id,
             Application.next_follow_up_at.is_not(None),
             Application.next_follow_up_at < ctx.now + timedelta(days=7),
-            Application.status.not_in(CLOSED_STATUSES),
+            running(),
         )
         .order_by(Application.next_follow_up_at)
         .limit(LIST_LIMIT)

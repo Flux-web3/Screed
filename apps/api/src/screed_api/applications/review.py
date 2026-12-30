@@ -29,7 +29,7 @@ from screed_api.models import (
     User,
     UserNotificationSettings,
 )
-from screed_api.models.application import CLOSED_STATUSES
+from screed_api.models.application import running
 from screed_api.notifications import schedule
 from screed_api.notifications.service import mark_channel_unreachable
 from screed_api.telegram.client import (
@@ -120,7 +120,7 @@ def claim(
 ) -> tuple[list[_Send], UUID | None, int]:
     """The next users to remind, marked as reminded. Returns them, where to go on, and how
     many were looked at."""
-    open_ = Application.status.not_in(CLOSED_STATUSES)
+    open_ = running()
     query = (
         select(User, UserNotificationSettings, NotificationChannel)
         .join(NotificationChannel, NotificationChannel.user_id == User.id)

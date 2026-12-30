@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from screed_api.applications import details as application_details
 from screed_api.applications import reminders as application_reminders
 from screed_api.applications import review as application_review
 from screed_api.auth.service import prune_auth_records
@@ -116,7 +117,12 @@ def lifecycle(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:
     with ctx.session_factory() as session, session.begin():
         discarded = freshness.discard_unverified_dates(session, ctx.now())
         dated = freshness.inherit_original_dates(session, ctx.now())
-    return result.as_dict() | {"unverified_dates_discarded": discarded, "reposts_dated": dated}
+        archived = application_details.archive_untouched(session, ctx.now())
+    return result.as_dict() | {
+        "unverified_dates_discarded": discarded,
+        "reposts_dated": dated,
+        "applications_archived": archived,
+    }
 
 
 def reclassify(ctx: TaskContext, params: dict[str, Any]) -> dict[str, Any]:

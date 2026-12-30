@@ -207,3 +207,10 @@ export function percent(share: number | null | undefined): string {
 export function humanize(code: string): string {
   return code.replace(/_/g, " ");
 }
+
+/** How long something ran: "42 s", "3 min 5 s". */
+export function tookText(started: string, finished: string | null): string {
+  if (!finished) return "—";
+  const seconds = Math.max(0, Math.round((Date.parse(finished) - Date.parse(started)) / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}

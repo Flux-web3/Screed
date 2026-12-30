@@ -45,7 +45,7 @@ from sqlalchemy.types import Uuid
 
 from screed_api.catalogue.evidence import withdrawn_episodes
 from screed_api.catalogue.freshness import availability
-from screed_api.catalogue.hidden import HIDDEN
+from screed_api.catalogue.not_interested import SILENCING
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
@@ -308,7 +308,7 @@ def claim(
         )
     }
     jobs = {job.id: job for job in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
-    hidden = HIDDEN.pairs(session, user_ids)
+    silenced = [(mark.pairs(session, user_ids), reason) for mark, reason in SILENCING]
     withdrawn = withdrawn_episodes(session, job_ids)
     update_pairs = {(n.user_id, n.job_id) for n in due if n.kind == "job_updated"}
     baselines = _baselines(session, update_pairs)
@@ -356,8 +356,8 @@ def claim(
             cancel(n, NEVER_TOLD)
         elif availability(job, now) != "active":
             cancel(n, "job_aged_out")
-        elif (n.user_id, n.job_id) in hidden:
-            cancel(n, "job_hidden")
+        elif reason := next((r for pairs, r in silenced if (n.user_id, n.job_id) in pairs), None):
+            cancel(n, reason)
         elif eff.is_paused(now):
             assert eff.paused_until is not None
             reschedule(n, eff.paused_until, "paused")

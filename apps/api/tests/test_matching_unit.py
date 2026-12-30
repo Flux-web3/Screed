@@ -533,7 +533,7 @@ def from_title(title: str, label: str | None = None, **more: Any) -> JobFacts:
         **{name: None for name in JobFacts.__dataclass_fields__}
         | {"title": title, "status": "open", "published_at": NOW, "listed_at": NOW}
         | {"employment_type": "full_time", "work_mode": "remote", "country_code": "NG"}
-        | {"remote_scope": "worldwide", "quality_score": 80}
+        | {"remote_scope": "worldwide", "quality_score": 80, "described_roles": []}
         | {name: columns[name] for name in names}
         | more
     )

@@ -177,12 +177,7 @@ class HiddenJob(_JobMark, Base):
 
 
 class NotInterestedJob(_JobMark, Base):
-    """Deprecated since D-165: nothing reads or writes this table.
-
-    It stays, with its rows, until a cleanup is reviewed on its own. The rows are not
-    "hidden" jobs and must not be turned into them. The class is kept so that the schema
-    check knows the table and deleting an account still deletes its rows (``user_id``).
-    """
+    """A job this user does not want recommended (``catalogue.not_interested``)."""
 
     __tablename__ = "not_interested_jobs"
     __table_args__ = (

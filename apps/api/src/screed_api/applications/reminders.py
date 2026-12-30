@@ -241,6 +241,8 @@ def claim(
             reason = "application_deleted"
         elif app.status in CLOSED_STATUSES:
             reason = f"application_{app.status}"
+        elif app.archived_at is not None:
+            reason = "application_archived"
         elif users.get(r.user_id) != "active":
             reason = "account_inactive"
         elif pref is not None and not pref.reminders_enabled:

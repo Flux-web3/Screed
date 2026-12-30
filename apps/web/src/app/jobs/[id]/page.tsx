@@ -15,6 +15,7 @@ import { HideJobToggle } from "@/components/HideJobToggle";
 import { Icon } from "@/components/Icon";
 import { MatchPanel } from "@/components/MatchPanel";
 import { NativeAction } from "@/components/NativeAction";
+import { NotInterestedButton } from "@/components/NotInterestedButton";
 import { Pop } from "@/components/Pop";
 import { RecordView } from "@/components/RecordView";
 import { ReportJobButton } from "@/components/ReportJobButton";
@@ -68,6 +69,7 @@ async function savedState(jobId: string): Promise<{
   signedIn: boolean;
   saved: boolean;
   hidden: boolean;
+  unwanted: boolean;
   match: MatchDetail | null;
   application: JobApplicationStatus | null;
   fit: CareerFit | null;
@@ -80,17 +82,19 @@ async function savedState(jobId: string): Promise<{
       signedIn: false,
       saved: false,
       hidden: false,
+      unwanted: false,
       match: null,
       application: null,
       fit: null,
       setup: null,
       documents: [],
     };
-  const [saved, hidden, match, applications, fit, setup] = await Promise.all([
+  const [saved, hidden, unwanted, match, applications, fit, setup] = await Promise.all([
     apiJson(`/v1/me/saved-jobs/${jobId}`, { token })
       .then(() => true)
       .catch(() => false),
     me.isHidden(jobId).catch(() => false),
+    me.isNotInterested(jobId).catch(() => false),
     me.match(jobId).catch(() => null),
     me.applicationsForJobs([jobId]).catch(() => [] as JobApplicationStatus[]),
     me.careerFit(jobId).catch(() => null),
@@ -105,6 +109,7 @@ async function savedState(jobId: string): Promise<{
     signedIn: true,
     saved,
     hidden,
+    unwanted,
     match,
     application,
     fit,
@@ -118,7 +123,7 @@ export default async function JobPage({ params }: Props) {
   const job = await loadJob(id);
   if (!job) notFound();
   const [state, caps] = await Promise.all([savedState(job.id), capabilities()]);
-  const { signedIn, saved, hidden, match, application, fit, setup, documents } = state;
+  const { signedIn, saved, hidden, unwanted, match, application, fit, setup, documents } = state;
   const bot = caps?.telegram_bot_username?.replace(/^@/, "");
   // Opens the job in SCREED on Telegram. It says nothing about who shares it.
   const shareUrl = bot ? `https://t.me/${bot}?start=job_${job.id}` : `${siteUrl()}/jobs/${job.id}`;
@@ -165,6 +170,11 @@ export default async function JobPage({ params }: Props) {
             </p>
             <JobFacts job={job} />
             {job.is_synthetic ? <SyntheticBadge /> : null}
+            {signedIn ? (
+              <p className="row">
+                <NotInterestedButton jobId={job.id} marked={unwanted} className="job-card__mark" />
+              </p>
+            ) : null}
             {signedIn ? <RecordView jobId={job.id} /> : null}
           </div>
         </div>
@@ -206,6 +216,12 @@ export default async function JobPage({ params }: Props) {
               <p className="notice">
                 You hid this job. It stays out of your search, matches and alerts.{" "}
                 <Link href="/hidden">See your hidden jobs</Link>
+              </p>
+            ) : null}
+            {unwanted ? (
+              <p className="notice">
+                You marked this job “Not interested”. SCREED no longer recommends it or alerts you
+                about it. <Link href="/not-interested">See all of them</Link>
               </p>
             ) : null}
           </div>

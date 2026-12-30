@@ -75,6 +75,8 @@ CATALOGUE_TABLES = (
     "profile_languages",
     "profile_change_events",
     "application_reminders",
+    "application_contacts",
+    "application_offers",
     "application_interviews",
     "application_events",
     "applications",

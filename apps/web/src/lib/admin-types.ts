@@ -233,6 +233,23 @@ export type QualityReport = {
   sources: QualityRow[];
 };
 
+export type JobReportRow = {
+  job_id: string;
+  title: string;
+  job_status: string;
+  reports: number;
+  reasons: string[];
+  last_reported_at: string;
+};
+
+type Counts = { last_hour: number; last_24h: number; last_7d: number };
+export type AbuseSignals = {
+  registrations: Counts;
+  failed_sign_ins: Counts;
+  registration_limit_per_hour: number;
+  rate_limit_scopes: { scope: string; active_clients: number; max_count: number }[];
+};
+
 export type RunRow = {
   id: string;
   source_key: string;

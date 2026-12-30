@@ -21,6 +21,7 @@ function reset() {
     lastForwardedFor: null,
     coverageMeasurable: false,
     duplicates: [structuredClone(F.DUPLICATE)],
+    reports: F.jobReports(),
     telegramConfigured: true,
     linkTtlMs: 10 * 60_000,
     signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
@@ -39,6 +40,7 @@ function user(email) {
       saved: new Map(),
       hidden: new Map(),
       viewed: new Map(),
+      not_interested: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -73,7 +75,8 @@ async function readBody(req) {
 }
 
 /**
- * Jobs the signed-in caller did not hide, each saying whether they opened it.
+ * Jobs the signed-in caller did not hide, each saying whether they opened it or are not
+ * interested in it.
  * Copies of a job count as in the API (same title and company).
  */
 function shownTo(req, jobs) {
@@ -89,10 +92,11 @@ const marked = (u, mark, job) =>
 const labelled = (u, job) => ({
   ...job,
   viewed: u.viewed.has(job.id),
+  not_interested: marked(u, "not_interested", job),
 });
 const newestFirst = (a, b) =>
   String(b.job.published_at ?? "").localeCompare(String(a.job.published_at ?? ""));
-/** An entry on one of the two pages, with the other mark. */
+/** An entry on one of the three pages, with the other two marks. */
 const listedMark = (u, job, at) => ({
   job_id: job.id,
   title: job.title,
@@ -102,6 +106,7 @@ const listedMark = (u, job, at) => ({
   available: true,
   viewed: u.viewed.has(job.id),
   hidden: marked(u, "hidden", job),
+  not_interested: marked(u, "not_interested", job),
 });
 
 function page(items, url, limit) {
@@ -213,6 +218,16 @@ const server = createServer(async (req, res) => {
       item.decided_at = "2026-12-19T09:30:00Z";
       item.decision_note = body.note ?? null;
       return send(res, 200, { id: item.id, status: item.status });
+    }
+    if (method === "GET" && path === "/v1/admin/abuse") return send(res, 200, F.ABUSE);
+    if (method === "GET" && path === "/v1/admin/reports") return send(res, 200, state.reports);
+    const reported = path.match(/^\/v1\/admin\/(?:reports|jobs)\/([^/]+)\/(resolve|withdraw)$/);
+    if (method === "POST" && reported) {
+      if (!state.reports.some((r) => r.job_id === reported[1]))
+        return error(res, 404, "No open reports for this job");
+      if (reported[2] === "resolve")
+        state.reports = state.reports.filter((r) => r.job_id !== reported[1]);
+      return send(res, 200, { job_id: reported[1] });
     }
     if (method === "GET" && path === "/v1/admin/runs") {
       let runs = F.RUNS;
@@ -591,8 +606,10 @@ const server = createServer(async (req, res) => {
     const categories = url.searchParams.getAll("category");
     const chosen = url.searchParams.getAll("place");
     const days = Number(url.searchParams.get("posted_within_days") || 0);
+    const wanted = url.searchParams.get("wanted") === "true";
     const items = scored.filter(
       (r) =>
+        !(wanted && marked(u, "not_interested", r.job)) &&
         F.postedWithin(r.job, days) &&
         r.score >= min &&
         (!categories.length || categories.includes(r.category)) &&
@@ -718,6 +735,23 @@ const server = createServer(async (req, res) => {
     u.viewed.delete(m[1]);
     if (method === "PUT") u.viewed.set(found.id, { job: found });
     return send(res, 204);
+  }
+  if (path === "/v1/me/not-interested-jobs") {
+    if (method === "DELETE") return (u.not_interested.clear(), send(res, 204));
+    const all = [...u.not_interested.values()]
+      .reverse()
+      .map(({ job }) => listedMark(u, job, "not_interested_at"));
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(all, url, limit);
+    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
+  }
+  if ((m = path.match(/^\/v1\/me\/not-interested-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.findJob(m[1]);
+    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
+    if (method === "DELETE") return (u.not_interested.delete(m[1]), send(res, 204));
+    if (!found) return error(res, 404, "Job not found");
+    if (method === "PUT") u.not_interested.set(found.id, { job: found });
+    return send(res, 200, { not_interested: u.not_interested.has(found.id) });
   }
   if (path === "/v1/me/hidden-jobs") {
     if (method === "DELETE") return (u.hidden.clear(), send(res, 204));

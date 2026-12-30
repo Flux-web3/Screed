@@ -664,7 +664,7 @@ Owner request: people did not notice that they can keep several preference profi
 - "Edit preferences" is a button, and it opens the form of that profile directly instead of the list. (2026-12-25)
 
 ### D-164 — Viewed, Hidden and Not interested are three separate states
-**Changed by D-165:** "Not interested" was removed. Viewed and Hidden are as described here.
+**Changed by D-165 and D-178:** "Not interested" was removed on 26 December and is back since D-178, with one difference: it is also no longer recommended. Viewed and Hidden are as described here.
 
 The owner decided (2026-12-25) that a job can be in any combination of the three, and that setting or clearing one never changes another:
 
@@ -849,3 +849,33 @@ Built and tested locally on 2026-12-30 after the owner's decision of 28 December
 - **Level 3 of D-168** (the advert describes the role's work) is read at the same time and stored in `jobs.described_roles`. Before, it could look only at the extract. One index lookup replaces eight text searches.
 - **"Updated job" alerts** compare skills and qualifications only between two readings by the same rules, so that better rules are not reported as a change by the employer.
 - **Known limits.** Excluded keywords and "search the whole advert" still see only the extract. Reading takes about 5 ms for a text of 3,000 characters.
+
+### D-178 — "Not interested" is back, as an answer to a recommendation
+The owner decided on 28 December 2026 that "Not interested" is distinct from Hidden: explicit negative feedback on a recommendation, which neither deletes nor hides the job. Built and tested locally on 2026-12-30; not merged, not deployed. No migration: the table `not_interested_jobs` was kept by D-165.
+
+- **No longer put forward:** the job and its copies are not on Home, not under "New since your last visit", not in the bot's `/recommendations` and `/highmatches`, and bring no alert. Alerts already waiting are cancelled with the reason `job_not_interested`.
+- **Still there:** in the search, on the Matches page and in the bot's search, labelled "Not interested", in the same place and with the same score. Only Hide removes a job.
+- **Reversible** on the card, on the job page and on the page "Not interested" (one, or all). Afterwards the job is treated like any other; no backlog is sent.
+- **Independent:** Viewed, Hidden, Not interested, Saved and applications never change one another. Hidden wins in lists (D-164).
+- **Older marks** from before 26 December mean the same again. None was turned into Hidden, and none of the hidden jobs becomes "Not interested".
+- **Not done:** SCREED does not lower the score of similar jobs because of one mark. That would be a guess about the reason. (2026-12-30)
+
+### D-179 — Screening, archive, contacts and offers of an application
+Built and tested locally on 2026-12-30 for C-07, C-10, C-13 and C-17. Not merged, not deployed. Needs migration `0021_career_details`.
+
+- **Screening** is a stage between Applied and Assessment. It counts as an answer from the employer. A wrong stage can be corrected, and the figures follow (D-172).
+- **The archive is not a stage.** An archived application keeps its stage, history and place in the figures, but leaves the board, the overview, the calendar and the bot's lists, and its reminders are cancelled. A new stage, a new interview, or pressing Apply on a job that was only opened takes it back out, and so does the button.
+- **"To apply" expires.** An advert that was opened and then not touched for 30 days is archived by the worker's regular upkeep (`maintenance:lifecycle`), unless it has a note, a later follow-up or a document. The history says that SCREED did it and why. Nothing is deleted.
+- **Contacts:** up to 20 per application, beside the main contact that was there before. The history names the fields that changed, never the person.
+- **An offer** holds the pay as entered, benefits, dates and the decision. The last day to answer is in the calendar while it is undecided. Offers stand side by side on `/applications/offers`. SCREED converts no currency, works out no tax and does not say which is better; a yearly figure is shown only for pay by the week, month or year.
+- **Neither changes the other:** the offer's decision and the stage are both the user's to set.
+- **Known limit, as in D-169.** The release before does not know `screening`. If it runs again after someone used the stage, those applications cannot be read by it until the newer release is back. The downgrade of the database is refused in that case. (2026-12-30)
+
+### D-180 — Education is compared, not scored; industry is not used
+Built and tested locally on 2026-12-30 for D-28. Not merged, not deployed. No migration.
+
+- **Education.** The job page shows what the advert asks for, in its own words, beside the highest level in the user's profile: met, not met, or nothing to compare with. "Or equivalent experience", "preferred" and "a plus" count as asking for none. Where several levels are accepted, the lowest counts ("B.Sc/HND": HND).
+- **It changes no score and hides no job.** Adverts state education loosely, employers differ in how strict they are, and most adverts in the extract state none. A score that falls for it would hide jobs a user can get. The owner can decide otherwise; the level is then one more dimension of the engine.
+- **Industry is not used.** No source says which industry an employer is in, and reading it from a company's name or an advert's text would be a guess. The profile keeps what the user entered. Accepted when a source gives it, or when the owner accepts a list of employers and their industries.
+- **The operator's console** shows what until now only the admin API gave: how long an import took, reported jobs with a decision, failed sign-ins, registrations and request limits. Counts only, no addresses and no accounts.
+- **While a page loads** a line runs along the top after 0.2 seconds, on every page. (2026-12-30)

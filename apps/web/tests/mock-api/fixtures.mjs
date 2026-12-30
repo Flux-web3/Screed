@@ -295,6 +295,13 @@ export function matchDetail(summary, preferenceId) {
       missing_information: [],
       hard_constraints_failed: [],
     },
+    education: {
+      level: "bachelor",
+      status: "unknown",
+      asks: "The advert asks for a bachelor's degree",
+      message: "Your profile lists no education to compare with",
+      quote: "B.Sc in any field",
+    },
     stored: {
       score: 88,
       category: "strong",
@@ -794,3 +801,20 @@ export function places(pref, count) {
   ];
   return { places: [...areas.map(option("area")), ...countries.map(option("country"))] };
 }
+
+export const ABUSE = {
+  registrations: { last_hour: 1, last_24h: 4, last_7d: 9 },
+  failed_sign_ins: { last_hour: 2, last_24h: 17, last_7d: 31 },
+  registration_limit_per_hour: 10,
+  rate_limit_scopes: [{ scope: "login", active_clients: 3, max_count: 5 }],
+};
+export const jobReports = () => [
+  {
+    job_id: jobId(1),
+    title: "Backend Engineer",
+    job_status: "open",
+    reports: 2,
+    reasons: ["expired", "scam"],
+    last_reported_at: NOW,
+  },
+];

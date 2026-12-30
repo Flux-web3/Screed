@@ -49,7 +49,7 @@ describe.each([
   });
 
   it("control borders, focus rings and stage colours stand out (3:1)", () => {
-    const stages = ["applied", "assessment", "interview", "offer", "closed"];
+    const stages = ["applied", "screening", "assessment", "interview", "offer", "closed"];
     for (const fg of ["line-strong", "signal", ...stages.map((s) => `stage-${s}`)])
       expect(ratio(fg, "surface"), fg).toBeGreaterThanOrEqual(3);
   });

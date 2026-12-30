@@ -4,13 +4,17 @@ import * as F from "./fixtures.mjs";
 const STATUSES = [
   "started",
   "applied",
+  "screening",
   "assessment",
   "interview",
   "offer",
   "rejected",
   "withdrawn",
 ];
-const RESPONSE = ["assessment", "interview", "offer", "rejected"];
+const RESPONSE = ["screening", "assessment", "interview", "offer", "rejected"];
+const running = (a) => !["rejected", "withdrawn"].includes(a.status) && !a.archived_at;
+const isOpen = (offer) => ["open", "negotiating"].includes(offer.decision);
+const PER_YEAR = { year: 1, month: 12, week: 52 };
 let seq = 0;
 const uuid = (prefix) => `00000000-0000-4000-${prefix}-${String(++seq).padStart(12, "0")}`;
 const now = () => new Date().toISOString();
@@ -44,12 +48,14 @@ function wasSent(app) {
 }
 
 function out(app) {
-  const { interviews, events, reminders, _key, ...rest } = app;
+  const { interviews, events, reminders, contacts, offer, _key, ...rest } = app;
+  void contacts;
+  void offer;
   void events;
   void reminders;
   void _key;
   const next = interviews
-    .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
+    .filter((i) => running(app) && i.status === "scheduled" && i.scheduled_at >= now())
     .map((i) => i.scheduled_at)
     .sort()[0];
   return { ...rest, sent: wasSent(app), job_state: jobState(app), next_interview_at: next ?? null };
@@ -59,6 +65,8 @@ export function detail(app) {
   return {
     ...out(app),
     interviews: app.interviews,
+    contacts: app.contacts,
+    offer: app.offer,
     events: [...app.events].reverse(),
     reminders: app.reminders,
     reminders_active: false,
@@ -117,14 +125,19 @@ export function handleApplications(u, method, path, url, body, send, error) {
   if (path === "/v1/me/applications" && method === "GET") {
     const q = (url.searchParams.get("q") || "").toLowerCase();
     const statuses = url.searchParams.getAll("status");
-    let items = apps.filter(
+    const archived = url.searchParams.get("archived") === "true";
+    const fits = apps.filter(
       (a) => !q || `${a.company_name} ${a.job_title}`.toLowerCase().includes(q),
     );
+    const others = fits.filter(
+      (a) => archived !== !!a.archived_at && (!statuses.length || statuses.includes(a.status)),
+    );
+    let items = fits.filter((a) => archived === !!a.archived_at);
     const counts = {};
     for (const a of items) counts[a.status] = (counts[a.status] || 0) + 1;
     if (statuses.length) items = items.filter((a) => statuses.includes(a.status));
     items = [...items].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
-    send(200, { items: items.map(out), total: items.length, counts });
+    send(200, { items: items.map(out), total: items.length, counts, elsewhere: others.length });
     return true;
   }
   if (path === "/v1/me/applications" && method === "POST") {
@@ -187,6 +200,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_up_note: values.follow_up_note ?? null,
       created_at: t,
       updated_at: t,
+      archived_at: null,
+      contacts: [],
+      offer: null,
       interviews: [],
       events: [],
       reminders: [],
@@ -224,11 +240,13 @@ export function handleApplications(u, method, path, url, body, send, error) {
   }
   if (path === "/v1/me/applications/overview") {
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const board = apps.filter((a) => !a.archived_at);
+    for (const a of board) by_status[a.status] = (by_status[a.status] || 0) + 1;
     const t = now();
-    const open = apps.filter((a) => !["rejected", "withdrawn"].includes(a.status));
+    const open = apps.filter(running);
     send(200, {
       total: apps.length,
+      archived: apps.length - board.length,
       by_status,
       upcoming_interviews: open.flatMap((a) =>
         a.interviews
@@ -241,13 +259,13 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_ups_due_soon: open
         .filter((a) => a.next_follow_up_at && a.next_follow_up_at >= t)
         .map(out),
-      recently_updated: [...apps].reverse().slice(0, 5).map(out),
+      recently_updated: [...board].reverse().slice(0, 5).map(out),
     });
     return true;
   }
   if (path === "/v1/me/applications/interviews") {
     const upcoming = apps
-      .filter((a) => !["rejected", "withdrawn"].includes(a.status))
+      .filter(running)
       .flatMap((a) =>
         a.interviews
           .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
@@ -263,7 +281,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     const [start, end] = ["start", "end"].map((k) => Date.parse(url.searchParams.get(k)));
     const within = (at) => Date.parse(at) >= start && Date.parse(at) < end;
     const items = apps.flatMap((a) => {
-      const closed = ["rejected", "withdrawn"].includes(a.status);
+      const closed = !running(a);
       const base = {
         at: null,
         on: null,
@@ -295,6 +313,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
           })),
         ...(!closed && a.next_follow_up_at && within(a.next_follow_up_at)
           ? [{ ...base, kind: "follow_up", at: a.next_follow_up_at, note: a.follow_up_note }]
+          : []),
+        ...(!closed && a.offer?.respond_by && isOpen(a.offer) && within(a.offer.respond_by)
+          ? [{ ...base, kind: "offer_deadline", on: a.offer.respond_by }]
           : []),
       ];
     });
@@ -329,6 +350,25 @@ export function handleApplications(u, method, path, url, body, send, error) {
     });
     return true;
   }
+  if (path === "/v1/me/applications/offers") {
+    const order = (o) => `${isOpen(o) ? 0 : 1}${o.respond_by ?? "9999"}`;
+    const items = apps
+      .filter((a) => a.offer)
+      .map((a) => ({
+        ...a.offer,
+        application_id: a.id,
+        company_name: a.company_name,
+        job_title: a.job_title,
+        location: a.location,
+        application_status: a.status,
+        archived: !!a.archived_at,
+      }));
+    send(
+      200,
+      items.sort((a, b) => order(a).localeCompare(order(b))),
+    );
+    return true;
+  }
   if (path === "/v1/me/applications/by-job") {
     const ids = url.searchParams.getAll("job_id");
     send(
@@ -358,7 +398,16 @@ export function handleApplications(u, method, path, url, body, send, error) {
         app.notes = body.notes;
         event(app, "note_updated", { details: { cleared: !app.notes } });
       }
-      if (body.status) setStatus(app, body.status);
+      const archive = (on) => {
+        if (on === !!app.archived_at) return;
+        app.archived_at = on ? t : null;
+        event(app, on ? "archived" : "unarchived");
+      };
+      if (body.status && body.status !== app.status) {
+        archive(false);
+        setStatus(app, body.status);
+      }
+      if (typeof body.archived === "boolean") archive(body.archived);
       if ("next_follow_up_at" in body && body.next_follow_up_at !== app.next_follow_up_at) {
         app.next_follow_up_at = body.next_follow_up_at;
         app.follow_up_note = body.follow_up_note ?? null;
@@ -396,7 +445,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
         updated_at: t,
       });
       event(app, "interview_scheduled");
-      if (["applied", "assessment"].includes(app.status)) setStatus(app, "interview");
+      if (["applied", "screening", "assessment"].includes(app.status)) setStatus(app, "interview");
       app.updated_at = t;
       return (send(201, detail(app)), true);
     }
@@ -412,6 +461,44 @@ export function handleApplications(u, method, path, url, body, send, error) {
             ? "interview_cancelled"
             : "interview_updated",
       );
+      return (send(200, detail(app)), true);
+    }
+    if (rest === "/contacts" && method === "POST") {
+      const empty = { role: null, email: null, phone: null, note: null };
+      app.contacts.push({ id: uuid("c100"), ...empty, ...body });
+      event(app, "contact_added");
+      return (send(201, detail(app)), true);
+    }
+    if ((m = rest.match(/^\/contacts\/([0-9a-f-]{36})$/))) {
+      const contact = app.contacts.find((c) => c.id === m[1]);
+      if (!contact) return (error(404, "Contact not found"), true);
+      if (method === "DELETE") app.contacts = app.contacts.filter((c) => c !== contact);
+      else Object.assign(contact, body);
+      event(app, method === "DELETE" ? "contact_removed" : "contact_updated");
+      return (send(200, detail(app)), true);
+    }
+    if (rest === "/offer" && method === "DELETE") {
+      app.offer = null;
+      event(app, "offer_removed");
+      return (send(200, detail(app)), true);
+    }
+    if (rest === "/offer" && method === "PUT") {
+      const amount = body.amount == null ? null : Number(body.amount);
+      const per = amount ? PER_YEAR[body.pay_period] : null;
+      app.offer = {
+        amount,
+        currency: amount ? body.currency : null,
+        pay_period: amount ? body.pay_period : null,
+        amount_per_year: per ? Math.round(amount * per) : null,
+        benefits: body.benefits ?? null,
+        received_on: body.received_on ?? null,
+        respond_by: body.respond_by ?? null,
+        start_on: body.start_on ?? null,
+        decision: body.decision ?? "open",
+        decided_on: isOpen({ decision: body.decision ?? "open" }) ? null : t.slice(0, 10),
+        notes: body.notes ?? null,
+      };
+      event(app, "offer_updated");
       return (send(200, detail(app)), true);
     }
     if (rest === "/reminders" && method === "POST") {

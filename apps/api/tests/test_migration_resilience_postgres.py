@@ -68,6 +68,7 @@ REVISIONS = (
     "0018_job_retention",
     "0019_started_applications",
     "0020_advert_facts",
+    "0021_career_details",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -273,9 +274,7 @@ def test_a_downgrade_never_drops_an_application_in_progress() -> None:
         )
         with pytest.raises(Exception, match="valid_status"):
             alembic(url, "downgrade", "0017_job_freshness")
-        assert scalar(url, "SELECT version_num FROM alembic_version") == (
-            "0019_started_applications"
-        )
+        assert scalar(url, "SELECT version_num FROM alembic_version") == HEAD
         execute(url, "UPDATE applications SET status = 'applied'")
         alembic(url, "downgrade", "0017_job_freshness")
         assert scalar(url, "SELECT count(*) FROM applications") == 1

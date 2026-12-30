@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { MatchDetail } from "@/lib/api/types";
 import { CATEGORY_LABELS, label } from "@/lib/format";
 
@@ -54,7 +56,39 @@ export function MatchPanel({ match }: { match: MatchDetail }) {
       )}
       {evaluation.summary ? <p className="small">{evaluation.summary}</p> : null}
       <Explanation evaluation={evaluation} />
+      {match.education ? <Education fit={match.education} /> : null}
     </section>
+  );
+}
+
+/** Beside the score, not in it: SCREED does not know how strict the employer is. */
+function Education({ fit }: { fit: NonNullable<MatchDetail["education"]> }) {
+  const tick = {
+    met: ["done", "✓"],
+    not_met: ["missing", "!"],
+    unknown: ["missing", "?"],
+  } as const;
+  const [status, mark] = tick[fit.status];
+  return (
+    <div className="explain">
+      <div>
+        <h3>Education (not part of the score)</h3>
+        <ul>
+          <li className="with-tick">
+            <Tick status={status}>{mark}</Tick>
+            <span>
+              {fit.asks}. {fit.message}.<span className="muted"> In the advert: “{fit.quote}”</span>
+              {fit.status === "unknown" ? (
+                <>
+                  {" "}
+                  <Link href="/profile">Add your education</Link>
+                </>
+              ) : null}
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
   );
 }
 

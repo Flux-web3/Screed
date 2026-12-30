@@ -1,5 +1,5 @@
 """Everything with a date, for the calendar: interviews, assessments, follow-ups, the
-user's own reminders, and the last days to apply. Read from the records that hold them, so
+user's own reminders, the last days to answer an offer, and the last days to apply. Read from the records that hold them, so
 the calendar can never disagree with an application."""
 
 from __future__ import annotations
@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 from screed_api.models import (
     Application,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
     Company,
     Job,
     SavedJob,
 )
-from screed_api.models.application import ACTIVE_REMINDER_STATUSES, CLOSED_STATUSES
+from screed_api.models.application import ACTIVE_REMINDER_STATUSES, is_running, running
 
 #: Per kind. Far more than anyone has in the two months a request may cover.
 LIMIT = 300
@@ -27,10 +28,9 @@ LIMIT = 300
 
 def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> list[dict[str, Any]]:
     """Items from ``start`` up to ``end``. An item has a moment (``at``), or only a day
-    (``on``) when the source gives no time. Past interviews stay; closed applications
-    show nothing but those."""
+    (``on``) when the source gives no time. Past interviews stay; closed and archived
+    applications show nothing but those."""
     mine = Application.user_id == user_id
-    running = Application.status.not_in(CLOSED_STATUSES)
     found: list[dict[str, Any]] = []
 
     def add(app: Application, kind: str, **values: Any) -> None:
@@ -58,7 +58,7 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
         .order_by(ApplicationInterview.scheduled_at)
         .limit(LIMIT)
     ):
-        if app.status in CLOSED_STATUSES and interview.status == "scheduled":
+        if not is_running(app) and interview.status == "scheduled":
             continue
         add(
             app,
@@ -72,7 +72,7 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
         select(Application)
         .where(
             mine,
-            running,
+            running(),
             Application.next_follow_up_at >= start,
             Application.next_follow_up_at < end,
         )
@@ -85,7 +85,7 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
         .join(Application, Application.id == ApplicationReminder.application_id)
         .where(
             mine,
-            running,
+            running(),
             ApplicationReminder.kind == "custom",
             ApplicationReminder.status.in_(ACTIVE_REMINDER_STATUSES),
             ApplicationReminder.remind_at >= start,
@@ -96,6 +96,21 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
     ):
         add(app, "reminder", at=reminder.remind_at, note=reminder.note)
 
+    # An offer waits for an answer until its last day.
+    for offer, app in session.execute(
+        select(ApplicationOffer, Application)
+        .join(Application, Application.id == ApplicationOffer.application_id)
+        .where(
+            mine,
+            running(),
+            ApplicationOffer.decision.in_(("open", "negotiating")),
+            ApplicationOffer.respond_by.between(start.date(), end.date()),
+        )
+        .order_by(ApplicationOffer.respond_by)
+        .limit(LIMIT)
+    ):
+        add(app, "offer_deadline", on=offer.respond_by)
+
     # Last days to apply matter only until the application is sent.
     first, last = start.date(), end.date()
     listed = func.date(func.timezone("UTC", Job.closes_at))
@@ -105,6 +120,7 @@ def items(session: Session, user_id: UUID, start: datetime, end: datetime) -> li
         .where(
             mine,
             Application.status == "started",
+            Application.archived_at.is_(None),
             Job.status != "closed",
             listed.between(first, last),
         )

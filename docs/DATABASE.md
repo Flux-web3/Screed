@@ -31,6 +31,7 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0018_job_retention` (additive) | New table `removed_listings` (D-142): hashes of the listing, its address and its text, the first publication date, the last sighting and the removal. No foreign key and nothing about a person; empty while retention is off. `fillfactor` 50 on `jobs` and 70 on `job_sources` for pages written from now on. The index `ix_job_sources_source_last_seen` goes: no query needs it, and it made every repeat import rewrite all indexes. No row is rewritten and older code still runs, but it does not read `removed_listings`. |
 | `0019_started_applications` (additive) | The status `started` is allowed on `applications` (D-169). New nullable columns on `users`: `applications_reviewed_at` and `applications_reminded_at` (D-170). No row changes. The downgrade is refused while an application has the new status. |
 | `0020_advert_facts` (additive) | New on `jobs` (D-177): `visa_sponsorship` and `relocation_support` (`offered`, `not_offered` or empty) and `described_roles` (JSON list, partial GIN index). No row is rewritten: imports fill them. The previous release ignores them. |
+| `0021_career_details` (additive) | For D-179. The stage `screening` and seven kinds of history entry are allowed. New nullable column `applications.archived_at`. New tables `application_contacts` and `application_offers` (one offer per application). No row changes. The downgrade is refused while an application has the new stage or a new kind of entry; otherwise it drops both tables with their rows. |
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -93,13 +94,15 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | saved_jobs | User bookmarks (implemented, Batch 3) |
 | hidden_jobs | Jobs a user hid from their lists (D-150, D-166) |
 | job_recruitment_evidence | What an employer said that keeps an older job in discovery (D-165) |
-| not_interested_jobs | Deprecated, not used (D-165) |
+| not_interested_jobs | Jobs the user does not want recommended (D-178) |
 | viewed_jobs | Jobs a user has opened, with the last time (D-162) |
 | user_roles | Roles an operator gave to an account; only `owner` exists (D-152) |
 | apply_clicks | Presses on links to original adverts, without naming a person (D-152) |
 | support_contacts | Ways to reach support, edited by the owner (D-153) |
 | match_visits | When a user last looked at the matches of a profile (D-154) |
 | applications | User-managed application pipeline |
+| application_contacts | People at the employer, up to 20 per application (D-179) |
+| application_offers | The offer of an application as the user wrote it down (D-179) |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |
 | taxonomy | Controlled role, industry and seniority classifications |

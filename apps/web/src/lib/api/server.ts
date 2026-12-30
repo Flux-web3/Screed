@@ -16,6 +16,7 @@ import type {
   ApplicationAnalytics,
   ApplicationDetail,
   ApplicationOverview,
+  OfferListItem,
   ApplicationPage,
   JobApplicationStatus,
   AlertSettingsOut,
@@ -39,6 +40,7 @@ import type {
   ResumeDetail,
   ResumeOut,
   HiddenJobPage,
+  NotInterestedJobPage,
   ViewedJobPage,
   OwnerDashboard,
   SupportContactOut,
@@ -214,6 +216,12 @@ export const me = {
     authed<HiddenJobPage>(`/v1/me/hidden-jobs?${query.toString()}`),
   viewed: (query: URLSearchParams) =>
     authed<ViewedJobPage>(`/v1/me/viewed-jobs?${query.toString()}`),
+  notInterested: (query: URLSearchParams) =>
+    authed<NotInterestedJobPage>(`/v1/me/not-interested-jobs?${query.toString()}`),
+  isNotInterested: (jobId: string) =>
+    authed<{ not_interested: boolean }>(
+      `/v1/me/not-interested-jobs/${encodeURIComponent(jobId)}`,
+    ).then((state) => state.not_interested),
   isHidden: (jobId: string) =>
     authed<{ hidden: boolean }>(`/v1/me/hidden-jobs/${encodeURIComponent(jobId)}`).then(
       (state) => state.hidden,
@@ -228,6 +236,7 @@ export const me = {
     authed<ApplicationPage>(`/v1/me/applications?${query.toString()}`),
   application: (id: string) =>
     authed<ApplicationDetail>(`/v1/me/applications/${encodeURIComponent(id)}`),
+  offers: () => authed<OfferListItem[]>("/v1/me/applications/offers"),
   applicationOverview: () => authed<ApplicationOverview>("/v1/me/applications/overview"),
   interviews: () =>
     authed<ApplicationOverview["upcoming_interviews"]>("/v1/me/applications/interviews"),

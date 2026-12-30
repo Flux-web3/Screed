@@ -78,6 +78,7 @@ VALUES: dict[str, dict[str, Any]] = {
     "resume_extractions": {"section": "skill", "decision": "pending"},
     "application_events": {"kind": "created"},
     "application_interviews": {"status": "scheduled", "kind": "video", "duration_minutes": 30},
+    "application_offers": {"decision": "open", "currency": "NGN", "pay_period": "month"},
     "career_documents": {"status": "active", "kind": "resume"},
     "notifications": {"channel": "telegram", "status": "sent", "kind": "new_match"},
     "application_reminders": {"kind": "interview", "status": "sent"},
@@ -238,7 +239,7 @@ def delete_me(env: NotifyEnv, headers: dict[str, str], **body: Any) -> Any:
 
 def test_every_user_table_and_column_is_exported_or_has_a_reason() -> None:
     tables = {t.name: t for t in user_tables()}
-    assert set(account_export.LEFT_OUT) == {"not_interested_jobs"}
+    assert account_export.LEFT_OUT == {}
     assert set(account_export.SECTIONS) | set(account_export.LEFT_OUT) == set(tables)
     assert not set(account_export.SECTIONS) & set(account_export.LEFT_OUT)
     assert len(set(account_export.SECTIONS.values())) == len(account_export.SECTIONS)

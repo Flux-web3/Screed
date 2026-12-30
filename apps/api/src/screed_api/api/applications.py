@@ -8,6 +8,7 @@ user's record answers 404, never 403 (no existence oracle).
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -17,12 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.applications import calendar, review, service
+from screed_api.applications import calendar, details, review, service
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.models import (
     Application,
     ApplicationEvent,
     ApplicationInterview,
+    ApplicationOffer,
     ApplicationReminder,
     Job,
     ResumeDocument,
@@ -31,13 +33,22 @@ from screed_api.models import (
 from screed_api.models.application import (
     APPLICATION_STATUSES,
     INTERVIEW_KINDS,
+    OFFER_DECISIONS,
+    PAY_PERIODS,
+    is_running,
 )
 
 router = APIRouter(prefix="/v1/me/applications", tags=["applications"])
 
-Status = Literal["started", "applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
+Status = Literal[
+    "started", "applied", "screening", "assessment", "interview", "offer", "rejected", "withdrawn"
+]
 InterviewKind = Literal["phone", "video", "onsite", "technical", "assessment", "other"]
 assert set(Status.__args__) == set(APPLICATION_STATUSES)  # type: ignore[attr-defined]
+Decision = Literal["open", "negotiating", "accepted", "declined", "lapsed"]
+Period = Literal["hour", "day", "week", "month", "year"]
+assert set(Decision.__args__) == set(OFFER_DECISIONS)  # type: ignore[attr-defined]
+assert set(Period.__args__) == set(PAY_PERIODS)  # type: ignore[attr-defined]
 assert set(InterviewKind.__args__) == set(INTERVIEW_KINDS)  # type: ignore[attr-defined]
 
 
@@ -82,6 +93,41 @@ class ApplicationCreate(_Fields):
 
 class ApplicationUpdate(_Fields):
     status: Status | None = None
+    #: Put away, or take back out. A new stage takes it back out as well.
+    archived: bool | None = None
+
+
+class ContactFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    role: str | None = Field(default=None, max_length=200)
+    email: str | None = Field(default=None, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$")
+    phone: str | None = Field(default=None, max_length=50)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ContactIn(ContactFields):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ContactPatch(ContactFields):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class OfferIn(BaseModel):
+    """The whole offer. A field left out is empty."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    pay_period: Period | None = None
+    benefits: str | None = Field(default=None, max_length=5000)
+    received_on: date | None = None
+    respond_by: date | None = None
+    start_on: date | None = None
+    decision: Decision = "open"
+    notes: str | None = Field(default=None, max_length=5000)
 
 
 class InterviewIn(BaseModel):
@@ -155,6 +201,7 @@ class ApplicationOut(BaseModel):
     follow_up_note: str | None
     created_at: datetime
     updated_at: datetime
+    archived_at: datetime | None = None
     job_state: JobState | None = None
     next_interview_at: datetime | None = None
     #: Which imported resume and profile version were used (optional).
@@ -178,6 +225,43 @@ class InterviewOut(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class ContactOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    role: str | None
+    email: str | None
+    phone: str | None
+    note: str | None
+
+
+class OfferOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    amount: float | None
+    currency: str | None
+    pay_period: str | None
+    #: For a year, when the amount is paid by the week, month or year. Never converted.
+    amount_per_year: int | None = None
+    benefits: str | None
+    received_on: date | None
+    respond_by: date | None
+    start_on: date | None
+    decision: Decision
+    decided_on: date | None
+    notes: str | None
+
+
+class OfferListItem(OfferOut):
+    application_id: UUID
+    company_name: str
+    job_title: str
+    location: str | None
+    application_status: str
+    archived: bool
 
 
 class EventOut(BaseModel):
@@ -209,6 +293,8 @@ class ReminderOut(BaseModel):
 
 class ApplicationDetail(ApplicationOut):
     interviews: list[InterviewOut]
+    contacts: list[ContactOut]
+    offer: OfferOut | None
     events: list[EventOut]
     reminders: list[ReminderOut]
     reminders_active: bool
@@ -218,6 +304,8 @@ class ApplicationPage(BaseModel):
     items: list[ApplicationOut]
     total: int
     counts: dict[str, int]
+    #: How many more the same filters find in the archive (or outside it).
+    elsewhere: int
 
 
 class UpcomingInterview(InterviewOut):
@@ -226,7 +314,9 @@ class UpcomingInterview(InterviewOut):
 
 
 class Overview(BaseModel):
+    #: Archived ones included; ``by_status`` leaves them out.
     total: int
+    archived: int
     by_status: dict[str, int]
     upcoming_interviews: list[UpcomingInterview]
     overdue_follow_ups: list[ApplicationOut]
@@ -324,11 +414,17 @@ def _outs(db: DbDep, apps: list[Application], now: datetime) -> list[Application
         item.sent = a.id not in never_sent
         if a.job_id and a.job_id in states:
             item.job_state = JobState(**states[a.job_id])
-        if a.status not in service.CLOSED_STATUSES:
+        if is_running(a):
             item.next_interview_at = nexts.get(a.id)
         if a.resume_document_id and a.resume_document_id in resume_names:
             item.resume_name = resume_names[a.resume_document_id]
         out.append(item)
+    return out
+
+
+def _offer(found: ApplicationOffer) -> OfferOut:
+    out = OfferOut.model_validate(found)
+    out.amount_per_year = details.per_year(found)
     return out
 
 
@@ -350,8 +446,11 @@ def _detail(db: DbDep, settings: SettingsDep, app: Application, now: datetime) -
         .order_by(ApplicationReminder.remind_at.desc())
         .limit(50)
     ).all()
+    offer = details.offer(db, app)
     return ApplicationDetail(
         **base.model_dump(),
+        contacts=[ContactOut.model_validate(c) for c in details.contacts(db, app)],
+        offer=_offer(offer) if offer else None,
         interviews=[InterviewOut.model_validate(i) for i in interviews],
         events=[
             EventOut(
@@ -393,6 +492,7 @@ def list_applications(
     location: Annotated[str | None, Query(max_length=100)] = None,
     source: Annotated[str | None, Query(max_length=100)] = None,
     sort: Literal["updated", "applied", "company", "follow_up"] = "updated",
+    archived: Annotated[bool, Query(description="The archive instead of the board")] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> ApplicationPage:
@@ -407,6 +507,12 @@ def list_applications(
         conditions.append(Application.location.ilike(f"%{location.strip()}%"))
     if source and source.strip():
         conditions.append(Application.source.ilike(f"%{source.strip()}%"))
+    where = {
+        False: Application.archived_at.is_(None),
+        True: Application.archived_at.is_not(None),
+    }
+    others = [*conditions, where[not archived]]
+    conditions.append(where[archived])
     counts = dict(
         db.execute(
             select(Application.status, func.count()).where(*conditions).group_by(Application.status)
@@ -414,6 +520,7 @@ def list_applications(
     )
     if status_:
         conditions.append(Application.status.in_(status_))
+        others.append(Application.status.in_(status_))
     order = {
         "updated": (Application.updated_at.desc(), Application.id.desc()),
         "applied": (Application.applied_on.desc(), Application.id.desc()),
@@ -424,7 +531,10 @@ def list_applications(
     apps = db.scalars(
         select(Application).where(*conditions).order_by(*order).limit(limit).offset(offset)
     ).all()
-    return ApplicationPage(items=_outs(db, list(apps), now), total=total, counts=counts)
+    elsewhere = db.scalar(select(func.count()).select_from(Application).where(*others)) or 0
+    return ApplicationPage(
+        items=_outs(db, list(apps), now), total=total, counts=counts, elsewhere=elsewhere
+    )
 
 
 @router.post(
@@ -536,6 +646,7 @@ def get_overview(principal: PrincipalDep, db: DbDep, now: NowDep) -> Overview:
     data = service.overview(db, principal.user_id, now)
     return Overview(
         total=data["total"],
+        archived=data["archived"],
         by_status=data["by_status"],
         upcoming_interviews=_interviews(data["upcoming_interviews"]),
         overdue_follow_ups=_outs(db, data["overdue_follow_ups"], now),
@@ -572,7 +683,15 @@ def by_job(
 
 
 class CalendarItem(BaseModel):
-    kind: Literal["interview", "assessment", "follow_up", "reminder", "deadline", "saved_deadline"]
+    kind: Literal[
+        "interview",
+        "assessment",
+        "follow_up",
+        "reminder",
+        "offer_deadline",
+        "deadline",
+        "saved_deadline",
+    ]
     #: The moment, or only the day (``on``) when no time is known.
     at: datetime | None = None
     on: date | None = None
@@ -596,7 +715,7 @@ class Calendar(BaseModel):
 @router.get(
     "/calendar",
     response_model=Calendar,
-    summary="Interviews, assessments, follow-ups, reminders and last days to apply",
+    summary="Interviews, assessments, follow-ups, reminders and last days",
 )
 def get_calendar(principal: PrincipalDep, db: DbDep, start: datetime, end: datetime) -> Calendar:
     if start.tzinfo is None or end.tzinfo is None:
@@ -605,6 +724,26 @@ def get_calendar(principal: PrincipalDep, db: DbDep, start: datetime, end: datet
         raise HTTPException(422, "end must be after start, by at most 62 days")
     found = calendar.items(db, principal.user_id, start, end)
     return Calendar(items=[CalendarItem(**item) for item in found])
+
+
+@router.get(
+    "/offers",
+    response_model=list[OfferListItem],
+    summary="Every offer (at most 100), those still to answer first",
+)
+def get_offers(principal: PrincipalDep, db: DbDep) -> list[OfferListItem]:
+    return [
+        OfferListItem(
+            **_offer(offer).model_dump(),
+            application_id=app.id,
+            company_name=app.company_name,
+            job_title=app.job_title,
+            location=app.location,
+            application_status=app.status,
+            archived=app.archived_at is not None,
+        )
+        for offer, app in details.offers(db, principal.user_id)
+    ]
 
 
 @router.get("/{application_id}", response_model=ApplicationDetail, summary="One application")
@@ -632,7 +771,124 @@ def update_application(
     for required in ("company_name", "job_title", "applied_on", "status"):
         if required in values and values[required] is None:
             raise HTTPException(422, f"{required} cannot be empty")
+    archived = values.pop("archived", None)
     service.update_application(db, settings, app, values, now, actor=principal.user_id)
+    if archived is not None:
+        details.set_archived(db, settings, app, archived, now, actor=principal.user_id)
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.post(
+    "/{application_id}/contacts",
+    response_model=ApplicationDetail,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add someone at the employer",
+    responses={409: {"description": "The application holds as many contacts as it can"}},
+)
+def add_contact(
+    application_id: UUID,
+    body: ContactIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    try:
+        details.add_contact(db, app, body.model_dump(), now, actor=principal.user_id)
+    except ApplicationError as error:
+        db.rollback()
+        return _conflict(error)  # type: ignore[return-value]
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.patch(
+    "/{application_id}/contacts/{contact_id}",
+    response_model=ApplicationDetail,
+    summary="Correct a contact",
+)
+def update_contact(
+    application_id: UUID,
+    contact_id: UUID,
+    body: ContactPatch,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    values = body.model_dump(exclude_unset=True)
+    if "name" in values and values["name"] is None:
+        raise HTTPException(422, "name cannot be empty")
+    try:
+        details.update_contact(db, app, contact_id, values, now, actor=principal.user_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found") from None
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.delete(
+    "/{application_id}/contacts/{contact_id}",
+    response_model=ApplicationDetail,
+    summary="Remove a contact",
+)
+def remove_contact(
+    application_id: UUID,
+    contact_id: UUID,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    try:
+        details.remove_contact(db, app, contact_id, now, actor=principal.user_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found") from None
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.put(
+    "/{application_id}/offer",
+    response_model=ApplicationDetail,
+    summary="Write down the offer and what you decided",
+    description="Replaces the whole offer. The stage of the application does not change.",
+)
+def save_offer(
+    application_id: UUID,
+    body: OfferIn,
+    principal: PrincipalDep,
+    db: DbDep,
+    now: NowDep,
+    settings: SettingsDep,
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    try:
+        details.save_offer(
+            db, app, body.model_dump(), now, today=now.date(), actor=principal.user_id
+        )
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(422, str(error)) from None
+    commit(db, settings)
+    return _detail(db, settings, app, now)
+
+
+@router.delete(
+    "/{application_id}/offer", response_model=ApplicationDetail, summary="Remove the offer"
+)
+def remove_offer(
+    application_id: UUID, principal: PrincipalDep, db: DbDep, now: NowDep, settings: SettingsDep
+) -> ApplicationDetail:
+    app = _owned(db, principal.user_id, application_id)
+    try:
+        details.remove_offer(db, app, now, actor=principal.user_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Offer not found") from None
     commit(db, settings)
     return _detail(db, settings, app, now)
 

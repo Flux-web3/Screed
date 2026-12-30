@@ -316,7 +316,7 @@ class SavedJobPage(BaseModel):
 
 
 class MarkedJob(BaseModel):
-    """A job on one of the lists of marks. The two marks are independent of each other."""
+    """A job on one of the lists of marks. The marks are independent of each other."""
 
     job_id: UUID
     title: str
@@ -325,8 +325,9 @@ class MarkedJob(BaseModel):
     #: False when the job page no longer exists.
     available: bool
     viewed: bool
-    #: This job or a copy of it.
+    #: This job or a copy of it, like ``not_interested``.
     hidden: bool
+    not_interested: bool
 
 
 class HiddenJobOut(MarkedJob):
@@ -342,6 +343,21 @@ class HiddenJobPage(BaseModel):
 
 class HiddenJobState(BaseModel):
     hidden: bool
+
+
+class NotInterestedJobOut(MarkedJob):
+    not_interested_at: datetime
+
+
+class NotInterestedJobPage(BaseModel):
+    items: list[NotInterestedJobOut]
+    next_cursor: str | None
+    limit: int
+    total: int
+
+
+class NotInterestedState(BaseModel):
+    not_interested: bool
 
 
 class ViewedJobOut(MarkedJob):
@@ -429,6 +445,17 @@ class StoredMatch(BaseModel):
     score_changed_at: datetime | None
 
 
+class EducationFit(BaseModel):
+    """What the advert asks for beside the profile. It is not part of the score."""
+
+    level: str
+    status: Literal["met", "not_met", "unknown"]
+    asks: str
+    message: str
+    #: The advert's own words.
+    quote: str
+
+
 class MatchDetail(BaseModel):
     job: JobSummary
     preference_id: UUID
@@ -436,6 +463,8 @@ class MatchDetail(BaseModel):
     evaluation: dict[str, Any]
     #: The persisted result, if one exists (with its history fields).
     stored: StoredMatch | None
+    #: None when the advert asks for no education, or does not say.
+    education: EducationFit | None = None
 
 
 class RecalculationOut(BaseModel):

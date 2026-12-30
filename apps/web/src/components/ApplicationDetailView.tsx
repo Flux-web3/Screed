@@ -18,12 +18,13 @@ import {
 import { api, errorMessage } from "@/lib/client";
 import { formatDate, humanize } from "@/lib/format";
 
+import { ContactsSection, OfferSection } from "./ApplicationDetails";
 import { Fold } from "./Fold";
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
 import { DateLeaf, When } from "./When";
 
-type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
+export type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
 
 function useSend(id: string): [Send, boolean, string | null, string | null] {
   const router = useRouter();
@@ -49,7 +50,7 @@ function useSend(id: string): [Send, boolean, string | null, string | null] {
   return [send, busy, error, done];
 }
 
-function Section({
+export function Section({
   title,
   hint,
   children,
@@ -77,7 +78,7 @@ function Section({
   );
 }
 
-function formValues(form: HTMLFormElement): Record<string, string | null> {
+export function formValues(form: HTMLFormElement): Record<string, string | null> {
   const out: Record<string, string | null> = {};
   new FormData(form).forEach((value, key) => {
     const v = String(value).trim();
@@ -318,7 +319,8 @@ export function ApplicationDetailView({
 }) {
   const router = useRouter();
   const [send, busy, error, done] = useSend(app.id);
-  const closed = app.status === "rejected" || app.status === "withdrawn";
+  const closed =
+    app.status === "rejected" || app.status === "withdrawn" || app.archived_at !== null;
   return (
     <div className="stack">
       <header className="job-hero">
@@ -386,6 +388,23 @@ export function ApplicationDetailView({
         </section>
       </header>
 
+      {app.archived_at ? (
+        <div className="notice row">
+          <p>
+            Archived <When mid iso={app.archived_at} />. It is off your board and calendar and sends
+            no reminders; its stage and history stay.
+          </p>
+          <button
+            type="button"
+            className="button button--small button--secondary"
+            disabled={busy}
+            onClick={() => send("", "PATCH", { archived: false })}
+          >
+            Take out of the archive
+          </button>
+        </div>
+      ) : null}
+
       <div aria-live="polite">
         {error ? <p className="notice notice--error">{error}</p> : null}
         {done && !error ? <p className="visually-hidden">{done}</p> : null}
@@ -419,6 +438,15 @@ export function ApplicationDetailView({
               </form>
             </details>
           </Section>
+
+          <OfferSection
+            // A saved change draws the fields again with what is stored now.
+            key={JSON.stringify(app.offer)}
+            offer={app.offer ?? null}
+            stage={app.status}
+            send={send}
+            busy={busy}
+          />
 
           <Section
             title="Follow-up"
@@ -473,7 +501,7 @@ export function ApplicationDetailView({
             </form>
             <p className="small muted">
               {closed
-                ? "This application is closed, so no reminders are sent."
+                ? "This application is closed or archived, so no reminders are sent."
                 : app.reminders_active
                   ? "You get a Telegram reminder at the follow-up time (respecting your quiet hours and pause)."
                   : "Telegram reminders are not switched on for SCREED yet; follow-ups still show here and in /followups."}
@@ -534,6 +562,8 @@ export function ApplicationDetailView({
               </details>
             ) : null}
           </Section>
+
+          <ContactsSection contacts={app.contacts} send={send} busy={busy} />
 
           <Section title="Details and notes">
             <form
@@ -607,6 +637,9 @@ export function ApplicationDetailView({
                 <li key={event.id}>
                   <div>
                     {EVENT_LABELS[event.kind] ?? event.kind}
+                    {event.kind === "archived" && event.actor !== "you"
+                      ? ": opened 30 days ago or more and not touched since"
+                      : ""}
                     {event.kind === "status_changed"
                       ? `: ${statusLabel(event.from_status ?? "")} → ${statusLabel(event.to_status ?? "")}`
                       : ""}
@@ -623,9 +656,26 @@ export function ApplicationDetailView({
               ))}
             </ol>
           </Section>
-          <Section title="Delete">
+          <Section title="Archive or delete">
+            {app.archived_at ? null : (
+              <>
+                <p className="small muted">
+                  Archiving takes it off your board and stops its reminders. Nothing is lost, and
+                  you can take it back out.
+                </p>
+                <button
+                  type="button"
+                  className="button button--small button--secondary"
+                  disabled={busy}
+                  onClick={() => send("", "PATCH", { archived: true })}
+                >
+                  Archive application
+                </button>
+              </>
+            )}
             <p className="small muted">
-              Deletes this application with its history, interviews and reminders.
+              Deleting removes this application with its history, interviews, contacts, offer and
+              reminders. This cannot be undone.
             </p>
             <button
               type="button"

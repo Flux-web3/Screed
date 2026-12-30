@@ -53,7 +53,12 @@ export default async function DashboardPage({
   const matches = target
     ? await soft(
         me.recommendations(
-          new URLSearchParams({ preference_id: target.id, sort: "score", limit: "4" }),
+          new URLSearchParams({
+            preference_id: target.id,
+            sort: "score",
+            limit: "4",
+            wanted: "true",
+          }),
         ),
       )
     : null;

@@ -21,6 +21,7 @@ test("console pages require an operator sign-in", async ({ page }) => {
     "/admin/coverage",
     "/admin/runs",
     "/admin/duplicates",
+    "/admin/reports",
   ]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/admin\/login$/);
@@ -187,4 +188,25 @@ test("admin diagnostics are never reachable through the public proxy or pages", 
   }
   const robots = await (await request.get("/robots.txt")).text();
   expect(robots).toContain("Disallow: /admin");
+});
+
+test("reported jobs are decided in the console; sign-ins and limits are counts", async ({
+  page,
+}) => {
+  await signInOperator(page);
+  await page.waitForURL("**/admin/sources");
+  await page.getByRole("link", { name: "Reports and limits" }).click();
+  const jobs = page.getByRole("table", { name: /Jobs that users reported/ });
+  await expect(jobs).toContainText("Backend Engineer");
+  await expect(page.getByRole("row", { name: /Failed sign-ins/ })).toContainText("17");
+  await expectAccessible(page);
+  // Taking a job down needs a name.
+  await jobs.getByLabel("Decision").selectOption("withdrawn");
+  await jobs.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status")).toContainText("enter your name");
+  await jobs.getByLabel("Decision").selectOption("withdrawn");
+  await jobs.getByLabel("Your name").fill("Test Operator");
+  await jobs.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status")).toContainText("taken down");
+  await expect(jobs).toContainText("No open reports.");
 });

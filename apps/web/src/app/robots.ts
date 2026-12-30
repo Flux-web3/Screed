@@ -9,6 +9,7 @@ const PRIVATE = [
   "/matches",
   "/saved",
   "/viewed",
+  "/not-interested",
   "/hidden",
   "/searches",
   "/applications",
