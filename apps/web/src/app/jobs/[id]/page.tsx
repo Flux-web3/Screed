@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
+import { Fragment, cache } from "react";
 
 import { monogram } from "@/components/JobCard";
 import { JobFacts } from "@/components/JobFacts";
@@ -43,6 +43,12 @@ const loadJob = cache(async (id: string): Promise<JobDetail | null> => {
     throw caught;
   }
 });
+
+/** The advert's own words for a fact, as they were read when the job was imported. */
+function Quoted({ job, field }: { job: JobDetail; field: string }) {
+  const text = (job.field_provenance[field] as { text?: string } | undefined)?.text;
+  return text ? <span className="small muted"> The advert says: “{text}”</span> : null;
+}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
@@ -359,6 +365,22 @@ export default async function JobPage({ params }: Props) {
                   <dd>{job.skills.join(", ")}</dd>
                 </>
               ) : null}
+              {(
+                [
+                  ["Visa sponsorship", "visa_sponsorship"],
+                  ["Relocation help", "relocation_support"],
+                ] as const
+              ).map(([name, key]) =>
+                job[key] ? (
+                  <Fragment key={key}>
+                    <dt>{name}</dt>
+                    <dd>
+                      {job[key] === "offered" ? "Offered." : "Not offered."}
+                      <Quoted job={job} field={key} />
+                    </dd>
+                  </Fragment>
+                ) : null,
+              )}
               {job.remote_eligibility?.scope === "unspecified" ? (
                 <>
                   <dt>Who can apply</dt>

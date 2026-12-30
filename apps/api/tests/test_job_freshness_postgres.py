@@ -1222,10 +1222,12 @@ def equal_adverts(env: NotifyEnv, salaries: list[Any]) -> tuple[list[str], dict[
 def test_equally_good_hits_are_ordered_by_date_and_then_the_undated(env: NotifyEnv) -> None:
     expected, _ = equal_adverts(env, [None])
     assert_order(env, expected, q="zookeeper", sort="relevance")
-    # A better hit comes first, whatever its date.
-    better = adverts(env, {"B": {"title": "Zookeeper zookeeper"}}, at=env.clock())["B"]
+    # A better hit comes first, whatever its date: the title has both words, not only the skill.
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(skills=["python"]))
+    better = adverts(env, {"B": {"title": "Python Zookeeper"}}, at=env.clock())["B"]
     assert record(env, better).status_code == 201
-    assert_order(env, [better, *expected], q="zookeeper", sort="relevance")
+    assert_order(env, [better, *expected], q="python zookeeper", sort="relevance")
 
 
 @pytest.mark.postgres

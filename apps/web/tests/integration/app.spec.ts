@@ -189,7 +189,7 @@ test("several roles and locations find what each of them finds", async ({ page }
   };
   await page.goto("/jobs");
   await page.getByLabel("Keywords").fill("platform engineer, designer");
-  await page.getByLabel("Location").fill("Nigeria, EMEA");
+  await page.getByLabel("Location", { exact: true }).fill("Nigeria, EMEA");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=platform\+engineer&q=designer&place=Nigeria&place=EMEA/);
   await expect(page.locator(".job-list > li").first()).toBeVisible();

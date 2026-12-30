@@ -324,7 +324,8 @@ def _outs(db: DbDep, apps: list[Application], now: datetime) -> list[Application
         item.sent = a.id not in never_sent
         if a.job_id and a.job_id in states:
             item.job_state = JobState(**states[a.job_id])
-        item.next_interview_at = nexts.get(a.id)
+        if a.status not in service.CLOSED_STATUSES:
+            item.next_interview_at = nexts.get(a.id)
         if a.resume_document_id and a.resume_document_id in resume_names:
             item.resume_name = resume_names[a.resume_document_id]
         out.append(item)

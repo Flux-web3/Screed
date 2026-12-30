@@ -838,3 +838,14 @@ Built and tested locally on 2026-12-29 at the owner's request to correct wrong l
 - **No migration, no new column, no outside service.** The vocabulary is the same.
 
 **To decide before alerts are switched on.** Related titles can score 50 to 64, so with the default threshold of 50 they could bring alerts that the version before did not send. Many unrelated jobs no longer could. Alerts are off and nothing about them was changed here.
+
+### D-177 — Facts are read from the whole advert; the text is not kept
+Built and tested locally on 2026-12-30 after the owner's decision of 28 December. Not merged, not deployed. Needs migration `0020_advert_facts`.
+
+- **What changes.** For boards listed as a search result (D-140) the import used to cut the advert to its extract first and read the facts from that. It now reads skills, duties and qualifications from the whole text in memory, then keeps the extract. Of duties and qualifications at most 8 lines of 160 characters each are kept, so that they do not become a copy of the advert. Personal contact details are removed before anything is read.
+- **Jobs stored before** are read when their source lists them again, at most 250 per page of an import. A digest of the text says whether it was read, and by which rules. A text that changes without changing a fact writes nothing.
+- **New rules** (`rules-2026.12.11`) no longer lose such facts: reclassification sees only the extract, so it leaves them until the next import reads the text again. The headings of Nigerian boards ("Job Requirements", "Key Duties & Responsibilities") are recognised.
+- **Visa sponsorship and relocation help** are "offered", "not offered" or unknown, with the advert's own sentence. A question, "may be considered", "not required" or two statements that disagree count as unknown. `support=visa_sponsorship` and `support=relocation` on `GET /v1/jobs`, saved searches and the website find only jobs that say so. They do not change a match score.
+- **Level 3 of D-168** (the advert describes the role's work) is read at the same time and stored in `jobs.described_roles`. Before, it could look only at the extract. One index lookup replaces eight text searches.
+- **"Updated job" alerts** compare skills and qualifications only between two readings by the same rules, so that better rules are not reported as a change by the employer.
+- **Known limits.** Excluded keywords and "search the whole advert" still see only the extract. Reading takes about 5 ms for a text of 3,000 characters.

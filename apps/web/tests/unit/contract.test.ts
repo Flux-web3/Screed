@@ -4,7 +4,14 @@ import * as F from "../mock-api/fixtures.mjs";
 import { STATUSES as APPLICATION_STATUSES } from "@/lib/applications";
 import { REMOTE_AREAS } from "@/lib/places";
 import { payloadFromForm, emptyForm } from "@/lib/preferences";
-import { EMPLOYMENT_TYPES, JOB_FUNCTIONS, SENIORITIES, SORTS, WORK_MODES } from "@/lib/search";
+import {
+  EMPLOYMENT_TYPES,
+  JOB_FUNCTIONS,
+  SENIORITIES,
+  SORTS,
+  SUPPORT,
+  WORK_MODES,
+} from "@/lib/search";
 
 import { enumOf, openapi, schemaErrors } from "./openapi";
 
@@ -14,6 +21,7 @@ describe("frontend constants match the API contract", () => {
     ["seniority", SENIORITIES],
     ["employment_type", EMPLOYMENT_TYPES],
     ["job_function", JOB_FUNCTIONS],
+    ["support", SUPPORT],
     ["sort", SORTS],
   ])("job search %s values", (param, values) => {
     expect([...values]).toEqual(enumOf("/v1/jobs", "get", param));

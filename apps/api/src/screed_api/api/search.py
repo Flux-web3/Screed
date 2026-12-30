@@ -90,6 +90,8 @@ class SearchParams:
     seniorities: tuple[str, ...] = ()
     employment_types: tuple[str, ...] = ()
     job_functions: tuple[str, ...] = ()
+    #: What the employer offers, all of it: "visa_sponsorship", "relocation".
+    support: tuple[str, ...] = ()
     company_id: UUID | None = None
     skills: tuple[str, ...] = ()
     skills_match: Literal["any", "all"] = "any"
@@ -170,6 +172,8 @@ LIST_COLUMNS = (
     Job.status,
     Job.is_synthetic,
     Job.quality_score,
+    Job.visa_sponsorship,
+    Job.relocation_support,
 )
 
 
@@ -330,6 +334,10 @@ def build_search(
         conditions.append(Job.employment_type.in_(params.employment_types))
     if params.job_functions:
         conditions.append(Job.job_function.in_(params.job_functions))
+    if "visa_sponsorship" in params.support:
+        conditions.append(Job.visa_sponsorship == "offered")
+    if "relocation" in params.support:
+        conditions.append(Job.relocation_support == "offered")
     if params.company_id is not None:
         conditions.append(Job.company_id == params.company_id)
     if params.skills:

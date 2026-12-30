@@ -42,6 +42,8 @@ function job(n, overrides = {}) {
     published_at: "2026-12-10T08:00:00Z",
     listed_at: "2026-12-10T08:00:00Z",
     closes_at: null,
+    visa_sponsorship: null,
+    relocation_support: null,
     quality_score: 70,
     recruiting_since: null,
     open_confirmed_at: null,
@@ -53,6 +55,7 @@ function job(n, overrides = {}) {
 const BASE = [
   job(1, {
     title: "Senior Backend Engineer",
+    visa_sponsorship: "offered",
     company: company(1),
     city: "Lagos",
     location_text: "Lagos, Nigeria",
@@ -173,7 +176,9 @@ export function detail(summary) {
         structured_data_allowed: true,
       },
     ],
-    field_provenance: {},
+    field_provenance: summary.visa_sponsorship
+      ? { visa_sponsorship: { origin: "extracted", text: "Visa sponsorship is available" } }
+      : {},
     classifier_version: "test",
     quality_flags: [],
     first_seen_at: summary.listed_at,

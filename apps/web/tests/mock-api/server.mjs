@@ -247,6 +247,8 @@ const server = createServer(async (req, res) => {
     jobs = jobs.filter((j) => F.postedWithin(j, days));
     const modes = url.searchParams.getAll("work_mode");
     if (modes.length) jobs = jobs.filter((j) => modes.includes(j.work_mode));
+    if (url.searchParams.getAll("support").includes("visa_sponsorship"))
+      jobs = jobs.filter((j) => j.visa_sponsorship === "offered");
     const company = url.searchParams.get("company_id");
     if (company) jobs = jobs.filter((j) => j.company?.id === company);
     const limit = Number(url.searchParams.get("limit") || 20);

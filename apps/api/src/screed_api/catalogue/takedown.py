@@ -15,9 +15,11 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, or_, select, update
+from sqlalchemy import ColumnElement, and_, cast, exists, or_, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, TEXT
 from sqlalchemy.orm import Session, aliased
 
+from screed_api.catalogue.reclassify import READ_IN_FULL
 from screed_api.models import Job, JobSource
 from screed_api.models.personal import JobReport
 
@@ -57,6 +59,13 @@ def _take_down(session: Session, listings: Sequence[UUID], *, keep: bool, now: d
             responsibilities=[],
             required_qualifications=[],
             preferred_qualifications=[],
+            visa_sponsorship=None,
+            relocation_support=None,
+            described_roles=[],
+            # They quote the advert, and say which text was read.
+            field_provenance=Job.field_provenance.op("-")(
+                cast(["visa_sponsorship", "relocation_support", READ_IN_FULL], ARRAY(TEXT))
+            ),
             content_changed_at=now,
             updated_at=now,
         )

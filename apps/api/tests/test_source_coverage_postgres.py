@@ -375,12 +375,12 @@ def _seed_large(harness: Harness) -> None:
                 SELECT 'Generated ' || g, 'https://example.invalid/g/' || g, 'open',
                        CASE WHEN g % 3 = 0 THEN NULL ELSE (ARRAY['ZA','GH','KE'])[1 + g % 3] END,
                        (ARRAY['remote','hybrid','on_site'])[1 + g % 3],
-                       now() - (g % 120) * interval '1 day',
+                       CAST(:now AS timestamptz) - (g % 120) * interval '1 day',
                        jsonb_build_object('work_mode', jsonb_build_object('origin', 'source'))
                 FROM generate_series(1, :n) g
                 """
             ),
-            {"n": LARGE},
+            {"n": LARGE, "now": harness.time},
         )
         session.execute(
             text(
@@ -396,11 +396,11 @@ def _seed_large(harness: Harness) -> None:
             text(
                 """
                 INSERT INTO source_runs (source_id, status, trigger, started_at, rejected_count)
-                SELECT :source, 'succeeded', 'test', now() - g * interval '1 hour', 0
+                SELECT :source, 'succeeded', 'test', CAST(:now AS timestamptz) - g * interval '1 hour', 0
                 FROM generate_series(1, 2000) g
                 """
             ),
-            {"source": source_id},
+            {"source": source_id, "now": harness.time},
         )
     with harness.factory() as session, session.begin():
         session.execute(text("ANALYZE jobs; ANALYZE job_sources; ANALYZE source_runs"))

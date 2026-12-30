@@ -84,6 +84,18 @@ class Job(Base):
             "skills",
             postgresql_using="gin",
         ),
+        *(
+            CheckConstraint(
+                f"{name} IS NULL OR {name} IN ('offered', 'not_offered')", name=f"valid_{name}"
+            )
+            for name in ("visa_sponsorship", "relocation_support")
+        ),
+        Index(
+            "ix_jobs_described_roles",
+            "described_roles",
+            postgresql_using="gin",
+            postgresql_where=text("described_roles <> '[]'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -169,6 +181,13 @@ class Job(Base):
         JSONDocument, default=list, server_default=text("'[]'"), nullable=False
     )
     preferred_qualifications: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
+    #: What the whole advert says (D-177): 'offered', 'not_offered', or not stated.
+    visa_sponsorship: Mapped[str | None] = mapped_column(String(16))
+    relocation_support: Mapped[str | None] = mapped_column(String(16))
+    #: Roles whose work the advert describes, whatever its title (``intelligence.roles``).
+    described_roles: Mapped[list[str]] = mapped_column(
         JSONDocument, default=list, server_default=text("'[]'"), nullable=False
     )
     salary_annual_min: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))

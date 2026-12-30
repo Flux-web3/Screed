@@ -24,6 +24,11 @@ export function JobFacts({ job }: { job: JobSummary }) {
   if (seniority) facts.push({ name: "Seniority", value: seniority });
   const salary = salaryText(job.salary);
   if (salary) facts.push({ name: "Salary", value: salary });
+  if (job.visa_sponsorship === "offered") facts.push({ name: "Offers", value: "Visa sponsorship" });
+  else if (job.visa_sponsorship === "not_offered")
+    facts.push({ name: "Offers", value: "No visa sponsorship" });
+  if (job.relocation_support === "offered")
+    facts.push({ name: "Also offers", value: "Relocation help" });
   const closes = formatDate(job.closes_at);
   if (closes) facts.push({ name: "Closes", value: closes });
   if (!facts.length) return null;

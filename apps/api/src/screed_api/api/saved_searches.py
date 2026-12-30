@@ -23,7 +23,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from screed_api import geo
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit, throttle
-from screed_api.api.jobs import EmploymentType, JobFunction, PlaceText, Role, Seniority, WorkMode
+from screed_api.api.jobs import (
+    EmploymentType,
+    JobFunction,
+    PlaceText,
+    Role,
+    Seniority,
+    Support,
+    WorkMode,
+)
 from screed_api.api.search import MAX_TERMS, SearchParams, distinct
 from screed_api.models import Job, JobReport, SavedSearch
 from screed_api.models.personal import JOB_REPORT_REASONS, SAVED_SEARCH_LIMIT
@@ -52,6 +60,7 @@ class SearchQuery(BaseModel):
     seniorities: list[Seniority] = Field(default_factory=list, max_length=_MAX_VALUES)
     employment_types: list[EmploymentType] = Field(default_factory=list, max_length=_MAX_VALUES)
     job_functions: list[JobFunction] = Field(default_factory=list, max_length=_MAX_VALUES)
+    support: list[Support] = Field(default_factory=list, max_length=_MAX_VALUES)
     skills: list[str] = Field(default_factory=list, max_length=_MAX_VALUES)
     skills_match: Literal["any", "all"] = "any"
     salary_min: Decimal | None = Field(default=None, ge=0, le=10_000_000)
@@ -110,6 +119,7 @@ class SearchQuery(BaseModel):
                 self.seniorities,
                 self.employment_types,
                 self.job_functions,
+                self.support,
                 self.skills,
                 self.salary_min,
             )
@@ -132,6 +142,7 @@ def to_params(query: dict[str, Any], *, limit: int, include_synthetic: bool) -> 
         seniorities=tuple(parsed.seniorities),
         employment_types=tuple(parsed.employment_types),
         job_functions=tuple(parsed.job_functions),
+        support=tuple(parsed.support),
         skills=tuple(parsed.skills),
         skills_match=parsed.skills_match,
         salary_min=parsed.salary_min,

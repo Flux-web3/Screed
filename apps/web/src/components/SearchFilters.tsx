@@ -6,6 +6,7 @@ import {
   JOB_FUNCTIONS,
   SENIORITIES,
   SORTS,
+  SUPPORT,
   WORK_MODES,
   activeFilters,
   fitQuery,
@@ -16,6 +17,7 @@ import {
   EMPLOYMENT_TYPE_LABELS,
   JOB_FUNCTION_LABELS,
   SENIORITY_LABELS,
+  SUPPORT_LABELS,
   WORK_MODE_LABELS,
   label,
 } from "@/lib/format";
@@ -110,7 +112,7 @@ export function SearchFilters({ query: asked }: { query: URLSearchParams }) {
         </div>
       </fieldset>,
     );
-  const more = ["country", "skill", "salary_min"].filter((key) => query.has(key)).length;
+  const more = ["country", "skill", "salary_min", "support"].filter((key) => query.has(key)).length;
   const narrowed =
     activeFilters(query).filter(({ key }) => !TERMS.includes(key)).length +
     (query.has("sort") ? 1 : 0);
@@ -179,6 +181,23 @@ export function SearchFilters({ query: asked }: { query: URLSearchParams }) {
           "More",
           more,
           <>
+            <fieldset>
+              <legend>The employer offers</legend>
+              <div className="checks">
+                {SUPPORT.map((value) => (
+                  <label key={value}>
+                    <input
+                      type="checkbox"
+                      name="support"
+                      value={value}
+                      defaultChecked={all("support").includes(value)}
+                    />
+                    {label(SUPPORT_LABELS, value)}
+                  </label>
+                ))}
+              </div>
+              <p className="hint">Only jobs whose advert says so. Many adverts do not say.</p>
+            </fieldset>
             <div className="field">
               <label htmlFor="country">Country code</label>
               <input

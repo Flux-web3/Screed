@@ -77,6 +77,12 @@ class JobSummary(BaseModel):
         "published more than 30 days ago. undated: the source gives no publication date."
     )
     closes_at: datetime | None
+    visa_sponsorship: Literal["offered", "not_offered"] | None = Field(
+        default=None, description="What the advert says. Null: it does not say."
+    )
+    relocation_support: Literal["offered", "not_offered"] | None = Field(
+        default=None, description="Help with moving, as the advert says. Null: it does not say."
+    )
     status: str
     quality_score: int | None
     is_synthetic: bool = Field(

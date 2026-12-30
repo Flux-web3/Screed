@@ -256,6 +256,7 @@ class IngestionPipeline:
             try:
                 try:
                     candidate = plausible_pay(protect_contacts(connector.normalize(listing)))
+                    whole = candidate
                     candidate = as_search_result(connector.descriptor.source_key, candidate)
                 except ValidationError as error:
                     raise rejection_from_validation_error(error) from None
@@ -280,7 +281,11 @@ class IngestionPipeline:
                 )
                 continue
             prepared.append(
-                PreparedCandidate(candidate, dict(listing.payload) if store_raw else None)
+                PreparedCandidate(
+                    candidate,
+                    dict(listing.payload) if store_raw else None,
+                    full_text=(whole.description or None) if whole is not candidate else None,
+                )
             )
         return prepared, rejections
 

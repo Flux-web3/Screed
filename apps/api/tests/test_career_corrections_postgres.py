@@ -123,7 +123,7 @@ def test_interviews_of_closed_applications_are_not_coming_up(env: AppEnv) -> Non
     assert env.client.get(f"{APPS}/{app}", headers=ada).json()["next_interview_at"] is None
     env.telegram.sent.clear()
     env.message("/interviews")
-    assert "No upcoming interviews" in env.telegram.sent[-1][1]
+    assert "No upcoming interviews" in env.telegram.sent[-1]["text"]
 
 
 # --- figures ---------------------------------------------------------------------------------

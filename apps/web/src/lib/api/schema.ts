@@ -4059,6 +4059,11 @@ export interface components {
              * @description Start of a later recruitment round the employer confirmed
              */
             recruiting_since?: string | null;
+            /**
+             * Relocation Support
+             * @description Help with moving, as the advert says. Null: it does not say.
+             */
+            relocation_support?: ("offered" | "not_offered") | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             /** Reopened At */
             reopened_at: string | null;
@@ -4081,6 +4086,11 @@ export interface components {
              * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
              */
             viewed?: boolean | null;
+            /**
+             * Visa Sponsorship
+             * @description What the advert says. Null: it does not say.
+             */
+            visa_sponsorship?: ("offered" | "not_offered") | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -4175,6 +4185,11 @@ export interface components {
              * @description Start of a later recruitment round the employer confirmed
              */
             recruiting_since?: string | null;
+            /**
+             * Relocation Support
+             * @description Help with moving, as the advert says. Null: it does not say.
+             */
+            relocation_support?: ("offered" | "not_offered") | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             salary: components["schemas"]["Salary"] | null;
             /** Seniority */
@@ -4191,6 +4206,11 @@ export interface components {
              * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
              */
             viewed?: boolean | null;
+            /**
+             * Visa Sponsorship
+             * @description What the advert says. Null: it does not say.
+             */
+            visa_sponsorship?: ("offered" | "not_offered") | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -5634,6 +5654,8 @@ export interface components {
              * @enum {string}
              */
             skills_match: "any" | "all";
+            /** Support */
+            support?: ("visa_sponsorship" | "relocation")[];
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
         };
@@ -7854,6 +7876,8 @@ export interface operations {
                 seniority?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[] | null;
                 employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[] | null;
                 job_function?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[] | null;
+                /** @description Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it. */
+                support?: ("visa_sponsorship" | "relocation")[] | null;
                 company_id?: string | null;
                 skill?: string[] | null;
                 skills_match?: "any" | "all";

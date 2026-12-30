@@ -4389,6 +4389,22 @@
             "description": "Start of a later recruitment round the employer confirmed",
             "title": "Recruiting Since"
           },
+          "relocation_support": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Help with moving, as the advert says. Null: it does not say.",
+            "title": "Relocation Support"
+          },
           "remote_eligibility": {
             "anyOf": [
               {
@@ -4482,6 +4498,22 @@
             ],
             "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
             "title": "Viewed"
+          },
+          "visa_sponsorship": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the advert says. Null: it does not say.",
+            "title": "Visa Sponsorship"
           },
           "work_mode": {
             "anyOf": [
@@ -4826,6 +4858,22 @@
             "description": "Start of a later recruitment round the employer confirmed",
             "title": "Recruiting Since"
           },
+          "relocation_support": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Help with moving, as the advert says. Null: it does not say.",
+            "title": "Relocation Support"
+          },
           "remote_eligibility": {
             "anyOf": [
               {
@@ -4893,6 +4941,22 @@
             ],
             "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
             "title": "Viewed"
+          },
+          "visa_sponsorship": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the advert says. Null: it does not say.",
+            "title": "Visa Sponsorship"
           },
           "work_mode": {
             "anyOf": [
@@ -9133,6 +9197,18 @@
             ],
             "title": "Skills Match",
             "type": "string"
+          },
+          "support": {
+            "items": {
+              "enum": [
+                "visa_sponsorship",
+                "relocation"
+              ],
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Support",
+            "type": "array"
           },
           "work_modes": {
             "items": {
@@ -13815,6 +13891,31 @@
                 }
               ],
               "title": "Job Function"
+            }
+          },
+          {
+            "description": "Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it.",
+            "in": "query",
+            "name": "support",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "visa_sponsorship",
+                      "relocation"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it.",
+              "title": "Support"
             }
           },
           {

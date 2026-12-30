@@ -18,9 +18,42 @@ from typing import Any
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from screed_api.intelligence import CLASSIFIER_VERSION, EnrichmentInput, enrich
+from screed_api.intelligence import CLASSIFIER_VERSION, EnrichmentInput, enrich, taxonomy
 from screed_api.matching.service import facts_from_row
 from screed_api.models import Job
+
+#: Where ``field_provenance`` says that the facts come from the whole advert (D-177).
+READ_IN_FULL = "advert"
+_FROM_TEXT = (
+    "responsibilities",
+    "required_qualifications",
+    "preferred_qualifications",
+    "visa_sponsorship",
+    "relocation_support",
+    "described_roles",
+    # Judged with the whole text in view.
+    "quality_score",
+    "quality_flags",
+)
+
+
+def _keep_read_in_full(job: Job, columns: dict[str, Any]) -> None:
+    """Only an extract of such an advert is stored: rules that read it again would lose
+    what the whole text said. Those facts stay until the next import reads the text."""
+    before = job.field_provenance or {}
+    if READ_IN_FULL not in before or job.classifier_version is None:
+        return
+    after = columns["field_provenance"]
+    after[READ_IN_FULL] = before[READ_IN_FULL]
+    for name in _FROM_TEXT:
+        columns[name] = getattr(job, name)
+        after.pop(name, None)
+        if name in before:
+            after[name] = before[name]
+    known = [s for s in job.skills or [] if s in taxonomy.SKILLS and s not in columns["skills"]]
+    if known:
+        columns["skills"] = [*columns["skills"], *known][:50]
+        after["skills"] = before.get("skills", {})
 
 
 def _explicit(job: Job, field_name: str) -> Any:
@@ -34,7 +67,7 @@ def _explicit(job: Job, field_name: str) -> Any:
     return provenance.get("source_value") or provenance.get("raw")
 
 
-def _what_matching_reads(job: Job, columns: dict[str, Any]) -> tuple[Any, ...]:
+def what_matching_reads(job: Job, columns: dict[str, Any]) -> tuple[Any, ...]:
     """The job as matching and update alerts would see it with ``columns`` in place."""
     row = SimpleNamespace(**{c.key: getattr(job, c.key) for c in Job.__table__.columns} | columns)
     return facts_from_row(row), row.required_qualifications, row.preferred_qualifications
@@ -80,7 +113,8 @@ def reclassify_batch(session: Session, *, limit: int = 500) -> int:
             published_at=job.published_at,
         )
         columns = enrich(data).as_columns()
-        same = _what_matching_reads(job, {}) == _what_matching_reads(job, columns)
+        _keep_read_in_full(job, columns)
+        same = what_matching_reads(job, {}) == what_matching_reads(job, columns)
         # Always sent, so that the batch stays one statement.
         columns["content_changed_at"] = job.content_changed_at if same else changed_at
         updates.append({"id": job.id, **columns})

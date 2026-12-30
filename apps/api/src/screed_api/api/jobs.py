@@ -63,6 +63,8 @@ JobFunction = Literal[
     "legal",
     "writing",
 ]
+#: What the advert says the employer offers. Silence is not a no, and is never found.
+Support = Literal["visa_sponsorship", "relocation"]
 assert set(JobFunction.__args__) == set(taxonomy.JOB_FUNCTIONS)  # type: ignore[attr-defined]
 
 MAX_LIST_VALUES = 20
@@ -139,6 +141,8 @@ def summary_fields(row: Any, company_name: str | None, now: datetime) -> dict[st
         "listed_at": row.listed_at,
         "closes_at": row.closes_at,
         "status": row.status,
+        "visa_sponsorship": row.visa_sponsorship,
+        "relocation_support": row.relocation_support,
         "quality_score": row.quality_score,
         "is_synthetic": row.is_synthetic,
     }
@@ -190,6 +194,13 @@ def search_jobs(
     seniority: Annotated[list[Seniority] | None, Query()] = None,
     employment_type: Annotated[list[EmploymentType] | None, Query()] = None,
     job_function: Annotated[list[JobFunction] | None, Query()] = None,
+    support: Annotated[
+        list[Support] | None,
+        Query(
+            description="Only jobs whose advert says that the employer offers this; repeatable, "
+            "and a job must offer all of it."
+        ),
+    ] = None,
     company_id: UUID | None = None,
     skill: Annotated[list[str] | None, Query(min_length=1, max_length=80)] = None,
     skills_match: Literal["any", "all"] = "any",
@@ -239,6 +250,7 @@ def search_jobs(
         seniorities=_bounded(seniority, "seniority"),
         employment_types=_bounded(employment_type, "employment_type"),
         job_functions=_bounded(job_function, "job_function"),
+        support=_bounded(support, "support"),
         company_id=company_id,
         skills=skills,
         skills_match=skills_match,

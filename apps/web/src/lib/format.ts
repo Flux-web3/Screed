@@ -9,6 +9,12 @@ export const WORK_MODE_LABELS: Record<string, string> = {
   on_site: "On-site",
 };
 
+/** What an employer offers, as a filter and as a fact. */
+export const SUPPORT_LABELS: Record<string, string> = {
+  visa_sponsorship: "Visa sponsorship",
+  relocation: "Relocation help",
+};
+
 export const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
   full_time: "Full-time",
   part_time: "Part-time",

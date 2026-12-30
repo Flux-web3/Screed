@@ -15,6 +15,7 @@ is constant (it does not grow with the number of candidates).
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -26,10 +27,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
 from screed_api.catalogue import freshness, retention
+from screed_api.catalogue.reclassify import READ_IN_FULL, what_matching_reads
 from screed_api.catalogue.takedown import TAKEN_DOWN
 from screed_api.ingestion.contracts import JobCandidate, RejectionReason
 from screed_api.ingestion.normalization import content_fingerprint, normalize_company_name
-from screed_api.intelligence import EnrichmentInput, enrich
+from screed_api.intelligence import CLASSIFIER_VERSION, EnrichmentInput, enrich
 from screed_api.models import Company, Job, JobSource
 
 
@@ -37,6 +39,9 @@ from screed_api.models import Company, Job, JobSource
 class PreparedCandidate:
     candidate: JobCandidate
     raw_payload: dict[str, Any] | None = None
+    #: The whole text of an advert of which ``candidate`` holds an extract. Facts are read
+    #: from it (D-177); it is never stored.
+    full_text: str | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -77,6 +82,10 @@ class BatchResult:
     def accepted(self) -> int:
         return self.inserted + self.merged + self.updated + self.unchanged
 
+
+#: Adverts of stored jobs read again per page (about 8 ms each). After a release with new
+#: rules the rest follows with the next imports, well inside the worker's time limit.
+READ_PER_PAGE = 250
 
 _CONTENT_FIELDS = (
     "title",
@@ -125,10 +134,17 @@ def candidate_fingerprint(candidate: JobCandidate) -> str:
     return content_fingerprint(fields)
 
 
-def enrichment_input(candidate: JobCandidate, has_company: bool) -> EnrichmentInput:
+def advert_digest(text: str) -> str:
+    return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+
+
+def enrichment_input(
+    candidate: JobCandidate, has_company: bool, full_text: str | None = None
+) -> EnrichmentInput:
     return EnrichmentInput(
         title=candidate.title,
-        description=candidate.description,
+        description=full_text or candidate.description,
+        transient=full_text is not None,
         location_text=candidate.location_text,
         source_seniority=candidate.seniority,
         source_employment_type=candidate.employment_type,
@@ -153,11 +169,23 @@ def first_published(stored: datetime | None, stated: datetime | None) -> datetim
     return min((date for date in (stored, stated) if date is not None), default=None)
 
 
+def _facts(item: PreparedCandidate, company_id: UUID | None) -> dict[str, Any]:
+    columns = enrich(
+        enrichment_input(item.candidate, company_id is not None, item.full_text)
+    ).as_columns()
+    if item.full_text is not None:
+        columns["field_provenance"][READ_IN_FULL] = {
+            "digest": advert_digest(item.full_text),
+            "by": CLASSIFIER_VERSION,
+        }
+    return columns
+
+
 def _job_content(
-    candidate: JobCandidate, company_id: UUID | None, observed_at: datetime
+    item: PreparedCandidate, company_id: UUID | None, observed_at: datetime
 ) -> dict[str, Any]:
     """Canonical job columns: source values plus deterministic enrichment."""
-    enrichment = enrich(enrichment_input(candidate, company_id is not None))
+    candidate = item.candidate
     return {
         "company_id": company_id,
         "title": candidate.title,
@@ -175,7 +203,7 @@ def _job_content(
         "closes_at": candidate.closes_at,
         # seniority, employment_type, work_mode, salary_period come back
         # normalized to controlled vocabularies, with field provenance.
-        **enrichment.as_columns(),
+        **_facts(item, company_id),
     }
 
 
@@ -274,6 +302,15 @@ class _ExistingListing:
     url_is_job_specific: bool
     missing_since: datetime | None
     last_source_run_id: UUID | None
+    #: Which text the job's facts were read from, by which rules.
+    read_in_full: dict[str, Any] | None
+
+    def unread(self, item: PreparedCandidate) -> bool:
+        """Whether the whole advert says something these rules have not read yet."""
+        return item.full_text is not None and self.read_in_full != {
+            "digest": advert_digest(item.full_text),
+            "by": CLASSIFIER_VERSION,
+        }
 
     def says_the_same(self, candidate: JobCandidate, source: SourceContext) -> bool:
         """Whether a listing with an unchanged fingerprint has nothing else to store."""
@@ -314,6 +351,7 @@ def _load_existing(
         JobSource.url_is_job_specific,
         JobSource.missing_since,
         JobSource.last_source_run_id,
+        Job.field_provenance[READ_IN_FULL],
     )
     by_ext: dict[str, _ExistingListing] = {}
     by_url: dict[str, _ExistingListing] = {}
@@ -406,6 +444,8 @@ def write_batch(
     #: Changed listings -> their job.
     listing_jobs: dict[UUID, UUID] = {}
     job_content_updates: list[dict[str, Any]] = []
+    #: Unchanged listings whose whole text has to be read (again), by job.
+    to_read: dict[UUID, tuple[PreparedCandidate, UUID | None]] = {}
     touched_jobs: set[UUID] = set()
     new_items: list[tuple[PreparedCandidate, UUID | None]] = []
     #: The earliest date this page states for jobs that exist, whichever source owns them.
@@ -500,12 +540,14 @@ def write_batch(
                     "id": existing.job_id,
                     "canonical_url": candidate.canonical_url,
                     "primary_source_id": source.source_id,
-                    **_job_content(candidate, company_for(candidate), observed_at),
+                    **_job_content(item, company_for(candidate), observed_at),
                     "published_at": first_published(
                         existing.job_published_at, publication_date(candidate, observed_at)
                     ),
                 }
             )
+        elif owns_content and len(to_read) < READ_PER_PAGE and existing.unread(item):
+            to_read[existing.job_id] = (item, company_for(candidate))
         if changed:
             result.updated += 1
         else:
@@ -538,7 +580,7 @@ def write_batch(
             job_rows = [
                 {
                     "id": job_id,
-                    **_job_content(item.candidate, company_id, observed_at),
+                    **_job_content(item, company_id, observed_at),
                     "canonical_url": item.candidate.canonical_url,
                     "primary_source_id": source.source_id,
                     "is_synthetic": source.is_synthetic,
@@ -582,6 +624,7 @@ def write_batch(
             job_content_updates = [r for r in job_content_updates if r["id"] not in gone]
             new_listings = [r for r in new_listings if r["job_id"] not in gone]
             stated = {job: date for job, date in stated.items() if job not in gone}
+            to_read = {job: item for job, item in to_read.items() if job not in gone}
     if new_listings:
         session.execute(insert(JobSource).execution_options(render_nulls=True), new_listings)
     if listing_updates:
@@ -603,6 +646,8 @@ def write_batch(
             row["updated_at"] = observed_at
             row["content_changed_at"] = observed_at
         session.execute(update(Job), job_content_updates)
+    if to_read:
+        _read_adverts(session, to_read, observed_at)
     if stated:
         session.execute(
             text(
@@ -649,6 +694,33 @@ def write_batch(
     freshness.inherit_original_dates(session, observed_at, created_ids)
     retention.inherit_removed_dates(session, observed_at, created_ids)
     return result
+
+
+def _read_adverts(
+    session: Session,
+    items: dict[UUID, tuple[PreparedCandidate, UUID | None]],
+    observed_at: datetime,
+) -> None:
+    """Facts for jobs stored before, from the text their source still sends. As in
+    ``catalogue.reclassify``, matches are worked out again only where they could differ."""
+    rows = []
+    for job in session.scalars(select(Job).where(Job.id.in_(items))):
+        item, _ = items[job.id]
+        columns = _facts(item, job.company_id)
+        before = {name: getattr(job, name) for name in columns}
+        if _less_digest(before) == _less_digest(columns):
+            continue  # The same facts from other words, such as "posted 3 days ago".
+        same = what_matching_reads(job, {}) == what_matching_reads(job, columns)
+        columns["content_changed_at"] = job.content_changed_at if same else observed_at
+        rows.append({"id": job.id, **columns})
+    if rows:
+        session.execute(update(Job), rows)
+
+
+def _less_digest(columns: dict[str, Any]) -> dict[str, Any]:
+    provenance = dict(columns["field_provenance"] or {})
+    provenance[READ_IN_FULL] = (provenance.get(READ_IN_FULL) or {}).get("by")
+    return {**columns, "field_provenance": provenance}
 
 
 def _without_removed(

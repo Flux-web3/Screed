@@ -7,6 +7,7 @@ import {
   EMPLOYMENT_TYPE_LABELS,
   JOB_FUNCTION_LABELS,
   SENIORITY_LABELS,
+  SUPPORT_LABELS,
   WORK_MODE_LABELS,
   label,
 } from "./format";
@@ -44,6 +45,7 @@ export const JOB_FUNCTIONS = [
   "legal",
   "writing",
 ] as const;
+export const SUPPORT = ["visa_sponsorship", "relocation"] as const;
 export const SORTS = ["relevance", "recent", "salary"] as const;
 export const POSTED_WITHIN = [1, 3, 7, 14, 30] as const;
 
@@ -52,6 +54,7 @@ const MULTI = {
   seniority: SENIORITIES as readonly string[],
   employment_type: EMPLOYMENT_TYPES as readonly string[],
   job_function: JOB_FUNCTIONS as readonly string[],
+  support: SUPPORT as readonly string[],
 };
 
 export type RawParams = Record<string, string | string[] | undefined>;
@@ -168,6 +171,7 @@ export function savedSearchQuery(query: URLSearchParams): Record<string, unknown
     seniority: "seniorities",
     employment_type: "employment_types",
     job_function: "job_functions",
+    support: "support",
     skill: "skills",
   };
   for (const [param, field] of Object.entries(lists)) {
@@ -227,6 +231,7 @@ const FILTER_LABELS: Record<string, Record<string, string>> = {
   employment_type: EMPLOYMENT_TYPE_LABELS,
   seniority: SENIORITY_LABELS,
   job_function: JOB_FUNCTION_LABELS,
+  support: SUPPORT_LABELS,
 };
 
 export type ActiveFilter = { key: string; value: string; text: string; without: string };

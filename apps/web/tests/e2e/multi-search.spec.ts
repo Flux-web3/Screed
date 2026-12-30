@@ -32,7 +32,7 @@ test("nothing new changes nothing", async ({ page }) => {
   await page.evaluate(() => Object.assign(window, { samePage: true })); // gone after a load
   await search(page); // both boxes empty
   await page.getByLabel("Keywords").fill(" Backend ");
-  await page.getByLabel("Location").fill("nigeria");
+  await page.getByLabel("Location", { exact: true }).fill("nigeria");
   await search(page);
   await expect(page.getByLabel("Keywords")).toHaveValue("");
   await expect(page).toHaveURL(/cursor=x/);
@@ -42,7 +42,7 @@ test("nothing new changes nothing", async ({ page }) => {
 test("lists are split, and a town keeps its country", async ({ page }) => {
   await page.goto("/jobs");
   await page.getByLabel("Keywords").fill("nurse, driver");
-  await page.getByLabel("Location").fill("Nigeria, Ghana, Lagos, Nigeria");
+  await page.getByLabel("Location", { exact: true }).fill("Nigeria, Ghana, Lagos, Nigeria");
   await search(page);
   await expect(page).toHaveURL(/q=nurse/);
   expect(params(page, "q")).toEqual(["nurse", "driver"]);
@@ -56,7 +56,7 @@ test("filters keep the entries, and a new entry goes back to the first page", as
   await page.getByRole("button", { name: "Show results" }).first().click();
   await expect(page).toHaveURL(/\/jobs\?q=engineer&place=EMEA&work_mode=remote&sort=recent$/);
   await page.goto("/jobs?q=engineer&place=EMEA&cursor=x");
-  await page.getByLabel("Location").fill("Ghana");
+  await page.getByLabel("Location", { exact: true }).fill("Ghana");
   await search(page);
   await expect(page).toHaveURL(/\/jobs\?q=engineer&place=EMEA&place=Ghana$/);
 });
@@ -84,7 +84,7 @@ test("an address from before keeps what it means; a search elsewhere starts anew
 }) => {
   await page.goto("/jobs?q=nurse,+driver&location=Lagos");
   await expect(chips(page)).toHaveText([/nurse, driver/, /Lagos/]);
-  await page.getByLabel("Location").fill("Ghana");
+  await page.getByLabel("Location", { exact: true }).fill("Ghana");
   await search(page);
   await expect(page).toHaveURL(/place=Ghana/);
   expect(params(page, "location")).toEqual(["Lagos"]);
@@ -135,7 +135,7 @@ test.describe("without JavaScript", () => {
   test("each search adds, and each chip removes", async ({ page }) => {
     await page.goto("/jobs?q=backend&place=EMEA");
     await page.getByLabel("Keywords").fill("frontend");
-    await page.getByLabel("Location").fill("Nigeria, Ghana");
+    await page.getByLabel("Location", { exact: true }).fill("Nigeria, Ghana");
     // Keys, not clicks: a click waits for page scripts that never run here.
     await page.getByRole("button", { name: "Search", exact: true }).press("Enter");
     await expect(page).toHaveURL(/q=frontend/);
@@ -163,4 +163,18 @@ test("a search finds the role; the whole adverts are searched only when asked", 
   await expect(page).toHaveURL(/q=designer.*search_in=advert/);
   await page.getByRole("link", { name: "Remove filter: Anywhere in the advert" }).click();
   await expect(page).not.toHaveURL(/search_in/);
+});
+
+test("jobs whose employer sponsors a visa can be found, with the advert's words @mobile", async ({
+  page,
+}) => {
+  await page.goto("/jobs?support=visa_sponsorship&support=car");
+  const cards = page.locator(".job-list > li");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Visa sponsorship");
+  await expect(chips(page)).toHaveText([/Visa sponsorship/]);
+  await expectAccessible(page);
+  await cards.getByRole("link", { name: "Senior Backend Engineer" }).click();
+  const facts = page.getByRole("complementary", { name: "Job summary" });
+  await expect(facts).toContainText("The advert says: “Visa sponsorship is available”");
 });

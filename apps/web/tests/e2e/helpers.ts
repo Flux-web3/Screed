@@ -108,7 +108,7 @@ export const cutOff = (page: Page) =>
 /** The search as the owner described it: each search adds to the list below the boxes. */
 export async function buildSearch(page: Page) {
   const words = page.getByLabel("Keywords");
-  const where = page.getByLabel("Location");
+  const where = page.getByLabel("Location", { exact: true });
   const list = page.getByRole("list", { name: "Active filters" }).getByRole("listitem");
   const search = page.getByRole("button", { name: "Search", exact: true });
   const shows = async (address: string, chips: RegExp[]) => {

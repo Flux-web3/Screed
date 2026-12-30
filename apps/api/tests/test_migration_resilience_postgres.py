@@ -67,6 +67,7 @@ REVISIONS = (
     "0017_job_freshness",
     "0018_job_retention",
     "0019_started_applications",
+    "0020_advert_facts",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(

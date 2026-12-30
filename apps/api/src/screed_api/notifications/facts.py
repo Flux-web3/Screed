@@ -40,6 +40,10 @@ LABELS = {
     "preferred_qualifications": "preferred qualifications",
 }
 
+#: Worked out from the advert's text. When SCREED's rules have changed, or read more of the
+#: text than before, a difference is not the employer's doing.
+READ_BY_RULES = ("skills", "required_qualifications", "preferred_qualifications")
+
 _SPACE = re.compile(r"\s+")
 _TRAILING = re.compile(r"[\s.;:,!·•-]+$")
 _LEADING = re.compile(r"^[\s•*·-]+")
@@ -100,6 +104,11 @@ def material_facts(job: FactSource) -> dict[str, Any]:
     """The normalized, JSON-serializable facts an update alert compares."""
     return {
         "v": FACTS_VERSION,
+        #: Which rules read the facts in ``READ_BY_RULES``, and whether from the whole text.
+        "read_by": [
+            getattr(job, "classifier_version", None),
+            ((getattr(job, "field_provenance", None) or {}).get("advert") or {}).get("by"),
+        ],
         "salary": {
             "min": _amount(job.salary_min),
             "max": _amount(job.salary_max),
@@ -128,4 +137,9 @@ def changes(old: Mapping[str, Any] | None, new: Mapping[str, Any]) -> list[str]:
     """
     if not old or old.get("v") != new.get("v"):
         return []
-    return [label for key, label in LABELS.items() if old.get(key) != new.get(key)]
+    skipped = () if old.get("read_by") == new.get("read_by") else READ_BY_RULES
+    return [
+        label
+        for key, label in LABELS.items()
+        if key not in skipped and old.get(key) != new.get(key)
+    ]
