@@ -86,6 +86,104 @@ function formValues(form: HTMLFormElement): Record<string, string | null> {
   return out;
 }
 
+/** The fields of one interview, for a new one or to correct one. */
+function InterviewFields({ of }: { of?: InterviewOut }) {
+  const id = (name: string) => (of ? `i-${name}-${of.id}` : `i-${name}`);
+  return (
+    <>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor={id("at")}>Date and time *</label>
+          <input
+            id={id("at")}
+            name="scheduled_at"
+            type="datetime-local"
+            required
+            defaultValue={isoToLocalInput(of?.scheduled_at)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("kind")}>Type</label>
+          <select id={id("kind")} name="kind" defaultValue={of?.kind ?? "video"}>
+            {INTERVIEW_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {INTERVIEW_KIND_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={id("duration")}>Duration (minutes)</label>
+          <input
+            id={id("duration")}
+            name="duration_minutes"
+            type="number"
+            min={5}
+            max={1440}
+            defaultValue={of?.duration_minutes ?? ""}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("location")}>Location or video link</label>
+          <input
+            id={id("location")}
+            name="location"
+            maxLength={500}
+            defaultValue={of?.location ?? ""}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("who")}>Interviewer</label>
+          <input
+            id={id("who")}
+            name="interviewer"
+            maxLength={200}
+            defaultValue={of?.interviewer ?? ""}
+          />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={id("prep")}>Preparation and questions</label>
+        <textarea
+          id={id("prep")}
+          name="preparation"
+          rows={3}
+          maxLength={20000}
+          defaultValue={of?.preparation ?? ""}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor={id("notes")}>Notes</label>
+        <textarea
+          id={id("notes")}
+          name="notes"
+          rows={2}
+          maxLength={20000}
+          defaultValue={of?.notes ?? ""}
+        />
+      </div>
+    </>
+  );
+}
+
+/** What the fields hold, or null without a date. `before` keeps its seconds when the time
+    was not touched, so that saving a note does not count as moving the interview. */
+function interviewValues(form: HTMLFormElement, before?: InterviewOut) {
+  const v = formValues(form);
+  const at = v.scheduled_at ? localInputToIso(v.scheduled_at) : null;
+  if (!at) return null;
+  const same = before && v.scheduled_at === isoToLocalInput(before.scheduled_at);
+  return {
+    scheduled_at: same ? before.scheduled_at : at,
+    kind: v.kind ?? "video",
+    duration_minutes: v.duration_minutes ? Number(v.duration_minutes) : null,
+    location: v.location,
+    interviewer: v.interviewer,
+    preparation: v.preparation,
+    notes: v.notes,
+  };
+}
+
 function InterviewRow({
   interview,
   send,
@@ -140,7 +238,36 @@ function InterviewRow({
               Cancel interview
             </button>
           </span>
-        ) : null}
+        ) : (
+          <span className="row">
+            <button
+              type="button"
+              className="button button--small button--secondary"
+              disabled={busy}
+              onClick={() => send(`/interviews/${interview.id}`, "PATCH", { status: "scheduled" })}
+            >
+              Mark as scheduled again
+            </button>
+          </span>
+        )}
+        <details>
+          <summary>Change this interview</summary>
+          <form
+            className="form"
+            // A saved change draws the fields again with what is stored now.
+            key={interview.updated_at}
+            onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              const values = interviewValues(e.currentTarget, interview);
+              if (values) void send(`/interviews/${interview.id}`, "PATCH", values);
+            }}
+          >
+            <InterviewFields of={interview} />
+            <button className="button button--small" type="submit" disabled={busy}>
+              Save changes
+            </button>
+          </form>
+        </details>
       </div>
     </li>
   );
@@ -281,63 +408,11 @@ export function ApplicationDetailView({
                 onSubmit={async (e: FormEvent<HTMLFormElement>) => {
                   e.preventDefault();
                   const form = e.currentTarget;
-                  const v = formValues(form);
-                  const at = v.scheduled_at ? localInputToIso(v.scheduled_at) : null;
-                  if (!at) return;
-                  const ok = await send("/interviews", "POST", {
-                    scheduled_at: at,
-                    kind: v.kind ?? "video",
-                    duration_minutes: v.duration_minutes ? Number(v.duration_minutes) : null,
-                    location: v.location,
-                    interviewer: v.interviewer,
-                    preparation: v.preparation,
-                    notes: v.notes,
-                  });
-                  if (ok) form.reset();
+                  const values = interviewValues(form);
+                  if (values && (await send("/interviews", "POST", values))) form.reset();
                 }}
               >
-                <div className="grid-2">
-                  <div className="field">
-                    <label htmlFor="i-at">Date and time *</label>
-                    <input id="i-at" name="scheduled_at" type="datetime-local" required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-kind">Type</label>
-                    <select id="i-kind" name="kind" defaultValue="video">
-                      {INTERVIEW_KINDS.map((k) => (
-                        <option key={k} value={k}>
-                          {INTERVIEW_KIND_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-duration">Duration (minutes)</label>
-                    <input
-                      id="i-duration"
-                      name="duration_minutes"
-                      type="number"
-                      min={5}
-                      max={1440}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-location">Location or video link</label>
-                    <input id="i-location" name="location" maxLength={500} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-who">Interviewer</label>
-                    <input id="i-who" name="interviewer" maxLength={200} />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="i-prep">Preparation and questions</label>
-                  <textarea id="i-prep" name="preparation" rows={3} maxLength={20000} />
-                </div>
-                <div className="field">
-                  <label htmlFor="i-notes">Notes</label>
-                  <textarea id="i-notes" name="notes" rows={2} maxLength={20000} />
-                </div>
+                <InterviewFields />
                 <button className="button button--small" type="submit" disabled={busy}>
                   Add interview
                 </button>

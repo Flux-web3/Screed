@@ -764,6 +764,7 @@ def _cmd_interviews(ctx: _Ctx, _: str) -> None:
             ApplicationInterview.user_id == ctx.user.id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at >= ctx.now,
+            Application.status.not_in(CLOSED_STATUSES),
         )
         .order_by(ApplicationInterview.scheduled_at)
         .limit(LIST_LIMIT)

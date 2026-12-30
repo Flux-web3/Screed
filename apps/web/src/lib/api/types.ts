@@ -51,6 +51,7 @@ export type ApplicationPage = S["ApplicationPage"];
 export type ApplicationCreate = S["ApplicationCreate"];
 export type ApplicationUpdate = S["ApplicationUpdate"];
 export type ApplicationOverview = S["Overview"];
+export type CalendarItem = S["CalendarItem"];
 export type ApplicationAnalytics = S["Analytics"];
 export type ApplicationRate = S["Rate"];
 export type InterviewOut = S["InterviewOut"];

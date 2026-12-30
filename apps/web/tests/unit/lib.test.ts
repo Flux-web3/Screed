@@ -388,6 +388,7 @@ describe("telegram", () => {
     expect(routeForStartParam(undefined)).toBe("/dashboard");
     expect(routeForStartParam("saved")).toBe("/saved");
     expect(routeForStartParam("applications")).toBe("/applications");
+    expect(routeForStartParam("calendar")).toBe("/applications/calendar");
     expect(routeForStartParam("interviews")).toBe("/applications/interviews");
     expect(routeForStartParam("followups")).toBe("/applications/follow-ups");
     expect(routeForStartParam("alerts")).toBe("/notifications");

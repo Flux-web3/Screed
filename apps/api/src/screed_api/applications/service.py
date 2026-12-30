@@ -367,6 +367,19 @@ def update_application(
             app.applied_on = now.date()  # until now it was the day the advert was opened
         if app.first_response_at is None and app.status in RESPONSE_STATUSES:
             app.first_response_at = now
+        if app.status in ("started", "applied"):
+            # Back to before any answer: the stage was a mistake, and so was the answer.
+            app.first_response_at = None
+            app.reached_interview = bool(
+                session.scalar(
+                    select(ApplicationInterview.id)
+                    .where(
+                        ApplicationInterview.application_id == app.id,
+                        ApplicationInterview.status == "completed",
+                    )
+                    .limit(1)
+                )
+            )
         if app.status in INTERVIEW_OR_LATER:
             app.reached_interview = True
         event(
@@ -510,6 +523,45 @@ def _cancel(session: Session, condition: Any, reason: str, now: datetime) -> int
     ).rowcount
 
 
+def _settled(
+    session: Session, app: Application, kind: str, remind_at: datetime, interview_id: UUID | None
+) -> bool:
+    """Whether this reminder is over: delivered, failed for good, or cancelled by the user.
+    Changing something else on the application must not send it again.
+
+    An interview is reminded of once for each time it is set to. A follow-up is reminded of
+    once for its time."""
+    mine = and_(
+        ApplicationReminder.application_id == app.id,
+        ApplicationReminder.kind == kind,
+        ApplicationReminder.interview_id == interview_id
+        if interview_id is not None
+        else ApplicationReminder.remind_at == remind_at,
+    )
+    set_at = select(func.max(ApplicationEvent.created_at)).where(
+        ApplicationEvent.application_id == app.id
+    )
+    if interview_id is not None:
+        moved = func.jsonb_exists(ApplicationEvent.details["fields"], "scheduled_at")
+        set_at = set_at.where(
+            ApplicationEvent.details["interview_id"].as_string() == str(interview_id),
+            or_(ApplicationEvent.kind == "interview_scheduled", moved),
+        )
+    else:
+        set_at = set_at.where(ApplicationEvent.kind == "follow_up_set")
+    last_set = session.scalar(set_at) or app.created_at
+    over = ApplicationReminder.status.in_(("sent", "failed", "expired"))
+    if interview_id is not None:
+        over = and_(over, ApplicationReminder.created_at >= last_set)
+    by_user = and_(
+        ApplicationReminder.status == "cancelled",
+        ApplicationReminder.status_reason == "cancelled_by_user",
+        ApplicationReminder.updated_at >= last_set,
+    )
+    found = session.scalar(select(ApplicationReminder.id).where(mine, or_(over, by_user)).limit(1))
+    return found is not None
+
+
 def _ensure(
     session: Session,
     app: Application,
@@ -531,6 +583,9 @@ def _ensure(
         condition = and_(condition, ApplicationReminder.interview_id == interview_id)
     current = session.scalars(select(ApplicationReminder).where(condition)).all()
     if any(r.remind_at == remind_at and r.note == note for r in current):
+        return
+    if _settled(session, app, kind, remind_at, interview_id):
+        _cancel(session, condition, "rescheduled", now)
         return
     # A row being sent right now is left alone; its delivery re-checks eligibility.
     _cancel(session, condition, "rescheduled", now)
@@ -696,6 +751,7 @@ def upcoming_interviews(
             ApplicationInterview.user_id == user_id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at >= now,
+            Application.status.not_in(CLOSED_STATUSES),
             *([ApplicationInterview.scheduled_at < now + within] if within else []),
         )
         .order_by(ApplicationInterview.scheduled_at, ApplicationInterview.id)
@@ -768,6 +824,24 @@ def _rate(numerator: int, denominator: int) -> dict[str, Any]:
     }
 
 
+def reached_offer() -> ColumnElement[bool]:
+    """SQL: an offer was made, also when it was declined or withdrawn afterwards. What counts
+    is the last stage before the application was closed, so a stage set by mistake and
+    corrected does not."""
+    last_open = (
+        select(ApplicationEvent.to_status)
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.kind.in_(("created", "status_changed")),
+            ApplicationEvent.to_status.not_in(CLOSED_STATUSES),
+        )
+        .order_by(ApplicationEvent.seq.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(last_open, Application.status) == "offer"
+
+
 def analytics(
     session: Session, user_id: UUID, now: datetime, start: date | None, end: date | None
 ) -> dict[str, Any]:
@@ -790,7 +864,12 @@ def analytics(
         monday = a.applied_on - timedelta(days=a.applied_on.weekday())
         weeks[monday.isoformat()] += 1
     interviewed = sum(1 for a in apps if a.reached_interview)
-    offers = sum(1 for a in apps if a.status == "offer")
+    offers = (
+        session.scalar(
+            select(func.count()).select_from(Application).where(*conditions, reached_offer())
+        )
+        or 0
+    )
     # Response rate: only applications old enough to expect an answer, and not withdrawn
     # before one came.
     window_end = now.date() - timedelta(days=RESPONSE_WINDOW_DAYS)
@@ -826,8 +905,8 @@ def analytics(
         "definitions": {
             "interview_rate": "Applications that reached the Interview or Offer stage, divided "
             "by all applications in the range.",
-            "offer_rate": "Applications currently at Offer, divided by all applications in the "
-            "range.",
+            "offer_rate": "Applications that brought an offer, also one you declined or that "
+            "was withdrawn, divided by all applications in the range.",
             "response_rate": "Applications the employer answered (assessment, interview, offer "
             f"or rejection), divided by applications older than {RESPONSE_WINDOW_DAYS} days or "
             "already answered; withdrawn applications without an answer are excluded.",

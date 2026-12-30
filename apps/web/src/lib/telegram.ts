@@ -109,6 +109,7 @@ export function routeForStartParam(param: string | null | undefined): string {
     jobs: "/jobs",
     saved: "/saved",
     applications: "/applications",
+    calendar: "/applications/calendar",
     interviews: "/applications/interviews",
     followups: "/applications/follow-ups",
     profile: "/profile",

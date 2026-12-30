@@ -7,7 +7,7 @@ user's record answers 404, never 403 (no existence oracle).
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from sqlalchemy import func, select
 
 from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
-from screed_api.applications import review, service
+from screed_api.applications import calendar, review, service
 from screed_api.applications.service import ApplicationError, NewApplication
 from screed_api.models import (
     Application,
@@ -568,6 +568,42 @@ def by_job(
 ) -> list[JobApplicationStatus]:
     found = service.status_for_jobs(db, principal.user_id, job_id)
     return [JobApplicationStatus(job_id=k, **v) for k, v in found.items()]
+
+
+class CalendarItem(BaseModel):
+    kind: Literal["interview", "assessment", "follow_up", "reminder", "deadline", "saved_deadline"]
+    #: The moment, or only the day (``on``) when no time is known.
+    at: datetime | None = None
+    on: date | None = None
+    application_id: UUID | None
+    #: The job on SCREED, if there is one.
+    job_id: UUID | None
+    company_name: str
+    job_title: str
+    application_status: str | None = None
+    #: The kind of interview.
+    detail: str | None = None
+    duration_minutes: int | None = None
+    note: str | None = None
+    done: bool = False
+
+
+class Calendar(BaseModel):
+    items: list[CalendarItem]
+
+
+@router.get(
+    "/calendar",
+    response_model=Calendar,
+    summary="Interviews, assessments, follow-ups, reminders and last days to apply",
+)
+def get_calendar(principal: PrincipalDep, db: DbDep, start: datetime, end: datetime) -> Calendar:
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(422, "start and end need a time zone offset")
+    if not timedelta(0) < end - start <= timedelta(days=62):
+        raise HTTPException(422, "end must be after start, by at most 62 days")
+    found = calendar.items(db, principal.user_id, start, end)
+    return Calendar(items=[CalendarItem(**item) for item in found])
 
 
 @router.get("/{application_id}", response_model=ApplicationDetail, summary="One application")
