@@ -74,7 +74,7 @@ Confidence orders the evidence. It is not a probability.
 | The role the person named | up to 1 | 74 if only the title matches; otherwise no cap |
 | Related: same field, another title | 0.5 | 64 |
 | Partly the same words | 0.4–0.8 | 64 |
-| Different, in a chosen function | 0 | 59 |
+| Different, in a chosen function | 0 | no match (D-168; 59 in the release of 2026-12-30) |
 | Different, in no chosen function | 0 | 49 (weak) |
 
 - **General words alone are no likeness:** engineer, manager, officer, analyst and the like, unless the person asked for just that ("Engineer").
@@ -150,7 +150,7 @@ Not measured in production.
 - **Nigerian public-service grades** ("Chief Library Officer") are not company levels. "Chief … Officer" is read as executive.
 - **`also` is not searched.** A Sales & Marketing Officer is found under Marketing only.
 - **Labels the version before dropped cannot be recovered** for jobs it has already classified again, until the source sends a changed advert.
-- **Mechanical and civil engineering** stay in the same function: a civil engineer sees a mechanical job at up to 59.
+- **Mechanical and civil engineering** stay in the same function: without a target title, a civil engineer who chose the function sees mechanical jobs too; with one, not (D-168).
 
 ## References
 Read on 2026-12-29.
