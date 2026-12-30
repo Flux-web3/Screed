@@ -31,9 +31,11 @@ We excel at communication and value Go-getters."""
 
 
 def test_explicit_source_values_win_over_inference() -> None:
+    # The title states a contract and remote work, and no level (see test_titles_unit.py
+    # for the one exception: a level the title does state).
     result = enrich(
         EnrichmentInput(
-            title="Senior Engineer (Contract, Remote)",
+            title="Engineer (Contract, Remote)",
             source_seniority="Mid-Level",
             source_employment_type="Full-time",
             source_work_mode="hybrid",

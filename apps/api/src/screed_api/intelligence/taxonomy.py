@@ -109,26 +109,8 @@ def normalize_alias(value: str | None, aliases: dict[str, str]) -> str | None:
 
 
 # --- title/location inference rules ----------------------------------------
-# (pattern, value, confidence, rule id). First match wins.
-
-SENIORITY_RULES: tuple[tuple[re.Pattern[str], str, float, str], ...] = (
-    (re.compile(r"\b(intern|internship)\b", re.I), "intern", 0.9, "title:intern"),
-    (
-        re.compile(r"\b(head of|director|vp|vice president|chief)\b", re.I),
-        "executive",
-        0.75,
-        "title:executive",
-    ),
-    (re.compile(r"\b(principal|staff)\b", re.I), "principal", 0.75, "title:principal"),
-    (re.compile(r"\b(senior|sr\.?)(?=\s|$)", re.I), "senior", 0.85, "title:senior"),
-    (
-        re.compile(r"\b(junior|jr\.?|graduate|entry[- ]level)(?=\s|$|\b)", re.I),
-        "junior",
-        0.8,
-        "title:junior",
-    ),
-    (re.compile(r"\b(lead)\b", re.I), "lead", 0.7, "title:lead"),
-)
+# (pattern, value, confidence, rule id). First match wins. Seniority and job function
+# are read by ``titles.py``.
 
 EMPLOYMENT_RULES: tuple[tuple[re.Pattern[str], str, float, str], ...] = (
     (re.compile(r"\b(intern|internship)\b", re.I), "internship", 0.7, "title:internship"),
@@ -147,64 +129,6 @@ WORK_MODE_RULES: tuple[tuple[re.Pattern[str], str, float, str], ...] = (
     (re.compile(r"\bhybrid\b", re.I), "hybrid", 0.7, "text:hybrid"),
     (re.compile(r"\b(remote|work from home|wfh)\b", re.I), "remote", 0.7, "text:remote"),
     (re.compile(r"\b(on[- ]?site|in[- ]office)\b", re.I), "on_site", 0.6, "text:on_site"),
-)
-
-FUNCTION_RULES: tuple[tuple[re.Pattern[str], str, float, str], ...] = (
-    (re.compile(r"\b(data|analytics|machine learning|ml|bi)\b", re.I), "data", 0.7, "title:data"),
-    (re.compile(r"\b(designer|ux|ui|design)\b", re.I), "design", 0.7, "title:design"),
-    (
-        re.compile(r"\b(product manager|product owner|product lead)\b", re.I),
-        "product",
-        0.75,
-        "title:product",
-    ),
-    (
-        re.compile(
-            r"\b(engineer|engineering|developer|devops|sre|qa|programmer|architect|software)\b",
-            re.I,
-        ),
-        "engineering",
-        0.7,
-        "title:engineering",
-    ),
-    (re.compile(r"\b(marketing|seo|growth|brand)\b", re.I), "marketing", 0.7, "title:marketing"),
-    (
-        re.compile(r"\b(sales|account executive|business development)\b", re.I),
-        "sales",
-        0.7,
-        "title:sales",
-    ),
-    (
-        re.compile(r"\b(customer success|customer support|customer service|support)\b", re.I),
-        "customer_success",
-        0.65,
-        "title:customer_success",
-    ),
-    (
-        re.compile(r"\b(finance|financial|accountant|accounting|controller)\b", re.I),
-        "finance",
-        0.7,
-        "title:finance",
-    ),
-    (
-        re.compile(r"\b(recruiter|talent|hr|human resources|people)\b", re.I),
-        "people",
-        0.7,
-        "title:people",
-    ),
-    (
-        re.compile(r"\b(legal|counsel|lawyer|paralegal|compliance)\b", re.I),
-        "legal",
-        0.7,
-        "title:legal",
-    ),
-    (re.compile(r"\b(writer|copywriter|editor|content)\b", re.I), "writing", 0.65, "title:writing"),
-    (
-        re.compile(r"\b(operations|logistics|supply chain|ops)\b", re.I),
-        "operations",
-        0.65,
-        "title:operations",
-    ),
 )
 
 # --- skills ------------------------------------------------------------------

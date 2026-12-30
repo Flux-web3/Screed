@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from screed_api.intelligence import EnrichmentInput, enrich
 from screed_api.matching.engine import (
     DEFAULT_CONFIG,
     MODEL_BASE_VERSION,
@@ -18,6 +20,7 @@ from screed_api.matching.engine import (
     evaluate,
     title_similarity,
 )
+from screed_api.matching.service import facts_from_row
 from screed_api.preferences import (
     AlertSettingsUpdate,
     Criteria,
@@ -468,3 +471,138 @@ def test_profile_alert_settings() -> None:
         NotificationSettings(frequency="daily")  # delivery settings are account-level
     with pytest.raises(ValidationError):
         NotificationSettings(min_score=101)
+
+
+# --- related work, other work and unsure labels (D-176) -------------------------------
+
+
+def from_title(title: str, label: str | None = None, **more: Any) -> JobFacts:
+    """A job as it is stored and read back, classified from its title."""
+    columns = enrich(EnrichmentInput(title=title, source_seniority=label)).as_columns()
+    names = ("job_function", "seniority", "field_provenance")
+    row = SimpleNamespace(
+        **{name: None for name in JobFacts.__dataclass_fields__}
+        | {"title": title, "status": "open", "published_at": NOW, "listed_at": NOW}
+        | {"employment_type": "full_time", "work_mode": "remote", "country_code": "NG"}
+        | {"remote_scope": "worldwide", "quality_score": 80}
+        | {name: columns[name] for name in names}
+        | more
+    )
+    return facts_from_row(row)
+
+
+ABROAD_OR_HOME = {"countries": ["NG"], "work_modes": ["remote"], "employment_types": ["full_time"]}
+PROFILES = {
+    "title only": {"titles": ["Software Engineer"]},
+    "title and function": {"titles": ["Software Engineer"], "job_functions": ["engineering"]},
+    "with skills": {
+        "titles": ["Software Engineer"],
+        "job_functions": ["engineering"],
+        "required_skills": ["python"],
+    },
+    "with a level": {
+        "titles": ["Software Engineer"],
+        "job_functions": ["engineering"],
+        "seniorities": ["mid"],
+    },
+}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize("skills", [(), ("python",)])
+def test_exact_role_then_related_role_then_other_work(profile: str, skills: tuple) -> None:
+    wanted = criteria(**PROFILES[profile], **ABROAD_OR_HOME)
+
+    def result(title: str):  # noqa: ANN202
+        return evaluate(from_title(title, skills=skills), wanted, NOW)
+
+    exact = result("Software Engineer")
+    others = ["Mechanical Engineer (Rotating)", "Sales Engineer", "Software Engineering Trainer"]
+    for related in ("Python Developer", "Backend Engineer", "Softwareentwickler Java (m/w/d)"):
+        found = result(related)
+        assert exact.score > found.score >= DEFAULT_CONFIG.partial_threshold
+        title = dims(found)["title"]
+        assert title.status == "partial" and title.details == {"related": True}
+        assert "not the same role" in title.message
+        for other in others:
+            assert found.score > result(other).score
+            assert dims(result(other))["title"].status == "unmatched"
+    if not skills:
+        for other in others:
+            assert result(other).category in ("weak", "insufficient_information")
+
+
+def test_related_role_is_strong_only_with_skills() -> None:
+    wanted = criteria(**PROFILES["with skills"], **ABROAD_OR_HOME)
+    bare = evaluate(from_title("Python Developer"), wanted, NOW)
+    assert bare.score <= DEFAULT_CONFIG.partial_title_cap and bare.category != "strong"
+    assert evaluate(from_title("Python Developer", skills=("python",)), wanted, NOW).score > (
+        DEFAULT_CONFIG.partial_title_cap
+    )
+
+
+def test_software_is_not_offered_to_a_civil_engineer() -> None:
+    wanted = criteria(titles=["Civil Engineer"], job_functions=["engineering"], **ABROAD_OR_HOME)
+    found = evaluate(from_title("Python Developer"), wanted, NOW)
+    assert dims(found)["job_function"].status == "unmatched" and found.category == "weak"
+    # The same field, and a title that could be either, stay in.
+    assert evaluate(from_title("Site Engineer"), wanted, NOW).category == "partial"
+    assert dims(evaluate(from_title("Systems Engineer"), wanted, NOW))["job_function"].score == 1
+
+
+@pytest.mark.parametrize(
+    ("wanted", "title", "alike"),
+    [
+        ("HR Officer", "Legal Officer", False),
+        ("HR Officer", "Facilities Technician (East, 12-hr shift)", False),
+        ("Product Manager", "Hostel Manager", False),
+        ("Data Analyst", "Fleet Analyst", False),
+        ("Data Analyst", "Senior Data Centre Engineer", False),
+        ("Software Engineer", "Software Sales Executive", False),
+        ("HR Officer", "Senior Human Resources Officer", True),
+        ("Administrative Officer", "Admin Officer II", True),
+        ("Full Stack Developer", "Fullstack Developer", True),
+        ("Engineer", "Mechanical Engineer", True),  # Asked for any engineer.
+        ("Consultant", "SAP Consultant", True),
+    ],
+)
+def test_a_general_word_in_common_is_no_likeness(wanted: str, title: str, alike: bool) -> None:
+    assert (title_similarity(wanted, title) >= 0.4) is alike
+
+
+def test_second_function_counts_half_and_outside_work_not_at_all() -> None:
+    wanted = criteria(job_functions=["sales"], **ABROAD_OR_HOME)
+    first = dims(evaluate(from_title("Sales Executive"), wanted, NOW))["job_function"]
+    second = dims(evaluate(from_title("Sales & Marketing Officer"), wanted, NOW))["job_function"]
+    outside = dims(evaluate(from_title("Office Driver"), wanted, NOW))["job_function"]
+    unsure = dims(evaluate(from_title("Consultant"), wanted, NOW))["job_function"]
+    assert (first.score, second.score, second.status) == (1.0, 0.5, "partial")
+    assert (outside.status, unsure.status) == ("unmatched", "unknown")
+
+
+def test_a_range_of_levels_fits_either_and_a_label_says_whose_it_is() -> None:
+    def level(facts: JobFacts, wanted: str):  # noqa: ANN202
+        return dims(evaluate(facts, criteria(seniorities=[wanted]), NOW))["seniority"]
+
+    both = from_title("Senior/ Principal Product Manager")
+    assert level(both, "senior").status == level(both, "principal").status == "matched"
+    assert level(both, "intern").status == "unmatched"
+    labelled = level(from_title("Flutter Developer", "Mid-level"), "mid")
+    assert labelled.status == "matched" and "the job board's label" in labelled.message
+    assert "label" not in level(from_title("Senior Accountant"), "senior").message
+    assert level(from_title("Accountant"), "senior").status == "unknown"
+
+
+def test_jobs_classified_before_still_match() -> None:
+    """Rows of the version before have no ``also``, no reason and no label confidence < 1."""
+    old = from_title("Accountant", field_provenance={"seniority": {"origin": "source"}})
+    assert not old.function_outside and not old.seniority_from_source and not old.also_functions
+    for provenance in (None, {}, {"job_function": None}):
+        assert from_title("Accountant", field_provenance=provenance).job_function == "finance"
+
+
+def test_the_function_alone_ranks_below_related_work() -> None:
+    wanted = criteria(titles=["Accountant"], job_functions=["finance"], **ABROAD_OR_HOME)
+    found = evaluate(from_title("Senior Internal Auditor"), wanted, NOW)
+    assert found.score == DEFAULT_CONFIG.function_only_cap < DEFAULT_CONFIG.partial_title_cap
+    assert "Only the job function matches, not the role you named" in found.notes
