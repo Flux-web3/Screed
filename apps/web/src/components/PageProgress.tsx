@@ -50,7 +50,8 @@ export function PageProgress() {
   }, [address]);
   const busy = from === address;
   return (
-    <div role="status" className="page-progress" data-busy={busy}>
+    // Not role="status": that belongs to what the page itself has to say.
+    <div aria-live="polite" className="page-progress" data-busy={busy}>
       {busy ? <span className="visually-hidden">Loading the page…</span> : null}
     </div>
   );

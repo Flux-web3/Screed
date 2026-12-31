@@ -438,3 +438,22 @@ for (const [name, width, colorScheme, part] of [
     }
   });
 }
+
+test("a page that takes long shows that it is loading", async ({ page }) => {
+  await signIn(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/prep(\?|$)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/dashboard");
+  const line = page.locator(".page-progress");
+  await expect(line).toHaveAttribute("data-busy", "false");
+  await page.locator('a[href="/prep"]:visible').first().click();
+  await expect(line).toHaveAttribute("data-busy", "true");
+  await expect(line).toHaveText("Loading the page…");
+  answer();
+  await expect(page).toHaveURL(/\/prep$/);
+  await expect(line).toHaveAttribute("data-busy", "false");
+});

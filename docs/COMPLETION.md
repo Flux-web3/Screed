@@ -130,7 +130,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | U-14 | Sign out on all devices | Tested, not production-verified | `AccountPanel.tsx` (D-171) | `sign-in.spec`, `telegram-journeys.spec` (real API) | Release |
 | U-15 | Website: landing, jobs, support, metadata | Production-verified | `app/page.tsx`, `sitemap.ts` | `public.spec`; live at normal speed on 28 December | Jobs are not in the sitemap |
 | U-16 | Phone layout and accessibility | Tested, not production-verified | All pages at 320 and 1360 px | axe WCAG 2.2 AA in 20 specs | Sign-in, terms and the Mini App's first screen by axe |
-| U-17 | Feedback while a page loads | Tested, not production-verified | `PageProgress.tsx` (D-180) | `page-progress.test` | Release |
+| U-17 | Feedback while a page loads | Tested, not production-verified | `PageProgress.tsx` (D-180) | `page-progress.test`, `experience.spec` | Release |
 | U-18 | Errors and empty lists | Tested, not production-verified | `error.tsx`, `EmptyState` | `experience.spec` | - |
 | U-19 | Share a job | Tested, not production-verified | `ShareJobButton.tsx` (D-169) | `apply-flow.spec` | Release |
 
