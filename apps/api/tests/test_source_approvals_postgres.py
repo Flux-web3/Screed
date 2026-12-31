@@ -134,16 +134,17 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         "wordpressjobs",
         "workingnomads",
     }
-    assert approvals.WITHHELD_SOURCES == {}
+    assert approvals.WITHHELD_SOURCES.keys() == {"myjobnigeria"}
+    assert not may_run("myjobnigeria", authorization_for("myjobnigeria"))
     assert may_run("remoteok", authorization_for("remoteok"))
-    assert SHIPPED_APPROVALS == frozenset(reviewed + decided)
+    assert SHIPPED_APPROVALS == frozenset(reviewed + decided) - {"myjobnigeria"}
     registry = build_default_registry(shipped)
     approved = [
         key
         for key in registry.keys()
         if registry.descriptor(key).authorization_status is AuthorizationStatus.APPROVED
     ]
-    assert approved == sorted(reviewed + decided)
+    assert approved == sorted({*reviewed, *decided} - {"myjobnigeria"})
 
 
 @pytest.mark.postgres

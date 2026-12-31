@@ -161,7 +161,7 @@ def test_title_alone_cannot_produce_a_strong_match() -> None:
     assert result.notes
 
 
-def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
+def test_unrelated_role_is_left_out_even_when_context_matches() -> None:
     wanted = dict(
         FULL,
         titles=["Data Analyst"],
@@ -170,8 +170,57 @@ def test_unrelated_role_stays_weak_even_when_context_matches() -> None:
         preferred_skills=[],
     )
     result = evaluate(job(), criteria(**wanted), NOW)
-    assert result.score <= DEFAULT_CONFIG.no_relevance_cap
-    assert result.category == "weak"
+    assert (result.score, result.category) == (0, "ineligible")
+    assert [f.code for f in result.hard_failures] == ["unrelated_role"]
+
+
+@pytest.mark.parametrize(
+    ("facts", "wanted", "relevant"),
+    [
+        # The function is broad: it does not make a data engineer a product manager.
+        ({"title": "Data Engineer", "job_function": "data"}, {"job_functions": ["data"]}, False),
+        (
+            {"title": "Associate PM", "job_function": "product"},
+            {"job_functions": ["product"]},
+            False,
+        ),
+        # Nor do the same function and the same tools: that is no level of the rule.
+        (
+            {"title": "Associate PM", "job_function": "product", "skills": ("figma", "jira")},
+            {"job_functions": ["product"], "required_skills": ["figma", "jira", "sql"]},
+            False,
+        ),
+        ({"title": "Senior Product Manager", "job_function": None, "skills": ()}, {}, True),
+        ({"title": "Product Marketing Lead"}, {}, True),
+        ({"title": "Project Manager"}, {}, True),
+        ({"title": "Executive Assistant"}, {}, False),
+        # Another title, but the advert describes the work.
+        ({"title": "Chief of Staff", "describes": frozenset({"product manager"})}, {}, True),
+        ({"title": "Chief of Staff", "describes": frozenset({"project manager"})}, {}, False),
+        ({"title": "Marketing Manager"}, {}, False),
+        ({"title": "Product Designer"}, {}, False),
+    ],
+)
+def test_a_match_is_a_role_the_user_asked_for(
+    facts: dict[str, Any], wanted: dict[str, Any], relevant: bool
+) -> None:
+    result = evaluate(job(**facts), criteria(titles=["Product Manager"], **wanted), NOW)
+    assert (result.category != "ineligible") is relevant
+
+
+def test_the_three_levels_rank_in_that_order_and_say_why() -> None:
+    wanted = criteria(titles=["Product Manager"])
+    titles = [
+        dims(evaluate(job(**facts), wanted, NOW))["title"]
+        for facts in (
+            {"title": "Product Manager"},
+            {"title": "Project Manager"},
+            {"title": "Chief of Staff", "describes": frozenset({"product manager"})},
+        )
+    ]
+    assert [t.score for t in titles] == sorted({t.score for t in titles}, reverse=True)
+    assert "though not the same role" in titles[1].message
+    assert "describes the work of a “Product Manager”" in titles[2].message
 
 
 def test_required_skills_weigh_more_than_preferred() -> None:
@@ -484,7 +533,7 @@ def from_title(title: str, label: str | None = None, **more: Any) -> JobFacts:
         **{name: None for name in JobFacts.__dataclass_fields__}
         | {"title": title, "status": "open", "published_at": NOW, "listed_at": NOW}
         | {"employment_type": "full_time", "work_mode": "remote", "country_code": "NG"}
-        | {"remote_scope": "worldwide", "quality_score": 80}
+        | {"remote_scope": "worldwide", "quality_score": 80, "described_roles": []}
         | {name: columns[name] for name in names}
         | more
     )
@@ -527,9 +576,7 @@ def test_exact_role_then_related_role_then_other_work(profile: str, skills: tupl
         for other in others:
             assert found.score > result(other).score
             assert dims(result(other))["title"].status == "unmatched"
-    if not skills:
-        for other in others:
-            assert result(other).category in ("weak", "insufficient_information")
+            assert result(other).category == "ineligible"
 
 
 def test_related_role_is_strong_only_with_skills() -> None:
@@ -544,7 +591,7 @@ def test_related_role_is_strong_only_with_skills() -> None:
 def test_software_is_not_offered_to_a_civil_engineer() -> None:
     wanted = criteria(titles=["Civil Engineer"], job_functions=["engineering"], **ABROAD_OR_HOME)
     found = evaluate(from_title("Python Developer"), wanted, NOW)
-    assert dims(found)["job_function"].status == "unmatched" and found.category == "weak"
+    assert dims(found)["job_function"].status == "unmatched" and found.category == "ineligible"
     # The same field, and a title that could be either, stay in.
     assert evaluate(from_title("Site Engineer"), wanted, NOW).category == "partial"
     assert dims(evaluate(from_title("Systems Engineer"), wanted, NOW))["job_function"].score == 1
@@ -601,8 +648,30 @@ def test_jobs_classified_before_still_match() -> None:
         assert from_title("Accountant", field_provenance=provenance).job_function == "finance"
 
 
-def test_the_function_alone_ranks_below_related_work() -> None:
+def test_the_function_alone_is_no_match_for_a_named_role() -> None:
     wanted = criteria(titles=["Accountant"], job_functions=["finance"], **ABROAD_OR_HOME)
     found = evaluate(from_title("Senior Internal Auditor"), wanted, NOW)
-    assert found.score == DEFAULT_CONFIG.function_only_cap < DEFAULT_CONFIG.partial_title_cap
-    assert "Only the job function matches, not the role you named" in found.notes
+    assert dims(found)["job_function"].status == "matched"
+    assert (found.category, found.score) == ("ineligible", 0)
+    assert [f.code for f in found.hard_failures] == ["unrelated_role"]
+    # Whoever names no title is asking for the function.
+    any_title = criteria(job_functions=["finance"], **ABROAD_OR_HOME)
+    assert evaluate(from_title("Senior Internal Auditor"), any_title, NOW).score >= 50
+
+
+@pytest.mark.parametrize(
+    ("wanted", "title", "related"),
+    [
+        ("Software Engineer", "Python Developer", True),
+        ("Software Engineer", "Backend Engineer", True),
+        ("Backend Engineer", "Python Developer", True),
+        ("Backend Engineer", "Full Stack Developer", True),
+        ("Backend Engineer", "Frontend Developer", False),
+        ("Android Developer", "Backend Engineer", False),
+        ("Android Developer", "Mobile Developer", True),
+    ],
+)
+def test_kinds_of_software_work(wanted: str, title: str, related: bool) -> None:
+    found = evaluate(from_title(title), criteria(titles=[wanted], **ABROAD_OR_HOME), NOW)
+    assert (dims(found)["title"].status == "partial") is related
+    assert (found.category == "ineligible") is not related

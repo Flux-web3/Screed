@@ -35,6 +35,8 @@ const apiEnv = {
   TELEGRAM_BOT_TOKEN: "123456:integration-token-not-real",
   TELEGRAM_WEBHOOK_SECRET: "integration-webhook-secret-not-real-0001",
   TELEGRAM_BOT_USERNAME: "screed_integration_bot",
+  // Bot buttons are made only for https; the suite opens their path on the local site.
+  PUBLIC_WEB_URL: "https://screed.integration.example",
   TELEGRAM_API_BASE_URL: `http://127.0.0.1:${TELEGRAM_PORT}`,
   TELEGRAM_PER_CHAT_INTERVAL_SECONDS: "0",
   NOTIFY_MAX_JOB_AGE_DAYS: "60",

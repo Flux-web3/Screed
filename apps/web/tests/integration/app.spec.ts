@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 /**
  * Real web ⇄ API ⇄ PostgreSQL integration tests (see playwright.integration.config.ts).
  *
@@ -11,6 +10,8 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
 import { expect, test, type Page } from "@playwright/test";
+
+import { initData } from "./telegram-user";
 
 import { API_PORT, INTEGRATION_API_ENV, TELEGRAM_PORT } from "../../playwright.integration.config";
 
@@ -55,12 +56,14 @@ async function signIn(page: Page, email: string, next = "/dashboard") {
   await page.waitForURL(`**${next}`);
 }
 
-let chatIds = 0;
+/** Never the same twice, also after a restarted worker. Random numbers met now and then, and
+ * the API rightly refuses to link one Telegram account to two users. */
+let lastId = Date.now();
 
 /** A Telegram update as the real bot webhook receives it. */
 function telegramUpdate(chatId: number, text: string) {
   return {
-    update_id: chatId * 10 + ++chatIds,
+    update_id: ++lastId,
     message: {
       message_id: 1,
       date: 0,
@@ -75,7 +78,7 @@ function telegramUpdate(chatId: number, text: string) {
 async function linkTelegram(page: Page): Promise<number> {
   const link = await proxy(page, "me/telegram/link", { method: "POST" });
   expect(link.status).toBe(201);
-  const chatId = 700_000 + Math.floor(Math.random() * 100_000) + ++chatIds;
+  const chatId = ++lastId;
   const accepted = await page.request.post(`${API}/v1/telegram/webhook`, {
     headers: { "X-Telegram-Bot-Api-Secret-Token": INTEGRATION_API_ENV.TELEGRAM_WEBHOOK_SECRET },
     data: telegramUpdate(chatId, `/start ${link.body.code}`),
@@ -171,10 +174,34 @@ test("registration, sign in, sign out and wrong-password handling", async ({ pag
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
 
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
   expect((await proxy(page, "me")).status).toBe(401);
+});
+
+test("several roles and locations find what each of them finds", async ({ page }) => {
+  const ids = async (query: string) => {
+    await page.goto(`/jobs?${query}`);
+    await expect(page.locator(".job-list > li, .empty-state").first()).toBeVisible();
+    const links = page.locator(".job-list > li .job-card__title a, .job-list a.job-card__title");
+    return links.evaluateAll((all) => all.map((link) => link.getAttribute("href")!));
+  };
+  await page.goto("/jobs");
+  await page.getByLabel("Keywords").fill("platform engineer, designer");
+  await page.getByLabel("Location", { exact: true }).fill("Nigeria, EMEA");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/q=platform\+engineer&q=designer&place=Nigeria&place=EMEA/);
+  await expect(page.locator(".job-list > li").first()).toBeVisible();
+  const both = await ids("q=platform+engineer&q=designer&place=Nigeria&place=EMEA");
+  expect(both.length).toBeGreaterThan(0);
+  expect(new Set(both).size).toBe(both.length);
+  const each = new Set<string>();
+  for (const q of ["platform+engineer", "designer"])
+    for (const place of ["Nigeria", "EMEA"])
+      for (const id of await ids(`q=${q}&place=${place}`)) each.add(id);
+  for (const id of both) expect(each).toContain(id);
+  if (both.length < 20) expect(both.length).toBe(each.size);
 });
 
 test("search lists real API results, filters, paginates and opens details", async ({ page }) => {
@@ -196,7 +223,12 @@ test("search lists real API results, filters, paginates and opens details", asyn
   await expect(page.locator(".job-list > li").first()).toBeVisible();
   const titles = await page.locator(".job-list > li h3, .job-list > li h2").allInnerTexts();
   expect(titles.length).toBeGreaterThan(0);
-  for (const title of titles) expect(title).toMatch(/Platform Engineer/);
+  // The role itself first, then roles close to it, and nothing else.
+  const role = titles.filter((title) => /Platform Engineer/.test(title));
+  expect(role.length).toBeGreaterThan(0);
+  expect(titles.slice(0, role.length)).toEqual(role);
+  for (const title of titles.slice(role.length))
+    expect(title).toMatch(/DevOps|Reliability|Platform/);
 
   await page.goto("/jobs?work_mode=on_site");
   await page.locator("details.pop > summary", { hasText: "Arrangement (1)" }).click();
@@ -274,7 +306,8 @@ test("alert settings, Telegram linking, and no alerts for synthetic listings", a
   // Link exactly as production does: a one-time code, confirmed by a webhook update.
   const link = await proxy(page, "me/telegram/link", { method: "POST" });
   expect(link.status).toBe(201);
-  const chatId = 700_000 + Math.floor(Math.random() * 100_000);
+  const chatId = (lastId += 100); // The numbers up to the next hundred are used below.
+  lastId += 100;
   const update = (text: string, updateId: number) => ({
     ...telegramUpdate(chatId, text),
     update_id: updateId,
@@ -388,19 +421,6 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   // Signed as Telegram signs it, with the suite's own bot token: the real API verifies it.
   const telegramId = 910_000 + Math.floor(Math.random() * 80_000);
   const signedIn = async (target: Page) => {
-    const fields: Record<string, string> = {
-      auth_date: String(Math.floor(Date.now() / 1000)),
-      query_id: "integration",
-      user: JSON.stringify({ id: telegramId, first_name: "Synthetic" }),
-    };
-    const key = createHmac("sha256", "WebAppData")
-      .update(INTEGRATION_API_ENV.TELEGRAM_BOT_TOKEN)
-      .digest();
-    const text = Object.keys(fields)
-      .sort()
-      .map((name) => `${name}=${fields[name]}`)
-      .join("\n");
-    const hash = createHmac("sha256", key).update(text).digest("hex");
     await target.goto("/jobs");
     return target.evaluate(
       async (init_data) =>
@@ -411,7 +431,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
             body: JSON.stringify({ init_data }),
           })
         ).status,
-      new URLSearchParams({ ...fields, hash }).toString(),
+      initData(telegramId),
     );
   };
   const held = async () => (await context.cookies()).filter((c) => c.name === "screed_session");
@@ -419,7 +439,7 @@ test("a Telegram-only account: sign in, export, sign out, delete, on every devic
   expect(await signedIn(page)).toBe(200);
   await page.goto("/account");
   await page.locator("details.pop > summary", { hasText: "Account" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(await held()).toEqual([]);
 
@@ -1054,7 +1074,10 @@ test("an opened job stays in the lists with a label, for that user only", async 
   await expect(label(page)).toHaveCount(0);
 });
 
-test("viewed and hidden are two separate states, for that user only", async ({ page, browser }) => {
+test("viewed, hidden and not interested are three separate states, for that user only", async ({
+  page,
+  browser,
+}) => {
   await newAccount(page, "chooser");
   await page.goto("/jobs");
   const first = page.locator(".job-card__title a").first();
@@ -1063,43 +1086,54 @@ test("viewed and hidden are two separate states, for that user only", async ({ p
   const order = await page.locator(".job-card__title").allInnerTexts();
   const card = (on: typeof page) =>
     on.locator(".job-card", { has: on.locator(`.job-card__title a[href="/jobs/${id}"]`) });
+  const label = (on: typeof page) => card(on).locator(".badge", { hasText: "Not interested" });
   const states = async () => {
-    const [viewed, hidden] = await Promise.all(
-      ["viewed", "hidden"].map((name) => proxy(page, `me/${name}-jobs`)),
+    const [viewed, hidden, unwanted] = await Promise.all(
+      ["viewed", "hidden", "not-interested"].map((name) => proxy(page, `me/${name}-jobs`)),
     );
-    return [viewed!.body.total, hidden!.body.total];
+    return [viewed!.body.total, hidden!.body.total, unwanted!.body.total];
   };
+
+  await card(page)
+    .getByRole("button", { name: `Not interested in ${title}` })
+    .click();
+  await expect(label(page)).toBeVisible();
+  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
+  expect(await states()).toEqual([0, 0, 1]);
+  await page.reload();
+  await expect(label(page)).toBeVisible();
+
+  const other = await browser.newPage();
+  await newAccount(other, "seeker");
+  await other.goto("/jobs");
+  await expect(card(other)).toHaveCount(1);
+  await expect(label(other)).toHaveCount(0);
+  expect((await proxy(other, `me/not-interested-jobs/${id}`)).body).toEqual({
+    not_interested: false,
+  });
+  expect((await proxy(other, `me/not-interested-jobs/${id}`, { method: "DELETE" })).status).toBe(
+    204,
+  );
+  await other.close();
 
   const recorded = page.waitForResponse(
     (r) => r.url().includes(`/me/viewed-jobs/${id}`) && r.request().method() === "PUT",
   );
   await page.goto(`/jobs/${id}`);
   await recorded;
-  await expect(page.getByRole("button", { name: /Not interested/ })).toHaveCount(0);
-  await page.goto("/jobs");
-  await expect(card(page).locator(".badge", { hasText: "Viewed" })).toBeVisible();
-  // Opening a job neither moves it nor takes it away.
-  expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
-  expect(await states()).toEqual([1, 0]);
-
-  await page.goto(`/jobs/${id}`);
+  await expect(page.getByText("You marked this job “Not interested”.")).toBeVisible();
   await page.getByRole("button", { name: "Hide", exact: true }).click();
   await expect(page.getByText("You hid this job.")).toBeVisible();
-  expect(await states()).toEqual([1, 1]);
+  expect(await states()).toEqual([1, 1, 1]);
   await page.goto("/jobs");
   await expect(page.locator(".job-list > li").first()).toBeVisible();
   await expect(card(page)).toHaveCount(0);
 
-  const other = await browser.newPage();
-  await newAccount(other, "seeker");
-  await other.goto("/jobs");
-  await expect(card(other)).toHaveCount(1);
-  await other.close();
-
   // Each page still has it, says what else it is, and takes back only its own state.
   for (const [path, name, left] of [
-    ["/hidden", `Show again ${title}`, [1, 0]],
-    ["/viewed", `Mark as unviewed ${title}`, [0, 0]],
+    ["/hidden", `Show again ${title}`, [1, 0, 1]],
+    ["/not-interested", `Remove “Not interested” ${title}`, [1, 0, 0]],
+    ["/viewed", `Mark as unviewed ${title}`, [0, 0, 0]],
   ] as const) {
     await page.goto(path);
     await expect(page.locator(".rows .item__title")).toHaveText([title]);
@@ -1109,5 +1143,44 @@ test("viewed and hidden are two separate states, for that user only", async ({ p
   }
   await page.goto("/jobs");
   expect(await page.locator(".job-card__title").allInnerTexts()).toEqual(order);
-  expect((await proxy(page, "me/not-interested-jobs")).status).toBe(404);
+  await expect(label(page)).toHaveCount(0);
+});
+
+test("a shared job leads through the profile and the documents to a tracked application", async ({
+  page,
+  context,
+}) => {
+  await context.route(/\.example(\.(com|org|test))?\/|example\.(com|org|test)/, (route) =>
+    route.fulfill({ body: "advert" }),
+  );
+  await newAccount(page, "apply", "/jobs?q=product+designer");
+  await page.locator(".job-list").getByRole("link", { name: "Product Designer" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Product Designer");
+  const job = new URL(page.url()).pathname.split("/").pop()!;
+  await expect(page.locator("#job-apply")).toHaveAttribute("href", `/onboarding?job=${job}`);
+
+  const send = async (path: string, body: unknown, method = "POST") =>
+    expect((await proxy(page, path, { method, body })).status, path).toBeLessThan(300);
+  await send("me/profile", { headline: "Designer", summary: "Designs products." }, "PATCH");
+  await send("me/profile/experience", { title: "Designer", start_date: "2020-01-01" });
+  await send("me/profile/education", { institution: "Example University" });
+  for (const name of ["figma", "python", "react"]) await send("me/profile/skills", { name });
+  await send("me/preferences", { criteria: { titles: ["Designer"], countries: ["NG"] } });
+
+  await page.goto(`/onboarding?job=${job}`);
+  await expect(page.getByText("Your profile is ready.")).toBeVisible();
+  await page.locator("#setup-next").click();
+  await expect(page).toHaveURL(`/jobs/${job}`);
+  await page.getByRole("button", { name: "Create resume and cover letter" }).click();
+  await expect(page.getByRole("link", { name: "Open resume" })).toBeVisible();
+
+  const opened = context.waitForEvent("page");
+  await page.locator("#job-apply").click();
+  await (await opened).close();
+  const list = await proxy(page, "me/applications");
+  expect(list.body.items.map((a: { status: string }) => a.status)).toEqual(["started"]);
+  await page.getByRole("button", { name: "Yes, I applied" }).click();
+  await expect(page.getByRole("link", { name: "Application: Applied" })).toBeVisible();
+  expect((await proxy(page, "me/applications")).body.items[0].status).toBe("applied");
+  expect((await proxy(page, "me/applications/reviewed", { method: "POST" })).status).toBe(204);
 });

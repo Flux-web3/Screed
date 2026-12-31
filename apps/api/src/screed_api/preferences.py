@@ -42,6 +42,13 @@ JobFunction = Literal[
     "people",
     "legal",
     "writing",
+    "healthcare",
+    "education",
+    "administration",
+    "hospitality",
+    "transport",
+    "trades",
+    "facilities",
 ]
 #: Where remote jobs the user can take may hire from ("emea": all of EMEA).
 RemoteArea = Literal[

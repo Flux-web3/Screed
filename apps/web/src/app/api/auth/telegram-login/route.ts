@@ -55,6 +55,9 @@ export async function POST(request: Request) {
     if (upstream.status === 202) return json({ status: "pending" }, 202);
     if (!upstream.ok) {
       const error = await relayError(upstream);
+      // Refused or expired. After any other failure the browser asks again, and an
+      // approval already given in Telegram must still be collectable.
+      if (upstream.status !== 403 && upstream.status !== 410) return error;
       error.cookies.set(POLL_COOKIE, "", {
         ...clearedCookieOptions(),
         path: "/api/auth/telegram-login",

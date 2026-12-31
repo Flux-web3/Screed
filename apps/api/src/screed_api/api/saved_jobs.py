@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import select, tuple_
+from sqlalchemy import Text, cast, func, not_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from screed_api.api.account_schemas import SavedJobOut, SavedJobPage
@@ -22,7 +22,7 @@ from screed_api.api.deps import DbDep, NowDep, PrincipalDep, SettingsDep, commit
 from screed_api.api.jobs import summary_fields, with_credits, with_marks
 from screed_api.api.schemas import JobSummary
 from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, encode_cursor
-from screed_api.catalogue.freshness import is_dated, posted_within
+from screed_api.catalogue.freshness import is_dated, is_offered, posted_within
 from screed_api.models import Company, Job, SavedJob
 
 router = APIRouter(prefix="/v1/me/saved-jobs", tags=["saved jobs"])
@@ -72,12 +72,27 @@ def list_saved_jobs(
     posted_within_days: Annotated[
         int | None, Query(ge=1, le=30, description="By publication date")
     ] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=100, description="Part of the title, company, place or a skill"),
+    ] = None,
+    offered: Annotated[
+        bool | None, Query(description="Only jobs still offered, or only those that are not")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> SavedJobPage:
     statement = _saved_statement(principal.user_id, settings.fixture_sources_allowed)
     if posted_within_days is not None:
         statement = statement.where(posted_within(now, posted_within_days))
+    if offered is not None:
+        still = is_offered(now)
+        statement = statement.where(still if offered else not_(still))
+    if q and q.strip():
+        words = func.concat_ws(
+            "\n", Job.title, Company.name, Job.location_text, cast(Job.skills, Text)
+        )
+        statement = statement.where(func.lower(words).contains(q.strip().lower(), autoescape=True))
     keys = _SORTS[sort]
     if cursor:
         try:

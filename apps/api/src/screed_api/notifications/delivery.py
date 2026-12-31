@@ -43,8 +43,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.types import Uuid
 
+from screed_api.catalogue.evidence import withdrawn_episodes
 from screed_api.catalogue.freshness import availability
-from screed_api.catalogue.hidden import HIDDEN
+from screed_api.catalogue.not_interested import SILENCING
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
@@ -58,6 +59,7 @@ from screed_api.notifications.render import (
     render_alert,
     render_digest,
 )
+from screed_api.notifications.saved_searches import NEVER_TOLD
 from screed_api.notifications.service import log_transitions, mark_channel_unreachable
 from screed_api.telegram.client import (
     BLOCKED,
@@ -306,7 +308,8 @@ def claim(
         )
     }
     jobs = {job.id: job for job in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
-    hidden = HIDDEN.pairs(session, user_ids)
+    silenced = [(mark.pairs(session, user_ids), reason) for mark, reason in SILENCING]
+    withdrawn = withdrawn_episodes(session, job_ids)
     update_pairs = {(n.user_id, n.job_id) for n in due if n.kind == "job_updated"}
     baselines = _baselines(session, update_pairs)
     match_states = _match_states(session, settings, update_pairs)
@@ -349,10 +352,12 @@ def claim(
             or (job.closes_at is not None and job.closes_at <= now)
         ):
             cancel(n, "job_closed")
+        elif (n.job_id, n.episode_key) in withdrawn:
+            cancel(n, NEVER_TOLD)
         elif availability(job, now) != "active":
             cancel(n, "job_aged_out")
-        elif (n.user_id, n.job_id) in hidden:
-            cancel(n, "job_hidden")
+        elif reason := next((r for pairs, r in silenced if (n.user_id, n.job_id) in pairs), None):
+            cancel(n, reason)
         elif eff.is_paused(now):
             assert eff.paused_until is not None
             reschedule(n, eff.paused_until, "paused")

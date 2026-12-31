@@ -29,9 +29,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import Select, and_, func, or_, select, tuple_
+from sqlalchemy.orm import Session
 
 from screed_api import geo
 from screed_api.api.account_schemas import (
+    EducationFit,
     MatchDetail,
     MatchPlace,
     MatchPlaces,
@@ -50,10 +52,19 @@ from screed_api.api.search import LIST_COLUMNS, InvalidCursor, decode_cursor, en
 from screed_api.catalogue.eligibility import UNSTATED, in_places, is_place, places_of
 from screed_api.catalogue.freshness import availability, is_dated, posted_within
 from screed_api.catalogue.hidden import not_hidden
+from screed_api.catalogue.not_interested import not_unwanted
+from screed_api.intelligence import education
 from screed_api.matching import visits
 from screed_api.matching.engine import DEFAULT_CONFIG, evaluate
 from screed_api.matching.service import current_match_condition, facts_for_job, recalculate
-from screed_api.models import Company, Job, JobMatch, PreferenceProfile
+from screed_api.models import (
+    Company,
+    Job,
+    JobMatch,
+    PreferenceProfile,
+    ProfileEducation,
+    UserProfile,
+)
 from screed_api.preferences import profile_criteria
 
 router = APIRouter(prefix="/v1/me", tags=["matching"])
@@ -107,11 +118,14 @@ def _listed(profile: PreferenceProfile, settings: SettingsDep, now: datetime) ->
 def _new_matches(
     db: DbDep, profile: PreferenceProfile, settings: SettingsDep, now: datetime
 ) -> Select[Any] | None:
+    """Those found since the last visit, without the jobs the user is not interested in."""
     since = visits.since_last_visit(db, profile.id, now) if profile.is_active else None
     return (
         None
         if since is None
-        else _listed(profile, settings, now).where(visits.is_new(profile, since, now))
+        else _listed(profile, settings, now).where(
+            visits.is_new(profile, since, now), not_unwanted(profile.user_id)
+        )
     )
 
 
@@ -172,6 +186,9 @@ def recommendations(
     category: Annotated[list[Category] | None, Query(max_length=4)] = None,
     min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
     posted_within_days: PostedWithin = None,
+    wanted: Annotated[
+        bool, Query(description='Leave out the jobs marked "Not interested", as Home does')
+    ] = False,
     place: Annotated[
         list[str] | None,
         Query(
@@ -206,6 +223,8 @@ def recommendations(
                 above.with_only_columns(JobMatch.job_id).order_by(*BEST_FIRST).limit(without_new)
             ).all()
             statement = statement.where(JobMatch.job_id.not_in(ids))
+    if wanted:
+        statement = statement.where(not_unwanted(profile.user_id))
     statement = _narrowed(statement, category, min_score, posted_within_days, now)
     if place:
         if unknown := [p for p in place if not is_place(p)]:
@@ -379,6 +398,18 @@ def _parse_time(raw: str) -> datetime:
     return value
 
 
+def _education(db: Session, user_id: UUID, job: Job) -> EducationFit | None:
+    asks = education.asked(job.required_qualifications or ())
+    if asks is None:
+        return None
+    level = db.scalar(select(UserProfile.education_level).where(UserProfile.user_id == user_id))
+    listed = db.scalars(
+        select(ProfileEducation.qualification).where(ProfileEducation.user_id == user_id)
+    )
+    fit = education.compare(asks, education.held(level, listed))
+    return EducationFit.model_validate(fit) if fit else None
+
+
 @router.get("/matches/{job_id}", response_model=MatchDetail, summary="Explain one job's match")
 def match_detail(
     job_id: UUID,
@@ -421,6 +452,7 @@ def match_detail(
         preference_id=profile.id,
         evaluation=result.explanation(),
         stored=stored,
+        education=_education(db, principal.user_id, job),
     )
 
 

@@ -22,8 +22,8 @@ Rules that keep distinct vacancies apart:
 * a pair below ``MIN_CONFIDENCE`` is not recorded at all.
 
 Merging moves the duplicate's listings onto the canonical job, closes the
-duplicate (``closed_reason='duplicate'``) and links it. Saved jobs follow when
-the user has not saved the canonical job too. Alert generation skips a job a
+duplicate (``closed_reason='duplicate'``) and links it. Saved jobs, applications,
+preparation plans and documents follow. Alert generation skips a job a
 user was already notified about under a merged duplicate, so a merge never
 sends a second alert for the same vacancy.
 """
@@ -39,18 +39,20 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from screed_api.catalogue import evidence
 from screed_api.ingestion.approvals import OWNER_DECISIONS
 from screed_api.models import (
     Application,
+    CareerDocument,
     Job,
     JobDuplicateCandidate,
     JobRecruitmentEvidence,
     JobSource,
+    PrepPlan,
     SavedJob,
     Source,
 )
@@ -424,6 +426,7 @@ def detect(
                                 actor=AUTO_ACTOR,
                                 now=now,
                                 note="near-identical posting on another source",
+                                supersede=False,  # once, at the end of the sweep
                             )
                     except ReviewError:
                         continue  # changed meanwhile: left for an operator
@@ -482,6 +485,7 @@ def decide(
     now: datetime,
     canonical_job_id: UUID | None = None,
     note: str | None = None,
+    supersede: bool = True,
 ) -> JobDuplicateCandidate:
     """Apply an operator decision: ``merge`` or ``distinct``."""
     candidate = session.scalar(
@@ -512,8 +516,62 @@ def decide(
     candidate.decided_at = now
     candidate.decision_note = note
     session.flush()
-    supersede_stale(session, now)
+    if supersede:
+        supersede_stale(session, now)
     return candidate
+
+
+def _move_user_records(
+    session: Session, canonical_id: UUID, duplicate_id: UUID, now: datetime
+) -> None:
+    """What users have on the copy goes to the job that stays."""
+    already_saved = select(SavedJob.user_id).where(SavedJob.job_id == canonical_id)
+    session.execute(
+        update(SavedJob)
+        .where(SavedJob.job_id == duplicate_id, SavedJob.user_id.not_in(already_saved))
+        .values(job_id=canonical_id)
+    )
+    # Who had both keeps one entry, on the job that stays. A save of the copy counts, also
+    # when the user had removed the other one.
+    copy, kept = aliased(SavedJob), aliased(SavedJob)
+    both = (
+        select(copy.user_id, copy.saved_at)
+        .join(kept, and_(kept.user_id == copy.user_id, kept.job_id == canonical_id))
+        .where(copy.job_id == duplicate_id, copy.unsaved_at.is_(None))
+    )
+    saved_twice = both.where(kept.unsaved_at.is_not(None)).subquery()
+    session.execute(
+        update(SavedJob)
+        .where(SavedJob.job_id == canonical_id, SavedJob.user_id == saved_twice.c.user_id)
+        .values(unsaved_at=None, saved_at=saved_twice.c.saved_at)
+        .execution_options(synchronize_session=False)
+    )
+    session.execute(
+        update(SavedJob)
+        .where(SavedJob.job_id == duplicate_id, SavedJob.unsaved_at.is_(None))
+        .values(unsaved_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    # Applications follow the vacancy too, unless the user already tracks the
+    # canonical job (then the application stays linked to the closed duplicate).
+    already_applied = select(Application.user_id).where(Application.job_id == canonical_id)
+    session.execute(
+        update(Application)
+        .where(Application.job_id == duplicate_id, Application.user_id.not_in(already_applied))
+        .values(job_id=canonical_id)
+    )
+    # Preparation and documents go with their application, or with the vacancy.
+    left = select(Application.id).where(Application.job_id == duplicate_id)
+    for made in (PrepPlan, CareerDocument):
+        session.execute(
+            update(made)
+            .where(
+                made.job_id == duplicate_id,
+                or_(made.application_id.is_(None), made.application_id.not_in(left)),
+            )
+            .values(job_id=canonical_id)
+            .execution_options(synchronize_session=False)
+        )
 
 
 def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now: datetime) -> None:
@@ -546,20 +604,13 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
         .where(JobSource.job_id == duplicate_id)
         .values(job_id=canonical_id, updated_at=now)
     )
-    already_saved = select(SavedJob.user_id).where(SavedJob.job_id == canonical_id)
-    session.execute(
-        update(SavedJob)
-        .where(SavedJob.job_id == duplicate_id, SavedJob.user_id.not_in(already_saved))
-        .values(job_id=canonical_id)
-    )
-    # Applications follow the vacancy too, unless the user already tracks the
-    # canonical job (then the application stays linked to the closed duplicate).
-    already_applied = select(Application.user_id).where(Application.job_id == canonical_id)
-    session.execute(
-        update(Application)
-        .where(Application.job_id == duplicate_id, Application.user_id.not_in(already_applied))
-        .values(job_id=canonical_id)
-    )
+    # Most copies belong to nobody. One question then saves seven updates, each a round trip
+    # from the worker. The lock on the job keeps anyone from adding something meanwhile.
+    held = (SavedJob, Application, PrepPlan, CareerDocument)
+    if session.scalar(
+        select(or_(*(exists().where(table.job_id == duplicate_id) for table in held)))
+    ):
+        _move_user_records(session, canonical_id, duplicate_id, now)
     if canonical.first_seen_at > duplicate.first_seen_at:
         canonical.first_seen_at = duplicate.first_seen_at
     canonical.last_seen_at = max(canonical.last_seen_at, duplicate.last_seen_at)

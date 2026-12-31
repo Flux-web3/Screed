@@ -1,8 +1,8 @@
-"""One page of a user's marked jobs, for the two lists of marks.
+"""One page of a user's marked jobs, for the three lists of marks.
 
 Each list is served from what was stored with the mark, so it still names jobs the
 catalogue no longer has. The marks are independent: a list of one says of every job
-whether it carries the other as well.
+which of the others it carries.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from screed_api.api.search import InvalidCursor, decode_cursor, encode_cursor
 from screed_api.catalogue.hidden import HIDDEN
+from screed_api.catalogue.not_interested import NOT_INTERESTED
 from screed_api.catalogue.viewed import viewed_ids
 from screed_api.models import Job
 
@@ -57,6 +58,7 @@ def page_of_marks(
     marks = {
         "viewed": viewed_ids(db, user_id, ids),
         "hidden": HIDDEN.among(db, user_id, ids),
+        "not_interested": NOT_INTERESTED.among(db, user_id, ids),
     }
     return {
         "items": [

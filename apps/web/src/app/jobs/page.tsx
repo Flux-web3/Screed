@@ -14,15 +14,25 @@ import { me, searchJobs, sessionToken } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/errors";
 import type { JobPage } from "@/lib/api/types";
 import type { FitCounts } from "@/lib/profile";
-import { hasFilters, jobQuery, pageHref, savedSearchQuery, type RawParams } from "@/lib/search";
+import {
+  fitQuery,
+  hasFilters,
+  jobQuery,
+  pageHref,
+  savedSearchQuery,
+  type RawParams,
+} from "@/lib/search";
 
 type Props = { searchParams: Promise<RawParams> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const query = jobQuery(await searchParams);
-  const q = query.get("q");
+  const { query } = fitQuery(jobQuery(await searchParams));
+  const q = query
+    .getAll("q")
+    .map((role) => `“${role}”`)
+    .join(" or ");
   return {
-    title: q ? `Jobs matching “${q}”` : "Find jobs",
+    title: q ? `Jobs matching ${q}` : "Find jobs",
     alternates: { canonical: "/jobs" },
     // Filtered and paginated result pages are not indexed separately.
     robots: hasFilters(query) || query.has("cursor") ? { index: false, follow: true } : undefined,
@@ -50,14 +60,16 @@ function FitLine({ counts }: { counts?: FitCounts[string] }) {
 }
 
 export default async function JobsPage({ searchParams }: Props) {
-  const query = jobQuery(await searchParams);
+  // More roles or places than one search takes wait in their box, and the page says so.
+  const asked = jobQuery(await searchParams);
+  const { query } = fitQuery(asked);
   const countries = query.getAll("country");
   return (
     <>
       <PageHead title="Find jobs" />
       <div className="stack">
-        <SearchFilters key={`filters-${query}`} query={query} />
-        <ActiveFilters query={query} />
+        <SearchFilters key={`filters-${asked}`} query={asked} />
+        <ActiveFilters query={asked} />
         <section aria-labelledby="results-title" className="stack">
           <h2 id="results-title" className="visually-hidden">
             Results
@@ -66,6 +78,11 @@ export default async function JobsPage({ searchParams }: Props) {
             <Results query={query} />
           </Suspense>
         </section>
+        {countries.length > 0 ? (
+          <p className="small muted">
+            Remote jobs that don&apos;t say where they hire are left out while a country is chosen.
+          </p>
+        ) : null}
         <p className="small muted">Every job links to the original posting, where you apply.</p>
         {countries.length === 0 || countries.includes("NG") ? (
           <p className="small muted">
@@ -101,6 +118,20 @@ function nigerianBoards(keywords: string | null): { name: string; href: string }
   ];
 }
 
+/** The way to the wider search, for someone who looked through the jobs with that title. */
+function WholeAdverts({ query }: { query: URLSearchParams }) {
+  if (!query.has("q") || query.has("search_in")) return null;
+  const wider = new URLSearchParams(query);
+  wider.set("search_in", "advert");
+  return (
+    <p className="small">
+      <Link href={pageHref("/jobs", wider, null)}>
+        Also show jobs that only mention these words
+      </Link>
+    </p>
+  );
+}
+
 async function Results({ query }: { query: URLSearchParams }) {
   let page: JobPage | null = null;
   let error: string | null = null;
@@ -131,9 +162,12 @@ async function Results({ query }: { query: URLSearchParams }) {
         <EmptyState title={filtered ? "No jobs match these filters" : "No jobs listed yet"}>
           <p>
             {filtered
-              ? "Try removing a filter or searching for a broader term."
+              ? query.has("q")
+                ? "A search finds the jobs that are this role or close to it. Try fewer words, or remove a filter."
+                : "Try removing a filter."
               : "No job source is live yet. Check back soon."}
           </p>
+          <WholeAdverts query={query} />
           {filtered ? <Link href="/jobs">Clear all filters</Link> : null}
         </EmptyState>
       ) : null}
@@ -168,6 +202,7 @@ async function Results({ query }: { query: URLSearchParams }) {
             firstHref={pageHref("/jobs", query, null)}
             nextHref={page.next_cursor ? pageHref("/jobs", query, page.next_cursor) : null}
           />
+          {page.next_cursor ? null : <WholeAdverts query={query} />}
         </>
       ) : null}
       {page && filtered && Object.keys(savedSearchQuery(query)).length > 0 ? (
@@ -175,7 +210,7 @@ async function Results({ query }: { query: URLSearchParams }) {
           <h3>Get told when more jobs like these are found</h3>
           <SaveSearchButton
             query={savedSearchQuery(query)}
-            suggestedName={query.get("q") || "My search"}
+            suggestedName={query.getAll("q").join(", ") || "My search"}
           />
         </div>
       ) : null}

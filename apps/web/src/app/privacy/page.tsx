@@ -26,8 +26,9 @@ export default function PrivacyPage() {
         <h2>What SCREED stores about you</h2>
         <ul>
           <li>
-            <strong>Account:</strong> your email address, a salted Argon2id hash of your password
-            (never the password itself), account status and sign-in times.
+            <strong>Account:</strong> account status and sign-in times. If you registered with
+            email, also your email address and a salted Argon2id hash of your password (never the
+            password itself).
           </li>
           <li>
             <strong>Sessions:</strong> a hash of each session token, its expiry and a short client
@@ -36,17 +37,33 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Profile and preferences:</strong> what you enter — display name, headline,
-            preferred locations, job criteria and alert settings.
+            preferred locations, job criteria, saved searches and alert settings.
           </li>
           <li>
-            <strong>Saved, viewed and hidden jobs, and match results:</strong> the jobs you save,
-            the jobs you open while signed in, the jobs you hide, and the scores SCREED calculates
-            against your preferences.
+            <strong>Career information:</strong> your experience, education, projects, languages and
+            skills, and the facts read from a resume you import. The resume file itself is not kept.
+            Also the resumes and cover letters you make here, and your interview preparation:
+            answers, practice sessions and notes.
           </li>
           <li>
-            <strong>Telegram (only if you link it):</strong> your Telegram user id and chat id, and
-            the history of alerts sent to you. If you press “Send PDF to my chat”, that resume or
-            cover letter goes through Telegram and stays in your chat until you delete it there.
+            <strong>Applications:</strong> the jobs you track, with their stage and history, notes,
+            interviews, follow-ups and reminders, an offer with its pay and your decision, and any
+            contact person you enter. Enter only what you need about other people.
+          </li>
+          <li>
+            <strong>Reports:</strong> what you send when you report a job.
+          </li>
+          <li>
+            <strong>What you do with jobs, and match results:</strong> the jobs you save, the jobs
+            you open while signed in, the jobs you hide or mark as not interesting, and the scores
+            SCREED calculates against your preferences.
+          </li>
+          <li>
+            <strong>Telegram, which is how you normally sign in:</strong> your Telegram user id,
+            chat id and username, the history of alerts sent to you, and for a short time a record
+            of the messages the bot has handled, so that none is handled twice. If you press “Send
+            PDF to my chat”, that resume or cover letter goes through Telegram and stays in your
+            chat until you delete it there.
           </li>
           <li>
             <strong>Security records:</strong> sign-in, password and deletion events without
@@ -86,6 +103,14 @@ export default function PrivacyPage() {
             </strong>{" "}
             links this browser to a “Continue with Telegram” request while you approve it. Page
             scripts cannot read it. It expires with the request.
+          </li>
+          <li>
+            <strong>
+              <code>screed:tg-login</code>
+            </strong>{" "}
+            is session storage, not a cookie. It holds the confirmation word and the Telegram link
+            of a sign-in in progress, so that you can go on if the page reloads. It is removed when
+            the sign-in ends.
           </li>
           <li>
             <strong>
@@ -151,11 +176,12 @@ export default function PrivacyPage() {
             Download everything SCREED holds about your account from{" "}
             <Link href="/account">Account → Export my data</Link> (JSON).
           </li>
-          <li>Sign out every device at once from the account page.</li>
+          <li>Sign out on all devices at once from the account page.</li>
           <li>
             Delete your account permanently from the account page: your account, profile,
-            preferences, saved, viewed and hidden jobs, matches, Telegram link and alert history are
-            deleted immediately. Copies may persist in database backups until those expire.
+            preferences, career information, documents, applications, interview preparation, saved,
+            viewed and hidden jobs, matches, Telegram link and alert history are deleted
+            immediately. Copies may persist in database backups until those expire.
           </li>
         </ul>
         <Pending>

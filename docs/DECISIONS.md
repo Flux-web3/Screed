@@ -578,7 +578,7 @@ One slow source used to hold up all the others. A batch now starts with the due 
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
 
 ### D-148 — MyJobNigeria is linked to, not imported
-MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25)
+MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25) Since D-183 the code refuses to switch it on.
 
 ### D-150 — "Not interested" hides a job, and its copies, for one user
 **Changed by D-164 and D-165:** the button that does this is now called "Hide", and "Not interested" no longer exists.
@@ -664,7 +664,7 @@ Owner request: people did not notice that they can keep several preference profi
 - "Edit preferences" is a button, and it opens the form of that profile directly instead of the list. (2026-12-25)
 
 ### D-164 — Viewed, Hidden and Not interested are three separate states
-**Changed by D-165:** "Not interested" was removed. Viewed and Hidden are as described here.
+**Changed by D-165 and D-178:** "Not interested" was removed on 26 December and is back since D-178, with one difference: it is also no longer recommended. Viewed and Hidden are as described here.
 
 The owner decided (2026-12-25) that a job can be in any combination of the three, and that setting or clearing one never changes another:
 
@@ -703,6 +703,79 @@ Owner decision (2026-12-27). It replaces the one of 2026-12-26, which cleared a 
 - "Hidden jobs" lists every hidden job, however long ago it was hidden, also when it is no longer offered. "Show again" and "Show all again" work on all of them.
 - No worker deletes a user's hidden jobs. They are deleted with the account.
 - Hidden and Viewed stay independent of each other.
+### D-167 — Several roles and several places in one search
+Owner request (2026-12-25): "I want to be able to add multiple locations, and multiple roles whenever I make searches." Up to five of each. A job is found when it matches any role and any place; every other filter narrows as before.
+
+- **API.** `q`, `location` and the new `place` can be repeated on `GET /v1/jobs`. More than five roles, or five places and locations together, is refused with 422; nothing is cut silently. Repetitions ("Lagos", "lagos") count once.
+- **Two names for a place, so that no old link changes.** `location` still means the text as it is written. `place` is understood (`catalogue/places.py`, using the tables of `geo.py`), and it is what the website and the Mini App now send. A country finds its jobs and the remote jobs stated to be open there, like the country filter; a region finds the jobs of its countries and the remote jobs open to all or part of it; "Lagos, Nigeria" finds Lagos in Nigeria. Other text is looked for as written. For a job without a known country, a country's name must be a whole word: "Niger" is not in "Nigeria". Names that are also something else (Georgia) are not guessed from the text of a job in another country.
+- **Lists.** "Nigeria, Ghana" is two places; "Lagos, Nigeria" and "Austin, TX" are one. The API and the website split by the same rules and are tested on the same examples (`tests/unit/place-cases.json`). The website's names come from `scripts/export_places.py`; a test fails when they are stale. One `q` is never split by the API, because an old link may contain a comma.
+- **Page.** As the owner described it: "after typing Nigeria, and I click search. The search goes below. Then I can now press another location search or job search which will be added again. If I want to remove any, I can as well just cancel it or clear the lists below." Each search adds what is in the two boxes to the list of active filters and empties the boxes. Each entry can be removed on its own, and "Clear all" removes everything. With nothing new, Search changes nothing. A sixth entry stays in its box with a message, and is added when another one is removed. The address holds the whole search, so Back undoes a step. It works without JavaScript; only splitting "nurse, driver" into two roles needs it.
+- **Ranking.** The role that fits a job best decides its place, not how many roles fit. A single role builds exactly the statement it did before. An exclusion ("engineer -frontend") belongs to its own role.
+- **Saved searches.** No migration. One role stays in `q` and one text location in `location`; several are in `roles`, `locations` and `places`. Alerts use the same statement as the page. A release from before this one lists, mutes and deletes a search with the new fields, but cannot run it: it sends no alert for it, and jobs found meanwhile are not sent later.
+- **Bot.** `/jobs` takes one text as one role, as before.
+- **Speed.** In a catalogue of 40,000 jobs, one role and one country take about 60 ms, and five roles and five places about 390 ms by relevance and 110 ms by date. Ranking costs time for every advert that contains a word: five words that stand in nearly every advert took about 2 s, one such word about 0.55 s, as before. (2026-12-25)
+
+### D-168 — A search and a match are about the role, not about words in the advert
+Owner request (2026-12-26): "Whenever I search for a role, I get too many unrelated roles […] Same thing for the matches." A search for "product manager" looked for both words anywhere in the advert. Of 3,067 open jobs it found, 183 had them in the title. With the new rule it finds the 176 that are that role first, and then the roles close to it.
+
+- **Search.** Every word must fit the job's title. A word that names a tool or technology ("python", "react") can also be one of the job's skills, and next to another word a place, "remote" or a level can come from the job's own fields ("accountant in Lagos"). An employer's name finds its jobs, as before. The words in the order typed come first, then the employer's jobs, then other titles with all the words ("Product Marketing Manager"), then related roles.
+- **The same role in other words** is in one table (`intelligence/roles.py`), used by search and by matching: engineer and developer, accountant and accounting, HR and human resources, frontend and front end. PostgreSQL's word stems are no longer used for this: for them "accountant" and "account", or "product" and "production", are the same word.
+- **Three levels, always in this order** (`intelligence/roles.py`, reviewed 2026-12-27). Nothing is inferred from similar words, and what else was typed ("fintech", "Lagos") must fit on every level. A role in "quotes" finds only level 1.
+  1. **The role itself**, in the title.
+  2. **A closely related role**, in the title: the same occupation under another name (recruiter and talent acquisition), and the owner's pair "Project Manager can pass for product manager too and vice versa". Working beside a role, the same department, another seniority or another licence is not enough. The review removed about two thirds of the first table, among them product manager and executive assistant, chief of staff or scrum master; accountant and auditor; nurse and midwife; frontend and backend.
+  3. **Another title whose advert describes the role's work**: at least three different duties from a list for that role ("product roadmap", "product strategy", "user stories"). The name of the role is no duty. Only product manager and project manager have such a list, checked against the open adverts; every other role has no level 3 until its list is reviewed too.
+- **Executive assistants.** The owner first said they "can also work for product manager". None of the 36 open adverts described product work, so the title alone does not count. One whose advert does describe it is found on level 3.
+- **The whole advert** is searched only when asked: the link "Also show jobs that only mention these words", or `search_in=advert`. A saved search keeps that choice. Saved searches from before now follow the title too, so their alerts become fewer. A release from before this one can list, mute and delete a saved search over whole adverts, but not run it.
+- **Matches.** With target titles, a job is a match only if its title is such a role: the same position (a product manager is not a marketing manager) and at least half of the words for the field. Level 2 counts as half a title match and level 3 as less, and the explanation says which it is. The same job function or the same skills do not make another title a match. Without target titles, the function or a skill must fit. Everything else is "ineligible" and no longer stored as a weak match, whatever the location or salary would add. "Software engineer" includes backend, frontend, full-stack, web and mobile work.
+- **Effect.** The scoring version changes, so all matches are calculated again after the release. Users will see fewer matches; whoever wants more adds other titles to the profile.
+- **Speed.** In a catalogue of 40,000 jobs whose adverts all contain the words, "product manager" takes about 200 ms and five roles about 430 ms. Level 3 costs about half of that. (2026-12-26)
+- **Together with D-176** (2026-12-30). A title is read in four steps: the role itself, then part of its words, then a related role, then an advert that describes the work. Related is what this section lists or, for software, engineering and assistant titles, the same field after D-176, except two titles that name different kinds of software work (backend and frontend). In matching, "Backend Engineer" and "Python Developer" are related to "Software Engineer", not the same role: they get half the title points and at most 64 without a skill in common. "Software Engineer" in a search now finds developers of a named language on level 2, as the owner asked. A job that shares only the function is no match any more, so the limit of 59 from D-176 has no use and is gone.
+
+### D-169 — From a shared job to a tracked application
+Owner decision (2026-12-26).
+
+- **Sharing.** "Share" on a job's page gives a link to the bot, `t.me/<bot>?start=job_<id>`. The bot shows the job; a newcomer gets an account at once. The link holds the job and nothing about who shares it. Without a configured bot it is the page's own address.
+- **Profile first.** A signed-in user whose required setup steps are not done is led to them by "Apply", and back to the job afterwards. The original advert stays readable. A visitor of the website who is not signed in can still open the advert: they have no profile to finish. This is a guide on the pages, not an access rule.
+- **Documents before applying.** The job's page makes the tailored resume and cover letter, with the same generator as an application's page.
+- **Tracked by itself.** Opening the original advert with "Apply", or making documents, starts an application (`POST /v1/me/applications/start`), once per job. Its status is `started`, shown as "To apply". SCREED cannot see whether a form on another site was sent, so it asks "Did you apply?", and only the answer makes it "Applied", with that day's date. Until then it does not count in the analytics. Withdrawn before that, it was never sent: it keeps the day it was opened, is not called "Applied" (`sent` is false in the API) and does not count either.
+- **The bot's "Apply"** opens the job's page in the Mini App, where all of this happens, because Telegram does not tell a bot that a link was opened. The list of several jobs in one message links to the pages only.
+- **Schema.** `0019_started_applications` allows the status and adds two empty columns to `users`. The downgrade is refused while an application has that status.
+- **Going back to the version before this.** Leave the schema. The older version reads and changes such applications without an error and loses nothing, but it does not know the status: its list and the application's page say "Applied" (the page also "closed: started"), its board leaves them out and its analytics count them. All of that is right again once the newer version is back.
+
+### D-170 — A reminder to review applications, morning and evening
+Owner decision (2026-12-26). Who has open applications and did not look at them or change them all day gets one Telegram message that evening, and one the next morning if the whole day passed that way.
+
+- Evening is 19:00 to 23:00 and morning 08:00 to 12:00 in the user's time zone. The worker runs every two hours at best, so each is a range, and only one message is sent in it.
+- Looking means opening the list or an application, on the website, in the Mini App or with `/applications`.
+- It follows the user's switch for application reminders, their pause and quiet hours.
+- Off until `APPLICATION_REMINDERS_ENABLED` and `APPLICATION_REVIEW_REMINDERS_ENABLED` are both on.
+
+### D-171 — Signing in survives the switch to Telegram and back
+Corrections (2026-12-28). "Continue with Telegram" is the main way in, and on a phone it takes the user out of the browser.
+
+- **Only an answer ends the wait.** Refused and expired do. A lost connection, a server error or "too many requests" does not: the page asks again, more slowly, until a minute after the request expired. The poll cookie stays as well, so an approval already given is still collected.
+- **A dropped page goes on.** A phone may unload the page while Telegram is in front. The confirmation word and the link are kept in the tab's session storage until the sign-in ends. The poll token stays in its HttpOnly cookie.
+- **Inside Telegram** an ended session is renewed by the Mini App entry, on the same page, not by the website sign-in. At most once a minute, so that a client that refuses the cookie does not go round in circles.
+- **The bot's workspace buttons** (`/applications`, `/interviews`, `/followups`, `/workspace`, `/profile`) open the Mini App, where the user is signed in. `/interviews` and `/followups` open pages of their own (`/applications/interviews`, `/applications/follow-ups`), which show the same records as the bot. Interviews come from `GET /v1/me/applications/interviews`, because the overview looks only 30 days ahead. The follow-ups page lists every application that is not closed, "To apply" (D-169) included, as the bot does, and states the stage.
+- **Back to the same address.** Filters, view, sorting and page are kept when a page sends the user to sign in, on the website and in the Mini App. An address of over 500 characters comes back without them.
+- **"Sign out on all devices"** is on the account page. The privacy notice and the terms had promised it. The notice now also names the career information, applications and Telegram records that SCREED stores.
+
+### D-172 — An empty answer is not a list of closed jobs
+Correction (2026-12-28). A source that sends its complete list has the jobs it leaves out marked as gone. When such a source answered with nothing usable, for example after a change of format, the import counted as a success and all its jobs left the lists.
+
+- **The import is partial** (`empty_snapshot`) if it took nothing in while the source still showed 10 listings or more (`EMPTY_SNAPSHOT_FLOOR`). No job is marked as gone, the source is `degraded`, and it is named among the sources that need attention.
+- **A small board may be empty.** Below 10 listings an empty answer is believed: an employer can close its last jobs.
+- **"Highest salary" needs a currency**, because salaries are never converted. The search sends the currency without a minimum as well, and the option says that it needs one. Before, choosing it without a currency gave an error.
+
+### D-173 — A saved search alerts on jobs found since its last check, not published since
+Correction (2026-12-28). The rule compared a job's publication date with the time of the last check. Boards publish hours before an import finds a job, so a job published before a check and imported after it never brought an alert.
+
+- What counts now is when SCREED found the job. The user's own start and the 24-hour rule (D-089) still apply.
+- The publication date decides whether the job is recent enough: more than 7 days (`NOTIFY_MAX_JOB_AGE_DAYS`), and it brings no alert, however late it arrived. This is the rule matches already had.
+- Seven days is a limit on what is worth a message, not a claim that the job is new. So no alert says "new job" any more, matches included ("Job match"). A repost counts from its first advert.
+- An old job is never called new. The message is headed "Saved search" and states the original date, now also when several jobs come in one message.
+- A job carries the time its import started and appears once it is saved. Each check therefore looks back one hour before the previous one, but never to before the search was saved or changed. A job already alerted is not sent again.
+- Nothing changes while alerts are off.
 
 ### D-174 — A new recruitment round does not make an old advert newly published
 Owner decision (2026-12-28). It changes one point of D-165, by which a new round counted as newly posted. Later that day the owner also approved three corrections: the order and the score of undated jobs, the word "new", and the operations guide. On 2026-12-29 the owner approved, one after the other:
@@ -726,8 +799,9 @@ Not approved: marking the pull request ready, merging it, deploying it. Each nee
 - **"Date posted"** leaves such a job out of every range up to 30 days, because its advert is older. The job is offered without the filter, and sorted at its original date.
 - **Cards and the job's page** state both dates. A match says "Published 60 days ago", not the age of the round.
 - **Alerts about matches** need an advert of at most 7 days, or a verified round that started at most 7 days ago. In the second case they state both dates.
-- **Alerts of saved searches do not follow this rule yet.** Here they have no limit of 7 days and can be about an undated advert. Their correction is in pull request #88 (decision D-173 there). Merging #88 and #89 as they are is not enough: a saved search would then leave out an old advert in a new round, and could still bring an undated one. #88 also has to use the rule for matches, and to state "Recruiting again since" when several jobs come in one message. This must be done before alerts are switched on.
-- **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert about a match, and a match says that the advert states no date.
+- **Alerts of saved searches** follow the same rule here, because this branch joins D-173 with this decision: `worth_an_alert` in place of the limit on `listed_at` that D-173 has by itself, and "Recruiting again since" also when several jobs come in one message. Neither pull request #88 nor #89 has that alone. With both merged as they are, a saved search would leave out an old advert in a new round and could bring an undated one. So this must be part of the release of both, before alerts are switched on.
+- **An undated job gets no publication date** from evidence, a round or its discovery. It brings no alert, and a match says that the advert states no date.
+- **A saved search** with a "Date posted" filter leaves an old advert out, also in a new round.
 - **By date posted, undated jobs come after all dated ones**, in search, saved jobs and matches. So do equally good hits and equal salaries. Among themselves the last found comes first. They stay in every list that has no date filter.
 - **An undated job gets no points for freshness**: "not stated", like any other fact an advert leaves out. That is at most 5 points of 100. Its other points and its category rules are the same.
 - **Matching evaluates two groups of jobs** for a profile, each job once.
@@ -735,11 +809,22 @@ Not approved: marking the pull request ready, merging it, deploying it. Each nee
   - *Jobs kept by verified evidence from the employer* (a new round or a confirmed opening, D-165), beside that number. Their adverts are old by definition. Counted among the newest they would be left out, and the daily full calculation would delete their matches. The record itself decides: it must not be withdrawn, nor be more than 30 days old. A date on the job without such a record, an import, an update or a repost gives no exception. Several records for one job count once.
   - *No upper limit is enforced* for the second group, so a profile can have more than 5,000 jobs evaluated. An operator checks and records each one by hand, so few are expected, but nothing guarantees it. Time grew about in step with their number on a synthetic catalogue of 24,788 jobs: for one profile 255 ms without any and 315 ms with 1,000 in the first measurement, 309 ms with 1,000 and 665 ms with 8,000 in a later one. These were measured on a development machine, not in production.
 - **"New" is not said of a job that was only just found.** The alert history says "Match found", the matches page "Found since your last visit", alerts "Job match", and pages that offer alerts speak of jobs SCREED finds.
-- **Known and not corrected.** These are older than this decision and need a change of their own:
-  - A round that is withdrawn and recorded again brings a second alert.
-  - Withdrawing a round leaves `reopened_at` as it was, so a recent job can still bring a "Reopened job" alert.
-  - When the evidence of an undated job ends, its page says "first published on null".
-  - A card can say "Recruiting again since" for a job that is no longer active.
+- **Four older defects** that the review of this decision found are corrected by D-175: second alerts, alerts about withdrawn rounds, "first published on null", and "Recruiting again since" on inactive jobs.
+
+### D-175 — One recruitment round, one alert; a withdrawn round brings none
+Four corrections the owner asked for (2026-12-29), made locally on top of D-174. The rules for telling rounds apart and for who counts as told are the developer's proposal, and the owner has not decided on them. Not approved: pushing, merging or deploying them. Alerts and retention stay switched off. No migration, and no change to the 30 days, the 7 days or the original date.
+
+- **What was wrong.** `reopened_at` names the alert episode. Every record of a round set it to that moment, and nothing set it back. A round that was withdrawn and recorded again, or confirmed by a second record, was therefore a new episode for users who had been told about it. A withdrawn round remained an episode.
+- **`reopened_at` follows the records.** It is the time the latest standing round was recorded, or the time a source listed the closed job again, if that was later. Withdrawing sets it back.
+- **The same round** is one that starts on the same day (UTC), or has the same name as a record withdrawn before it, with a start at most 30 days apart. So a corrected name or a corrected start is the same round. If both change, it is another one. The same name a year later is another round too.
+- **A user is told once.** No alert follows when the user already has one that was created since the round was first recorded. That counts alerts about a copy that was merged into the job. A user who was never told still gets one, also when the correction comes days later: for them it is the first news.
+- **A queued alert about a withdrawn round is cancelled** (`round_withdrawn`) before it is sent. If it was never tried, it does not count as told. After an attempt it does, because it can have arrived.
+- **After a withdrawal** a job is judged as itself. A recent one can bring its ordinary alert to users who have none yet, and never "Reopened job".
+- **Saved searches** use the same episode as matches. Before, a match and a saved search for one round brought two alerts.
+- **Changes are still announced** ("Updated job") to a user who was told before the correction.
+- **An undated job stays undated.** When its evidence ends, `availability` is `undated`, not `aged_out`. The page then says that the publication date is not known, and says so too if it gets `aged_out` without a date.
+- **What an employer once confirmed** ("Recruiting again since", "Employer confirmed it is open") is stated only while the job is offered: on cards, on the job's page and in Telegram. The API still returns the dates.
+- **Known limit.** A round recorded after a source listed the closed job again takes the place of that earlier time. If the round is withdrawn, the earlier reopening brings no alert to a user who has not had one. This errs on the side of silence, and only matters between two runs of the worker.
 
 ### D-176 — The advert's title decides seniority; sharing "engineer" is not a match
 Built and tested locally on 2026-12-29 at the owner's request to correct wrong labels. Not merged, not deployed. The rules, the measurements and the references are in [CLASSIFICATION.md](CLASSIFICATION.md).
@@ -753,3 +838,93 @@ Built and tested locally on 2026-12-29 at the owner's request to correct wrong l
 - **No migration, no new column, no outside service.** The vocabulary is the same.
 
 **To decide before alerts are switched on.** Related titles can score 50 to 64, so with the default threshold of 50 they could bring alerts that the version before did not send. Many unrelated jobs no longer could. Alerts are off and nothing about them was changed here.
+
+### D-177 — Facts are read from the whole advert; the text is not kept
+Built and tested locally on 2026-12-30 after the owner's decision of 28 December. In draft pull request #95, not merged, not deployed. Needs migration `0020_advert_facts`.
+
+- **What changes.** For boards listed as a search result (D-140) the import used to cut the advert to its extract first and read the facts from that. It now reads skills, duties and qualifications from the whole text in memory, then keeps the extract. Of duties and qualifications at most 8 lines of 160 characters each are kept, so that they do not become a copy of the advert. Personal contact details are removed before anything is read.
+- **Jobs stored before** are read when their source lists them again, at most 250 per page of an import. A digest of the text says whether it was read, and by which rules. A text that changes without changing a fact writes nothing.
+- **New rules** (`rules-2026.12.11`) no longer lose such facts: reclassification sees only the extract, so it leaves them until the next import reads the text again. The headings of Nigerian boards ("Job Requirements", "Key Duties & Responsibilities") are recognised.
+- **Visa sponsorship and relocation help** are "offered", "not offered" or unknown, with the advert's own sentence. A question, "may be considered", "not required" or two statements that disagree count as unknown. `support=visa_sponsorship` and `support=relocation` on `GET /v1/jobs`, saved searches and the website find only jobs that say so. They do not change a match score.
+- **Level 3 of D-168** (the advert describes the role's work) is read at the same time and stored in `jobs.described_roles`. Before, it could look only at the extract. One index lookup replaces eight text searches.
+- **"Updated job" alerts** compare skills and qualifications only between two readings by the same rules, so that better rules are not reported as a change by the employer.
+- **Known limits.** Excluded keywords and "search the whole advert" still see only the extract. Reading takes about 5 ms for a text of 3,000 characters.
+
+### D-178 — "Not interested" is back, as an answer to a recommendation
+The owner decided on 28 December 2026 that "Not interested" is distinct from Hidden: explicit negative feedback on a recommendation, which neither deletes nor hides the job. Built and tested locally on 2026-12-30; not merged, not deployed. No migration: the table `not_interested_jobs` was kept by D-165.
+
+- **No longer put forward:** the job and its copies are not on Home, not under "New since your last visit", not in the bot's `/recommendations` and `/highmatches`, and bring no alert. Alerts already waiting are cancelled with the reason `job_not_interested`.
+- **Still there:** in the search, on the Matches page and in the bot's search, labelled "Not interested", in the same place and with the same score. Only Hide removes a job.
+- **Reversible** on the card, on the job page and on the page "Not interested" (one, or all). Afterwards the job is treated like any other; no backlog is sent.
+- **Independent:** Viewed, Hidden, Not interested, Saved and applications never change one another. Hidden wins in lists (D-164).
+- **Older marks** from before 26 December mean the same again. None was turned into Hidden, and none of the hidden jobs becomes "Not interested".
+- **Not done:** SCREED does not lower the score of similar jobs because of one mark. That would be a guess about the reason. (2026-12-30)
+
+### D-179 — Screening, archive, contacts and offers of an application
+Built and tested locally on 2026-12-30 for C-07, C-10, C-13 and C-17. In draft pull request #95, not merged, not deployed. Needs migration `0021_career_details`.
+
+- **Screening** is a stage between Applied and Assessment. It counts as an answer from the employer. A wrong stage can be corrected, and the figures follow (D-172).
+- **The archive is not a stage.** An archived application keeps its stage, history and place in the figures, but leaves the board, the overview, the calendar and the bot's lists, and its reminders are cancelled. A new stage, a new interview, or pressing Apply on a job that was only opened takes it back out, and so does the button.
+- **"To apply" expires.** An advert that was opened and then not touched for 30 days is archived by the worker's regular upkeep (`maintenance:lifecycle`), unless it has a note, a later follow-up or a document. The history says that SCREED did it and why. Nothing is deleted.
+- **Contacts:** up to 20 per application, beside the main contact that was there before. The history names the fields that changed, never the person.
+- **An offer** holds the pay as entered, benefits, dates and the decision. The last day to answer is in the calendar while it is undecided. Offers stand side by side on `/applications/offers`. SCREED converts no currency, works out no tax and does not say which is better; a yearly figure is shown only for pay by the week, month or year.
+- **Neither changes the other:** the offer's decision and the stage are both the user's to set.
+- **Known limit, as in D-169.** The release before does not know `screening`. If it runs again after someone used the stage, it still reads and changes those applications, but shows them as "Applied" and leaves them off its board until the newer release is back. The downgrade of the database is refused in that case. (2026-12-30)
+
+### D-180 — Education is compared, not scored; industry is not used
+Built and tested locally on 2026-12-30 for D-28. In draft pull request #95, not merged, not deployed. No migration.
+
+- **Education.** The job page shows what the advert asks for, in its own words, beside the highest level in the user's profile: met, not met, or nothing to compare with. "Or equivalent experience", "preferred" and "a plus" count as asking for none. Where several levels are accepted, the lowest counts ("B.Sc/HND": HND).
+- **It changes no score and hides no job.** Adverts state education loosely, employers differ in how strict they are, and most adverts in the extract state none. A score that falls for it would hide jobs a user can get. The owner can decide otherwise; the level is then one more dimension of the engine.
+- **Industry is not used.** No source says which industry an employer is in, and reading it from a company's name or an advert's text would be a guess. The profile keeps what the user entered. Accepted when a source gives it, or when the owner accepts a list of employers and their industries.
+- **The operator's console** shows what until now only the admin API gave: how long an import took, reported jobs with a decision, failed sign-ins, registrations and request limits. Counts only, no addresses and no accounts.
+- **While a page loads** a line runs along the top after 0.2 seconds, on every page. (2026-12-30)
+
+### D-181 — Seven functions for work outside the office
+Built and tested locally on 2026-12-30 for D-10. In draft pull request #95, not merged, not deployed. No migration.
+
+- **Healthcare, education, administration, hospitality, transport, trades and facilities** join the twelve functions in search, preferences, saved searches and matches. More than half of the open Nigerian jobs had no function, so nobody could look for a teaching or nursing job by it. The rules are in [CLASSIFICATION.md](CLASSIFICATION.md).
+- **Nothing that had a function gets another one**, except joint titles that begin with an assistant's role.
+- **Matches do not get broader.** For a user who chose functions, these jobs counted as "outside your functions" before and still do. Only a user who chooses a new function is offered them.
+- **An "AI trainer" labels data** and gets no function.
+- New rules (`rules-2026.12.12`): all jobs are classified again, 10,000 in each run of the worker.
+
+### D-182 — A run of the worker does first what users wait for
+Built and tested locally on 2026-12-31. In draft pull request #95, not merged, not deployed. No migration.
+
+The first scheduled run after the release of 30 December ended as a success without calculating a match: 35 imports, 10,000 classifications and 544 seconds of merging 184 duplicates had used up its 13 minutes. The next run did it, but that one can be hours away.
+
+- **Order.** Imports, classification, matches, then the other due tasks, most overdue first. Matches and alerts follow once more when merging or classifying changed jobs under them.
+- **Merging asks the database less.** One merge took about three seconds, because it runs some 25 statements over the network, and pairs that needed no decision any more were cleaned up after every one. Now one question settles whether any user has something on the copy; without it the seven updates of user records are left out. The clean-up runs once, at the end. Who has saved or applied to the copy keeps everything as before.
+- The limits of 13 and 20 minutes stay. The gain is not measured in production. (2026-12-31)
+
+### D-183 — Small gaps the audit of 31 December found
+Built and tested locally on 2026-12-31. In draft pull request #95, not merged, not deployed. No migration.
+
+- **MyJobNigeria cannot be switched on.** D-148 decided to link to it only, but the code still listed it as approved, so one press would have imported it. It is now in `WITHHELD_SOURCES`: every path refuses it until a reviewed change names the written permission.
+- **Saved jobs are filtered by the server** (`q`, `offered`), over all of them and not over the 100 on the page.
+- **`/help` names the active support contacts**, the same as the Support page.
+- **A search in a country says what it leaves out:** remote jobs that do not state where they hire.
+- **Journeys A, B, D, E and F each run in one test** through the real website, API, bot and database.
+- **Not done:** functions of their own for agriculture, science and construction. In production they would place 56 of 1,870 open Nigerian jobs.
+
+### D-184 — The stricter title rule is approved, with a test for every kind of wording
+Owner decision (2026-12-31): the rule of D-168 stays, if it does not reject relevant jobs because of their wording. Broad industry is no substitute for the title. In draft pull request #95, not merged, not deployed. No migration.
+
+The titles of open production jobs were read, without changing anything, and compared with common target titles. The rule was too strict in some places and too loose in others.
+
+- **Rejected before, accepted now.** Close names of the same work: HR and people operations, sales and business development, social media and community manager, purchasing and procurement, supply chain and logistics manager, data and machine learning scientist, blockchain and smart contract engineer. "Chief Technology Officer" is "CTO". "Director of Product" counts in part, as "Head of Product" did.
+- **Officer, specialist, executive, representative, associate and agent** are the same position when the words before them are the same: "IT Support Specialist" for an "IT Support Officer". They are related, not the same role.
+- **Accepted before, rejected now.** Words that only say in which trade or which kind ("technical", "AI", "medical", "construction") connect nothing alone: a "Technical Account Manager" is no "Technical Product Manager". "Customer Success Manager, Product" manages customer success. A "Product Lead" is no designer or counsel for a product. An "Administrative Officer" is no audit, library or warehouse officer.
+- **Shown lower:** "Product Marketing Manager" and "Product Operations Manager" for a "Product Manager". Before, they counted almost as the role itself.
+- **Unclear titles** ("Manager", "Various Positions", an empty one) match nothing. Remote jobs that do not say who may apply are offered and marked as unknown; those open only elsewhere are not.
+- **The search** uses the same lists of close roles, but not the rule for officers and specialists: it looks for the words that were typed.
+
+- **Measured, not only tested.** 899 titles of open jobs were labelled by hand for 42 target titles before the rules changed. The release in production finds 74% of the fitting titles, and 70% of what it offers fits. With this rule it is 92% and 97%. The rules were corrected with these titles in view, so the figures are the upper end.
+- **Product and project managers** count as related (owner). Not if the project is a building, an installation, a relocation or a clinical trial: that is a construction manager's or another trade's work. "IT Project Manager" stays related.
+- **"Accounts Executive"**, officer and assistant keep the books and are related to an accountant; "Account Executive" sells. "Key Accounts Executive" and titles that name sales or clients stay with sales.
+- **Secretaries.** Who works for one person at the top ("Executive Secretary", "Confidential Secretary", "Secretary to the CEO", "PA to the Principal") is related to an "Executive Assistant". Company, legal and medical secretaries are not, and "Secretary" alone does not say enough.
+- **What follows a dash** does not make the role when the title has named one: "Sales Development Representative - Digital Marketing Services" is sales.
+- **Known and left:** building projects whose title does not say so; general software jobs in one language or for embedded systems, offered to frontend and backend developers; titles in other languages; specialist doctors.
+
+The cases are in `tests/test_matching_quality.py`.

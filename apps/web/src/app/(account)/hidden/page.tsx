@@ -11,7 +11,7 @@ import { pageHref, type RawParams } from "@/lib/search";
 export const metadata = { title: "Hidden jobs" };
 
 export default async function HiddenPage({ searchParams }: { searchParams: Promise<RawParams> }) {
-  await requireLinkedAccount("/hidden");
+  await requireLinkedAccount("/hidden", searchParams);
   const raw = await searchParams;
   const query = new URLSearchParams({ limit: "50" });
   if (typeof raw.cursor === "string" && raw.cursor.length <= 500) query.set("cursor", raw.cursor);

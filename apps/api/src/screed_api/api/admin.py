@@ -54,6 +54,7 @@ from screed_api.models import (
     Notification,
     RateLimitCounter,
     ScheduledTask,
+    SecurityAuditEvent,
     Source,
     SourceRun,
     SourceRunRejection,
@@ -671,7 +672,27 @@ def admin_abuse(db: DbDep, settings: SettingsDep, now: NowDep) -> dict[str, Any]
         .group_by(JobReport.reason)
         .order_by(JobReport.reason)
     ).all()
+
+    def failed_sign_ins(since: timedelta) -> int:
+        # Bounded by the index on created_at; which account it was is not shown.
+        return int(
+            db.scalar(
+                select(func.count())
+                .select_from(SecurityAuditEvent)
+                .where(
+                    SecurityAuditEvent.event_type.in_(("login_failed", "miniapp_login_failed")),
+                    SecurityAuditEvent.created_at >= now - since,
+                )
+            )
+            or 0
+        )
+
     return {
+        "failed_sign_ins": {
+            "last_hour": failed_sign_ins(timedelta(hours=1)),
+            "last_24h": failed_sign_ins(timedelta(hours=24)),
+            "last_7d": failed_sign_ins(timedelta(days=7)),
+        },
         "registrations": {
             "last_hour": registrations(timedelta(hours=1)),
             "last_24h": registrations(timedelta(hours=24)),

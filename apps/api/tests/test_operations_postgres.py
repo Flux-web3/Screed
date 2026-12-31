@@ -48,6 +48,7 @@ from screed_api.telegram.client import TelegramClient
 from screed_api.worker import batch, cli
 from screed_api.worker.runner import Worker
 from screed_api.worker.scheduler import is_outdated
+from screed_api.worker.tasks import HANDLERS
 from screed_api.worker.trigger import TriggerContext
 
 pytestmark = pytest.mark.postgres
@@ -251,6 +252,36 @@ def test_deadline_stops_claiming_and_the_next_batch_resumes(pg_session_factory) 
     assert {r["task_key"] for r in rest.ran}.isdisjoint({r["task_key"] for r in result.ran})
 
 
+def test_slow_housekeeping_does_not_keep_matching_from_running(
+    pg_session_factory,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production, 30 December: merging duplicates took nine minutes and the time was up
+    before the most overdue task, matching, had its turn."""
+    clock = MutableClock(T0)
+    make_worker(pg_session_factory, clock).start()
+    with pg_session_factory() as session, session.begin():
+        session.execute(
+            update(ScheduledTask)
+            .where(ScheduledTask.task_key == "maintenance:duplicates")
+            .values(next_run_at=T0 - timedelta(days=1))
+        )
+    now = [0.0]
+
+    def slow(ctx, params):  # noqa: ANN001, ANN202
+        now[0] += 10_000
+        return {}
+
+    monkeypatch.setitem(HANDLERS, "detect_duplicates", slow)
+    worker = make_worker(pg_session_factory, clock, "w-slow")
+    result = batch.run_batch(
+        worker, max_seconds=780, require_restricted=False, monotonic=lambda: now[0]
+    )
+    keys = [r["task_key"] for r in result.ran]
+    assert result.outcome == "deadline_reached" and keys[-1] == "maintenance:duplicates"
+    assert keys.index("maintenance:matching") < keys.index("maintenance:duplicates")
+
+
 class NoTelegram:
     """Stands in for the Bot API client; there is nobody to send to here."""
 
@@ -302,12 +333,12 @@ def test_jobs_imported_in_a_late_run_are_matched_and_alerted_in_that_run(
     keys = [r["task_key"] for r in result.ran]
     # Imports go first although the alert tasks were due before them ...
     assert [k.startswith("ingest:") for k in keys] == [True] * 2 + [False] * (len(keys) - 2)
-    # ... so matching sees every new job in one pass. The alert tasks were due before it
-    # and run once more, now that there is something to work on.
+    # ... so matching sees every new job in one pass, classified by today's rules. It does
+    # not wait for the housekeeping behind it, and looks again at what that changed.
     due = ["notifications:deliver", "notifications:generate", "maintenance:matching"]
-    assert keys[2:5] == due
-    assert keys[-2:] == ["notifications:generate", "notifications:deliver"]
-    assert [keys.count(k) for k in due] == [2, 2, 1]
+    assert keys[2:6] == ["maintenance:reclassify", due[2], due[0], due[1]]
+    assert keys[-3:] == [due[2], due[1], due[0]]
+    assert [keys.count(k) for k in due] == [2, 2, 2]
     with pg_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(JobMatch)) > 0
 
@@ -315,7 +346,7 @@ def test_jobs_imported_in_a_late_run_are_matched_and_alerted_in_that_run(
 def test_the_follow_up_starts_no_alert_task_while_alerts_are_off(pg_session_factory) -> None:
     keys = [r["task_key"] for r in late_batch(pg_session_factory, alerts=False).ran]
     assert [k.startswith("ingest:") for k in keys[:3]] == [True, True, False]
-    assert keys[2] == "maintenance:matching" and keys.count("maintenance:matching") == 1
+    assert keys[2:4] == ["maintenance:reclassify", "maintenance:matching"]
     assert not {"notifications:generate", "notifications:deliver"} & set(keys)
 
 

@@ -45,7 +45,7 @@ test("register, sign in, sign out", async ({ page, context }) => {
   );
 
   await open(page, "Account");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect((await context.cookies()).find((c) => c.name === "screed_session")).toBeUndefined();
 });
@@ -244,11 +244,15 @@ test("save and unsave jobs; saved list keeps closed jobs and filters", async ({ 
 
   await page.goto("/saved");
   await expect(page.locator(".job-list > li")).toHaveCount(2);
-  await page.getByLabel("Status").selectOption("closed");
+  await page.getByLabel("Status").selectOption("false");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page).toHaveURL(/offered=false/);
   await expect(page.locator(".job-list > li")).toHaveCount(1);
   await expect(page.locator(".job-list > li")).toContainText("Data Analyst");
-  await page.getByLabel("Status").selectOption("all");
+  await page.getByLabel("Status").selectOption("");
   await page.getByLabel("Filter", { exact: true }).fill("backend");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page).toHaveURL(/q=backend/);
   await expect(page.locator(".job-list > li")).toHaveCount(1);
   await expectAccessible(page);
 
@@ -393,7 +397,7 @@ test("without bot configuration, unlinked users are held at an explained gate", 
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
   await expectAccessible(page);
   await open(page, "Account");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });
 

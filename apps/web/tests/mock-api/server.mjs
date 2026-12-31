@@ -21,6 +21,7 @@ function reset() {
     lastForwardedFor: null,
     coverageMeasurable: false,
     duplicates: [structuredClone(F.DUPLICATE)],
+    reports: F.jobReports(),
     telegramConfigured: true,
     linkTtlMs: 10 * 60_000,
     signInTooOld: false, // accounts without a password: refuse deletion until re-sign-in
@@ -39,6 +40,7 @@ function user(email) {
       saved: new Map(),
       hidden: new Map(),
       viewed: new Map(),
+      not_interested: new Map(),
       searches: [],
       alerts: F.alertSettings(),
       telegramLinked: false,
@@ -73,7 +75,8 @@ async function readBody(req) {
 }
 
 /**
- * Jobs the signed-in caller did not hide, each saying whether they opened it.
+ * Jobs the signed-in caller did not hide, each saying whether they opened it or are not
+ * interested in it.
  * Copies of a job count as in the API (same title and company).
  */
 function shownTo(req, jobs) {
@@ -89,10 +92,11 @@ const marked = (u, mark, job) =>
 const labelled = (u, job) => ({
   ...job,
   viewed: u.viewed.has(job.id),
+  not_interested: marked(u, "not_interested", job),
 });
 const newestFirst = (a, b) =>
   String(b.job.published_at ?? "").localeCompare(String(a.job.published_at ?? ""));
-/** An entry on one of the two pages, with the other mark. */
+/** An entry on one of the three pages, with the other two marks. */
 const listedMark = (u, job, at) => ({
   job_id: job.id,
   title: job.title,
@@ -102,6 +106,7 @@ const listedMark = (u, job, at) => ({
   available: true,
   viewed: u.viewed.has(job.id),
   hidden: marked(u, "hidden", job),
+  not_interested: marked(u, "not_interested", job),
 });
 
 function page(items, url, limit) {
@@ -145,9 +150,14 @@ const server = createServer(async (req, res) => {
   if (path === "/__mock/sign-in-too-old")
     return ((state.signInTooOld = body.value), send(res, 204));
   if (path === "/__mock/revoke-sessions") return (state.tokens.clear(), send(res, 204));
+  if (path === "/__mock/tg-login") return send(res, 200, Object.assign(state.tgLogin, body));
   if (path === "/__mock/tokens") return send(res, 200, [...state.tokens.keys()]);
   if (path === "/__mock/link-telegram")
     return ((user(body.email).telegramLinked = body.linked ?? true), send(res, 204));
+
+  // Every setup step done, as if the user had filled in the profile.
+  if (path === "/__mock/finish-profile") return ((user(body.email).ready = true), send(res, 204));
+  if (path === "/__mock/reviewed") return send(res, 200, { times: user(body.email).reviewed ?? 0 });
 
   if (path === "/__mock/coverage-measurable")
     return ((state.coverageMeasurable = Boolean(body.value)), send(res, 204));
@@ -209,6 +219,16 @@ const server = createServer(async (req, res) => {
       item.decision_note = body.note ?? null;
       return send(res, 200, { id: item.id, status: item.status });
     }
+    if (method === "GET" && path === "/v1/admin/abuse") return send(res, 200, F.ABUSE);
+    if (method === "GET" && path === "/v1/admin/reports") return send(res, 200, state.reports);
+    const reported = path.match(/^\/v1\/admin\/(?:reports|jobs)\/([^/]+)\/(resolve|withdraw)$/);
+    if (method === "POST" && reported) {
+      if (!state.reports.some((r) => r.job_id === reported[1]))
+        return error(res, 404, "No open reports for this job");
+      if (reported[2] === "resolve")
+        state.reports = state.reports.filter((r) => r.job_id !== reported[1]);
+      return send(res, 200, { job_id: reported[1] });
+    }
     if (method === "GET" && path === "/v1/admin/runs") {
       let runs = F.RUNS;
       const st = url.searchParams.get("status");
@@ -228,12 +248,22 @@ const server = createServer(async (req, res) => {
     if (state.mode === "empty")
       return send(res, 200, { items: [], next_cursor: null, limit: 20, sort: "recent" });
     let jobs = shownTo(req, F.JOBS).filter((j) => j.status !== "closed");
-    const q = url.searchParams.get("q")?.toLowerCase();
-    if (q) jobs = jobs.filter((j) => j.title.toLowerCase().includes(q));
+    const any = (names, text) => {
+      const terms = names.flatMap((n) => url.searchParams.getAll(n)).map((v) => v.toLowerCase());
+      if (terms.length) jobs = jobs.filter((j) => terms.some((t) => text(j).includes(t)));
+      return terms.length <= 5;
+    };
+    const advert = url.searchParams.get("search_in") === "advert";
+    const words = (j) => (advert ? F.detail(j).description : j.title).toLowerCase();
+    if (!any(["q"], words)) return error(res, 422, "too many");
+    const place = (j) => (j.location_text ?? "").toLowerCase();
+    if (!any(["location", "place"], place)) return error(res, 422, "too many");
     const days = Number(url.searchParams.get("posted_within_days") || 0);
     jobs = jobs.filter((j) => F.postedWithin(j, days));
     const modes = url.searchParams.getAll("work_mode");
     if (modes.length) jobs = jobs.filter((j) => modes.includes(j.work_mode));
+    if (url.searchParams.getAll("support").includes("visa_sponsorship"))
+      jobs = jobs.filter((j) => j.visa_sponsorship === "offered");
     const company = url.searchParams.get("company_id");
     if (company) jobs = jobs.filter((j) => j.company?.id === company);
     const limit = Number(url.searchParams.get("limit") || 20);
@@ -291,6 +321,29 @@ const server = createServer(async (req, res) => {
     user(body.email);
     return send(res, 200, issue(body.email));
   }
+  if (method === "POST" && path === "/v1/auth/telegram/login") {
+    state.tgLogin = { status: "pending", fail: [], polls: 0 };
+    return send(res, 201, {
+      deep_link: "https://t.me/screed_test_bot?start=login_abc",
+      poll_token: "poll-token",
+      confirm_word: "MANGO",
+      expires_at: new Date(Date.now() + 300_000).toISOString(),
+    });
+  }
+  if (method === "POST" && path === "/v1/auth/telegram/login/poll") {
+    const login = state.tgLogin;
+    if (!login || body?.poll_token !== "poll-token" || login.status === "expired")
+      return error(res, 410, "This sign-in request expired. Start again.", "gone");
+    login.polls += 1;
+    const failure = login.fail.shift();
+    if (failure) return error(res, failure, "Try again later", "temporary");
+    if (login.status === "refused")
+      return error(res, 403, "Sign-in was declined in Telegram.", "forbidden");
+    if (login.status === "pending") return send(res, 202, { status: "pending" });
+    state.tgLogin = null; // An approval is collected once.
+    user(F.TELEGRAM_ACCOUNT).telegramLinked = true;
+    return send(res, 200, issue(F.TELEGRAM_ACCOUNT));
+  }
   if (method === "POST" && path === "/v1/auth/telegram/miniapp") {
     state.lastInitData = body?.init_data ?? null;
     const raw = String(body?.init_data ?? "");
@@ -339,6 +392,7 @@ const server = createServer(async (req, res) => {
     path.startsWith("/v1/me") ||
     path.startsWith("/v1/owner") ||
     path === "/v1/auth/logout" ||
+    path === "/v1/auth/logout-all" ||
     path === "/v1/auth/email-verification/request"
   ) {
     if (!email) return error(res, 401, "Not authenticated", "not_authenticated");
@@ -386,6 +440,10 @@ const server = createServer(async (req, res) => {
       : Number(url.searchParams.get("days") || 30);
     const last = to || F.NOW.slice(0, 10);
     return send(res, 200, F.ownerDashboard(count, last, state.ownerPresses));
+  }
+  if (method === "POST" && path === "/v1/auth/logout-all") {
+    for (const [key, owner] of state.tokens) if (owner === email) state.tokens.delete(key);
+    return send(res, 204);
   }
   if (method === "POST" && path === "/v1/auth/logout")
     return (state.tokens.delete(token), send(res, 204));
@@ -548,8 +606,10 @@ const server = createServer(async (req, res) => {
     const categories = url.searchParams.getAll("category");
     const chosen = url.searchParams.getAll("place");
     const days = Number(url.searchParams.get("posted_within_days") || 0);
+    const wanted = url.searchParams.get("wanted") === "true";
     const items = scored.filter(
       (r) =>
+        !(wanted && marked(u, "not_interested", r.job)) &&
         F.postedWithin(r.job, days) &&
         r.score >= min &&
         (!categories.length || categories.includes(r.category)) &&
@@ -645,7 +705,16 @@ const server = createServer(async (req, res) => {
     const days = Number(url.searchParams.get("posted_within_days") || 0);
     const items = [...u.saved.values()]
       .filter((saved) => F.postedWithin(saved.job, days))
-      .map((saved) => ({ ...saved, job: labelled(u, saved.job) }));
+      .map((saved) => ({ ...saved, job: labelled(u, saved.job) }))
+      .filter(({ job }) => {
+        const words = (url.searchParams.get("q") || "").toLowerCase();
+        const offered = url.searchParams.get("offered");
+        if (offered && String(job.availability === "active") !== offered) return false;
+        return [job.title, job.company?.name, job.location_text, ...job.skills]
+          .join("\n")
+          .toLowerCase()
+          .includes(words);
+      });
     if (url.searchParams.get("sort") === "posted") items.sort(newestFirst);
     return send(res, 200, { items, next_cursor: null, limit: 100 });
   }
@@ -675,6 +744,23 @@ const server = createServer(async (req, res) => {
     u.viewed.delete(m[1]);
     if (method === "PUT") u.viewed.set(found.id, { job: found });
     return send(res, 204);
+  }
+  if (path === "/v1/me/not-interested-jobs") {
+    if (method === "DELETE") return (u.not_interested.clear(), send(res, 204));
+    const all = [...u.not_interested.values()]
+      .reverse()
+      .map(({ job }) => listedMark(u, job, "not_interested_at"));
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const { slice, next } = page(all, url, limit);
+    return send(res, 200, { items: slice, next_cursor: next, limit, total: all.length });
+  }
+  if ((m = path.match(/^\/v1\/me\/not-interested-jobs\/([0-9a-f-]{36})$/))) {
+    const found = F.findJob(m[1]);
+    if (state.failHide) return error(res, 503, "SCREED is busy. Please try again.");
+    if (method === "DELETE") return (u.not_interested.delete(m[1]), send(res, 204));
+    if (!found) return error(res, 404, "Job not found");
+    if (method === "PUT") u.not_interested.set(found.id, { job: found });
+    return send(res, 200, { not_interested: u.not_interested.has(found.id) });
   }
   if (path === "/v1/me/hidden-jobs") {
     if (method === "DELETE") return (u.hidden.clear(), send(res, 204));

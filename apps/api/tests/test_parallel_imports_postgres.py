@@ -138,9 +138,10 @@ def test_sources_are_read_side_by_side_up_to_the_limit(world: Any) -> None:
     assert max(len(group) for group in w.together) == 3
     assert sorted(w.order) == [f"s{n}" for n in range(7)]  # each read once
     assert w.scalar(select(func.count()).select_from(Job)) == 7
-    # What depends on the imports runs after all of them, once; nobody is notified.
+    # What depends on the imports runs after all of them, and again after the housekeeping
+    # that changes jobs; nobody is notified.
     keys = [r["task_key"] for r in result.ran]
-    assert keys.index("maintenance:matching") >= 7 and keys.count("maintenance:matching") == 1
+    assert keys.index("maintenance:matching") >= 7 and keys.count("maintenance:matching") == 2
     assert w.scalar(select(func.count()).select_from(Notification)) == 0
 
 

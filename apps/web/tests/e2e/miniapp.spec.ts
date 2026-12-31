@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { alert, expectAccessible, jobId, mock, signIn } from "./helpers";
+import { alert, buildSearch, expectAccessible, jobId, mock, signIn } from "./helpers";
 
 /**
  * The real telegram-web-app.js is blocked; a stub WebApp object provides
@@ -95,7 +95,7 @@ test("signing out of the Mini App removes its cookie and ends the session @mobil
   await page.waitForURL("**/dashboard");
   expect(await sessions(context)).toHaveLength(1);
   await page.goto("/more");
-  await page.getByRole("button", { name: "Sign out" }).last().click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(await sessions(context)).toEqual([]);
   expect(await mock("tokens")).toEqual([]);
@@ -126,6 +126,15 @@ test("a website session and a Mini App session never coexist, and sign-out ends 
   expect(status).toBe(200);
   expect(await sessions(context)).toEqual([]);
   expect(await mock("tokens")).toEqual([]);
+});
+
+test("the Mini App builds a search one entry at a time @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "jobs");
+  await expect(page).toHaveURL(/\/jobs/);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await buildSearch(page);
+  }
 });
 
 test("sign-out works inside Telegram Web, where SCREED is a cross-site iframe", async ({
@@ -173,6 +182,28 @@ test("an expired Mini App session is cleared by the first refused request", asyn
   await mock("revoke-sessions");
   expect(await page.evaluate(async () => (await fetch("/api/proxy/me")).status)).toBe(401);
   expect(await sessions(context)).toEqual([]);
+});
+
+test("an ended Mini App session is renewed, on the page it ended on @mobile", async ({ page }) => {
+  await openInTelegram(page, LINKED, "dashboard");
+  await page.waitForURL("**/dashboard");
+  await mock("revoke-sessions");
+  await page.goto("/saved");
+  await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
+  // A client that keeps losing its session is not sent round in circles.
+  await mock("revoke-sessions");
+  await page.goto("/saved");
+  await expect(page.getByRole("button", { name: "Continue with Telegram" })).toBeVisible();
+});
+
+test("a Telegram account is not told that its email is missing or not verified", async ({
+  page,
+}) => {
+  await openInTelegram(page, LINKED);
+  await page.waitForURL("**/dashboard");
+  await page.goto("/account");
+  await expect(page.getByText("You sign in with Telegram.")).toBeVisible();
+  await expect(page.getByText("Not verified")).toHaveCount(0);
 });
 
 test("an account without a password is deleted by typing DELETE @mobile", async ({
@@ -387,6 +418,7 @@ for (const [name, older] of [
 }
 
 test("Mini App: Telegram's own buttons drive the page @mobile", async ({ page }) => {
+  await mock("finish-profile", { email: "ada@example.com" });
   await signIn(page);
   await lateTelegram(page);
   await page.goto(`/jobs/${jobId(1)}`);

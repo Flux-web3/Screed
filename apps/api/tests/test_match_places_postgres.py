@@ -63,7 +63,7 @@ def ada(env: NotifyEnv) -> tuple[Headers, str]:
         clone(
             env,
             best,
-            title=f"Data Analyst {name} {uuid4()}",
+            title=f"Backend Engineer {name} {uuid4()}",
             first_seen_at=now,
             listed_at=now,
             content_changed_at=now,
@@ -80,8 +80,8 @@ def found(env: NotifyEnv, headers: Headers, *place: str, **params: Any) -> set[s
         name
         for item in page["items"]
         for name in JOBS
-        if item["job"]["title"].startswith(f"Data Analyst {name} ")
-        and len(item["job"]["title"]) == len(f"Data Analyst {name} ") + 36
+        if item["job"]["title"].startswith(f"Backend Engineer {name} ")
+        and len(item["job"]["title"]) == len(f"Backend Engineer {name} ") + 36
     }
 
 
@@ -179,7 +179,7 @@ def test_added_places_decide_what_is_matched(env: NotifyEnv, ada: tuple[Headers,
     everything = [i["job"]["title"] for i in recommendations(env, headers, limit=50)["items"]]
     # Open to Nigeria, to all of APAC, or without a word on where. Not the USA or the UK.
     for name in JOBS:
-        listed = any(title.startswith(f"Data Analyst {name} ") for title in everything)
+        listed = any(title.startswith(f"Backend Engineer {name} ") for title in everything)
         assert listed == (name not in ("US only", "from the UK")), name
     options = places(env, headers)
     assert {v for v, option in options.items() if option["in_profile"]} == {

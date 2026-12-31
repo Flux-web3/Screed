@@ -114,7 +114,7 @@ def test_only_licensed_boards_and_the_owners_decisions_are_approved(
 ) -> None:
     from conftest import SHIPPED_APPROVALS, SHIPPED_OPEN_PERMISSIONS
 
-    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK | DECIDED
+    assert SHIPPED_APPROVALS & set(KEYS) == PERMITTED - HELD_BACK | DECIDED - {"myjobnigeria"}
     assert {entry.key for entry in BOARDS if entry.held_back} == HELD_BACK
     withheld = HELD_BACK | WITHHELD_SOURCES.keys()
     assert not withheld & SHIPPED_OPEN_PERMISSIONS.keys()  # no acknowledgement starts it

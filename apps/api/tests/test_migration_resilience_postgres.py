@@ -66,6 +66,9 @@ REVISIONS = (
     "0016h_not_interested_jobs",
     "0017_job_freshness",
     "0018_job_retention",
+    "0019_started_applications",
+    "0020_advert_facts",
+    "0021_career_details",
 )
 HEAD = REVISIONS[-1]
 COLUMNS = text(
@@ -258,6 +261,56 @@ def test_the_freshness_columns_change_no_row(head_schema: dict[str, Any]) -> Non
         assert schema(url) == head_schema
 
 
+def test_0019_to_0021_change_nothing_a_user_has_recorded(head_schema: dict[str, Any]) -> None:
+    """From production's revision and back: every value of every row stays as it was."""
+    tables = ("users", "jobs", "applications", "application_events", "saved_jobs", "hidden_jobs")
+    with scratch_database("screed_records") as url:
+        alembic(url, "upgrade", "0018_job_retention")
+        seed_at(url, "0018_job_retention")
+        execute(
+            url,
+            "INSERT INTO applications (user_id, job_id, company_name, job_title, applied_on, "
+            "status, status_changed_at, notes, dedupe_key, created_at, updated_at) "
+            "SELECT u.id, j.id, 'A', 'B', '2026-12-01', 'interview', now(), 'Mine', 'a|b', "
+            "now(), now() FROM users u, jobs j",
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            "SELECT id, user_id, 'created', '{}', now() FROM applications",
+            "INSERT INTO saved_jobs (user_id, job_id, saved_at) "
+            "SELECT u.id, j.id, now() FROM users u, jobs j",
+            "INSERT INTO hidden_jobs (user_id, job_id, title, title_key, source_ids, hidden_at) "
+            "SELECT u.id, j.id, j.title, 'k', '[]', now() FROM users u, jobs j",
+        )
+        before = {t: scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {t} t") for t in tables}
+        assert all(len(rows) == 1 for rows in before.values())
+        alembic(url, "upgrade", "head")
+        assert schema(url) == head_schema
+        for table, rows in before.items():
+            now = scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {table} t")
+            assert {key: now[0][key] for key in rows[0]} == rows[0], table
+        alembic(url, "downgrade", "0018_job_retention")
+        after = {t: scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {t} t") for t in tables}
+        assert after == before
+
+
+def test_a_downgrade_never_drops_an_application_in_progress() -> None:
+    """0019 allows one more status. With such an application the downgrade is refused whole."""
+    with scratch_database("screed_started") as url:
+        alembic(url, "upgrade", "head")
+        execute(
+            url,
+            "WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id) INSERT INTO applications "
+            "(user_id, company_name, job_title, applied_on, status, status_changed_at, "
+            "dedupe_key, created_at, updated_at) SELECT id, 'A', 'B', '2026-12-01', 'started', "
+            "now(), 'a|b', now(), now() FROM u",
+        )
+        with pytest.raises(Exception, match="valid_status"):
+            alembic(url, "downgrade", "0017_job_freshness")
+        assert scalar(url, "SELECT version_num FROM alembic_version") == HEAD
+        execute(url, "UPDATE applications SET status = 'applied'")
+        alembic(url, "downgrade", "0017_job_freshness")
+        assert scalar(url, "SELECT count(*) FROM applications") == 1
+
+
 def test_full_downgrade_to_base_and_back_on_an_empty_database(
     head_schema: dict[str, Any],
 ) -> None:
@@ -414,7 +467,7 @@ def test_worker_refuses_a_database_that_is_behind_the_code() -> None:
         ran = worker_cli(url)
         assert ran.returncode == 0, ran.stderr
         # Seven maintenance tasks, two fixtures, sixty approved-but-off live sources.
-        assert len(json.loads(ran.stdout)["ran"]) == 76
+        assert len(json.loads(ran.stdout)["ran"]) == 75
 
 
 def test_a_scheduled_run_that_a_pending_migration_stops_is_not_reported_as_a_success(

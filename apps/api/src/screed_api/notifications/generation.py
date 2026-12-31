@@ -17,12 +17,15 @@ catalogue never has to be loaded into memory:
   ``closes_at``, listed within ``NOTIFY_MAX_JOB_AGE_DAYS``, and has at least
   one listing still present at its source (so an apply link exists);
 * the job is recent enough to be offered (``catalogue.freshness``);
-* the user did not hide the job or a copy of it (``catalogue.hidden``);
+* the user did not hide the job or a copy of it, nor mark it "Not interested"
+  (``catalogue.not_interested``);
 * no notification exists yet for the same (user, job, episode).
 
 Episodes: ``first`` for a job's first listing period, ``reopen:<time>`` after
-a closed job was listed again, ``update:<time>`` for a material change (see
-below). Several profiles matching one job yield one notification with the best
+a closed job was listed again or a new recruitment round was recorded,
+``update:<time>`` for a material change (see below). A round that is recorded
+again is no new episode for a user who was told about it, and neither is a job
+whose round was withdrawn (D-175, ``catalogue.evidence``). Several profiles matching one job yield one notification with the best
 score.
 
 Update alerts (D-033, ``UPDATE_CANDIDATES``): a user who already *received* an
@@ -70,8 +73,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from sqlalchemy.types import Uuid
 
+from screed_api.catalogue.evidence import episode_key, episode_key_sql, episode_since_sql
 from screed_api.catalogue.freshness import is_fresh_sql, oldest, worth_an_alert_sql
-from screed_api.catalogue.hidden import HIDDEN_JOBS
+from screed_api.catalogue.not_interested import SILENCED_JOBS
 from screed_api.config import Settings
 from screed_api.matching.engine import DEFAULT_CONFIG
 from screed_api.models import Job, Notification, NotificationChannel, User, UserNotificationSettings
@@ -84,18 +88,17 @@ WATERMARK_OVERLAP = timedelta(hours=1)
 
 CANDIDATES = text(
     f"""
-    WITH hidden AS ({HIDDEN_JOBS})
+    WITH silenced AS ({SILENCED_JOBS})
     SELECT DISTINCT ON (m.user_id, m.job_id)
         m.id AS match_id, m.user_id, m.job_id, m.preference_id, m.score, m.category,
         m.explanation -> 'matched' AS matched, m.computed_at,
         j.reopened_at,
         coalesce((p.notifications ->> 'min_score')::int, s.min_score, :default_min) AS threshold,
         (p.notifications ->> 'min_score') IS NOT NULL AS profile_threshold,
-        CASE WHEN j.reopened_at IS NULL THEN 'first'
-             ELSE 'reopen:' || to_char(j.reopened_at AT TIME ZONE 'UTC',
-                                       'YYYYMMDD"T"HH24MISS.US') END AS episode_key,
+        {episode_key_sql("j")} AS episode_key,
         EXISTS (SELECT 1 FROM notifications prior
-                WHERE prior.user_id = m.user_id AND prior.job_id = m.job_id) AS has_prior
+                WHERE prior.user_id = m.user_id AND prior.job_id = m.job_id
+                  AND {searches.told_sql("prior")}) AS has_prior
     FROM job_matches m
     JOIN user_notification_settings s ON s.user_id = m.user_id
     JOIN preference_profiles p ON p.id = m.preference_id AND p.user_id = m.user_id
@@ -114,7 +117,7 @@ CANDIDATES = text(
       AND j.status = 'open'
       AND NOT j.is_synthetic
       AND {is_fresh_sql("j")}
-      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM hidden)
+      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM silenced)
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND {worth_an_alert_sql("j")}
       -- Never the backlog (greatest() ignores a NULL reopened_at).
@@ -127,13 +130,15 @@ CANDIDATES = text(
       AND NOT EXISTS (
           SELECT 1 FROM notifications n
           WHERE n.user_id = m.user_id AND n.job_id = m.job_id
-            AND n.episode_key = CASE WHEN j.reopened_at IS NULL THEN 'first'
-                 ELSE 'reopen:' || to_char(j.reopened_at AT TIME ZONE 'UTC',
-                                           'YYYYMMDD"T"HH24MISS.US') END)
-      -- A merged duplicate already alerted this user about the same vacancy.
-      AND (j.reopened_at IS NOT NULL OR NOT EXISTS (
+            AND n.episode_key = {episode_key_sql("j")})
+      -- Nor one about the same news: its round was recorded before, or withdrawn since.
+      -- An alert about a merged duplicate was about the same vacancy.
+      AND NOT EXISTS (
           SELECT 1 FROM notifications d JOIN jobs dj ON dj.id = d.job_id
-          WHERE d.user_id = m.user_id AND dj.duplicate_of_job_id = m.job_id))
+          WHERE d.user_id = m.user_id
+            AND (dj.id = m.job_id OR dj.duplicate_of_job_id = m.job_id)
+            AND {searches.told_sql("d")}
+            AND (j.reopened_at IS NULL OR d.created_at >= {episode_since_sql("j")}))
     ORDER BY m.user_id, m.job_id, m.score DESC, m.computed_at DESC
     LIMIT :limit
     """
@@ -142,7 +147,7 @@ CANDIDATES = text(
 
 UPDATE_CANDIDATES = text(
     f"""
-    WITH hidden AS ({HIDDEN_JOBS}), baseline AS (
+    WITH silenced AS ({SILENCED_JOBS}), baseline AS (
         SELECT DISTINCT ON (n.user_id, n.job_id)
             n.user_id, n.job_id, n.sent_at, n.job_facts
         FROM notifications n
@@ -165,7 +170,7 @@ UPDATE_CANDIDATES = text(
     WHERE b.job_facts IS NOT NULL
       AND j.content_changed_at > b.sent_at
       AND j.content_changed_at >= s.created_at
-      AND (j.reopened_at IS NULL OR j.reopened_at <= b.sent_at)
+      AND (j.reopened_at IS NULL OR {episode_since_sql("j")} <= b.sent_at)
       AND p.is_active
       AND coalesce((p.notifications ->> 'include_in_alerts')::boolean, true)
       AND (coalesce(jsonb_array_length(p.notifications -> 'job_functions'), 0) = 0
@@ -179,7 +184,7 @@ UPDATE_CANDIDATES = text(
       AND j.status = 'open'
       AND NOT j.is_synthetic
       AND {is_fresh_sql("j")}
-      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM hidden)
+      AND (m.user_id, m.job_id) NOT IN (SELECT user_id, job_id FROM silenced)
       AND (j.closes_at IS NULL OR j.closes_at > :now)
       AND EXISTS (SELECT 1 FROM job_sources js
                   WHERE js.job_id = j.id AND js.missing_since IS NULL)
@@ -337,7 +342,7 @@ def generate_batch(
             "match_id": None,
             "channel": "telegram",
             "kind": "saved_search",
-            "episode_key": "first",
+            "episode_key": episode_key(job.reopened_at),
             "eligibility": {
                 "saved_search_id": str(search.id),
                 "saved_search_name": search.name,

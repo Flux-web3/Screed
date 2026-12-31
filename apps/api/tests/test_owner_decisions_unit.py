@@ -66,7 +66,9 @@ def test_short_and_missing_texts_and_other_sources() -> None:
 
 def test_a_decision_is_not_recorded_as_a_permission() -> None:
     assert not EMPLOYER_AUTHORIZATIONS
-    assert not OWNER_DECISIONS.keys() & (WITHHELD_SOURCES.keys() | SHIPPED_OPEN_PERMISSIONS.keys())
+    assert not OWNER_DECISIONS.keys() & SHIPPED_OPEN_PERMISSIONS.keys()
+    # Linked to, not imported (D-148). Were it ever imported, still without its text.
+    assert OWNER_DECISIONS.keys() & WITHHELD_SOURCES.keys() == {"myjobnigeria"}
     boards = {f"{f}-{b.token}" for f, listed in SHIPPED_OWNER_BOARDS.items() for b in listed}
     assert boards < OWNER_DECISIONS.keys()
     assert all(OWNER_DECISIONS[key].extract == 200 for key in boards)

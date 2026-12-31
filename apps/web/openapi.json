@@ -663,7 +663,9 @@
           "status": {
             "default": "applied",
             "enum": [
+              "started",
               "applied",
+              "screening",
               "assessment",
               "interview",
               "offer",
@@ -694,6 +696,18 @@
             "format": "date",
             "title": "Applied On",
             "type": "string"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "company_name": {
             "title": "Company Name",
@@ -731,6 +745,13 @@
               }
             ],
             "title": "Contact Phone"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContactOut"
+            },
+            "title": "Contacts",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -851,6 +872,16 @@
             ],
             "title": "Notes"
           },
+          "offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile_version": {
             "anyOf": [
               {
@@ -907,6 +938,11 @@
             ],
             "title": "Resume Name"
           },
+          "sent": {
+            "default": true,
+            "title": "Sent",
+            "type": "boolean"
+          },
           "source": {
             "anyOf": [
               {
@@ -955,6 +991,8 @@
           "created_at",
           "updated_at",
           "interviews",
+          "contacts",
+          "offer",
           "events",
           "reminders",
           "reminders_active"
@@ -1044,6 +1082,18 @@
             "format": "date",
             "title": "Applied On",
             "type": "string"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "company_name": {
             "title": "Company Name",
@@ -1232,6 +1282,11 @@
             ],
             "title": "Resume Name"
           },
+          "sent": {
+            "default": true,
+            "title": "Sent",
+            "type": "boolean"
+          },
           "source": {
             "anyOf": [
               {
@@ -1292,6 +1347,10 @@
             "title": "Counts",
             "type": "object"
           },
+          "elsewhere": {
+            "title": "Elsewhere",
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ApplicationOut"
@@ -1307,7 +1366,8 @@
         "required": [
           "items",
           "total",
-          "counts"
+          "counts",
+          "elsewhere"
         ],
         "title": "ApplicationPage",
         "type": "object"
@@ -1340,6 +1400,17 @@
               }
             ],
             "title": "Applied On"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
           },
           "company_name": {
             "anyOf": [
@@ -1480,7 +1551,9 @@
             "anyOf": [
               {
                 "enum": [
+                  "started",
                   "applied",
+                  "screening",
                   "assessment",
                   "interview",
                   "offer",
@@ -1497,6 +1570,153 @@
           }
         },
         "title": "ApplicationUpdate",
+        "type": "object"
+      },
+      "Calendar": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Calendar",
+        "type": "object"
+      },
+      "CalendarItem": {
+        "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
+          "application_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Status"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "company_name": {
+            "title": "Company Name",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "job_title": {
+            "title": "Job Title",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "interview",
+              "assessment",
+              "follow_up",
+              "reminder",
+              "offer_deadline",
+              "deadline",
+              "saved_deadline"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "required": [
+          "kind",
+          "application_id",
+          "job_id",
+          "company_name",
+          "job_title"
+        ],
+        "title": "CalendarItem",
         "type": "object"
       },
       "CareerDocumentDetailOut": {
@@ -2075,6 +2295,207 @@
         "title": "CompanySummary",
         "type": "object"
       },
+      "ContactIn": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "pattern": "^[^@\\s]+@[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ContactIn",
+        "type": "object"
+      },
+      "ContactOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "email",
+          "phone",
+          "note"
+        ],
+        "title": "ContactOut",
+        "type": "object"
+      },
+      "ContactPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "pattern": "^[^@\\s]+@[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "title": "ContactPatch",
+        "type": "object"
+      },
       "Criteria": {
         "additionalProperties": false,
         "description": "What the user is looking for. Empty lists mean \"no preference\".",
@@ -2157,7 +2578,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -3184,6 +3612,45 @@
         "title": "DuplicateDecision",
         "type": "object"
       },
+      "EducationFit": {
+        "description": "What the advert asks for beside the profile. It is not part of the score.",
+        "properties": {
+          "asks": {
+            "title": "Asks",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "met",
+              "not_met",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "status",
+          "asks",
+          "message",
+          "quote"
+        ],
+        "title": "EducationFit",
+        "type": "object"
+      },
       "EmailRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3474,6 +3941,10 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3491,6 +3962,7 @@
           "available",
           "viewed",
           "hidden",
+          "not_interested",
           "hidden_at"
         ],
         "title": "HiddenJobOut",
@@ -4167,6 +4639,18 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
+            "title": "Not Interested"
+          },
           "open_confirmed_at": {
             "anyOf": [
               {
@@ -4230,6 +4714,22 @@
             ],
             "description": "Start of a later recruitment round the employer confirmed",
             "title": "Recruiting Since"
+          },
+          "relocation_support": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Help with moving, as the advert says. Null: it does not say.",
+            "title": "Relocation Support"
           },
           "remote_eligibility": {
             "anyOf": [
@@ -4324,6 +4824,22 @@
             ],
             "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
             "title": "Viewed"
+          },
+          "visa_sponsorship": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the advert says. Null: it does not say.",
+            "title": "Visa Sponsorship"
           },
           "work_mode": {
             "anyOf": [
@@ -4618,6 +5134,18 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In lists: whether the signed-in user marked the job, or a copy of it, \"Not interested\". Null for a visitor and on the public job page.",
+            "title": "Not Interested"
+          },
           "open_confirmed_at": {
             "anyOf": [
               {
@@ -4667,6 +5195,22 @@
             ],
             "description": "Start of a later recruitment round the employer confirmed",
             "title": "Recruiting Since"
+          },
+          "relocation_support": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Help with moving, as the advert says. Null: it does not say.",
+            "title": "Relocation Support"
           },
           "remote_eligibility": {
             "anyOf": [
@@ -4735,6 +5279,22 @@
             ],
             "description": "In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.",
             "title": "Viewed"
+          },
+          "visa_sponsorship": {
+            "anyOf": [
+              {
+                "enum": [
+                  "offered",
+                  "not_offered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the advert says. Null: it does not say.",
+            "title": "Visa Sponsorship"
           },
           "work_mode": {
             "anyOf": [
@@ -4917,6 +5477,16 @@
       },
       "MatchDetail": {
         "properties": {
+          "education": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EducationFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "evaluation": {
             "additionalProperties": true,
             "title": "Evaluation",
@@ -5291,6 +5861,126 @@
           "seen_through"
         ],
         "title": "NewMatches",
+        "type": "object"
+      },
+      "NotInterestedJobOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "location_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Text"
+          },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
+          "not_interested_at": {
+            "format": "date-time",
+            "title": "Not Interested At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "company_name",
+          "location_text",
+          "available",
+          "viewed",
+          "hidden",
+          "not_interested",
+          "not_interested_at"
+        ],
+        "title": "NotInterestedJobOut",
+        "type": "object"
+      },
+      "NotInterestedJobPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotInterestedJobOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "limit",
+          "total"
+        ],
+        "title": "NotInterestedJobPage",
+        "type": "object"
+      },
+      "NotInterestedState": {
+        "properties": {
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "not_interested"
+        ],
+        "title": "NotInterestedState",
         "type": "object"
       },
       "NotificationDetail": {
@@ -5690,7 +6380,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -5715,8 +6412,461 @@
         "title": "NotificationSettings",
         "type": "object"
       },
+      "OfferIn": {
+        "additionalProperties": false,
+        "description": "The whole offer. A field left out is empty.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "benefits": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benefits"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "decision": {
+            "default": "open",
+            "enum": [
+              "open",
+              "negotiating",
+              "accepted",
+              "declined",
+              "lapsed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "pay_period": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hour",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Period"
+          },
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          },
+          "respond_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Respond By"
+          },
+          "start_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start On"
+          }
+        },
+        "title": "OfferIn",
+        "type": "object"
+      },
+      "OfferListItem": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "amount_per_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Per Year"
+          },
+          "application_id": {
+            "format": "uuid",
+            "title": "Application Id",
+            "type": "string"
+          },
+          "application_status": {
+            "title": "Application Status",
+            "type": "string"
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "benefits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benefits"
+          },
+          "company_name": {
+            "title": "Company Name",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "decided_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided On"
+          },
+          "decision": {
+            "enum": [
+              "open",
+              "negotiating",
+              "accepted",
+              "declined",
+              "lapsed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "job_title": {
+            "title": "Job Title",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "pay_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Period"
+          },
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          },
+          "respond_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Respond By"
+          },
+          "start_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start On"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "pay_period",
+          "benefits",
+          "received_on",
+          "respond_by",
+          "start_on",
+          "decision",
+          "decided_on",
+          "notes",
+          "application_id",
+          "company_name",
+          "job_title",
+          "location",
+          "application_status",
+          "archived"
+        ],
+        "title": "OfferListItem",
+        "type": "object"
+      },
+      "OfferOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "amount_per_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Per Year"
+          },
+          "benefits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benefits"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "decided_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided On"
+          },
+          "decision": {
+            "enum": [
+              "open",
+              "negotiating",
+              "accepted",
+              "declined",
+              "lapsed"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "pay_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Period"
+          },
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          },
+          "respond_by": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Respond By"
+          },
+          "start_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start On"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "pay_period",
+          "benefits",
+          "received_on",
+          "respond_by",
+          "start_on",
+          "decision",
+          "decided_on",
+          "notes"
+        ],
+        "title": "OfferOut",
+        "type": "object"
+      },
       "Overview": {
         "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "integer"
+          },
           "by_status": {
             "additionalProperties": {
               "type": "integer"
@@ -5759,6 +6909,7 @@
         },
         "required": [
           "total",
+          "archived",
           "by_status",
           "upcoming_interviews",
           "overdue_follow_ups",
@@ -8852,7 +10003,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -8872,6 +10030,26 @@
             ],
             "title": "Location"
           },
+          "locations": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Locations",
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Places",
+            "type": "array"
+          },
           "q": {
             "anyOf": [
               {
@@ -8883,6 +10061,16 @@
               }
             ],
             "title": "Q"
+          },
+          "roles": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Roles",
+            "type": "array"
           },
           "salary_min": {
             "anyOf": [
@@ -8899,6 +10087,18 @@
               }
             ],
             "title": "Salary Min"
+          },
+          "search_in": {
+            "anyOf": [
+              {
+                "const": "advert",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search In"
           },
           "seniorities": {
             "items": {
@@ -8933,6 +10133,18 @@
             ],
             "title": "Skills Match",
             "type": "string"
+          },
+          "support": {
+            "items": {
+              "enum": [
+                "visa_sponsorship",
+                "relocation"
+              ],
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Support",
+            "type": "array"
           },
           "work_modes": {
             "items": {
@@ -9719,6 +10931,21 @@
         "title": "StarAnswerUpdate",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
       "StoredMatch": {
         "properties": {
           "category": {
@@ -10423,6 +11650,10 @@
             ],
             "title": "Location Text"
           },
+          "not_interested": {
+            "title": "Not Interested",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -10445,6 +11676,7 @@
           "available",
           "viewed",
           "hidden",
+          "not_interested",
           "viewed_at"
         ],
         "title": "ViewedJobOut",
@@ -13385,21 +14617,42 @@
         "operationId": "search_jobs_v1_jobs_get",
         "parameters": [
           {
+            "description": "Words to look for; repeatable. A job matches any of them.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Words to look for; repeatable. A job matches any of them.",
               "title": "Q"
+            }
+          },
+          {
+            "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+            "in": "query",
+            "name": "search_in",
+            "required": false,
+            "schema": {
+              "default": "title",
+              "description": "`title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert.",
+              "enum": [
+                "title",
+                "advert"
+              ],
+              "title": "Search In",
+              "type": "string"
             }
           },
           {
@@ -13424,21 +14677,49 @@
             }
           },
           {
+            "description": "Text in the job's location, as written; repeatable.",
             "in": "query",
             "name": "location",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
-                  "minLength": 1,
-                  "type": "string"
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Text in the job's location, as written; repeatable.",
               "title": "Location"
+            }
+          },
+          {
+            "description": "A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location.",
+              "title": "Place"
             }
           },
           {
@@ -13540,7 +14821,14 @@
                       "finance",
                       "people",
                       "legal",
-                      "writing"
+                      "writing",
+                      "healthcare",
+                      "education",
+                      "administration",
+                      "hospitality",
+                      "transport",
+                      "trades",
+                      "facilities"
                     ],
                     "type": "string"
                   },
@@ -13551,6 +14839,31 @@
                 }
               ],
               "title": "Job Function"
+            }
+          },
+          {
+            "description": "Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it.",
+            "in": "query",
+            "name": "support",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "visa_sponsorship",
+                      "relocation"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it.",
+              "title": "Support"
             }
           },
           {
@@ -14076,7 +15389,9 @@
                 {
                   "items": {
                     "enum": [
+                      "started",
                       "applied",
+                      "screening",
                       "assessment",
                       "interview",
                       "offer",
@@ -14176,6 +15491,18 @@
               ],
               "title": "Sort",
               "type": "string"
+            }
+          },
+          {
+            "description": "The archive instead of the board",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The archive instead of the board",
+              "title": "Archived",
+              "type": "boolean"
             }
           },
           {
@@ -14457,6 +15784,181 @@
         ]
       }
     },
+    "/v1/me/applications/calendar": {
+      "get": {
+        "operationId": "get_calendar_v1_me_applications_calendar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interviews, assessments, follow-ups, reminders and last days",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/interviews": {
+      "get": {
+        "operationId": "get_interviews_v1_me_applications_interviews_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UpcomingInterview"
+                  },
+                  "title": "Response Get Interviews V1 Me Applications Interviews Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every interview still to come (at most 100), the next one first",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/offers": {
+      "get": {
+        "operationId": "get_offers_v1_me_applications_offers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfferListItem"
+                  },
+                  "title": "Response Get Offers V1 Me Applications Offers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every offer (at most 100), those still to answer first",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
     "/v1/me/applications/overview": {
       "get": {
         "operationId": "get_overview_v1_me_applications_overview_get",
@@ -14501,6 +16003,109 @@
           }
         },
         "summary": "Workspace overview",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/reviewed": {
+      "post": {
+        "description": "No reminder to review them is sent for the rest of the day.",
+        "operationId": "applications_reviewed_v1_me_applications_reviewed_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The user is looking at their applications",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/start": {
+      "post": {
+        "description": "Used when the user opens the original advert to apply, or makes documents for the job. An application that exists already is returned unchanged.",
+        "operationId": "start_application_v1_me_applications_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobApplicationStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Track a job the user is about to apply to",
         "tags": [
           "applications"
         ]
@@ -14677,6 +16282,224 @@
           }
         },
         "summary": "Update",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/{application_id}/contacts": {
+      "post": {
+        "operationId": "add_contact_v1_me_applications__application_id__contacts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The application holds as many contacts as it can"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add someone at the employer",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/{application_id}/contacts/{contact_id}": {
+      "delete": {
+        "operationId": "remove_contact_v1_me_applications__application_id__contacts__contact_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove a contact",
+        "tags": [
+          "applications"
+        ]
+      },
+      "patch": {
+        "operationId": "update_contact_v1_me_applications__application_id__contacts__contact_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct a contact",
         "tags": [
           "applications"
         ]
@@ -14894,6 +16717,133 @@
           }
         },
         "summary": "Record which resume and profile version were used for this application",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/v1/me/applications/{application_id}/offer": {
+      "delete": {
+        "operationId": "remove_offer_v1_me_applications__application_id__offer_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove the offer",
+        "tags": [
+          "applications"
+        ]
+      },
+      "put": {
+        "description": "Replaces the whole offer. The stage of the application does not change.",
+        "operationId": "save_offer_v1_me_applications__application_id__offer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write down the offer and what you decided",
         "tags": [
           "applications"
         ]
@@ -16726,6 +18676,290 @@
         "summary": "Explain one job's match",
         "tags": [
           "matching"
+        ]
+      }
+    },
+    "/v1/me/not-interested-jobs": {
+      "delete": {
+        "operationId": "clear_all_not_interested_v1_me_not_interested_jobs_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the mark off every job",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "get": {
+        "operationId": "list_not_interested_jobs_v1_me_not_interested_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedJobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List jobs marked \"Not interested\", newest first",
+        "tags": [
+          "not interested jobs"
+        ]
+      }
+    },
+    "/v1/me/not-interested-jobs/{job_id}": {
+      "delete": {
+        "operationId": "clear_not_interested_v1_me_not_interested_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take the mark off a job and its copies (idempotent)",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "get": {
+        "operationId": "get_not_interested_state_v1_me_not_interested_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Whether this job, or a copy of it, is marked \"Not interested\"",
+        "tags": [
+          "not interested jobs"
+        ]
+      },
+      "put": {
+        "operationId": "mark_not_interested_v1_me_not_interested_jobs__job_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotInterestedState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark a job \"Not interested\" (idempotent)",
+        "tags": [
+          "not interested jobs"
         ]
       }
     },
@@ -20362,6 +22596,18 @@
             }
           },
           {
+            "description": "Leave out the jobs marked \"Not interested\", as Home does",
+            "in": "query",
+            "name": "wanted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the jobs marked \"Not interested\", as Home does",
+              "title": "Wanted",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them",
             "in": "query",
             "name": "place",
@@ -21185,6 +23431,43 @@
               ],
               "description": "By publication date",
               "title": "Posted Within Days"
+            }
+          },
+          {
+            "description": "Part of the title, company, place or a skill",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the title, company, place or a skill",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Only jobs still offered, or only those that are not",
+            "in": "query",
+            "name": "offered",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs still offered, or only those that are not",
+              "title": "Offered"
             }
           },
           {

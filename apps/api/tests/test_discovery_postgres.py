@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from support import FakeClock
 from test_notifications_postgres import NotifyEnv, env  # noqa: F401 - fixture
@@ -108,6 +108,24 @@ def test_a_near_certain_copy_is_merged_without_an_operator(catalogue) -> None:  
     ingest(catalogue, "fixture_board_b")
     assert _count(catalogue, Job) == before
     assert dup.sweep(catalogue, now=NOW, changed_since=None)["merged"] == 0
+
+
+def test_a_copy_nobody_uses_is_merged_with_few_statements(catalogue) -> None:  # noqa: ANN001
+    """The worker is far from the database: each statement is a round trip."""
+    make_identical(catalogue)
+    sent: list[str] = []
+    engine = catalogue.kw["bind"]
+    listener = lambda *args: sent.append(args[2])  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert dup.sweep(catalogue, now=NOW, changed_since=None)["merged"] == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    for table in ("saved_jobs", "applications", "prep_plans", "career_documents"):
+        assert not [q for q in sent if q.startswith(f"UPDATE {table}")]
+    # Pairs that need no decision any more are cleaned up once, not after every merge.
+    assert len([q for q in sent if "superseded" in q or "SET status=" in q and "decided_by" in q
+                and "IN (SELECT" in q]) <= 1  # fmt: skip
 
 
 def test_a_source_with_two_such_postings_is_left_to_an_operator(catalogue) -> None:  # noqa: ANN001

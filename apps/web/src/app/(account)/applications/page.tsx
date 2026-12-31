@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Agenda } from "@/components/Agenda";
 import { ApplicationPipeline } from "@/components/ApplicationPipeline";
+import { RecordReview } from "@/components/RecordReview";
 import { Pop } from "@/components/Pop";
 import { StageStrip } from "@/components/StageStrip";
 import { EmptyState } from "@/components/States";
@@ -25,10 +26,12 @@ export default async function ApplicationsPage({
 }: {
   searchParams: Promise<RawParams>;
 }) {
-  await requireLinkedAccount("/applications");
+  await requireLinkedAccount("/applications", searchParams);
   const raw = await searchParams;
   const view = text(raw, "view") === "list" ? "list" : "board";
+  const archive = text(raw, "archived") === "true";
   const query = new URLSearchParams({ limit: "200" });
+  if (archive) query.set("archived", "true");
   const filters = {
     q: text(raw, "q"),
     status: text(raw, "status"),
@@ -47,7 +50,7 @@ export default async function ApplicationsPage({
   if (["updated", "applied", "company", "follow_up"].includes(filters.sort))
     query.set("sort", filters.sort);
   const [page, overview] = await Promise.all([me.applications(query), me.applicationOverview()]);
-  const filtered = [...query.keys()].some((k) => k !== "limit" && k !== "sort");
+  const filtered = [...query.keys()].some((k) => !["limit", "sort", "archived"].includes(k));
   const attention =
     overview.upcoming_interviews.length +
       overview.overdue_follow_ups.length +
@@ -59,14 +62,27 @@ export default async function ApplicationsPage({
     next.set("view", v);
     return `/applications?${next.toString()}`;
   };
+  // The same search in the archive, or back on the board.
+  const elsewhere = new URLSearchParams(query);
+  elsewhere.delete("limit");
+  elsewhere.set("view", view);
+  if (archive) elsewhere.delete("archived");
+  else elsewhere.set("archived", "true");
+  const board = `/applications?view=${view}`;
   const active = ["status", "location", "source", "applied_from", "applied_to"].filter((k) =>
     query.has(k),
   ).length;
   const now = new Date();
   return (
     <>
+      <RecordReview />
       <PageHead
-        title="Applications"
+        title={archive ? "Archived applications" : "Applications"}
+        lede={
+          archive
+            ? "Out of the way, with their stage and history. Nothing here reminds you. Give one a new stage, or open it, to take it back out."
+            : undefined
+        }
         actions={
           <Link className="button" href="/applications/new">
             Add application
@@ -77,8 +93,8 @@ export default async function ApplicationsPage({
         <EmptyState title="Track your first application">
           <p>
             Keep every application in one place: status, contacts, interviews and follow-ups. Open a
-            job and choose <strong>Track application</strong>, convert a saved job, or add an
-            application you made elsewhere.
+            job and press <strong>Apply</strong>: it is tracked from then on. You can also convert a
+            saved job, or add an application you made elsewhere.
           </p>
           <p className="small">
             Saving a job never marks it as applied. Reminders for follow-ups and interviews go to
@@ -96,14 +112,16 @@ export default async function ApplicationsPage({
       ) : (
         <div className="stack">
           {/* On a wide board the columns already say this. */}
-          <div className={view === "board" ? "narrow-only" : undefined}>
-            <StageStrip
-              byStatus={overview.by_status}
-              current={query.get("status") ?? ""}
-              label="Pipeline summary"
-            />
-          </div>
-          {attention ? (
+          {archive ? null : (
+            <div className={view === "board" ? "narrow-only" : undefined}>
+              <StageStrip
+                byStatus={overview.by_status}
+                current={query.get("status") ?? ""}
+                label="Pipeline summary"
+              />
+            </div>
+          )}
+          {attention && !archive ? (
             <section className="due-strip" aria-labelledby="due-title">
               <h2 id="due-title">Coming up</h2>
               <Agenda overview={overview} now={now} limit={6} />
@@ -112,6 +130,7 @@ export default async function ApplicationsPage({
 
           <form className="toolbar-line" role="search" aria-label="Filter applications">
             <input type="hidden" name="view" value={view} />
+            {archive ? <input type="hidden" name="archived" value="true" /> : null}
             <div className="field toolbar-line__search">
               <label htmlFor="app-q" className="visually-hidden">
                 Company or title
@@ -189,7 +208,7 @@ export default async function ApplicationsPage({
               </button>
             </Pop>
             {filtered ? (
-              <Link className="small" href={`/applications?view=${view}`}>
+              <Link className="small" href={archive ? `${board}&archived=true` : board}>
                 Clear
               </Link>
             ) : null}
@@ -208,10 +227,23 @@ export default async function ApplicationsPage({
             </div>
           </form>
           {page.items.length === 0 ? (
-            <p className="notice">No applications match these filters.</p>
+            <p className="notice">
+              {filtered
+                ? "No applications match these filters."
+                : archive
+                  ? "Nothing is archived."
+                  : "Everything you track is archived."}
+            </p>
           ) : (
             <ApplicationPipeline items={page.items} view={view} now={now.toISOString()} />
           )}
+          {archive || page.elsewhere ? (
+            <p className="small">
+              <Link href={`/applications?${elsewhere.toString()}`}>
+                {archive ? "Back to your applications" : `${page.elsewhere} more in the archive`}
+              </Link>
+            </p>
+          ) : null}
         </div>
       )}
     </>

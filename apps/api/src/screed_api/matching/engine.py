@@ -30,9 +30,10 @@ gave nothing to judge relevance by, or when unknown data carries at least
 a strong match: without a function or skills signal the score is capped at
 ``title_only_cap``. A *partial* title (some of the words, or related work such as Python
 Developer for Software Engineer) without a skill in common is capped lower, at
-``partial_title_cap``, and a job that only shares the function lower still, at
-``function_only_cap``: the exact title always comes first (D-176). With no title, function or skill overlap at all (where
-the user stated any) the score is capped at ``no_relevance_cap`` (weak).
+``partial_title_cap``: the exact title always comes first (D-176). A job of another kind
+than the user asked for is ``ineligible`` (D-168): with target titles, the job's title must
+name such a role or one close to it, or the advert must describe its work
+(``intelligence.roles``); without them, the function or a skill must fit.
 
 Remote eligibility (``screed_api.geo``): a remote job the source limits to
 countries or regions outside the user's countries is ``ineligible``. So is one that
@@ -50,16 +51,15 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from functools import lru_cache
 from typing import Any
 
 from screed_api import geo
-from screed_api.intelligence import taxonomy, titles
+from screed_api.intelligence import roles, taxonomy, titles
 from screed_api.preferences import Criteria
 
 #: Bump when scoring *logic* changes. Weight/threshold changes are captured by
 #: the configuration digest appended in ``ScoringConfig.version``.
-MODEL_BASE_VERSION = "match-2026.12.10"
+MODEL_BASE_VERSION = "match-2026.12.11"
 
 RELEVANCE_DIMENSIONS = ("title", "job_function", "skills")
 CONTEXT_DIMENSIONS = ("freshness", "quality")
@@ -83,14 +83,15 @@ class ScoringConfig:
     partial_threshold: int = 50
     title_only_cap: int = 74
     partial_title_cap: int = 64
-    function_only_cap: int = 59
-    no_relevance_cap: int = 49
     #: A remote job whose country evidence is against the user, but does not rule
     #: them out, is never a strong match.
     location_conflict_cap: int = 74
     insufficient_unknown_share: float = 0.4
     alternative_title_factor: float = 0.8
+    #: For a role close to a target title ("Project Manager" for a product manager).
     related_title_score: float = 0.5
+    #: For another title whose advert describes the work of a target title.
+    described_role_score: float = 0.4
     secondary_function_score: float = 0.5
     required_skill_weight: float = 2.0
     preferred_skill_weight: float = 1.0
@@ -148,6 +149,8 @@ class JobFacts:
     quality_score: int | None = None
     #: Plain-text description; only needed when the user excludes keywords.
     description_text: str = ""
+    #: The roles whose work the advert describes, whatever its title (``roles.DUTIES``).
+    describes: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -218,102 +221,29 @@ SUMMARIES = {
 
 # --- helpers ----------------------------------------------------------------------
 
-_WORD = re.compile(r"[a-z0-9+#]+")
-_TITLE_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "the",
-        "of",
-        "for",
-        "to",
-        "in",
-        "with",
-        "at",
-        "on",
-        "or",
-        "remote",
-        "senior",
-        "sr",
-        "junior",
-        "jr",
-        "lead",
-        "principal",
-        "staff",
-        "head",
-        "intern",
-        "mid",
-        "level",
-        "i",
-        "ii",
-        "iii",
-        "iv",
-        "hybrid",
-        "onsite",
-        "site",
-        "m",
-        "f",
-        "d",
-        "x",
-    }
-)
-
-
-#: Words that say what kind of post it is, not what work it is. Sharing only these
-#: ("Software Engineer" and "Mechanical Engineer") is no likeness.
-_GENERIC_WORDS = frozenset(
-    """administrator advisor agent analyst assistant associate consultant coordinator developer
-    director engineer executive expert manager member officer operator professional
-    representative specialist supervisor team technician trainee worker""".split()
-)
-#: Spellings of the same thing.
-_SAME_WORDS = (
-    (re.compile(r"(?<![/\d])(?<!\d[- ])\bhr\b"), "human resources"),
-    (re.compile(r"\badmin\b"), "administrative"),
-    (re.compile(r"\bdata cent(?:er|re)\b"), "datacentre"),
-    (re.compile(r"\b(full|front|back)[- ]?(stack|end)\b"), r"\1\2"),
-)
-
-
-@lru_cache(maxsize=4096)
-def title_tokens(value: str) -> frozenset[str]:
-    tokens = set()
-    text = value.casefold()
-    for pattern, spelling in _SAME_WORDS:
-        text = pattern.sub(spelling, text)
-    for word in _WORD.findall(text):
-        if word in _TITLE_STOPWORDS:
-            continue
-        if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-            word = word[:-1]
-        tokens.add(word)
-    return frozenset(tokens)
-
 
 def title_similarity(preferred: str, job_title: str) -> float:
-    """Coverage of the preferred title's words, discounted when the job title
-    has many other words (``engineer`` vs ``Frontend Engineer`` < 1)."""
-    wanted = title_tokens(preferred)
-    have = title_tokens(job_title)
-    if not wanted or not have:
-        return 0.0
-    common = wanted & have
-    if common <= _GENERIC_WORDS and not wanted <= _GENERIC_WORDS:
-        return 0.0
-    if (
-        common != wanted
-        and "software" in titles.role_fields(preferred)
-        and "software" not in titles.role_fields(job_title)
+    """How well the job's title is the preferred role itself: 0 when it is another one."""
+    if "software" in titles.role_fields(preferred) and "software" not in titles.role_fields(
+        job_title
     ):
         return 0.0  # "Software Engineering Trainer", "Software Sales Executive"
-    coverage = len(common) / len(wanted)
-    precision = len(common) / len(have)
-    return coverage * (0.7 + 0.3 * precision)
+    return roles.similarity(preferred, job_title)
+
+
+#: Runs a shop's back end or teaches a language: no engineer, whatever the title mentions.
+_NOT_BUILDING = re.compile(r"\b(?:operations|training|trainer|instructor)\b", re.I)
 
 
 def related_titles(preferred: str, job_title: str) -> bool:
-    """Different titles for work in the same field: "Software Engineer", "Python Developer"."""
+    """Different titles for work in the same field: "Software Engineer", "Python Developer".
+    Titles that name different kinds of it ("Backend Engineer", "Frontend Engineer") are not."""
+    if roles.different_kinds(preferred, job_title):
+        return False
+    if roles.is_related(preferred, job_title):
+        return True
+    if _NOT_BUILDING.search(job_title):
+        return False
     return bool(titles.role_fields(preferred) & titles.role_fields(job_title))
 
 
@@ -366,6 +296,14 @@ def _title(job: JobFacts, c: Criteria, cfg: ScoringConfig) -> Dimension:
             if s * factor > best:
                 best, best_title = s * factor, preferred
                 alternative, related = factor != 1.0, is_related
+    if best < cfg.described_role_score:
+        described = next(
+            (t for t in c.titles if job.describes.intersection(roles.described_roles(t))), None
+        )
+        if described:
+            message = f"Another title, but the advert describes the work of a “{described}”"
+            score = cfg.described_role_score
+            return Dimension("title", "Job title", w, "partial", score, message)
     score = round(best, 4)
     if score >= 0.8:
         message = f"Strong title match with “{best_title}”"
@@ -823,6 +761,14 @@ def _quality(job: JobFacts, cfg: ScoringConfig) -> Dimension:
 # --- evaluation ------------------------------------------------------------------
 
 
+def _is_relevant(by_key: dict[str, Dimension]) -> bool:
+    """Whether this is the kind of role the user asked for (D-168)."""
+    fits = {k for k in RELEVANCE_DIMENSIONS if by_key[k].status in ("matched", "partial")}
+    if by_key["title"].status == "not_applicable":
+        return bool(fits)
+    return "title" in fits  # One of the three levels of ``roles``, nothing looser.
+
+
 def evaluate(
     job: JobFacts, criteria: Criteria, now: datetime, config: ScoringConfig = DEFAULT_CONFIG
 ) -> MatchResult:
@@ -876,17 +822,12 @@ def evaluate(
     if no_skill and by_key["title"].status == "partial" and score > config.partial_title_cap:
         score = config.partial_title_cap
         notes.append("Not the exact role you named, and no skill of yours is mentioned")
-    elif no_skill and by_key["title"].status == "unmatched" and score > config.function_only_cap:
-        score = config.function_only_cap
-        notes.append("Only the job function matches, not the role you named")
     relevance = [
         by_key[key] for key in RELEVANCE_DIMENSIONS if by_key[key].status != "not_applicable"
     ]
-    if relevance and not any(d.status in ("matched", "partial") for d in relevance):
+    if relevance and not _is_relevant(by_key):
         # Location, salary and the like cannot make an unrelated role relevant.
-        if score > config.no_relevance_cap:
-            score = config.no_relevance_cap
-            notes.append("Neither the title, function nor skills match your preferences")
+        hard.append(HardFailure("unrelated_role", "Not one of the roles you are looking for"))
 
     if by_key["location"].details.get("conflict") and score > config.location_conflict_cap:
         score = config.location_conflict_cap

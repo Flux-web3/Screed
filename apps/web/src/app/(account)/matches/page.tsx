@@ -31,7 +31,7 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 export default async function MatchesPage({ searchParams }: { searchParams: Promise<RawParams> }) {
-  await requireLinkedAccount("/matches");
+  await requireLinkedAccount("/matches", searchParams);
   const raw = await searchParams;
   const preferences = await me.preferences();
   if (!preferences.length) {

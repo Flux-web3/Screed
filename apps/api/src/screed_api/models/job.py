@@ -84,6 +84,18 @@ class Job(Base):
             "skills",
             postgresql_using="gin",
         ),
+        *(
+            CheckConstraint(
+                f"{name} IS NULL OR {name} IN ('offered', 'not_offered')", name=f"valid_{name}"
+            )
+            for name in ("visa_sponsorship", "relocation_support")
+        ),
+        Index(
+            "ix_jobs_described_roles",
+            "described_roles",
+            postgresql_using="gin",
+            postgresql_where=text("described_roles <> '[]'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -171,6 +183,13 @@ class Job(Base):
     preferred_qualifications: Mapped[list[str]] = mapped_column(
         JSONDocument, default=list, server_default=text("'[]'"), nullable=False
     )
+    #: What the whole advert says (D-177): 'offered', 'not_offered', or not stated.
+    visa_sponsorship: Mapped[str | None] = mapped_column(String(16))
+    relocation_support: Mapped[str | None] = mapped_column(String(16))
+    #: Roles whose work the advert describes, whatever its title (``intelligence.roles``).
+    described_roles: Mapped[list[str]] = mapped_column(
+        JSONDocument, default=list, server_default=text("'[]'"), nullable=False
+    )
     salary_annual_min: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
     salary_annual_max: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
     quality_score: Mapped[int | None] = mapped_column(SmallInteger)
@@ -187,7 +206,8 @@ class Job(Base):
     content_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    #: Last time a closed job was listed again (Batch 4): a new alert episode.
+    #: A new alert episode: when a source listed the closed job again (Batch 4), or when the
+    #: latest recruitment round that was not withdrawn was recorded (``catalogue.evidence``).
     reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Set when an operator confirmed this vacancy duplicates another; the job is
     #: then closed with ``closed_reason='duplicate'`` and its listings moved.

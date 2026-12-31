@@ -165,8 +165,21 @@ OWNER_DECISIONS |= {
     for board in listed
 }
 
+#: Source key -> why the owner withholds approval. Built and tested, and refused on every
+#: path like any unapproved source, whatever the request states. The way to approve one is
+#: a reviewed change: take its key out of here, citing the evidence. It counts more than an
+#: owner's decision above.
+WITHHELD_SOURCES: dict[str, str] = {
+    "myjobnigeria": (
+        "Its terms forbid showing its jobs without written permission, and none is held. The "
+        "owner decided to link to its search instead (D-148)."
+    ),
+}
+
 #: Source keys approved by the owner, e.g. ``"greenhouse-examplecorp"``.
-APPROVED_SOURCES: frozenset[str] = frozenset(OWNER_DECISIONS) | frozenset(
+APPROVED_SOURCES: frozenset[str] = (
+    frozenset(OWNER_DECISIONS) - WITHHELD_SOURCES.keys()
+) | frozenset(
     {
         "himalayas",
         "jobicy",
@@ -216,11 +229,6 @@ OPEN_PERMISSIONS: dict[str, str] = {
         "a person has to read it.",
     ),
 }
-
-#: Source key -> why the owner withholds approval. Built and tested, and refused on every
-#: path like any unapproved source, whatever the request states. The way to approve one is
-#: a reviewed change: move its key to :data:`APPROVED_SOURCES`, citing the evidence.
-WITHHELD_SOURCES: dict[str, str] = {}
 
 
 @dataclass(frozen=True)

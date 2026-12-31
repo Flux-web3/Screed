@@ -65,6 +65,7 @@ _FACT_COLUMNS = (
     Job.salary_annual_min,
     Job.salary_annual_max,
     Job.quality_score,
+    Job.described_roles,
     Job.content_changed_at,
     # Only the two parts matching reads: the whole document is much larger.
     Job.field_provenance["job_function"].label("function_provenance"),
@@ -103,6 +104,7 @@ def facts_from_row(row: Any, description: str | None = None) -> JobFacts:
         salary_annual_max=row.salary_annual_max,
         quality_score=row.quality_score,
         description_text=description_to_text(description) if description else "",
+        describes=frozenset(row.described_roles or ()),
     )
 
 
@@ -223,7 +225,10 @@ def recalculate(
     drop: list[UUID] = []
     for row in rows:
         outcome = evaluate(
-            facts_from_row(row, getattr(row, "description", None)), criteria, now, config
+            facts_from_row(row, getattr(row, "description", None)),
+            criteria,
+            now,
+            config,
         )
         result.evaluated += 1
         if outcome.category == "ineligible" or outcome.score < settings.match_min_stored_score:

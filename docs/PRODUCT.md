@@ -36,20 +36,21 @@ The Mini App is the same responsive web product opened inside Telegram, not a se
 - Included and excluded keywords.
 - Location, work mode, employment type, seniority and salary preferences.
 - Saved jobs.
-- Basic user-managed application tracker is planned; final release placement remains open.
+- Viewed, hidden and "not interested", each separate and each reversible (D-164, D-178).
+- Applications: from "to apply" to the offer or its end, with interviews, follow-ups, contacts, offers, a calendar and an archive (D-169, D-179). The user records them; SCREED never applies and never claims that somebody did.
+- Resumes and cover letters from the user's own facts, and interview preparation.
+- The same workspace on the website and in the Telegram Mini App, in seven parts: Dashboard, Discover, Applications, Interview prep, Documents, Profile and Settings.
 
-Implemented so far (Batch 3, API only, no UI): email + password accounts with sessions, password reset and email verification (delivery provider not yet chosen), profile, up to five named preference profiles (titles, functions, industries, excluded keywords, countries/cities, work arrangement, relocation, employment types, seniority, required/preferred/excluded skills, salary in one currency), stored notification settings (not yet delivered), saved jobs, and explainable recommendations with match categories (strong, partial, weak, insufficient information, ineligible), self-service data export and account deletion. Saved searches as alert rules arrive with notifications.
-
-Batch 5 adds the website for all of the above: public search and job pages, sign-in and recovery flows, and the signed-in workspace. The workspace covers recommendations with explanations, preference profiles, saved jobs (including closed ones), alert settings with pause/resume and history, Telegram linking, profile, export and deletion. It is the same app in the Telegram Mini App. When no genuine jobs exist, search shows an explanatory empty state instead of filler.
+What of this is released is in [COMPLETION.md](COMPLETION.md).
 
 ### Telegram
-- Bot onboarding and account linking. *(Batch 4: implemented; tested against a mocked Bot API only.)*
-- Mini App launch and deep links. *(Batch 5: implemented: `/miniapp` signs in linked accounts and routes by start parameter (`job_<id>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences`, `telegram`); not yet opened in a real Telegram client.)*
-- Individual alerts and daily/weekly digests. *(Batch 4.)*
-- User-controlled notification frequency, minimum score, quiet hours, time zone, pause/resume — from the API and from the bot. *(Batch 4.)*
-- Delivery logging and retries; notification history with read state. *(Batch 4.)*
+- Bot onboarding and account linking.
+- Mini App launch and deep links. `/miniapp` signs in with Telegram's signed data and routes by start parameter (`job_<id>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences`, `telegram`).
+- Individual alerts and daily/weekly digests.
+- User-controlled notification frequency, minimum score, quiet hours, time zone, pause/resume — from the API and from the bot.
+- Delivery logging and retries; notification history with read state.
 
-Alerts are opt-in (D-089): connecting the bot does not start them; the user turns them on in the bot or on the Alerts page. Only jobs found after that, and within the last 24 hours, are sent, never the backlog. A job is alerted only if it is genuine (never synthetic), open, not past its closing date, recently listed, has an apply link, and its current match is strong or partial with a score at or above the user's minimum. Each job is alerted once per listing period; a job that closes and reopens can be alerted once more. A **material** change to a job the user was already alerted about (salary, location, work arrangement, employment type, closing date, skills or qualifications) sends one update alert listing what changed, after the match is recalculated, at most once per 24 hours per job, with changes in between combined; wording or formatting edits never do. Defaults: alerts off; immediate delivery; minimum match score 50; no daily limit (D-074); the user's time zone (UTC if unset); daily digest at 09:00 local, weekly on Monday; no quiet hours. All users have the same capabilities; there are no plans or tiers.
+Alerts are built and tested, and switched off in production until the owner turns them on. They are opt-in (D-089): connecting the bot does not start them; the user turns them on in the bot or on the Alerts page. Only jobs found after that, and within the last 24 hours, are sent, never the backlog. A job is alerted only if it is genuine (never synthetic), open, not past its closing date, recently listed, has an apply link, and its current match is strong or partial with a score at or above the user's minimum. Each job is alerted once per listing period; a job that closes and reopens can be alerted once more. A **material** change to a job the user was already alerted about (salary, location, work arrangement, employment type, closing date, skills or qualifications) sends one update alert listing what changed, after the match is recalculated, at most once per 24 hours per job, with changes in between combined; wording or formatting edits never do. Defaults: alerts off; immediate delivery; minimum match score 50; no daily limit (D-074); the user's time zone (UTC if unset); daily digest at 09:00 local, weekly on Monday; no quiet hours. All users have the same capabilities; there are no plans or tiers.
 
 ## Core journey
 1. Discover SCREED through the web or Telegram.
@@ -66,21 +67,13 @@ Alerts are opt-in (D-089): connecting the bot does not start them; the user turn
 - Claiming all online vacancies are indexed.
 - Presenting salary, posting date or job availability that a source has not evidenced.
 
-## Open product decisions
-- Launch geography: Nigeria-first, global remote, international relocation/on-site, or staged coverage.
-- Initial approved source list and rights. Batch 6 evidence (`docs/SOURCES.md`): no implemented source is shown to cover Nigeria at useful volume. Owner questions:
-  - Which employers (Greenhouse/Lever boards) should SCREED ask for permission, and in which markets?
-  - Approve Jobicy (remote roles, free, attribution + Jobicy apply links) as the first live source?
-  - Pursue an Adzuna licence (paid; country coverage for Africa unverified)?
-  - Contact Nigerian job boards (e.g. MyJobMag, Jobberman) for a partner feed?
-  - Is SCREED willing to launch remote-first while local Nigerian coverage depends on partnerships?
-- Authentication model: built-in email accounts are implemented and Telegram identities can be linked once verification exists; whether to adopt an external provider for launch is open (D-021).
-- Salary currencies and pay-period normalization.
-- Whether application tracking is part of the first public MVP.
-- Monetization and feature entitlements; no pricing is approved.
-- Transactional email provider (Batch 7). Until one is chosen, SCREED states plainly that email verification and reset by email are unavailable, and never claims that an email was sent.
-- Privacy notice and terms (Batch 7). Factual drafts are published at `/privacy` and `/terms`. The controller identity, legal bases, governing law and retention commitments await owner/legal decisions.
-- Worker hosting for launch: paid Render worker vs a free scheduled alternative (`docs/DEPLOYMENT.md`).
+## Decisions since the first version
+- Nigerian jobs first, then international jobs open to Nigerians.
+- Telegram is the account, and registration is public (TELEGRAM_FIRST.md, D-171).
+- Sources are approved one by one: SOURCES.md and SOURCE_PERMISSIONS.md.
+- Hosting on Vercel and Neon; imports on GitHub Actions (D-066).
 
-## Launch readiness
-See `docs/LAUNCH_READINESS.md`. Every launch item is classified as implemented and verified, prepared, awaiting an owner decision, or blocked externally. Nothing is deployed or production verified.
+Open decisions are listed in [COMPLETION.md](COMPLETION.md). The controller identity, legal bases, governing law and retention commitments of the privacy notice and the terms, and pricing, still await the owner.
+
+## Status
+SCREED is in production. See [COMPLETION.md](COMPLETION.md) for what is verified and what is left.

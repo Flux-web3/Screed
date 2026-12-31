@@ -48,7 +48,7 @@ A key in `OWNER_DECISIONS` belongs to a publisher or employer that has **not** a
 **When one agrees,** move its key out of `OWNER_DECISIONS` into `APPROVED_SOURCES` (an employer: `EMPLOYER_AUTHORIZATIONS`) in a reviewed change; the full text then follows with the next import. **When one refuses or asks for removal,** switch it off with `"take_down": true` the same day (`OPERATIONS.md`), then remove its key.
 
 ## Withheld until there is written permission
-A key in `WITHHELD_SOURCES` has a tested connector and never runs. The list is empty: `remoteok` was on it from 24 to 25 December 2026, when the owner decided to list it (D-157). For a key on the list the switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either.
+A key in `WITHHELD_SOURCES` has a tested connector and never runs. `myjobnigeria` is on it (D-148, D-183). `remoteok` was on it from 24 to 25 December 2026, when the owner decided to list it (D-157). For a key on the list the switch answers 409 with the reason, with or without `acknowledge_open_permission`, and logs the refused request. The schedule, a retry, "run now", the command line and a row switched on in the data do not start it either.
 
 ## Permitted, but held back
 Permission is necessary, not sufficient. A board whose data is unsound gets a reason in `held_back` of its record in `feed_boards.py`, and its key stays out of `APPROVED_SOURCES`; the switch then refuses it like any source without approval (409). None is held back now: `pythonorg` was, until its connector read the job pages (D-157).

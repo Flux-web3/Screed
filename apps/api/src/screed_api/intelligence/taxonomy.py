@@ -25,6 +25,13 @@ JOB_FUNCTIONS = (
     "people",
     "legal",
     "writing",
+    "healthcare",
+    "education",
+    "administration",
+    "hospitality",
+    "transport",
+    "trades",
+    "facilities",
 )
 SALARY_PERIODS = ("year", "month", "week", "day", "hour")
 
@@ -218,15 +225,19 @@ SECTION_HEADERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "responsibilities",
         re.compile(
-            r"^(responsibilities|key responsibilities|what you('ll| will) do|your role|duties|the role)\b",
+            r"^((key|main|job|core|primary|major|specific)?\s*(roles?\s*(and|&|/)\s*)?(responsibilities"
+            r"|duties|accountabilities|tasks)|what you[’']?( wi)?ll (do|be doing)|your role|the role)\b",
             re.I,
         ),
     ),
     (
         "required_qualifications",
         re.compile(
-            r"^(requirements|qualifications|required|must[- ]haves?|what you('ll)? need|"
-            r"who you are|what we('re| are) looking for|skills and experience)\b",
+            r"^((job|key|minimum|basic|essential|candidate|position|educational?|academic)?\s*"
+            r"(requirements?|qualifications?)|required|must[- ]haves?|what you([’']ll)? (need|bring)"
+            r"|who you are|what we([’']re| are) looking for|(skills|education|experience)( required)?"
+            r"\s*((and|&|/|,)\s*(skills|experience|qualifications?|competenc(y|ies)|education))+"
+            r"|person specifications?|candidate profile)\b",
             re.I,
         ),
     ),

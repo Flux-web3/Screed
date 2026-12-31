@@ -12,9 +12,11 @@ On top of that a batch run:
   must use the least-privilege runtime role, ``db.roles``);
 * stops claiming new tasks once ``--max-seconds`` has passed, and on SIGTERM or
   SIGINT finishes the current task and records a clean stop;
-* finishes what it started: due tasks run most overdue first, so matching and
-  alerts can run before the import that gives them work. Runs may be hours
-  apart, so one follow-up pass brings those steps forward (``FOLLOW_UP``);
+* does what users wait for first: imports, classification, matches (``FIRST``), then
+  the other due tasks, most overdue first. Housekeeping can take minutes, and what the
+  deadline cuts off waits for the next run, which may be hours away;
+* finishes what it started: one follow-up pass runs matching and alerts again when a
+  later step gave them work (``FOLLOW_UP``);
 * waits out a database outage with bounded exponential backoff instead of
   failing on the first dropped connection (Neon's compute may be resuming);
 * prints a JSON summary and, under GitHub Actions, a Markdown step summary
@@ -45,11 +47,14 @@ OK, TASKS_FAILED, SCHEMA_NOT_READY, UNSAFE_ROLE, DATABASE_UNAVAILABLE = 0, 1, 3,
 #: Runs are meant to start at most two hours apart (D-155). Beyond this one is late.
 LATE_AFTER = timedelta(hours=3)
 
+#: Due tasks that go before all others, in this order.
+FIRST = ("maintenance:reclassify", "maintenance:matching")
+
 #: Steps that use the output of others, in order. A step that ran before the
 #: work it depends on (or was not due) runs once more at the end of the batch.
 #: Inputs are task keys or prefixes of them.
 FOLLOW_UP = (
-    ("maintenance:matching", ("ingest:",)),
+    ("maintenance:matching", ("ingest:", "maintenance:reclassify", "maintenance:duplicates")),
     ("notifications:generate", ("ingest:", "maintenance:matching")),
     ("notifications:deliver", ("notifications:generate",)),
 )
@@ -179,7 +184,7 @@ def run_batch(
                     may_start=lambda: not stop.is_set() and monotonic() < last_import_start,
                 )
                 while not stop.is_set() and monotonic() < deadline:
-                    tick = worker.run_due(max_tasks=1)
+                    tick = worker.run_due(max_tasks=1, first=FIRST)
                     if not tick.ran:
                         break
                     result.ran.extend(tick.ran)

@@ -8,6 +8,7 @@ import {
   humanize,
   offsetParam,
   runsQuery,
+  tookText,
   type RawParams,
 } from "@/lib/admin";
 import type { RunRow } from "@/lib/admin-types";
@@ -57,6 +58,7 @@ export default async function AdminRunsPage({
             <tr>
               {[
                 "Started",
+                "Took",
                 "Source",
                 "Status",
                 "Trigger",
@@ -78,6 +80,7 @@ export default async function AdminRunsPage({
               runs.map((run) => (
                 <tr key={run.id} data-status={run.status}>
                   <td>{formatDateTime(run.started_at)}</td>
+                  <td>{tookText(run.started_at, run.finished_at)}</td>
                   <td>
                     <Link href={`/admin/runs?source_key=${encodeURIComponent(run.source_key)}`}>
                       {run.source_key}
@@ -99,7 +102,7 @@ export default async function AdminRunsPage({
               ))
             ) : (
               <tr>
-                <td colSpan={10}>No runs match these filters.</td>
+                <td colSpan={11}>No runs match these filters.</td>
               </tr>
             )}
           </tbody>

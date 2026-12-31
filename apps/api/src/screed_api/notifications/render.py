@@ -184,9 +184,10 @@ def _facts(job: JobCard) -> list[str]:
         lines.append(f"💰 {esc(salary)}")
     if job.published_at:
         lines.append(f"🗓 Published {_day(job.published_at)}")
-    if job.recruiting_since:
+    # What an employer said once is no statement about a job that is no longer offered.
+    if job.recruiting_since and job.availability == "active":
         lines.append(f"🔁 Recruiting again since {_day(job.recruiting_since)}")
-    if job.open_confirmed_at:
+    if job.open_confirmed_at and job.availability == "active":
         lines.append(f"✅ Employer confirmed it is open on {_day(job.open_confirmed_at)}")
     credit = credit_html(job)
     if credit:
@@ -199,10 +200,14 @@ def _title(job: JobCard) -> str:
 
 
 def job_keyboard(job: JobCard, *, web_url: str | None, saved: bool = False) -> dict[str, Any]:
-    rows: list[list[dict[str, str]]] = []
-    first: list[dict[str, str]] = []
+    rows: list[list[dict[str, Any]]] = []
+    first: list[dict[str, Any]] = []
     apply = safe_url(job.apply_url) if job.availability == "active" else None
-    if apply:
+    if apply and web_url and web_url.startswith("https://"):
+        # The job's page in the Mini App: documents, "Apply" and tracking are there (D-169).
+        app = {"url": f"{web_url.rstrip('/')}/miniapp?start=job_{job.id}"}
+        first.append({"text": "Apply", "web_app": app})
+    elif apply:
         first.append({"text": "Apply", "url": apply})
     first.append({"text": "Why this match?", "callback_data": f"why:{job.id}"})
     rows.append(first)
@@ -253,6 +258,10 @@ def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
     stated = job.eligibility not in (None, geo.UNSPECIFIED_SUMMARY)
     place = None if stated and not job.city else location_text(job)
     details = [p for p in (job.company, place, job.eligibility, salary_text(job)) if p]
+    if job.published_at:  # an advert can be days older than the alert about it
+        details.append(f"Published {_day(job.published_at)}")
+    if job.recruiting_since:
+        details.append(f"🔁 Recruiting again since {_day(job.recruiting_since)}")
     score = "" if item.kind == "saved_search" else f" · {item.score}/100"
     entry = f"\n{index}. <b>{_title(job)}</b>{score}"
     if item.kind == "job_updated":
@@ -268,7 +277,7 @@ def _digest_entry(index: int, item: AlertItem, web_url: str | None) -> str:
         entry += "\n" + " · ".join(facts)
     links = []
     apply = safe_url(job.apply_url)
-    if apply:
+    if apply and not web_url:  # otherwise through the job's page, which tracks it (D-169)
         links.append(f'<a href="{esc(apply)}">Apply</a>')
     if web_url:
         links.append(f'<a href="{esc(web_url.rstrip("/"))}/jobs/{job.id}">Details</a>')

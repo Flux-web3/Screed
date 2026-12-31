@@ -32,14 +32,17 @@ from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from typing import Any, Protocol
 
-from screed_api.intelligence import taxonomy, titles
+from screed_api.intelligence import advert, taxonomy, titles
 
-CLASSIFIER_VERSION = "rules-2026.12.10"
+CLASSIFIER_VERSION = "rules-2026.12.12"
 MIN_CONFIDENCE = 0.5
 #: A source's seniority label that the title neither confirms nor contradicts.
 SOURCE_LABEL_CONFIDENCE = 0.7
 MAX_LIST_ITEMS = 30
 MAX_ITEM_LENGTH = 500
+#: Of an advert that may only be kept as an extract, fewer and shorter lines are kept.
+MAX_EXTRACT_ITEMS = 8
+MAX_EXTRACT_ITEM_LENGTH = 160
 
 INFERABLE_FIELDS = frozenset(
     {
@@ -80,6 +83,8 @@ class EnrichmentInput:
     has_company: bool = False
     has_location: bool = False
     published_at: datetime | None = None
+    #: ``description`` is the whole text of an advert of which only an extract is kept.
+    transient: bool = False
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,9 @@ class Enrichment:
     responsibilities: list[str] = field(default_factory=list)
     required_qualifications: list[str] = field(default_factory=list)
     preferred_qualifications: list[str] = field(default_factory=list)
+    visa_sponsorship: str | None = None
+    relocation_support: str | None = None
+    described_roles: list[str] = field(default_factory=list)
     salary_annual_min: Decimal | None = None
     salary_annual_max: Decimal | None = None
     quality_score: int = 0
@@ -129,6 +137,9 @@ class Enrichment:
             "responsibilities": self.responsibilities,
             "required_qualifications": self.required_qualifications,
             "preferred_qualifications": self.preferred_qualifications,
+            "visa_sponsorship": self.visa_sponsorship,
+            "relocation_support": self.relocation_support,
+            "described_roles": self.described_roles,
             "salary_annual_min": self.salary_annual_min,
             "salary_annual_max": self.salary_annual_max,
             "quality_score": self.quality_score,
@@ -296,6 +307,15 @@ def _accept(proposal: Proposal, text_norm: str, source_skills_norm: set[str]) ->
     return kept_items[:MAX_LIST_ITEMS] or None
 
 
+def _shortened(items: list[str]) -> list[str]:
+    short = []
+    for item in items[:MAX_EXTRACT_ITEMS]:
+        if len(item) > MAX_EXTRACT_ITEM_LENGTH:
+            item = item[:MAX_EXTRACT_ITEM_LENGTH].rpartition(" ")[0].rstrip(" ,;:-–") + "…"
+        short.append(item)
+    return short
+
+
 def _annual(amount: Decimal | None, period: str | None) -> Decimal | None:
     if amount is None or period is None:
         return None
@@ -306,7 +326,7 @@ def enrich(data: EnrichmentInput, extractors: Sequence[Extractor] | None = None)
     extractors = list(extractors) if extractors is not None else [RuleBasedExtractor()]
     text = description_to_text(data.description)
     text_norm = _normalized_text(f"{data.title}\n{text}")
-    result = Enrichment()
+    result = Enrichment(classifier_version=CLASSIFIER_VERSION)
     provenance: dict[str, dict[str, Any]] = {}
 
     # 1. explicit source values
@@ -393,13 +413,25 @@ def enrich(data: EnrichmentInput, extractors: Sequence[Extractor] | None = None)
     for name in _TEXT_LIST_FIELDS:
         if name in best:
             proposal, value, by = best[name]
-            setattr(result, name, value)
+            setattr(result, name, _shortened(value) if data.transient else value)
             provenance[name] = {
                 "origin": proposal.origin,
                 "confidence": proposal.confidence,
                 "rule": proposal.rule,
                 "by": by,
             }
+    for name, read in (
+        ("visa_sponsorship", advert.visa_sponsorship),
+        ("relocation_support", advert.relocation_support),
+    ):
+        if stated := read(text):
+            setattr(result, name, stated[0])
+            provenance[name] = {
+                "origin": "extracted",
+                "text": stated[1],
+                "by": f"{RuleBasedExtractor.name}@{CLASSIFIER_VERSION}",
+            }
+    result.described_roles = advert.described_roles(text)
 
     # 3. salary: explicit only; annualization is a documented derivation
     period = taxonomy.normalize_alias(data.salary_period, taxonomy.SALARY_PERIOD_ALIASES)

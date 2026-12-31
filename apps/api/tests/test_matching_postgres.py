@@ -463,3 +463,30 @@ def test_content_changed_at_is_stable_when_ingestion_sees_unchanged_jobs(env: En
     with env.factory() as session:
         after = dict(session.execute(select(Job.id, Job.content_changed_at)).all())
     assert before == after
+
+
+def test_the_education_an_advert_asks_for_stands_beside_the_score(env: Env) -> None:
+    headers = env.user("ada@example.com")
+    create_profile(env, headers)
+    with env.factory() as session, session.begin():
+        job = session.scalars(select(Job).where(Job.status == "open").limit(1)).one()
+        target = job.id
+        job.required_qualifications = ["B.Sc in Computer Science", "Two years of experience"]
+
+    def shown() -> tuple[int, Any]:
+        found = env.client.get(f"/v1/me/matches/{target}", headers=headers).json()
+        return found["evaluation"]["score"], found["education"]
+
+    score, fit = shown()
+    assert fit["status"] == "unknown" and fit["quote"] == "B.Sc in Computer Science"
+    school = {"institution": "Yaba College", "qualification": "HND Computer Science"}
+    assert (
+        env.client.post("/v1/me/profile/education", headers=headers, json=school).status_code == 201
+    )
+    assert (shown()[0], shown()[1]["status"]) == (score, "not_met")
+    school = {"institution": "Unilag", "qualification": "MSc Computer Science"}
+    env.client.post("/v1/me/profile/education", headers=headers, json=school)
+    assert (shown()[0], shown()[1]["status"]) == (score, "met")
+    with env.factory() as session, session.begin():
+        session.get_one(Job, target).required_qualifications = ["Degree preferred"]
+    assert shown() == (score, None)

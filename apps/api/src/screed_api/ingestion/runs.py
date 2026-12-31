@@ -249,6 +249,18 @@ def record_failed_attempts(
     )
 
 
+def active_listings(session: Session, source_id: UUID) -> int:
+    """How many listings the source still shows, as far as the last imports know."""
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(JobSource)
+            .where(JobSource.source_id == source_id, JobSource.missing_since.is_(None))
+        )
+        or 0
+    )
+
+
 def finish_run(
     session: Session,
     *,

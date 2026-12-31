@@ -222,7 +222,8 @@ class Notification(Base):
     ``(user_id, job_id, episode_key)`` is unique, so generation retries and
     overlapping preference profiles can never create a second logical
     notification. ``episode_key`` is ``first``, ``reopen:<timestamp>`` (a job
-    that was closed and listed again may be alerted once more) or
+    that was closed and listed again, or has a new recruitment round, may be alerted
+    once more) or
     ``update:<timestamp>`` (a material change, D-033). At most one update alert
     per user and job is queued or processing at a time
     (``uq_notifications_one_inflight_update``).

@@ -10,12 +10,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from screed_api.catalogue.freshness import availability
@@ -29,16 +30,21 @@ from screed_api.models import (
     Job,
     JobSource,
     SavedJob,
+    User,
     UserNotificationSettings,
 )
-from screed_api.models.application import ACTIVE_REMINDER_STATUSES, CLOSED_STATUSES
+from screed_api.models.application import (
+    ACTIVE_REMINDER_STATUSES,
+    CLOSED_STATUSES,
+    running,
+)
 from screed_api.notifications import schedule
 
 #: Interview reminders go out this long before the interview (or at once when
 #: the interview is booked later than that).
 INTERVIEW_REMINDER_LEAD = timedelta(hours=24)
 #: Statuses that count as an employer response.
-RESPONSE_STATUSES = ("assessment", "interview", "offer", "rejected")
+RESPONSE_STATUSES = ("screening", "assessment", "interview", "offer", "rejected")
 INTERVIEW_OR_LATER = ("interview", "offer")
 #: Below this many applications a rate is not shown (it would mislead).
 MIN_RATE_SAMPLE = 5
@@ -163,6 +169,7 @@ def create(
     the same company and title are possible, so the user decides).
     """
     if job is not None:
+        session.get(User, user_id, with_for_update=True)  # one application per job, once
         existing = session.scalar(
             select(Application.id).where(
                 Application.user_id == user_id, Application.job_id == job.id
@@ -252,6 +259,59 @@ def create(
     return app
 
 
+def never_sent() -> ColumnElement[bool]:
+    """SQL: the user did not say that they applied. An application they gave up before
+    sending it is withdrawn, and still was never sent."""
+    withdrawn_from = (
+        select(ApplicationEvent.from_status)
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.kind == "status_changed",
+        )
+        .order_by(ApplicationEvent.seq.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return or_(
+        Application.status == "started",
+        and_(Application.status == "withdrawn", func.coalesce(withdrawn_from, "") == "started"),
+    )
+
+
+def never_sent_ids(session: Session, application_ids: Sequence[UUID]) -> set[UUID]:
+    if not application_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Application.id).where(Application.id.in_(application_ids), never_sent())
+        )
+    )
+
+
+def back_in_use(
+    session: Session, app: Application, now: datetime, *, actor: UUID, via: str = "web"
+) -> None:
+    """The user goes on with an archived application: it returns from the archive."""
+    if app.archived_at is not None:
+        app.archived_at = None
+        event(session, app, "unarchived", now, actor=actor, via=via)
+
+
+def start(session: Session, settings: Settings, user_id: UUID, job: Job, now: datetime) -> UUID:
+    """Track a job the user is about to apply to. Asking again changes nothing, but brings an
+    archived application back."""
+    session.get(User, user_id, with_for_update=True)  # two presses at once track it once
+    existing = session.scalar(
+        select(Application).where(Application.user_id == user_id, Application.job_id == job.id)
+    )
+    if existing is not None:
+        if existing.archived_at is not None and existing.status == "started":
+            back_in_use(session, existing, now, actor=user_id)
+            existing.updated_at = now
+        return existing.id
+    return create(session, settings, user_id, NewApplication(status="started"), now, job=job).id
+
+
 def create_from_saved(
     session: Session,
     settings: Settings,
@@ -316,10 +376,28 @@ def update_application(
         event(session, app, "note_updated", now, actor=actor, via=via, cleared=not app.notes)
 
     if "status" in changes and changes["status"] != app.status:
+        back_in_use(session, app, now, actor=actor, via=via)
+        unsent = bool(never_sent_ids(session, [app.id]))
         previous, app.status = app.status, changes["status"]
         app.status_changed_at = now
+        sent_now = unsent and app.status not in ("started", "withdrawn")
+        if sent_now and "applied_on" not in changes:
+            app.applied_on = now.date()  # until now it was the day the advert was opened
         if app.first_response_at is None and app.status in RESPONSE_STATUSES:
             app.first_response_at = now
+        if app.status in ("started", "applied"):
+            # Back to before any answer: the stage was a mistake, and so was the answer.
+            app.first_response_at = None
+            app.reached_interview = bool(
+                session.scalar(
+                    select(ApplicationInterview.id)
+                    .where(
+                        ApplicationInterview.application_id == app.id,
+                        ApplicationInterview.status == "completed",
+                    )
+                    .limit(1)
+                )
+            )
         if app.status in INTERVIEW_OR_LATER:
             app.reached_interview = True
         event(
@@ -382,6 +460,7 @@ def add_interview(
     )
     session.add(interview)
     session.flush()
+    back_in_use(session, app, now, actor=actor, via=via)
     event(
         session,
         app,
@@ -393,7 +472,7 @@ def add_interview(
         at=interview.scheduled_at.isoformat(),
         type=interview.kind,
     )
-    if app.status in ("applied", "assessment"):
+    if app.status in ("started", "applied", "screening", "assessment"):
         update_application(
             session, settings, app, {"status": "interview"}, now, actor=actor, via=via
         )
@@ -463,6 +542,45 @@ def _cancel(session: Session, condition: Any, reason: str, now: datetime) -> int
     ).rowcount
 
 
+def _settled(
+    session: Session, app: Application, kind: str, remind_at: datetime, interview_id: UUID | None
+) -> bool:
+    """Whether this reminder is over: delivered, failed for good, or cancelled by the user.
+    Changing something else on the application must not send it again.
+
+    An interview is reminded of once for each time it is set to. A follow-up is reminded of
+    once for its time."""
+    mine = and_(
+        ApplicationReminder.application_id == app.id,
+        ApplicationReminder.kind == kind,
+        ApplicationReminder.interview_id == interview_id
+        if interview_id is not None
+        else ApplicationReminder.remind_at == remind_at,
+    )
+    set_at = select(func.max(ApplicationEvent.created_at)).where(
+        ApplicationEvent.application_id == app.id
+    )
+    if interview_id is not None:
+        moved = func.jsonb_exists(ApplicationEvent.details["fields"], "scheduled_at")
+        set_at = set_at.where(
+            ApplicationEvent.details["interview_id"].as_string() == str(interview_id),
+            or_(ApplicationEvent.kind == "interview_scheduled", moved),
+        )
+    else:
+        set_at = set_at.where(ApplicationEvent.kind == "follow_up_set")
+    last_set = session.scalar(set_at) or app.created_at
+    over = ApplicationReminder.status.in_(("sent", "failed", "expired"))
+    if interview_id is not None:
+        over = and_(over, ApplicationReminder.created_at >= last_set)
+    by_user = and_(
+        ApplicationReminder.status == "cancelled",
+        ApplicationReminder.status_reason == "cancelled_by_user",
+        ApplicationReminder.updated_at >= last_set,
+    )
+    found = session.scalar(select(ApplicationReminder.id).where(mine, or_(over, by_user)).limit(1))
+    return found is not None
+
+
 def _ensure(
     session: Session,
     app: Application,
@@ -484,6 +602,9 @@ def _ensure(
         condition = and_(condition, ApplicationReminder.interview_id == interview_id)
     current = session.scalars(select(ApplicationReminder).where(condition)).all()
     if any(r.remind_at == remind_at and r.note == note for r in current):
+        return
+    if _settled(session, app, kind, remind_at, interview_id):
+        _cancel(session, condition, "rescheduled", now)
         return
     # A row being sent right now is left alone; its delivery re-checks eligibility.
     _cancel(session, condition, "rescheduled", now)
@@ -511,8 +632,9 @@ def sync_reminders(session: Session, settings: Settings, app: Application, now: 
     its current state. Closed applications keep no active reminders."""
     session.flush()
     mine = ApplicationReminder.application_id == app.id
-    if app.status in CLOSED_STATUSES:
-        _cancel(session, mine, f"application_{app.status}", now)
+    if app.status in CLOSED_STATUSES or app.archived_at is not None:
+        reason = app.status if app.status in CLOSED_STATUSES else "archived"
+        _cancel(session, mine, f"application_{reason}", now)
         return
     eff = _effective(session, settings, app.user_id)
     follow_up = and_(mine, ApplicationReminder.kind == "follow_up")
@@ -542,9 +664,10 @@ def add_custom_reminder(
     actor: UUID,
     via: str = "web",
 ) -> ApplicationReminder:
-    if app.status in CLOSED_STATUSES:
+    if app.status in CLOSED_STATUSES or app.archived_at is not None:
+        state = app.status if app.status in CLOSED_STATUSES else "archived"
         raise ApplicationError(
-            f"The application is {app.status}; reminders are off", "application_closed"
+            f"The application is {state}; reminders are off", "application_closed"
         )
     existing = session.scalar(
         select(ApplicationReminder).where(
@@ -638,33 +761,46 @@ def job_states(session: Session, job_ids: list[UUID], now: datetime) -> dict[UUI
     return states
 
 
-def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
-    counts = dict(
-        session.execute(
-            select(Application.status, func.count())
-            .where(Application.user_id == user_id)
-            .group_by(Application.status)
-        ).all()
-    )
-    upcoming = session.execute(
+def upcoming_interviews(
+    session: Session, user_id: UUID, now: datetime, *, within: timedelta | None, limit: int
+) -> list[dict[str, Any]]:
+    """Scheduled interviews that are still to come, the next one first."""
+    rows = session.execute(
         select(ApplicationInterview, Application.company_name, Application.job_title)
         .join(Application, Application.id == ApplicationInterview.application_id)
         .where(
             ApplicationInterview.user_id == user_id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at >= now,
-            ApplicationInterview.scheduled_at < now + timedelta(days=30),
+            running(),
+            *([ApplicationInterview.scheduled_at < now + within] if within else []),
         )
-        .order_by(ApplicationInterview.scheduled_at)
-        .limit(20)
+        .order_by(ApplicationInterview.scheduled_at, ApplicationInterview.id)
+        .limit(limit)
     ).all()
+    return [{"interview": i, "company_name": c, "job_title": t} for i, c, t in rows]
+
+
+def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
+    counts = dict(
+        session.execute(
+            select(Application.status, func.count())
+            .where(Application.user_id == user_id, Application.archived_at.is_(None))
+            .group_by(Application.status)
+        ).all()
+    )
+    archived = session.scalar(
+        select(func.count())
+        .select_from(Application)
+        .where(Application.user_id == user_id, Application.archived_at.is_not(None))
+    )
     overdue = session.scalars(
         select(Application)
         .where(
             Application.user_id == user_id,
             Application.next_follow_up_at.is_not(None),
             Application.next_follow_up_at < now,
-            Application.status.not_in(CLOSED_STATUSES),
+            running(),
         )
         .order_by(Application.next_follow_up_at)
         .limit(20)
@@ -675,23 +811,24 @@ def overview(session: Session, user_id: UUID, now: datetime) -> dict[str, Any]:
             Application.user_id == user_id,
             Application.next_follow_up_at >= now,
             Application.next_follow_up_at < now + timedelta(days=7),
-            Application.status.not_in(CLOSED_STATUSES),
+            running(),
         )
         .order_by(Application.next_follow_up_at)
         .limit(20)
     ).all()
     recent = session.scalars(
         select(Application)
-        .where(Application.user_id == user_id)
+        .where(Application.user_id == user_id, Application.archived_at.is_(None))
         .order_by(Application.updated_at.desc(), Application.id.desc())
         .limit(5)
     ).all()
     return {
-        "total": sum(counts.values()),
+        "total": sum(counts.values()) + (archived or 0),
+        "archived": archived or 0,
         "by_status": counts,
-        "upcoming_interviews": [
-            {"interview": i, "company_name": c, "job_title": t} for i, c, t in upcoming
-        ],
+        "upcoming_interviews": upcoming_interviews(
+            session, user_id, now, within=timedelta(days=30), limit=20
+        ),
         "overdue_follow_ups": list(overdue),
         "follow_ups_due_soon": list(due_soon),
         "recently_updated": list(recent),
@@ -714,6 +851,24 @@ def _rate(numerator: int, denominator: int) -> dict[str, Any]:
     }
 
 
+def reached_offer() -> ColumnElement[bool]:
+    """SQL: an offer was made, also when it was declined or withdrawn afterwards. What counts
+    is the last stage before the application was closed, so a stage set by mistake and
+    corrected does not."""
+    last_open = (
+        select(ApplicationEvent.to_status)
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.kind.in_(("created", "status_changed")),
+            ApplicationEvent.to_status.not_in(CLOSED_STATUSES),
+        )
+        .order_by(ApplicationEvent.seq.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(last_open, Application.status) == "offer"
+
+
 def analytics(
     session: Session, user_id: UUID, now: datetime, start: date | None, end: date | None
 ) -> dict[str, Any]:
@@ -723,7 +878,7 @@ def analytics(
     ``MIN_RATE_SAMPLE`` applications, so a single application never shows as
     "100%". Definitions are returned with the numbers.
     """
-    conditions = [Application.user_id == user_id]
+    conditions = [Application.user_id == user_id, ~never_sent()]
     if start:
         conditions.append(Application.applied_on >= start)
     if end:
@@ -736,7 +891,12 @@ def analytics(
         monday = a.applied_on - timedelta(days=a.applied_on.weekday())
         weeks[monday.isoformat()] += 1
     interviewed = sum(1 for a in apps if a.reached_interview)
-    offers = sum(1 for a in apps if a.status == "offer")
+    offers = (
+        session.scalar(
+            select(func.count()).select_from(Application).where(*conditions, reached_offer())
+        )
+        or 0
+    )
     # Response rate: only applications old enough to expect an answer, and not withdrawn
     # before one came.
     window_end = now.date() - timedelta(days=RESPONSE_WINDOW_DAYS)
@@ -772,13 +932,15 @@ def analytics(
         "definitions": {
             "interview_rate": "Applications that reached the Interview or Offer stage, divided "
             "by all applications in the range.",
-            "offer_rate": "Applications currently at Offer, divided by all applications in the "
-            "range.",
-            "response_rate": "Applications the employer answered (assessment, interview, offer "
+            "offer_rate": "Applications that brought an offer, also one you declined or that "
+            "was withdrawn, divided by all applications in the range.",
+            "response_rate": "Applications the employer answered (screening, assessment, interview, offer "
             f"or rejection), divided by applications older than {RESPONSE_WINDOW_DAYS} days or "
             "already answered; withdrawn applications without an answer are excluded.",
             "average_days_to_response": "Mean days from the application date to the first "
             "employer response; shown once at least 3 responses are recorded.",
+            "included": "Applications you have sent. Those still at “To apply”, "
+            "or withdrawn before you sent them, are left out. Archived ones count.",
             "minimum_sample": f"Rates need at least {MIN_RATE_SAMPLE} applications.",
         },
     }

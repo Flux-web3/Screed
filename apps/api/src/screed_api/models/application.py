@@ -9,21 +9,26 @@ company, title and URL are copied at creation.
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Date,
     DateTime,
     ForeignKey,
     Identity,
     Index,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
+    and_,
     func,
     text,
 )
@@ -33,7 +38,16 @@ from sqlalchemy.types import Uuid
 from screed_api.db.base import Base
 from screed_api.db.types import JSONDocument
 
-APPLICATION_STATUSES = ("applied", "assessment", "interview", "offer", "rejected", "withdrawn")
+APPLICATION_STATUSES = (
+    "started",  # the advert was opened or documents were made; not confirmed as sent (D-170)
+    "applied",
+    "screening",  # a recruiter looks at it or makes the first call (D-179)
+    "assessment",
+    "interview",
+    "offer",
+    "rejected",
+    "withdrawn",
+)
 #: Statuses after which reminders stop (the process is over for this application).
 CLOSED_STATUSES = ("rejected", "withdrawn")
 INTERVIEW_KINDS = ("phone", "video", "onsite", "technical", "assessment", "other")
@@ -52,7 +66,16 @@ EVENT_KINDS = (
     "reminder_added",
     "reminder_cancelled",
     "materials_updated",
+    "archived",
+    "unarchived",
+    "contact_added",
+    "contact_updated",
+    "contact_removed",
+    "offer_updated",
+    "offer_removed",
 )
+PAY_PERIODS = ("hour", "day", "week", "month", "year")
+OFFER_DECISIONS = ("open", "negotiating", "accepted", "declined", "lapsed")
 REMINDER_KINDS = ("follow_up", "interview", "custom")
 REMINDER_STATUSES = (
     "pending",  # waiting for its delivery time
@@ -150,6 +173,9 @@ class Application(Base):
     next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     follow_up_note: Mapped[str | None] = mapped_column(String(500))
     dedupe_key: Mapped[str] = mapped_column(String(520), nullable=False)
+    #: Put out of the way by the user, or by SCREED when an opened advert was never
+    #: touched again. The stage stays what it was.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -210,6 +236,67 @@ class ApplicationInterview(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     preparation: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ApplicationContact(Base):
+    """Someone at the employer, beside the main contact kept on the application."""
+
+    __tablename__ = "application_contacts"
+    __table_args__ = (
+        Index("ix_application_contacts_application", "application_id", "created_at"),
+        Index("ix_application_contacts_user", "user_id"),
+    )
+
+    id: Mapped[UUID] = _pk()
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = _user()
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    role: Mapped[str | None] = mapped_column(String(200))
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    note: Mapped[str | None] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ApplicationOffer(Base):
+    """What the employer offered, as the user wrote it down, and what became of it."""
+
+    __tablename__ = "application_offers"
+    __table_args__ = (
+        UniqueConstraint("application_id"),
+        CheckConstraint(_in("decision", OFFER_DECISIONS), name="valid_decision"),
+        CheckConstraint(
+            f"pay_period IS NULL OR {_in('pay_period', PAY_PERIODS)}", name="valid_period"
+        ),
+        CheckConstraint(
+            "amount IS NULL OR (amount > 0 AND currency IS NOT NULL AND pay_period IS NOT NULL)",
+            name="whole_amount",
+        ),
+        Index("ix_application_offers_user", "user_id"),
+    )
+
+    id: Mapped[UUID] = _pk()
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = _user()
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    pay_period: Mapped[str | None] = mapped_column(String(8))
+    benefits: Mapped[str | None] = mapped_column(Text)
+    received_on: Mapped[date | None] = mapped_column(Date)
+    respond_by: Mapped[date | None] = mapped_column(Date)
+    start_on: Mapped[date | None] = mapped_column(Date)
+    decision: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="open", server_default=text("'open'")
+    )
+    decided_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -292,3 +379,13 @@ class ApplicationReminder(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+def running() -> ColumnElement[bool]:
+    """SQL condition on ``Application``: neither closed nor archived. Only these have
+    follow-ups, interviews to come and reminders."""
+    return and_(Application.status.not_in(CLOSED_STATUSES), Application.archived_at.is_(None))
+
+
+def is_running(app: Application) -> bool:
+    return app.status not in CLOSED_STATUSES and app.archived_at is None

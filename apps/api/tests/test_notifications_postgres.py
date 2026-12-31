@@ -39,6 +39,7 @@ from screed_api.models import (
     PreferenceProfile,
     SavedJob,
     SecurityAuditEvent,
+    SupportContact,
     TelegramLinkChallenge,
     TelegramUpdate,
     User,
@@ -475,6 +476,33 @@ def test_bot_creates_a_telegram_first_account(env: NotifyEnv) -> None:
         assert len(session.scalars(select(User)).all()) == 1  # no duplicate account
     env.message("/help")
     assert "/recommendations" in env.telegram.texts()[-1]
+    assert "Support" not in env.telegram.texts()[-1]
+    with env.factory() as session:
+        for position, (kind, value, active) in enumerate(
+            [
+                ("telegram", "@screed_help", True),
+                ("email", "help@example.com", True),
+                ("phone", "+2348012345678", False),
+            ]
+        ):
+            session.add(
+                SupportContact(
+                    kind=kind,
+                    label=f"Desk <{position}>",
+                    value=value,
+                    position=position,
+                    active=active,
+                    created_at=env.clock(),
+                    updated_at=env.clock(),
+                )
+            )
+        session.commit()
+    env.message("/help")
+    assert env.telegram.texts()[-1].endswith(
+        "<b>Support</b>\n"
+        'Desk &lt;0&gt;: <a href="https://t.me/screed_help">@screed_help</a>\n'
+        "Desk &lt;1&gt;: help@example.com"
+    )
     env.message("/recommendations")
     assert "No current recommendations" in env.telegram.texts()[-1]
     env.callback("save:00000000-0000-0000-0000-000000000001")
@@ -739,7 +767,7 @@ def test_no_daily_cap_and_everything_due_arrives_in_one_message(env: NotifyEnv) 
     (text,) = env.telegram.texts()
     assert text.startswith("<b>📬 6 job matches</b>")
     titles = [n.eligibility for n in env.notifications()]
-    assert len(titles) == 6 and text.count(">Apply</a>") == 6 and text.count(">Details</a>") == 6
+    assert len(titles) == 6 and text.count(">Details</a>") == 6
     scores = [int(m) for m in re.findall(r"· (\d+)/100", text)]
     assert scores == sorted(scores, reverse=True) and len(set(scores)) > 1  # best first
     # Pages opened before the change still send the old field: accepted, ignored.
@@ -799,7 +827,7 @@ def test_each_part_of_a_split_alert_records_its_own_outcome(env: NotifyEnv) -> N
     assert env.deliver().sent == result.retrying
     assert env.statuses() == {"sent": 6}
     everything = "".join(delivered + env.telegram.texts()[len(delivered) :])
-    assert everything.count(">Apply</a>") + everything.count("🆕") == 6  # each job exactly once
+    assert everything.count(">Details</a>") + everything.count("🆕") == 6  # each job exactly once
 
 
 def test_alerts_expire_when_not_deliverable_in_time(env: NotifyEnv) -> None:

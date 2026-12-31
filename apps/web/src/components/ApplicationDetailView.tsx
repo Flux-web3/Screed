@@ -18,12 +18,13 @@ import {
 import { api, errorMessage } from "@/lib/client";
 import { formatDate, humanize } from "@/lib/format";
 
+import { ContactsSection, OfferSection } from "./ApplicationDetails";
 import { Fold } from "./Fold";
 import { monogram } from "./JobCard";
 import { StageTrack } from "./StageTrack";
 import { DateLeaf, When } from "./When";
 
-type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
+export type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
 
 function useSend(id: string): [Send, boolean, string | null, string | null] {
   const router = useRouter();
@@ -49,7 +50,7 @@ function useSend(id: string): [Send, boolean, string | null, string | null] {
   return [send, busy, error, done];
 }
 
-function Section({
+export function Section({
   title,
   hint,
   children,
@@ -77,13 +78,111 @@ function Section({
   );
 }
 
-function formValues(form: HTMLFormElement): Record<string, string | null> {
+export function formValues(form: HTMLFormElement): Record<string, string | null> {
   const out: Record<string, string | null> = {};
   new FormData(form).forEach((value, key) => {
     const v = String(value).trim();
     out[key] = v === "" ? null : v;
   });
   return out;
+}
+
+/** The fields of one interview, for a new one or to correct one. */
+function InterviewFields({ of }: { of?: InterviewOut }) {
+  const id = (name: string) => (of ? `i-${name}-${of.id}` : `i-${name}`);
+  return (
+    <>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor={id("at")}>Date and time *</label>
+          <input
+            id={id("at")}
+            name="scheduled_at"
+            type="datetime-local"
+            required
+            defaultValue={isoToLocalInput(of?.scheduled_at)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("kind")}>Type</label>
+          <select id={id("kind")} name="kind" defaultValue={of?.kind ?? "video"}>
+            {INTERVIEW_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {INTERVIEW_KIND_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={id("duration")}>Duration (minutes)</label>
+          <input
+            id={id("duration")}
+            name="duration_minutes"
+            type="number"
+            min={5}
+            max={1440}
+            defaultValue={of?.duration_minutes ?? ""}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("location")}>Location or video link</label>
+          <input
+            id={id("location")}
+            name="location"
+            maxLength={500}
+            defaultValue={of?.location ?? ""}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id("who")}>Interviewer</label>
+          <input
+            id={id("who")}
+            name="interviewer"
+            maxLength={200}
+            defaultValue={of?.interviewer ?? ""}
+          />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={id("prep")}>Preparation and questions</label>
+        <textarea
+          id={id("prep")}
+          name="preparation"
+          rows={3}
+          maxLength={20000}
+          defaultValue={of?.preparation ?? ""}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor={id("notes")}>Notes</label>
+        <textarea
+          id={id("notes")}
+          name="notes"
+          rows={2}
+          maxLength={20000}
+          defaultValue={of?.notes ?? ""}
+        />
+      </div>
+    </>
+  );
+}
+
+/** What the fields hold, or null without a date. `before` keeps its seconds when the time
+    was not touched, so that saving a note does not count as moving the interview. */
+function interviewValues(form: HTMLFormElement, before?: InterviewOut) {
+  const v = formValues(form);
+  const at = v.scheduled_at ? localInputToIso(v.scheduled_at) : null;
+  if (!at) return null;
+  const same = before && v.scheduled_at === isoToLocalInput(before.scheduled_at);
+  return {
+    scheduled_at: same ? before.scheduled_at : at,
+    kind: v.kind ?? "video",
+    duration_minutes: v.duration_minutes ? Number(v.duration_minutes) : null,
+    location: v.location,
+    interviewer: v.interviewer,
+    preparation: v.preparation,
+    notes: v.notes,
+  };
 }
 
 function InterviewRow({
@@ -140,7 +239,36 @@ function InterviewRow({
               Cancel interview
             </button>
           </span>
-        ) : null}
+        ) : (
+          <span className="row">
+            <button
+              type="button"
+              className="button button--small button--secondary"
+              disabled={busy}
+              onClick={() => send(`/interviews/${interview.id}`, "PATCH", { status: "scheduled" })}
+            >
+              Mark as scheduled again
+            </button>
+          </span>
+        )}
+        <details>
+          <summary>Change this interview</summary>
+          <form
+            className="form"
+            // A saved change draws the fields again with what is stored now.
+            key={interview.updated_at}
+            onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              const values = interviewValues(e.currentTarget, interview);
+              if (values) void send(`/interviews/${interview.id}`, "PATCH", values);
+            }}
+          >
+            <InterviewFields of={interview} />
+            <button className="button button--small" type="submit" disabled={busy}>
+              Save changes
+            </button>
+          </form>
+        </details>
       </div>
     </li>
   );
@@ -191,7 +319,8 @@ export function ApplicationDetailView({
 }) {
   const router = useRouter();
   const [send, busy, error, done] = useSend(app.id);
-  const closed = app.status === "rejected" || app.status === "withdrawn";
+  const closed =
+    app.status === "rejected" || app.status === "withdrawn" || app.archived_at !== null;
   return (
     <div className="stack">
       <header className="job-hero">
@@ -207,7 +336,7 @@ export function ApplicationDetailView({
             <p>{app.company_name}</p>
             <p className="small muted">
               {[
-                `Applied ${formatDate(app.applied_on)}`,
+                `${app.sent ? "Applied" : "Opened"} ${formatDate(app.applied_on)}`,
                 app.location,
                 app.source && `via ${app.source}`,
               ]
@@ -259,6 +388,23 @@ export function ApplicationDetailView({
         </section>
       </header>
 
+      {app.archived_at ? (
+        <div className="notice row">
+          <p>
+            Archived <When mid iso={app.archived_at} />. It is off your board and calendar and sends
+            no reminders; its stage and history stay.
+          </p>
+          <button
+            type="button"
+            className="button button--small button--secondary"
+            disabled={busy}
+            onClick={() => send("", "PATCH", { archived: false })}
+          >
+            Take out of the archive
+          </button>
+        </div>
+      ) : null}
+
       <div aria-live="polite">
         {error ? <p className="notice notice--error">{error}</p> : null}
         {done && !error ? <p className="visually-hidden">{done}</p> : null}
@@ -281,69 +427,26 @@ export function ApplicationDetailView({
                 onSubmit={async (e: FormEvent<HTMLFormElement>) => {
                   e.preventDefault();
                   const form = e.currentTarget;
-                  const v = formValues(form);
-                  const at = v.scheduled_at ? localInputToIso(v.scheduled_at) : null;
-                  if (!at) return;
-                  const ok = await send("/interviews", "POST", {
-                    scheduled_at: at,
-                    kind: v.kind ?? "video",
-                    duration_minutes: v.duration_minutes ? Number(v.duration_minutes) : null,
-                    location: v.location,
-                    interviewer: v.interviewer,
-                    preparation: v.preparation,
-                    notes: v.notes,
-                  });
-                  if (ok) form.reset();
+                  const values = interviewValues(form);
+                  if (values && (await send("/interviews", "POST", values))) form.reset();
                 }}
               >
-                <div className="grid-2">
-                  <div className="field">
-                    <label htmlFor="i-at">Date and time *</label>
-                    <input id="i-at" name="scheduled_at" type="datetime-local" required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-kind">Type</label>
-                    <select id="i-kind" name="kind" defaultValue="video">
-                      {INTERVIEW_KINDS.map((k) => (
-                        <option key={k} value={k}>
-                          {INTERVIEW_KIND_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-duration">Duration (minutes)</label>
-                    <input
-                      id="i-duration"
-                      name="duration_minutes"
-                      type="number"
-                      min={5}
-                      max={1440}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-location">Location or video link</label>
-                    <input id="i-location" name="location" maxLength={500} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="i-who">Interviewer</label>
-                    <input id="i-who" name="interviewer" maxLength={200} />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="i-prep">Preparation and questions</label>
-                  <textarea id="i-prep" name="preparation" rows={3} maxLength={20000} />
-                </div>
-                <div className="field">
-                  <label htmlFor="i-notes">Notes</label>
-                  <textarea id="i-notes" name="notes" rows={2} maxLength={20000} />
-                </div>
+                <InterviewFields />
                 <button className="button button--small" type="submit" disabled={busy}>
                   Add interview
                 </button>
               </form>
             </details>
           </Section>
+
+          <OfferSection
+            // A saved change draws the fields again with what is stored now.
+            key={JSON.stringify(app.offer)}
+            offer={app.offer ?? null}
+            stage={app.status}
+            send={send}
+            busy={busy}
+          />
 
           <Section
             title="Follow-up"
@@ -398,7 +501,7 @@ export function ApplicationDetailView({
             </form>
             <p className="small muted">
               {closed
-                ? "This application is closed, so no reminders are sent."
+                ? "This application is closed or archived, so no reminders are sent."
                 : app.reminders_active
                   ? "You get a Telegram reminder at the follow-up time (respecting your quiet hours and pause)."
                   : "Telegram reminders are not switched on for SCREED yet; follow-ups still show here and in /followups."}
@@ -459,6 +562,8 @@ export function ApplicationDetailView({
               </details>
             ) : null}
           </Section>
+
+          <ContactsSection contacts={app.contacts} send={send} busy={busy} />
 
           <Section title="Details and notes">
             <form
@@ -532,6 +637,9 @@ export function ApplicationDetailView({
                 <li key={event.id}>
                   <div>
                     {EVENT_LABELS[event.kind] ?? event.kind}
+                    {event.kind === "archived" && event.actor !== "you"
+                      ? ": opened 30 days ago or more and not touched since"
+                      : ""}
                     {event.kind === "status_changed"
                       ? `: ${statusLabel(event.from_status ?? "")} → ${statusLabel(event.to_status ?? "")}`
                       : ""}
@@ -548,9 +656,26 @@ export function ApplicationDetailView({
               ))}
             </ol>
           </Section>
-          <Section title="Delete">
+          <Section title="Archive or delete">
+            {app.archived_at ? null : (
+              <>
+                <p className="small muted">
+                  Archiving takes it off your board and stops its reminders. Nothing is lost, and
+                  you can take it back out.
+                </p>
+                <button
+                  type="button"
+                  className="button button--small button--secondary"
+                  disabled={busy}
+                  onClick={() => send("", "PATCH", { archived: true })}
+                >
+                  Archive application
+                </button>
+              </>
+            )}
             <p className="small muted">
-              Deletes this application with its history, interviews and reminders.
+              Deleting removes this application with its history, interviews, contacts, offer and
+              reminders. This cannot be undone.
             </p>
             <button
               type="button"

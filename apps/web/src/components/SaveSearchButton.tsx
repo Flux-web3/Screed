@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { api, errorMessage } from "@/lib/client";
@@ -13,6 +14,7 @@ export function SaveSearchButton({
   query: Record<string, unknown>;
   suggestedName: string;
 }) {
+  const here = `${usePathname()}?${useSearchParams()}`;
   const [name, setName] = useState(suggestedName.slice(0, 80));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function SaveSearchButton({
         {needsSignIn ? (
           <>
             {" "}
-            <Link href="/login?next=/jobs">Sign in</Link>
+            <Link href={`/login?next=${encodeURIComponent(here)}`}>Sign in</Link>
           </>
         ) : null}
       </span>

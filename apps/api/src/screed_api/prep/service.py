@@ -26,6 +26,7 @@ from screed_api.models import (
     ResumeDocument,
     StarAnswer,
 )
+from screed_api.models.application import running
 from screed_api.prep import coach, questions
 
 MAX_PLANS = 50
@@ -380,6 +381,7 @@ def upcoming(db: Session, user_id: UUID, now: datetime) -> list[dict[str, Any]]:
             ApplicationInterview.user_id == user_id,
             ApplicationInterview.status == "scheduled",
             ApplicationInterview.scheduled_at > now,
+            running(),
             ApplicationInterview.scheduled_at <= now + timedelta(days=UPCOMING_DAYS),
         )
         .order_by(ApplicationInterview.scheduled_at)

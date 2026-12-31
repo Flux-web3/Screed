@@ -4,7 +4,14 @@ import * as F from "../mock-api/fixtures.mjs";
 import { STATUSES as APPLICATION_STATUSES } from "@/lib/applications";
 import { REMOTE_AREAS } from "@/lib/places";
 import { payloadFromForm, emptyForm } from "@/lib/preferences";
-import { EMPLOYMENT_TYPES, JOB_FUNCTIONS, SENIORITIES, SORTS, WORK_MODES } from "@/lib/search";
+import {
+  EMPLOYMENT_TYPES,
+  JOB_FUNCTIONS,
+  SENIORITIES,
+  SORTS,
+  SUPPORT,
+  WORK_MODES,
+} from "@/lib/search";
 
 import { enumOf, openapi, schemaErrors } from "./openapi";
 
@@ -14,6 +21,7 @@ describe("frontend constants match the API contract", () => {
     ["seniority", SENIORITIES],
     ["employment_type", EMPLOYMENT_TYPES],
     ["job_function", JOB_FUNCTIONS],
+    ["support", SUPPORT],
     ["sort", SORTS],
   ])("job search %s values", (param, values) => {
     expect([...values]).toEqual(enumOf("/v1/jobs", "get", param));
@@ -46,6 +54,8 @@ describe("frontend constants match the API contract", () => {
       ["/v1/me/applications", "post"],
       ["/v1/me/applications/overview", "get"],
       ["/v1/me/applications/analytics", "get"],
+      ["/v1/me/applications/calendar", "get"],
+      ["/v1/me/applications/interviews", "get"],
       ["/v1/me/applications/by-job", "get"],
       ["/v1/me/applications/{application_id}", "get"],
       ["/v1/me/applications/{application_id}", "patch"],
@@ -75,6 +85,11 @@ describe("frontend constants match the API contract", () => {
       ["/v1/me/viewed-jobs", "delete"],
       ["/v1/me/viewed-jobs/{job_id}", "put"],
       ["/v1/me/viewed-jobs/{job_id}", "delete"],
+      ["/v1/me/not-interested-jobs", "get"],
+      ["/v1/me/not-interested-jobs", "delete"],
+      ["/v1/me/not-interested-jobs/{job_id}", "get"],
+      ["/v1/me/not-interested-jobs/{job_id}", "put"],
+      ["/v1/me/not-interested-jobs/{job_id}", "delete"],
       ["/v1/me/hidden-jobs", "get"],
       ["/v1/me/hidden-jobs", "delete"],
       ["/v1/me/hidden-jobs/{job_id}", "get"],

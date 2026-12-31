@@ -60,6 +60,7 @@ from screed_api.ingestion.resilience import (
 from screed_api.ingestion.runs import (
     SourceAnswerUnknown,
     SourceTooSoon,
+    active_listings,
     finish_run,
     mark_request,
     record_failed_attempts,
@@ -73,6 +74,9 @@ logger = logging.getLogger("screed.ingestion")
 
 #: Published timestamps further in the future than this are treated as bad data.
 FUTURE_PUBLICATION_TOLERANCE = timedelta(days=1)
+#: A small employer can really close its last jobs. A source that listed at least this
+#: many and suddenly has none that can be used is taken for broken.
+EMPTY_SNAPSHOT_FLOOR = 10
 #: Bounds for a wait a provider asks for: "0" still means a pause, and an absurdly
 #: large number must stay a valid date.
 MIN_REQUIRED_WAIT_SECONDS = 1.0
@@ -252,6 +256,7 @@ class IngestionPipeline:
             try:
                 try:
                     candidate = plausible_pay(protect_contacts(connector.normalize(listing)))
+                    whole = candidate
                     candidate = as_search_result(connector.descriptor.source_key, candidate)
                 except ValidationError as error:
                     raise rejection_from_validation_error(error) from None
@@ -276,7 +281,11 @@ class IngestionPipeline:
                 )
                 continue
             prepared.append(
-                PreparedCandidate(candidate, dict(listing.payload) if store_raw else None)
+                PreparedCandidate(
+                    candidate,
+                    dict(listing.payload) if store_raw else None,
+                    full_text=(whole.description or None) if whole is not candidate else None,
+                )
             )
         return prepared, rejections
 
@@ -499,6 +508,19 @@ class IngestionPipeline:
             except Exception:  # noqa: BLE001 - already logged; keep the original error
                 pass
             raise
+
+        if (
+            status == "succeeded"
+            and descriptor.full_snapshot
+            and report.accepted == 0
+            and report.past_retention == 0
+        ):
+            with self.session_factory() as session:
+                listed = active_listings(session, source_id)
+            if listed >= EMPTY_SNAPSHOT_FLOOR:
+                # Believing it would take every job of the source out of the lists.
+                status, error_code = "partial", "empty_snapshot"
+                error_summary = f"no usable listing, although {listed} were listed before"
 
         new_state = None
         if status == "succeeded":

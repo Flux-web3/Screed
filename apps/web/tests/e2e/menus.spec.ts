@@ -12,6 +12,7 @@ const PAGES = [
   "/saved",
   "/hidden",
   "/viewed",
+  "/not-interested",
   "/searches",
   "/applications",
   "/prep",

@@ -20,7 +20,7 @@ Only evidence that an operator checked (``catalogue.evidence``) extends it:
 
 Neither makes the advert newly published (D-174). "Date posted", sorting, the freshness of
 a match and what search engines read go by the original date alone. A round is stated as
-such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert_sql``).
+such, "Recruiting again since", and is a reason of its own for an alert (``worth_an_alert``).
 An undated job that evidence keeps is found too, but after every dated one by date posted,
 and without points for freshness.
 
@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, null, text
+from sqlalchemy import ColumnElement, and_, case, false, func, null, text
 from sqlalchemy.orm import Session
 
 from screed_api.catalogue.marks import title_key_sql
@@ -78,6 +78,11 @@ def is_fresh(now: datetime, job: Any = Job) -> ColumnElement[bool]:
     return func.greatest(original_date(job), job.recruited_at, job.open_confirmed_at) >= oldest(now)
 
 
+def is_offered(now: datetime, job: Any = Job) -> ColumnElement[bool]:
+    """SQL: ``availability`` says "active". Never NULL, so it can be negated."""
+    return and_(job.status != "closed", func.coalesce(is_fresh(now, job), false()))
+
+
 def is_fresh_sql(alias: str) -> str:
     """The same condition for statements written in SQL, with ``:oldest_offered``."""
     return (
@@ -99,9 +104,17 @@ def listed_at(job: Any = Job) -> ColumnElement[Any]:
     return func.coalesce(original_date(job), job.first_seen_at)
 
 
+def worth_an_alert(since: datetime, job: Any = Job) -> ColumnElement[bool]:
+    """SQL: first published after ``since``, or in a recruitment round that started after
+    it. Never a job without a publication date: an alert states it."""
+    return and_(
+        original_date(job).is_not(None),
+        func.greatest(original_date(job), job.recruited_at) >= since,
+    )
+
+
 def worth_an_alert_sql(alias: str) -> str:
-    """SQL: first published after ``:oldest_listing``, or in a recruitment round that
-    started after it. Never a job without a publication date: an alert states it."""
+    """The same condition for statements written in SQL, with ``:oldest_listing``."""
     return (
         f"{alias}.published_at IS NOT NULL AND"
         f" greatest(least({alias}.published_at, {alias}.original_published_at),"
@@ -119,11 +132,12 @@ def availability(job: Any, now: datetime) -> Availability:
     """What a page about this job says. Takes a job or a row with its columns."""
     if job.status == "closed":
         return "closed"
-    dates = (original_date_of(job), job.recruited_at, job.open_confirmed_at)
-    known = [date for date in dates if date is not None]
-    if not known:
-        return "undated"
-    return "active" if max(known) >= oldest(now) else "aged_out"
+    original = original_date_of(job)
+    dates = (original, job.recruited_at, job.open_confirmed_at)
+    if any(date is not None and date >= oldest(now) for date in dates):
+        return "active"
+    # Evidence that ended says nothing about when the advert was published.
+    return "undated" if original is None else "aged_out"
 
 
 def _same(name: str) -> str:

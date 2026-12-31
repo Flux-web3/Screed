@@ -958,6 +958,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/applications/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Interviews, assessments, follow-ups, reminders and last days */
+        get: operations["get_calendar_v1_me_applications_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/interviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every interview still to come (at most 100), the next one first */
+        get: operations["get_interviews_v1_me_applications_interviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every offer (at most 100), those still to answer first */
+        get: operations["get_offers_v1_me_applications_offers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/applications/overview": {
         parameters: {
             query?: never;
@@ -969,6 +1020,46 @@ export interface paths {
         get: operations["get_overview_v1_me_applications_overview_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The user is looking at their applications
+         * @description No reminder to review them is sent for the rest of the day.
+         */
+        post: operations["applications_reviewed_v1_me_applications_reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track a job the user is about to apply to
+         * @description Used when the user opens the original advert to apply, or makes documents for the job. An application that exists already is returned unchanged.
+         */
+        post: operations["start_application_v1_me_applications_start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -992,6 +1083,41 @@ export interface paths {
         head?: never;
         /** Update */
         patch: operations["update_application_v1_me_applications__application_id__patch"];
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add someone at the employer */
+        post: operations["add_contact_v1_me_applications__application_id__contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a contact */
+        delete: operations["remove_contact_v1_me_applications__application_id__contacts__contact_id__delete"];
+        options?: never;
+        head?: never;
+        /** Correct a contact */
+        patch: operations["update_contact_v1_me_applications__application_id__contacts__contact_id__patch"];
         trace?: never;
     };
     "/v1/me/applications/{application_id}/interviews": {
@@ -1040,6 +1166,27 @@ export interface paths {
         put: operations["set_materials_v1_me_applications__application_id__materials_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/applications/{application_id}/offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write down the offer and what you decided
+         * @description Replaces the whole offer. The stage of the application does not change.
+         */
+        put: operations["save_offer_v1_me_applications__application_id__offer_put"];
+        post?: never;
+        /** Remove the offer */
+        delete: operations["remove_offer_v1_me_applications__application_id__offer_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1416,6 +1563,43 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/not-interested-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List jobs marked "Not interested", newest first */
+        get: operations["list_not_interested_jobs_v1_me_not_interested_jobs_get"];
+        put?: never;
+        post?: never;
+        /** Take the mark off every job */
+        delete: operations["clear_all_not_interested_v1_me_not_interested_jobs_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/not-interested-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this job, or a copy of it, is marked "Not interested" */
+        get: operations["get_not_interested_state_v1_me_not_interested_jobs__job_id__get"];
+        /** Mark a job "Not interested" (idempotent) */
+        put: operations["mark_not_interested_v1_me_not_interested_jobs__job_id__put"];
+        post?: never;
+        /** Take the mark off a job and its copies (idempotent) */
+        delete: operations["clear_not_interested_v1_me_not_interested_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2774,7 +2958,7 @@ export interface components {
              * @default applied
              * @enum {string}
              */
-            status: "applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
+            status: "started" | "applied" | "screening" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn";
         };
         /** ApplicationDetail */
         ApplicationDetail: {
@@ -2785,6 +2969,8 @@ export interface components {
              * Format: date
              */
             applied_on: string;
+            /** Archived At */
+            archived_at?: string | null;
             /** Company Name */
             company_name: string;
             /** Contact Email */
@@ -2793,6 +2979,8 @@ export interface components {
             contact_name: string | null;
             /** Contact Phone */
             contact_phone: string | null;
+            /** Contacts */
+            contacts: components["schemas"]["ContactOut"][];
             /**
              * Created At
              * Format: date-time
@@ -2824,6 +3012,7 @@ export interface components {
             next_interview_at?: string | null;
             /** Notes */
             notes: string | null;
+            offer: components["schemas"]["OfferOut"] | null;
             /** Profile Version */
             profile_version?: number | null;
             /** Recruiter Name */
@@ -2836,6 +3025,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */
@@ -2897,6 +3091,8 @@ export interface components {
              * Format: date
              */
             applied_on: string;
+            /** Archived At */
+            archived_at?: string | null;
             /** Company Name */
             company_name: string;
             /** Contact Email */
@@ -2940,6 +3136,11 @@ export interface components {
             resume_document_id?: string | null;
             /** Resume Name */
             resume_name?: string | null;
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
             /** Source */
             source: string | null;
             /** Status */
@@ -2961,6 +3162,8 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /** Elsewhere */
+            elsewhere: number;
             /** Items */
             items: components["schemas"]["ApplicationOut"][];
             /** Total */
@@ -2972,6 +3175,8 @@ export interface components {
             application_url?: string | null;
             /** Applied On */
             applied_on?: string | null;
+            /** Archived */
+            archived?: boolean | null;
             /** Company Name */
             company_name?: string | null;
             /** Contact Email */
@@ -2995,7 +3200,45 @@ export interface components {
             /** Source */
             source?: string | null;
             /** Status */
-            status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+            status?: ("started" | "applied" | "screening" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn") | null;
+        };
+        /** Calendar */
+        Calendar: {
+            /** Items */
+            items: components["schemas"]["CalendarItem"][];
+        };
+        /** CalendarItem */
+        CalendarItem: {
+            /** Application Id */
+            application_id: string | null;
+            /** Application Status */
+            application_status?: string | null;
+            /** At */
+            at?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Job Title */
+            job_title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "interview" | "assessment" | "follow_up" | "reminder" | "offer_deadline" | "deadline" | "saved_deadline";
+            /** Note */
+            note?: string | null;
+            /** On */
+            on?: string | null;
         };
         /** CareerDocumentDetailOut */
         CareerDocumentDetailOut: {
@@ -3198,6 +3441,50 @@ export interface components {
             /** Website Url */
             website_url: string | null;
         };
+        /** ContactIn */
+        ContactIn: {
+            /** Email */
+            email?: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Role */
+            role?: string | null;
+        };
+        /** ContactOut */
+        ContactOut: {
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Role */
+            role: string | null;
+        };
+        /** ContactPatch */
+        ContactPatch: {
+            /** Email */
+            email?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Role */
+            role?: string | null;
+        };
         /**
          * Criteria
          * @description What the user is looking for. Empty lists mean "no preference".
@@ -3216,7 +3503,7 @@ export interface components {
             /** Industries */
             industries?: string[];
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Locations */
             locations?: string[];
             /** Preferred Skills */
@@ -3580,6 +3867,25 @@ export interface components {
             /** Operator */
             operator: string;
         };
+        /**
+         * EducationFit
+         * @description What the advert asks for beside the profile. It is not part of the score.
+         */
+        EducationFit: {
+            /** Asks */
+            asks: string;
+            /** Level */
+            level: string;
+            /** Message */
+            message: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "met" | "not_met" | "unknown";
+        };
         /** EmailRequest */
         EmailRequest: {
             /** Email */
@@ -3701,6 +4007,8 @@ export interface components {
             job_id: string;
             /** Location Text */
             location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
             /** Title */
             title: string;
             /** Viewed */
@@ -3917,6 +4225,11 @@ export interface components {
             /** Location Text */
             location_text: string | null;
             /**
+             * Not Interested
+             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             */
+            not_interested?: boolean | null;
+            /**
              * Open Confirmed At
              * @description When the employer last confirmed that applications are open
              */
@@ -3937,6 +4250,11 @@ export interface components {
              * @description Start of a later recruitment round the employer confirmed
              */
             recruiting_since?: string | null;
+            /**
+             * Relocation Support
+             * @description Help with moving, as the advert says. Null: it does not say.
+             */
+            relocation_support?: ("offered" | "not_offered") | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             /** Reopened At */
             reopened_at: string | null;
@@ -3959,6 +4277,11 @@ export interface components {
              * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
              */
             viewed?: boolean | null;
+            /**
+             * Visa Sponsorship
+             * @description What the advert says. Null: it does not say.
+             */
+            visa_sponsorship?: ("offered" | "not_offered") | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -4037,6 +4360,11 @@ export interface components {
             /** Location Text */
             location_text: string | null;
             /**
+             * Not Interested
+             * @description In lists: whether the signed-in user marked the job, or a copy of it, "Not interested". Null for a visitor and on the public job page.
+             */
+            not_interested?: boolean | null;
+            /**
              * Open Confirmed At
              * @description When the employer last confirmed that applications are open
              */
@@ -4053,6 +4381,11 @@ export interface components {
              * @description Start of a later recruitment round the employer confirmed
              */
             recruiting_since?: string | null;
+            /**
+             * Relocation Support
+             * @description Help with moving, as the advert says. Null: it does not say.
+             */
+            relocation_support?: ("offered" | "not_offered") | null;
             remote_eligibility?: components["schemas"]["RemoteEligibility"] | null;
             salary: components["schemas"]["Salary"] | null;
             /** Seniority */
@@ -4069,6 +4402,11 @@ export interface components {
              * @description In lists: whether the signed-in user has opened the job. Null for a visitor and on the public job page.
              */
             viewed?: boolean | null;
+            /**
+             * Visa Sponsorship
+             * @description What the advert says. Null: it does not say.
+             */
+            visa_sponsorship?: ("offered" | "not_offered") | null;
             /** Work Mode */
             work_mode: string | null;
         };
@@ -4125,6 +4463,7 @@ export interface components {
         };
         /** MatchDetail */
         MatchDetail: {
+            education?: components["schemas"]["EducationFit"] | null;
             /** Evaluation */
             evaluation: {
                 [key: string]: unknown;
@@ -4261,6 +4600,49 @@ export interface components {
             since: string | null;
             /** Total */
             total: number;
+        };
+        /** NotInterestedJobOut */
+        NotInterestedJobOut: {
+            /** Available */
+            available: boolean;
+            /** Company Name */
+            company_name: string | null;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Location Text */
+            location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
+            /**
+             * Not Interested At
+             * Format: date-time
+             */
+            not_interested_at: string;
+            /** Title */
+            title: string;
+            /** Viewed */
+            viewed: boolean;
+        };
+        /** NotInterestedJobPage */
+        NotInterestedJobPage: {
+            /** Items */
+            items: components["schemas"]["NotInterestedJobOut"][];
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Total */
+            total: number;
+        };
+        /** NotInterestedState */
+        NotInterestedState: {
+            /** Not Interested */
+            not_interested: boolean;
         };
         /** NotificationDetail */
         NotificationDetail: {
@@ -4400,12 +4782,113 @@ export interface components {
              */
             include_in_alerts: boolean;
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Min Score */
             min_score?: number | null;
         };
+        /**
+         * OfferIn
+         * @description The whole offer. A field left out is empty.
+         */
+        OfferIn: {
+            /** Amount */
+            amount?: number | string | null;
+            /** Benefits */
+            benefits?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Decision
+             * @default open
+             * @enum {string}
+             */
+            decision: "open" | "negotiating" | "accepted" | "declined" | "lapsed";
+            /** Notes */
+            notes?: string | null;
+            /** Pay Period */
+            pay_period?: ("hour" | "day" | "week" | "month" | "year") | null;
+            /** Received On */
+            received_on?: string | null;
+            /** Respond By */
+            respond_by?: string | null;
+            /** Start On */
+            start_on?: string | null;
+        };
+        /** OfferListItem */
+        OfferListItem: {
+            /** Amount */
+            amount: number | null;
+            /** Amount Per Year */
+            amount_per_year?: number | null;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /** Archived */
+            archived: boolean;
+            /** Benefits */
+            benefits: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Currency */
+            currency: string | null;
+            /** Decided On */
+            decided_on: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "open" | "negotiating" | "accepted" | "declined" | "lapsed";
+            /** Job Title */
+            job_title: string;
+            /** Location */
+            location: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Pay Period */
+            pay_period: string | null;
+            /** Received On */
+            received_on: string | null;
+            /** Respond By */
+            respond_by: string | null;
+            /** Start On */
+            start_on: string | null;
+        };
+        /** OfferOut */
+        OfferOut: {
+            /** Amount */
+            amount: number | null;
+            /** Amount Per Year */
+            amount_per_year?: number | null;
+            /** Benefits */
+            benefits: string | null;
+            /** Currency */
+            currency: string | null;
+            /** Decided On */
+            decided_on: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "open" | "negotiating" | "accepted" | "declined" | "lapsed";
+            /** Notes */
+            notes: string | null;
+            /** Pay Period */
+            pay_period: string | null;
+            /** Received On */
+            received_on: string | null;
+            /** Respond By */
+            respond_by: string | null;
+            /** Start On */
+            start_on: string | null;
+        };
         /** Overview */
         Overview: {
+            /** Archived */
+            archived: number;
             /** By Status */
             by_status: {
                 [key: string]: number;
@@ -5487,13 +5970,21 @@ export interface components {
             /** Employment Types */
             employment_types?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[];
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Location */
             location?: string | null;
+            /** Locations */
+            locations?: string[];
+            /** Places */
+            places?: string[];
             /** Q */
             q?: string | null;
+            /** Roles */
+            roles?: string[];
             /** Salary Min */
             salary_min?: number | string | null;
+            /** Search In */
+            search_in?: "advert" | null;
             /** Seniorities */
             seniorities?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[];
             /** Skills */
@@ -5504,6 +5995,8 @@ export interface components {
              * @enum {string}
              */
             skills_match: "any" | "all";
+            /** Support */
+            support?: ("visa_sponsorship" | "relocation")[];
             /** Work Modes */
             work_modes?: ("remote" | "hybrid" | "on_site")[];
         };
@@ -5744,6 +6237,14 @@ export interface components {
             task?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** StartIn */
+        StartIn: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /** StoredMatch */
         StoredMatch: {
@@ -6015,6 +6516,8 @@ export interface components {
             job_id: string;
             /** Location Text */
             location_text: string | null;
+            /** Not Interested */
+            not_interested: boolean;
             /** Title */
             title: string;
             /** Viewed */
@@ -7702,14 +8205,22 @@ export interface operations {
     search_jobs_v1_jobs_get: {
         parameters: {
             query?: {
-                q?: string | null;
+                /** @description Words to look for; repeatable. A job matches any of them. */
+                q?: string[] | null;
+                /** @description `title`: the words must fit the job's title, a tool among its skills or the employer's name. `advert`: they can be anywhere in the advert. */
+                search_in?: "title" | "advert";
                 /** @description ISO 3166-1 alpha-2 code; repeatable */
                 country?: string[] | null;
-                location?: string | null;
+                /** @description Text in the job's location, as written; repeatable. */
+                location?: string[] | null;
+                /** @description A country, region, town or other place; repeatable. A country or region includes remote jobs open there. A job matches any place or location. */
+                place?: string[] | null;
                 work_mode?: ("remote" | "hybrid" | "on_site")[] | null;
                 seniority?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[] | null;
                 employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[] | null;
-                job_function?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[] | null;
+                job_function?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[] | null;
+                /** @description Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it. */
+                support?: ("visa_sponsorship" | "relocation")[] | null;
                 company_id?: string | null;
                 skill?: string[] | null;
                 skills_match?: "any" | "all";
@@ -7923,12 +8434,14 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
-                status?: ("applied" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
+                status?: ("started" | "applied" | "screening" | "assessment" | "interview" | "offer" | "rejected" | "withdrawn")[] | null;
                 applied_from?: string | null;
                 applied_to?: string | null;
                 location?: string | null;
                 source?: string | null;
                 sort?: "updated" | "applied" | "company" | "follow_up";
+                /** @description The archive instead of the board */
+                archived?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -8069,6 +8582,102 @@ export interface operations {
             };
         };
     };
+    get_calendar_v1_me_applications_calendar_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_interviews_v1_me_applications_interviews_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingInterview"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_offers_v1_me_applications_offers_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_overview_v1_me_applications_overview_get: {
         parameters: {
             query?: never;
@@ -8087,6 +8696,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    applications_reviewed_v1_me_applications_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_application_v1_me_applications_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobApplicationStatus"];
                 };
             };
             /** @description Validation Error */
@@ -8201,6 +8874,122 @@ export interface operations {
             };
         };
     };
+    add_contact_v1_me_applications__application_id__contacts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description The application holds as many contacts as it can */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_contact_v1_me_applications__application_id__contacts__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_contact_v1_me_applications__application_id__contacts__contact_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_interview_v1_me_applications__application_id__interviews_post: {
         parameters: {
             query?: never;
@@ -8292,6 +9081,76 @@ export interface operations {
                 "application/json": components["schemas"]["MaterialsIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_offer_v1_me_applications__application_id__offer_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_offer_v1_me_applications__application_id__offer_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -9256,6 +10115,166 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MatchDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_not_interested_jobs_v1_me_not_interested_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedJobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_all_not_interested_v1_me_not_interested_jobs_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_not_interested_state_v1_me_not_interested_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_not_interested_v1_me_not_interested_jobs__job_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotInterestedState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_not_interested_v1_me_not_interested_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -11230,6 +12249,8 @@ export interface operations {
                 min_score?: number | null;
                 /** @description By publication date; leave away for every current match */
                 posted_within_days?: number | null;
+                /** @description Leave out the jobs marked "Not interested", as Home does */
+                wanted?: boolean;
                 /** @description Country codes, remote areas (worldwide, emea, …) or 'unstated'; any of them */
                 place?: string[] | null;
                 limit?: number;
@@ -11596,6 +12617,10 @@ export interface operations {
                 sort?: "saved" | "posted";
                 /** @description By publication date */
                 posted_within_days?: number | null;
+                /** @description Part of the title, company, place or a skill */
+                q?: string | null;
+                /** @description Only jobs still offered, or only those that are not */
+                offered?: boolean | null;
                 limit?: number;
                 cursor?: string | null;
             };

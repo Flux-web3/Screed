@@ -1,7 +1,8 @@
 # Production launch runbook (Batch 10 release candidate)
 
-Status: **release candidate, not deployed.** Nothing here has been run against
-Neon, Vercel, Telegram or a real domain. No production resource exists. Every
+Status: **in use.** SCREED runs in production on Vercel and Neon; what is released
+is in [`COMPLETION.md`](COMPLETION.md). The setup steps below were written before the
+first deployment. The approval gates still hold: every
 step that creates a resource, spends money, changes production data, registers
 a webhook or enables a source is an **owner approval gate** (marked 🔒) and must
 not be done without the owner's explicit, written go-ahead.

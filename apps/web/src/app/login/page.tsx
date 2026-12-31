@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { LoginForm } from "@/components/AuthForms";
 import { AuthPage } from "@/components/AuthPage";
+import { MiniAppReturn } from "@/components/MiniAppReturn";
 import { TelegramLogin } from "@/components/TelegramLogin";
 import { ApiError } from "@/lib/api/errors";
 import { me, sessionToken } from "@/lib/api/server";
@@ -34,6 +35,7 @@ export default async function LoginPage({
       title="Sign in to SCREED"
       lede="Use the same Telegram account as in the bot and the Mini App. No password needed."
     >
+      <MiniAppReturn next={next} />
       <TelegramLogin next={next} />
       <details className="auth__alt">
         <summary>Sign in with email instead</summary>

@@ -6,13 +6,18 @@ import {
   JOB_FUNCTIONS,
   SENIORITIES,
   SORTS,
+  SUPPORT,
   WORK_MODES,
   activeFilters,
+  fitQuery,
+  pageHref,
 } from "@/lib/search";
+import { MAX_TERMS } from "@/lib/search-terms";
 import {
   EMPLOYMENT_TYPE_LABELS,
   JOB_FUNCTION_LABELS,
   SENIORITY_LABELS,
+  SUPPORT_LABELS,
   WORK_MODE_LABELS,
   label,
 } from "@/lib/format";
@@ -20,10 +25,12 @@ import {
 import { FilterFold } from "./FilterFold";
 import { Pop } from "./Pop";
 import { PostedWithin } from "./PostedWithin";
+import { SearchForm } from "./SearchForm";
 
-/** What is narrowing the results, each removable with one tap. */
+/** Every role, place and filter of the search, each removable with one tap. */
 export function ActiveFilters({ query }: { query: URLSearchParams }) {
-  const filters = activeFilters(query);
+  const { query: used } = fitQuery(query);
+  const filters = activeFilters(query).filter(({ key, value }) => used.has(key, value));
   if (!filters.length) return null;
   return (
     <div className="row">
@@ -47,11 +54,25 @@ export function ActiveFilters({ query }: { query: URLSearchParams }) {
   );
 }
 
+function Limit({ id, what }: { id: string; what: string }) {
+  return (
+    <p id={id} className="small error-text" role="alert">
+      You can search for up to {MAX_TERMS} {what} at once. Remove one below first, and what you
+      typed is added.
+    </p>
+  );
+}
+
+const TERMS: readonly string[] = ["q", "location", "place", "search_in"];
+
 /**
  * The search, in one place: words, place, and filters that open when needed.
+ * Each search adds what is in the two boxes to the roles and places that are there already
+ * (listed by `ActiveFilters`), so those travel along as hidden fields.
  * A plain GET form, so it works without JavaScript and every result has its own URL.
  */
-export function SearchFilters({ query }: { query: URLSearchParams }) {
+export function SearchFilters({ query: asked }: { query: URLSearchParams }) {
+  const { query, extra } = fitQuery(asked);
   const all = (key: string) => query.getAll(key);
   const show = (
     <button className="button button--small search__apply" type="submit">
@@ -91,12 +112,17 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
         </div>
       </fieldset>,
     );
-  const more = ["country", "skill", "salary_min"].filter((key) => query.has(key)).length;
+  const more = ["country", "skill", "salary_min", "support"].filter((key) => query.has(key)).length;
   const narrowed =
-    activeFilters(query).filter(({ key }) => key !== "q" && key !== "location").length +
+    activeFilters(query).filter(({ key }) => !TERMS.includes(key)).length +
     (query.has("sort") ? 1 : 0);
   return (
-    <form method="get" action="/jobs" role="search" aria-label="Job search" className="search">
+    <SearchForm current={pageHref("/jobs", asked, null).split("?")[1] ?? ""}>
+      {[...query]
+        .filter(([key]) => TERMS.includes(key))
+        .map(([key, value]) => (
+          <input key={`${key}-${value}`} type="hidden" name={key} value={value} />
+        ))}
       <div className="search__main">
         <div className="field">
           <label htmlFor="q" className="visually-hidden">
@@ -106,9 +132,12 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
             id="q"
             name="q"
             type="search"
-            defaultValue={query.get("q") ?? ""}
+            defaultValue={extra.q.join(", ")}
             maxLength={200}
-            placeholder="Title, skill or company"
+            placeholder={query.has("q") ? "Add another role" : "Title, skill or company"}
+            aria-describedby={extra.q.length ? "q-limit" : undefined}
+            autoComplete="off"
+            data-term
           />
         </div>
         <div className="field">
@@ -117,17 +146,26 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
           </label>
           <input
             id="location"
-            name="location"
+            name="place"
             type="text"
-            defaultValue={query.get("location") ?? ""}
+            defaultValue={extra.place.join("; ")}
             maxLength={100}
-            placeholder="City or region"
+            placeholder={
+              query.has("place") || query.has("location")
+                ? "Add another location"
+                : "City, country or region"
+            }
+            aria-describedby={extra.place.length ? "location-limit" : undefined}
+            autoComplete="off"
+            data-term
           />
         </div>
         <button className="button" type="submit">
           Search
         </button>
       </div>
+      {extra.q.length ? <Limit id="q-limit" what="roles" /> : null}
+      {extra.place.length ? <Limit id="location-limit" what="locations" /> : null}
       <FilterFold active={narrowed}>
         {group("work_mode", "Work arrangement", WORK_MODES, WORK_MODE_LABELS, "Arrangement")}
         {group("seniority", "Seniority", SENIORITIES, SENIORITY_LABELS)}
@@ -143,6 +181,23 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
           "More",
           more,
           <>
+            <fieldset>
+              <legend>The employer offers</legend>
+              <div className="checks">
+                {SUPPORT.map((value) => (
+                  <label key={value}>
+                    <input
+                      type="checkbox"
+                      name="support"
+                      value={value}
+                      defaultChecked={all("support").includes(value)}
+                    />
+                    {label(SUPPORT_LABELS, value)}
+                  </label>
+                ))}
+              </div>
+              <p className="hint">Only jobs whose advert says so. Many adverts do not say.</p>
+            </fieldset>
             <div className="field">
               <label htmlFor="country">Country code</label>
               <input
@@ -213,7 +268,9 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
                   ? "Relevance"
                   : sort === "recent"
                     ? "Date posted, newest first"
-                    : "Highest salary"}
+                    : query.has("currency")
+                      ? "Highest salary"
+                      : "Highest salary (needs a currency above)"}
               </option>
             ))}
           </select>
@@ -222,6 +279,6 @@ export function SearchFilters({ query }: { query: URLSearchParams }) {
           Show results
         </button>
       </FilterFold>
-    </form>
+    </SearchForm>
   );
 }

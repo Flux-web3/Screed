@@ -153,17 +153,45 @@ def test_the_function_is_the_role(title: str, function: str, also: list[str]) ->
 
 
 @pytest.mark.parametrize(
-    "title",
+    ("title", "function"),
     [
-        "Software Engineering Trainer",
-        "Assistant Lecturer - Data Science",
-        "Graduate Assistant (Software Engineering)",
-        "Private, Commercial, Corporate and Sales Drivers",
-        "Private Tutor / Learning Support Assistant (Child Academic Support)",
-        "Health Care Support Worker - Health Checks",
-        "Data Entry Clerk",  # Made up.
-        "Office Driver",
+        # Whoever teaches, nurses or drives does so, whatever else the title names (D-181).
+        ("Software Engineering Trainer", "education"),
+        ("Assistant Lecturer - Data Science", "education"),
+        ("Graduate Assistant (Software Engineering)", "education"),
+        ("Private Tutor / Learning Support Assistant (Child Academic Support)", "education"),
+        ("Registered Nurse / Midwife", "healthcare"),
+        ("Health Care Support Worker - Health Checks", "healthcare"),
+        ("Medical Officers", "healthcare"),
+        ("Private, Commercial, Corporate and Sales Drivers", "transport"),
+        ("Office Driver", "transport"),
+        ("Data Entry Clerk", "administration"),  # Made up.
+        ("Executive Assistant / Secretary", "administration"),
+        ("Continental Sous Chef", "hospitality"),
+        ("AC Technician in a Reputable Hospitality Company", "trades"),
+        ("Mechanical Maintenance Officer (Lagos)", "trades"),
+        ("Regional Security Officer (South West)", "facilities"),
+        # A word of these fields does not take a job away from its own function.
+        ("Medical Sales Representative", "sales"),  # Made up.
+        ("School Accountant", "finance"),  # Made up.
+        ("IT Security Officer", "engineering"),  # Made up.
+        ("Mechanical Engineer", "engineering"),
+        ("Administrative Officer, Human Resources", "people"),  # Made up.
     ],
+)
+def test_work_outside_the_office_has_a_function_too(title: str, function: str) -> None:
+    assert read(title).job_function == function
+
+
+def test_a_joint_role_keeps_its_second_function() -> None:
+    job = read("Administrative Assistant / Accountant")
+    assert job.job_function == "administration"
+    assert job.field_provenance["job_function"]["also"] == ["finance"]
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Pidgin English Presenter", "Principal Librarian", "Sports Coach", "Biology - AI Trainer"],
 )
 def test_work_outside_our_functions_says_so(title: str) -> None:
     job = read(title)
@@ -180,9 +208,7 @@ def test_work_outside_our_functions_says_so(title: str) -> None:
         "Consultant",
         "Stock Controller",
         "Hindi Transcription Specialist - Fully Remote | Up to $18/hr",
-        "Facilities Technician (East, 12-hr shift)",
         "General Manager (HR Background)",
-        "Admin Assistant (Engineering)",
         "🎪 From Roadshows to Big Opportunities | Join Us!",
         "",
     ],

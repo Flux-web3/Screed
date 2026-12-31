@@ -91,7 +91,7 @@ test("stage labels stay inside their slanted segments on small phones", async ({
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/dashboard");
-    await expect(page.locator(".stage-strip__open a")).toHaveCount(4);
+    await expect(page.locator(".stage-strip__open a")).toHaveCount(5);
     const room = await page.locator(".stage-strip__open a").evaluateAll((links) =>
       links.map((link) => {
         const box = link.getBoundingClientRect();
@@ -159,7 +159,7 @@ test("active filters are listed and can be removed one at a time", async ({ page
   await chips.getByRole("link", { name: /Remote/ }).click();
   await expect(page).toHaveURL(/q=engineer/);
   await expect(page).not.toHaveURL(/work_mode/);
-  await expect(page.getByLabel("Keywords")).toHaveValue("engineer");
+  await expect(chips.getByRole("listitem")).toHaveText(/engineer/);
 });
 
 test("a search can be saved, muted, opened again and deleted", async ({ page }) => {
@@ -387,6 +387,9 @@ const PAGES = [
   "/applications?view=list",
   "/applications/new",
   "/applications/analytics",
+  "/applications/calendar",
+  "/applications/interviews",
+  "/applications/follow-ups",
   "/prep",
   "/prep/answers",
   "/prep/answers/new",
@@ -435,3 +438,22 @@ for (const [name, width, colorScheme, part] of [
     }
   });
 }
+
+test("a page that takes long shows that it is loading", async ({ page }) => {
+  await signIn(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/prep(\?|$)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/dashboard");
+  const line = page.locator(".page-progress");
+  await expect(line).toHaveAttribute("data-busy", "false");
+  await page.locator('a[href="/prep"]:visible').first().click();
+  await expect(line).toHaveAttribute("data-busy", "true");
+  await expect(line).toHaveText("Loading the page…");
+  answer();
+  await expect(page).toHaveURL(/\/prep$/);
+  await expect(line).toHaveAttribute("data-busy", "false");
+});

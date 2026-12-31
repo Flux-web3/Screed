@@ -5,7 +5,7 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0009_saved_searches_job_reports`)
+## Implemented schema (Alembic head: `0021_career_details`; production is at `0018_job_retention`)
 
 | Revision | Tables / changes |
 |---|---|
@@ -29,6 +29,18 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0016h_not_interested_jobs` (additive) | New table `not_interested_jobs`: the jobs a user wants no alerts about (D-164), with the columns of `hidden_jobs` and `not_interested_at` in place of `hidden_at`. `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, not_interested_at, id)`. No row is copied: every hidden job stays hidden, as it is. No existing table changes. Older code still runs and ignores the table, so after a rollback these jobs can bring alerts again until the new code is back; the downgrade drops only this table, with the marks in it. **Deprecated by D-165:** no code reads or writes it any more. The table and its rows stay until a separately reviewed migration removes them. |
 | `0017_job_freshness` (additive) | For the 30-day rule (D-165). New nullable columns on `jobs`: `original_published_at` (date of an earlier advert with the same text), `recruited_at` (start of a confirmed new round), `open_confirmed_at` (the employer confirmed that applications are open). New table `job_recruitment_evidence`: what the employer said, where, when it was verified and by whom, the round, the original publication date, and who withdrew it and why. `job_id` → jobs ON DELETE RESTRICT, so a job with evidence cannot be deleted by accident. No row is rewritten and older code still runs; the downgrade drops the table, with its records, and the three columns. |
 | `0018_job_retention` (additive) | New table `removed_listings` (D-142): hashes of the listing, its address and its text, the first publication date, the last sighting and the removal. No foreign key and nothing about a person; empty while retention is off. `fillfactor` 50 on `jobs` and 70 on `job_sources` for pages written from now on. The index `ix_job_sources_source_last_seen` goes: no query needs it, and it made every repeat import rewrite all indexes. No row is rewritten and older code still runs, but it does not read `removed_listings`. |
+| `0019_started_applications` (additive) | The status `started` is allowed on `applications` (D-169). New nullable columns on `users`: `applications_reviewed_at` and `applications_reminded_at` (D-170). No row changes. The downgrade is refused while an application has the new status. |
+| `0020_advert_facts` (additive) | New on `jobs` (D-177): `visa_sponsorship` and `relocation_support` (`offered`, `not_offered` or empty) and `described_roles` (JSON list, partial GIN index). No row is rewritten: imports fill them. The previous release ignores them. |
+| `0021_career_details` (additive) | For D-179. The stage `screening` and seven kinds of history entry are allowed. New nullable column `applications.archived_at`. New tables `application_contacts` and `application_offers` (one offer per application). No row changes. The downgrade is refused while an application has the new stage or a new kind of entry; otherwise it drops both tables with their rows. |
+
+**Before and after 0019 to 0021 in production**
+- *Going up* adds columns, tables, one partial index (empty at first) and wider check constraints. PostgreSQL checks the existing rows once for each constraint and blocks writes to that table for that moment. No worker run may be active: one that starts in between ends with exit code 3 and imports nothing.
+- *Order.* The scheduled worker runs the code of `main`, not the deployed release (until #85). From the merge until the migration every worker run therefore ends with exit code 3 and imports nothing. That is safe, but it is an outage of the imports: merge, restore point, migration and deployment belong together.
+- *Afterwards* the worker classifies every job again and calculates all matches again, in the runs that follow. The three new columns on `jobs` fill as adverts are imported again.
+- *Going back* means the previous application on the new schema, not a downgrade. Checked with the code of `1e26c8c` on this schema: it reads and changes applications in every new stage without an error and loses nothing. It is still not fully compatible. "To apply" and "Screening" look like "Applied" in its lists and are missing from its board, archived applications are back among the others, and contacts, offers and "Not interested" cannot be seen. All of that is right again once the newer version is back.
+- *If a release has to be reversed after people used the new stages:* prefer a correction on top of it. If the application must go back, pause the scheduled worker first, because `main` still holds the new code. Then redeploy the previous website and API and leave the schema and the data alone; do not rewrite stages. Restoring a backup is for damaged data only: it loses everything entered since.
+- *Do not downgrade the schema in production.* The database refuses it while rows use the new values. Where it does not refuse, contacts, offers and archive dates are deleted.
+- A restore point is made before the migration. Creating it needs the owner's approval.
 
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
@@ -39,6 +51,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 
 ### Search query pattern
 - Filters always start from `status = 'open'` (plus `possibly_stale` on request), the 30-day rule (`catalogue.freshness.is_fresh`, D-165) and `NOT is_synthetic` outside fixture environments, served by `ix_jobs_status_listed_at`.
+- `reopened_at` names the alert episode: when a source listed the closed job again, or when the latest round that was not withdrawn was recorded, whichever is later (D-175). It is never a publication date.
 - `listed_at` is the original publication date, else `first_seen_at`, which orders undated jobs among themselves only. A new recruitment round (`recruited_at`) does not change it (D-174).
 - Default ordering: jobs with a publication date by `listed_at DESC, id DESC`, then the undated ones in the same way (D-174). `search_rows` reads the two groups one after the other, the second only when a page is not full, so both use the index: one `ORDER BY` over both would sort the whole catalogue. Keyset pagination (cursor = group and `(listed_at, id)` of the last row) stays constant-cost at any depth.
 - `relevance` (`ts_rank_cd`) and `salary` orderings use bounded offsets (max 1000) because their keys are not stable keyset columns.
@@ -90,13 +103,15 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | saved_jobs | User bookmarks (implemented, Batch 3) |
 | hidden_jobs | Jobs a user hid from their lists (D-150, D-166) |
 | job_recruitment_evidence | What an employer said that keeps an older job in discovery (D-165) |
-| not_interested_jobs | Deprecated, not used (D-165) |
+| not_interested_jobs | Jobs the user does not want recommended (D-178) |
 | viewed_jobs | Jobs a user has opened, with the last time (D-162) |
 | user_roles | Roles an operator gave to an account; only `owner` exists (D-152) |
 | apply_clicks | Presses on links to original adverts, without naming a person (D-152) |
 | support_contacts | Ways to reach support, edited by the owner (D-153) |
 | match_visits | When a user last looked at the matches of a profile (D-154) |
 | applications | User-managed application pipeline |
+| application_contacts | People at the employer, up to 20 per application (D-179) |
+| application_offers | The offer of an application as the user wrote it down (D-179) |
 | notification_outbox | Durable pending notification intents |
 | notification_logs | Delivery outcomes and retries |
 | taxonomy | Controlled role, industry and seniority classifications |

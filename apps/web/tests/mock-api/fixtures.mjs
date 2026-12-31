@@ -42,6 +42,8 @@ function job(n, overrides = {}) {
     published_at: "2026-12-10T08:00:00Z",
     listed_at: "2026-12-10T08:00:00Z",
     closes_at: null,
+    visa_sponsorship: null,
+    relocation_support: null,
     quality_score: 70,
     recruiting_since: null,
     open_confirmed_at: null,
@@ -53,6 +55,7 @@ function job(n, overrides = {}) {
 const BASE = [
   job(1, {
     title: "Senior Backend Engineer",
+    visa_sponsorship: "offered",
     company: company(1),
     city: "Lagos",
     location_text: "Lagos, Nigeria",
@@ -110,6 +113,29 @@ export const PAST = [
     availability: "undated",
     is_synthetic: false,
   }),
+  // What an employer once confirmed, about jobs that are no longer offered.
+  job(93, {
+    title: "Bookbinder",
+    published_at: null,
+    recruiting_since: "2026-11-05T08:00:00Z",
+    open_confirmed_at: "2026-11-06T08:00:00Z",
+    availability: "aged_out",
+    is_synthetic: false,
+  }),
+  job(94, {
+    title: "Conservator",
+    published_at: "2026-10-01T08:00:00Z",
+    recruiting_since: "2026-12-15T08:00:00Z",
+    status: "closed",
+    is_synthetic: false,
+  }),
+  job(95, {
+    title: "Registrar",
+    published_at: "2026-09-01T08:00:00Z",
+    recruiting_since: "2026-11-05T08:00:00Z",
+    availability: "aged_out",
+    is_synthetic: false,
+  }),
 ];
 /** An old advert whose employer started recruiting again. */
 export const AGAIN = job(92, {
@@ -150,7 +176,9 @@ export function detail(summary) {
         structured_data_allowed: true,
       },
     ],
-    field_provenance: {},
+    field_provenance: summary.visa_sponsorship
+      ? { visa_sponsorship: { origin: "extracted", text: "Visa sponsorship is available" } }
+      : {},
     classifier_version: "test",
     quality_flags: [],
     first_seen_at: summary.listed_at,
@@ -266,6 +294,13 @@ export function matchDetail(summary, preferenceId) {
       unmatched: [],
       missing_information: [],
       hard_constraints_failed: [],
+    },
+    education: {
+      level: "bachelor",
+      status: "unknown",
+      asks: "The advert asks for a bachelor's degree",
+      message: "Your profile lists no education to compare with",
+      quote: "B.Sc in any field",
     },
     stored: {
       score: 88,
@@ -766,3 +801,20 @@ export function places(pref, count) {
   ];
   return { places: [...areas.map(option("area")), ...countries.map(option("country"))] };
 }
+
+export const ABUSE = {
+  registrations: { last_hour: 1, last_24h: 4, last_7d: 9 },
+  failed_sign_ins: { last_hour: 2, last_24h: 17, last_7d: 31 },
+  registration_limit_per_hour: 10,
+  rate_limit_scopes: [{ scope: "login", active_clients: 3, max_count: 5 }],
+};
+export const jobReports = () => [
+  {
+    job_id: jobId(1),
+    title: "Backend Engineer",
+    job_status: "open",
+    reports: 2,
+    reasons: ["expired", "scam"],
+    last_reported_at: NOW,
+  },
+];

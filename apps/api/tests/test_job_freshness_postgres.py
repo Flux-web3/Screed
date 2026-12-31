@@ -22,7 +22,7 @@ from test_search_api_postgres import ingest
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import evidence, freshness
 from screed_api.catalogue.lifecycle import freshness_snapshot
-from screed_api.ingestion.connectors.fixture import load_dataset
+from screed_api.ingestion.connectors.fixture import load_dataset, recent_dataset
 from screed_api.matching.service import candidate_query, recalculate
 from screed_api.models import (
     Job,
@@ -197,6 +197,14 @@ def test_matches_and_saved_jobs_sort_by_date_posted(env: NotifyEnv) -> None:
     # Saved jobs past the limit stay in the list.
     change(env, jobs[0], published_at=now - 90 * DAY)
     assert jobs[0] in pages(saved)
+    # The filters look at every saved job, whichever page it is on.
+    assert pages(saved, offered=False) == [jobs[0]]
+    assert pages(saved, offered=True) == [i for i in pages(saved) if i != jobs[0]]
+    change(env, jobs[1], title="Head of 100% Goats", location_text="Jos", skills=["Milking"])
+    for words in ("100% goat", " GOATS ", "jos", "milk"):
+        assert pages(saved, q=words) == [jobs[1]], words
+    assert pages(saved, q="1000 goats") == pages(saved, q="100_") == []
+    assert pages(saved, q="goats", offered=False) == []
 
 
 @pytest.mark.postgres
@@ -379,12 +387,11 @@ def test_the_card_in_the_bot_offers_no_application(
     def buttons(message: dict[str, Any]) -> str:
         return str(message["reply_markup"])
 
-    apply_url = env.client.get(f"/v1/jobs/{job_id}").json()["apply_url"]
-    assert apply_url in buttons(card()) and "No longer active" not in card()["text"]
+    assert "'Apply'" in buttons(card()) and "No longer active" not in card()["text"]
     env.client.put(f"/v1/me/saved-jobs/{job_id}", headers=ada)
     env.clock.advance(seconds=1)
     late = card()
-    assert "No longer active" in late["text"] and apply_url not in buttons(late)
+    assert "No longer active" in late["text"] and "'Apply'" not in buttons(late)
     env.message("/saved")
     (line,) = [x for x in env.telegram.texts()[-1].split("\n") if "Zebra" in x]
     assert "No longer active" in line
@@ -1005,7 +1012,8 @@ def test_the_real_clock_decides_without_a_test_clock(pg_session_factory: Any) ->
     """No cache or worker is involved: the request's own time is used."""
     from test_search_api_postgres import make_client
 
-    ingest(pg_session_factory, "fixture_board_a")
+    now = datetime.now(UTC)  # The bundled dates are fixed and grow older than 30 days.
+    ingest(pg_session_factory, "fixture_board_a", recent_dataset("fixture_board_a", now), at=now)
     client: TestClient = make_client(pg_session_factory)
     assert client.get("/v1/jobs").json()["items"]
     client.app.state.clock = lambda: datetime(2031, 1, 1, tzinfo=UTC)  # type: ignore[attr-defined]
@@ -1223,10 +1231,12 @@ def equal_adverts(env: NotifyEnv, salaries: list[Any]) -> tuple[list[str], dict[
 def test_equally_good_hits_are_ordered_by_date_and_then_the_undated(env: NotifyEnv) -> None:
     expected, _ = equal_adverts(env, [None])
     assert_order(env, expected, q="zookeeper", sort="relevance")
-    # A better hit comes first, whatever its date.
-    better = adverts(env, {"B": {"title": "Zookeeper zookeeper"}}, at=env.clock())["B"]
+    # A better hit comes first, whatever its date: the title has both words, not only the skill.
+    with env.factory() as session, session.begin():
+        session.execute(update(Job).values(skills=["python"]))
+    better = adverts(env, {"B": {"title": "Python Zookeeper"}}, at=env.clock())["B"]
     assert record(env, better).status_code == 201
-    assert_order(env, [better, *expected], q="zookeeper", sort="relevance")
+    assert_order(env, [better, *expected], q="python zookeeper", sort="relevance")
 
 
 @pytest.mark.postgres

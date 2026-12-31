@@ -7,7 +7,7 @@ import { Stage } from "./ui";
  * history says so: skipping one never marks it as done.
  */
 export function StageTrack({ status, reached }: { status: string; reached: string[] }) {
-  const closed = !(OPEN_STATUSES as readonly string[]).includes(status);
+  const closed = !["started", ...OPEN_STATUSES].includes(status);
   return (
     <div className="stack stack--tight">
       <ol className="stage-track" aria-label="Application stages">
@@ -28,6 +28,11 @@ export function StageTrack({ status, reached }: { status: string; reached: strin
           );
         })}
       </ol>
+      {status === "started" ? (
+        <p className="small">
+          <Stage status={status} /> Set it to “Applied” once you have sent it.
+        </p>
+      ) : null}
       {closed ? (
         <p className="small">
           This application is closed: <Stage status={status} />

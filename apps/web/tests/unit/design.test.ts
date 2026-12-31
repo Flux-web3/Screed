@@ -49,7 +49,7 @@ describe.each([
   });
 
   it("control borders, focus rings and stage colours stand out (3:1)", () => {
-    const stages = ["applied", "assessment", "interview", "offer", "closed"];
+    const stages = ["applied", "screening", "assessment", "interview", "offer", "closed"];
     for (const fg of ["line-strong", "signal", ...stages.map((s) => `stage-${s}`)])
       expect(ratio(fg, "surface"), fg).toBeGreaterThanOrEqual(3);
   });
@@ -99,6 +99,9 @@ describe("workspace map", () => {
   it("finds the most specific section for nested pages", () => {
     const at = (path: string) => sectionFor(areaFor(path)!, path)?.href;
     expect(at("/applications/analytics")).toBe("/applications/analytics");
+    expect(at("/applications/calendar")).toBe("/applications/calendar");
+    expect(at("/applications/interviews")).toBe("/applications/interviews");
+    expect(at("/applications/follow-ups")).toBe("/applications/follow-ups");
     expect(at("/applications/123")).toBe("/applications");
     expect(at("/companies/1")).toBe("/jobs");
     expect(at("/preferences")).toBe("/profile/preferences");

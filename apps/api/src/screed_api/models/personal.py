@@ -177,12 +177,7 @@ class HiddenJob(_JobMark, Base):
 
 
 class NotInterestedJob(_JobMark, Base):
-    """Deprecated since D-165: nothing reads or writes this table.
-
-    It stays, with its rows, until a cleanup is reviewed on its own. The rows are not
-    "hidden" jobs and must not be turned into them. The class is kept so that the schema
-    check knows the table and deleting an account still deletes its rows (``user_id``).
-    """
+    """A job this user does not want recommended (``catalogue.not_interested``)."""
 
     __tablename__ = "not_interested_jobs"
     __table_args__ = (
@@ -290,7 +285,7 @@ class SavedSearch(Base):
     """A user's saved catalogue search. ``query`` holds the search filters
     (validated by ``api.saved_searches.SearchQuery``); with ``alerts_enabled``
     the worker alerts on new jobs that match it (``notifications.generation``).
-    ``checked_through`` is the alert watermark: only jobs listed after it are
+    ``checked_through`` is the alert watermark: only jobs found after it are
     considered, so saving a search never alerts on the existing backlog."""
 
     __tablename__ = "saved_searches"

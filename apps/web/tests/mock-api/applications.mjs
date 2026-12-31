@@ -1,8 +1,20 @@
 // In-memory application workspace for the mock API (synthetic data only).
 import * as F from "./fixtures.mjs";
 
-const STATUSES = ["applied", "assessment", "interview", "offer", "rejected", "withdrawn"];
-const RESPONSE = ["assessment", "interview", "offer", "rejected"];
+const STATUSES = [
+  "started",
+  "applied",
+  "screening",
+  "assessment",
+  "interview",
+  "offer",
+  "rejected",
+  "withdrawn",
+];
+const RESPONSE = ["screening", "assessment", "interview", "offer", "rejected"];
+const running = (a) => !["rejected", "withdrawn"].includes(a.status) && !a.archived_at;
+const isOpen = (offer) => ["open", "negotiating"].includes(offer.decision);
+const PER_YEAR = { year: 1, month: 12, week: 52 };
 let seq = 0;
 const uuid = (prefix) => `00000000-0000-4000-${prefix}-${String(++seq).padStart(12, "0")}`;
 const now = () => new Date().toISOString();
@@ -29,22 +41,32 @@ function jobState(app) {
   };
 }
 
+/** As in the API: false until the user says that they applied. */
+function wasSent(app) {
+  if (app.status !== "withdrawn") return app.status !== "started";
+  return app.events.findLast((e) => e.kind === "status_changed")?.from_status !== "started";
+}
+
 function out(app) {
-  const { interviews, events, reminders, _key, ...rest } = app;
+  const { interviews, events, reminders, contacts, offer, _key, ...rest } = app;
+  void contacts;
+  void offer;
   void events;
   void reminders;
   void _key;
   const next = interviews
-    .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
+    .filter((i) => running(app) && i.status === "scheduled" && i.scheduled_at >= now())
     .map((i) => i.scheduled_at)
     .sort()[0];
-  return { ...rest, job_state: jobState(app), next_interview_at: next ?? null };
+  return { ...rest, sent: wasSent(app), job_state: jobState(app), next_interview_at: next ?? null };
 }
 
 export function detail(app) {
   return {
     ...out(app),
     interviews: app.interviews,
+    contacts: app.contacts,
+    offer: app.offer,
     events: [...app.events].reverse(),
     reminders: app.reminders,
     reminders_active: false,
@@ -67,7 +89,9 @@ function event(app, kind, extra = {}) {
 
 function setStatus(app, status) {
   if (status === app.status) return;
+  const sent = wasSent(app);
   event(app, "status_changed", { from_status: app.status, to_status: status });
+  if (!sent && !["started", "withdrawn"].includes(status)) app.applied_on = now().slice(0, 10);
   app.status = status;
   app.status_changed_at = now();
   if (!app.first_response_at && RESPONSE.includes(status)) app.first_response_at = now();
@@ -101,14 +125,19 @@ export function handleApplications(u, method, path, url, body, send, error) {
   if (path === "/v1/me/applications" && method === "GET") {
     const q = (url.searchParams.get("q") || "").toLowerCase();
     const statuses = url.searchParams.getAll("status");
-    let items = apps.filter(
+    const archived = url.searchParams.get("archived") === "true";
+    const fits = apps.filter(
       (a) => !q || `${a.company_name} ${a.job_title}`.toLowerCase().includes(q),
     );
+    const others = fits.filter(
+      (a) => archived !== !!a.archived_at && (!statuses.length || statuses.includes(a.status)),
+    );
+    let items = fits.filter((a) => archived === !!a.archived_at);
     const counts = {};
     for (const a of items) counts[a.status] = (counts[a.status] || 0) + 1;
     if (statuses.length) items = items.filter((a) => statuses.includes(a.status));
     items = [...items].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
-    send(200, { items: items.map(out), total: items.length, counts });
+    send(200, { items: items.map(out), total: items.length, counts, elsewhere: others.length });
     return true;
   }
   if (path === "/v1/me/applications" && method === "POST") {
@@ -171,6 +200,9 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_up_note: values.follow_up_note ?? null,
       created_at: t,
       updated_at: t,
+      archived_at: null,
+      contacts: [],
+      offer: null,
       interviews: [],
       events: [],
       reminders: [],
@@ -181,15 +213,42 @@ export function handleApplications(u, method, path, url, body, send, error) {
     send(201, detail(app));
     return true;
   }
+  if (path === "/v1/me/applications/reviewed" && method === "POST") {
+    u.reviewed = (u.reviewed ?? 0) + 1;
+    send(204);
+    return true;
+  }
+  if (path === "/v1/me/applications/start" && method === "POST") {
+    const answer = (app) => {
+      send(200, { job_id: app.job_id, application_id: app.id, status: app.status });
+      return true;
+    };
+    const existing = apps.find((a) => a.job_id === body.job_id);
+    if (existing) return answer(existing);
+    const quiet = (code) => {
+      if (code === 201) answer(apps.at(-1));
+    };
+    return handleApplications(
+      u,
+      method,
+      "/v1/me/applications",
+      url,
+      { job_id: body.job_id, status: "started" },
+      quiet,
+      error,
+    );
+  }
   if (path === "/v1/me/applications/overview") {
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const board = apps.filter((a) => !a.archived_at);
+    for (const a of board) by_status[a.status] = (by_status[a.status] || 0) + 1;
     const t = now();
-    const open = apps.filter((a) => !["rejected", "withdrawn"].includes(a.status));
+    const open = apps.filter(running);
     send(200, {
       total: apps.length,
+      archived: apps.length - board.length,
       by_status,
-      upcoming_interviews: apps.flatMap((a) =>
+      upcoming_interviews: open.flatMap((a) =>
         a.interviews
           .filter((i) => i.status === "scheduled" && i.scheduled_at >= t)
           .map((i) => ({ ...i, company_name: a.company_name, job_title: a.job_title })),
@@ -200,23 +259,83 @@ export function handleApplications(u, method, path, url, body, send, error) {
       follow_ups_due_soon: open
         .filter((a) => a.next_follow_up_at && a.next_follow_up_at >= t)
         .map(out),
-      recently_updated: [...apps].reverse().slice(0, 5).map(out),
+      recently_updated: [...board].reverse().slice(0, 5).map(out),
     });
     return true;
   }
+  if (path === "/v1/me/applications/interviews") {
+    const upcoming = apps
+      .filter(running)
+      .flatMap((a) =>
+        a.interviews
+          .filter((i) => i.status === "scheduled" && i.scheduled_at >= now())
+          .map((i) => ({ ...i, company_name: a.company_name, job_title: a.job_title })),
+      );
+    send(
+      200,
+      upcoming.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)),
+    );
+    return true;
+  }
+  if (path === "/v1/me/applications/calendar") {
+    const [start, end] = ["start", "end"].map((k) => Date.parse(url.searchParams.get(k)));
+    const within = (at) => Date.parse(at) >= start && Date.parse(at) < end;
+    const items = apps.flatMap((a) => {
+      const closed = !running(a);
+      const base = {
+        at: null,
+        on: null,
+        application_id: a.id,
+        job_id: a.job_id,
+        company_name: a.company_name,
+        job_title: a.job_title,
+        application_status: a.status,
+        detail: null,
+        duration_minutes: null,
+        note: null,
+        done: false,
+      };
+      return [
+        ...a.interviews
+          .filter(
+            (i) =>
+              i.status !== "cancelled" &&
+              !(closed && i.status === "scheduled") &&
+              within(i.scheduled_at),
+          )
+          .map((i) => ({
+            ...base,
+            kind: i.kind === "assessment" ? "assessment" : "interview",
+            at: i.scheduled_at,
+            detail: i.kind,
+            duration_minutes: i.duration_minutes,
+            done: i.status === "completed",
+          })),
+        ...(!closed && a.next_follow_up_at && within(a.next_follow_up_at)
+          ? [{ ...base, kind: "follow_up", at: a.next_follow_up_at, note: a.follow_up_note }]
+          : []),
+        ...(!closed && a.offer?.respond_by && isOpen(a.offer) && within(a.offer.respond_by)
+          ? [{ ...base, kind: "offer_deadline", on: a.offer.respond_by }]
+          : []),
+      ];
+    });
+    send(200, { items });
+    return true;
+  }
   if (path === "/v1/me/applications/analytics") {
+    const sent = apps.filter(wasSent);
     const by_status = {};
-    for (const a of apps) by_status[a.status] = (by_status[a.status] || 0) + 1;
-    const interviewed = apps.filter((a) => ["interview", "offer"].includes(a.status)).length;
-    const responded = apps.filter((a) => a.first_response_at).length;
+    for (const a of sent) by_status[a.status] = (by_status[a.status] || 0) + 1;
+    const interviewed = sent.filter((a) => ["interview", "offer"].includes(a.status)).length;
+    const responded = sent.filter((a) => a.first_response_at).length;
     send(200, {
       range: { start: url.searchParams.get("start"), end: url.searchParams.get("end") },
-      total: apps.length,
+      total: sent.length,
       by_status,
-      over_time: apps.length ? [{ week: "2026-12-14", applications: apps.length }] : [],
-      interview_rate: rate(interviewed, apps.length),
-      offer_rate: rate(by_status.offer || 0, apps.length),
-      response_rate: rate(responded, apps.length),
+      over_time: sent.length ? [{ week: "2026-12-14", applications: sent.length }] : [],
+      interview_rate: rate(interviewed, sent.length),
+      offer_rate: rate(by_status.offer || 0, sent.length),
+      response_rate: rate(responded, sent.length),
       average_days_to_response: null,
       responses_measured: responded,
       upcoming_interviews: 0,
@@ -229,6 +348,25 @@ export function handleApplications(u, method, path, url, body, send, error) {
         minimum_sample: "Rates need at least 5 applications.",
       },
     });
+    return true;
+  }
+  if (path === "/v1/me/applications/offers") {
+    const order = (o) => `${isOpen(o) ? 0 : 1}${o.respond_by ?? "9999"}`;
+    const items = apps
+      .filter((a) => a.offer)
+      .map((a) => ({
+        ...a.offer,
+        application_id: a.id,
+        company_name: a.company_name,
+        job_title: a.job_title,
+        location: a.location,
+        application_status: a.status,
+        archived: !!a.archived_at,
+      }));
+    send(
+      200,
+      items.sort((a, b) => order(a).localeCompare(order(b))),
+    );
     return true;
   }
   if (path === "/v1/me/applications/by-job") {
@@ -260,7 +398,16 @@ export function handleApplications(u, method, path, url, body, send, error) {
         app.notes = body.notes;
         event(app, "note_updated", { details: { cleared: !app.notes } });
       }
-      if (body.status) setStatus(app, body.status);
+      const archive = (on) => {
+        if (on === !!app.archived_at) return;
+        app.archived_at = on ? t : null;
+        event(app, on ? "archived" : "unarchived");
+      };
+      if (body.status && body.status !== app.status) {
+        archive(false);
+        setStatus(app, body.status);
+      }
+      if (typeof body.archived === "boolean") archive(body.archived);
       if ("next_follow_up_at" in body && body.next_follow_up_at !== app.next_follow_up_at) {
         app.next_follow_up_at = body.next_follow_up_at;
         app.follow_up_note = body.follow_up_note ?? null;
@@ -268,7 +415,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
         app.reminders = app.reminders.filter((r) => r.kind !== "follow_up");
         if (app.next_follow_up_at)
           app.reminders.push({
-            id: uuid("r000"),
+            id: uuid("b200"),
             kind: "follow_up",
             interview_id: null,
             remind_at: app.next_follow_up_at,
@@ -284,7 +431,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
     }
     if (rest === "/interviews" && method === "POST") {
       app.interviews.push({
-        id: uuid("i000"),
+        id: uuid("b100"),
         application_id: app.id,
         scheduled_at: body.scheduled_at,
         duration_minutes: body.duration_minutes ?? null,
@@ -298,7 +445,7 @@ export function handleApplications(u, method, path, url, body, send, error) {
         updated_at: t,
       });
       event(app, "interview_scheduled");
-      if (["applied", "assessment"].includes(app.status)) setStatus(app, "interview");
+      if (["applied", "screening", "assessment"].includes(app.status)) setStatus(app, "interview");
       app.updated_at = t;
       return (send(201, detail(app)), true);
     }
@@ -316,9 +463,47 @@ export function handleApplications(u, method, path, url, body, send, error) {
       );
       return (send(200, detail(app)), true);
     }
+    if (rest === "/contacts" && method === "POST") {
+      const empty = { role: null, email: null, phone: null, note: null };
+      app.contacts.push({ id: uuid("c100"), ...empty, ...body });
+      event(app, "contact_added");
+      return (send(201, detail(app)), true);
+    }
+    if ((m = rest.match(/^\/contacts\/([0-9a-f-]{36})$/))) {
+      const contact = app.contacts.find((c) => c.id === m[1]);
+      if (!contact) return (error(404, "Contact not found"), true);
+      if (method === "DELETE") app.contacts = app.contacts.filter((c) => c !== contact);
+      else Object.assign(contact, body);
+      event(app, method === "DELETE" ? "contact_removed" : "contact_updated");
+      return (send(200, detail(app)), true);
+    }
+    if (rest === "/offer" && method === "DELETE") {
+      app.offer = null;
+      event(app, "offer_removed");
+      return (send(200, detail(app)), true);
+    }
+    if (rest === "/offer" && method === "PUT") {
+      const amount = body.amount == null ? null : Number(body.amount);
+      const per = amount ? PER_YEAR[body.pay_period] : null;
+      app.offer = {
+        amount,
+        currency: amount ? body.currency : null,
+        pay_period: amount ? body.pay_period : null,
+        amount_per_year: per ? Math.round(amount * per) : null,
+        benefits: body.benefits ?? null,
+        received_on: body.received_on ?? null,
+        respond_by: body.respond_by ?? null,
+        start_on: body.start_on ?? null,
+        decision: body.decision ?? "open",
+        decided_on: isOpen({ decision: body.decision ?? "open" }) ? null : t.slice(0, 10),
+        notes: body.notes ?? null,
+      };
+      event(app, "offer_updated");
+      return (send(200, detail(app)), true);
+    }
     if (rest === "/reminders" && method === "POST") {
       app.reminders.push({
-        id: uuid("r000"),
+        id: uuid("b200"),
         kind: "custom",
         interview_id: null,
         remind_at: body.remind_at,
