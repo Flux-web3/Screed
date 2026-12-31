@@ -33,6 +33,13 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0020_advert_facts` (additive) | New on `jobs` (D-177): `visa_sponsorship` and `relocation_support` (`offered`, `not_offered` or empty) and `described_roles` (JSON list, partial GIN index). No row is rewritten: imports fill them. The previous release ignores them. |
 | `0021_career_details` (additive) | For D-179. The stage `screening` and seven kinds of history entry are allowed. New nullable column `applications.archived_at`. New tables `application_contacts` and `application_offers` (one offer per application). No row changes. The downgrade is refused while an application has the new stage or a new kind of entry; otherwise it drops both tables with their rows. |
 
+**Before and after 0019 to 0021 in production**
+- *Going up* adds columns, tables, one partial index (empty at first) and wider check constraints. PostgreSQL checks the existing rows once for each constraint and blocks writes to that table for that moment. No worker run may be active: one that starts in between ends with exit code 3 and imports nothing.
+- *Afterwards* the worker classifies every job again and calculates all matches again, in the runs that follow. The three new columns on `jobs` fill as adverts are imported again.
+- *Going back* means the previous application on the new schema. Data is not lost, but this is not fully compatible: it shows "To apply" as "Applied" (D-169), cannot read applications in the stage `screening` (D-179) and does not know archived applications, contacts and offers, until the newer version is back.
+- *Do not downgrade the schema in production.* The database refuses it while rows use the new values. Where it does not refuse, contacts, offers and archive dates are deleted.
+- A restore point is made before the migration. Creating it needs the owner's approval.
+
 Existing `sources` rows upgrade to `source_kind='live'`, `authorization_status='pending_review'`, so nothing pre-existing becomes runnable without review. A check constraint keeps `source_kind='fixture'` and `authorization_status='fixture'` consistent.
 
 Downgrading 0003 drops its columns, indexes and tables but deliberately leaves the `pg_trgm` extension installed (other objects may depend on it).

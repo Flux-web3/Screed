@@ -907,3 +907,17 @@ Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
 - **A search in a country says what it leaves out:** remote jobs that do not state where they hire.
 - **Journeys A, B, D, E and F each run in one test** through the real website, API, bot and database.
 - **Not done:** functions of their own for agriculture, science and construction. In production they would place 56 of 1,870 open Nigerian jobs.
+
+### D-184 — The stricter title rule is approved, with a test for every kind of wording
+Owner decision (2026-12-31): the rule of D-168 stays, if it does not reject relevant jobs because of their wording. Broad industry is no substitute for the title. Not merged, not deployed. No migration.
+
+The titles of open production jobs were read, without changing anything, and compared with common target titles. The rule was too strict in some places and too loose in others.
+
+- **Rejected before, accepted now.** Close names of the same work: HR and people operations, sales and business development, social media and community manager, purchasing and procurement, supply chain and logistics manager, data and machine learning scientist, blockchain and smart contract engineer. "Chief Technology Officer" is "CTO". "Director of Product" counts in part, as "Head of Product" did.
+- **Officer, specialist, executive, representative, associate and agent** are the same position when the words before them are the same: "IT Support Specialist" for an "IT Support Officer". They are related, not the same role.
+- **Accepted before, rejected now.** Words that only say in which trade or which kind ("technical", "AI", "medical", "construction") connect nothing alone: a "Technical Account Manager" is no "Technical Product Manager". "Customer Success Manager, Product" manages customer success. A "Product Lead" is no designer or counsel for a product. An "Administrative Officer" is no audit, library or warehouse officer.
+- **Shown lower:** "Product Marketing Manager" and "Product Operations Manager" for a "Product Manager". Before, they counted almost as the role itself.
+- **Unclear titles** ("Manager", "Various Positions", an empty one) match nothing. Remote jobs that do not say who may apply are offered and marked as unknown; those open only elsewhere are not.
+- **The search** uses the same lists of close roles, but not the rule for officers and specialists: it looks for the words that were typed.
+
+The cases are in `tests/test_matching_quality.py`.

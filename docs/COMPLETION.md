@@ -1,6 +1,6 @@
 # Completion register
 
-The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-183 are built and tested on one local branch and are not in production. Everything marked "Release" below is on it.
+The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-184 are built and tested on one branch, draft pull request #95. They are not merged and not in production. Everything marked "Release" below is on it.
 
 **How to read it**
 - *Production-verified*: seen working in production, on the release that runs there. A deployment alone is not proof.
@@ -39,7 +39,7 @@ percentages of each item are judgements against the evidence below, not measurem
 
 | | Package | Items | Needs |
 |---|---|---|---|
-| 1 | Release of everything that is built | All with "Release" | Review, pull request, merge, migrations 0019 to 0021, deployment, all matches calculated again |
+| 1 | Release of everything that is built | All with "Release" | #95 is a draft. Review, merge, migrations 0019 to 0021, deployment, all matches calculated again |
 | 2 | Imports run the released version, #85 | I-01, I-06, S-10 | Merge, then one setting by the owner |
 | 3 | Imports on time and within the limit | I-02, I-14 | 1, then a week of runs |
 | 4 | More Nigerian sources | D-02, D-03 | Approval of each source |
@@ -87,7 +87,7 @@ percentages of each item are judgements against the evidence below, not measurem
 | D-22 | Relocation and sponsorship offered by the job | Tested, not production-verified | `intelligence/advert.py` (D-177) | `test_advert_facts_postgres` | Release, migration 0020 |
 | D-23 | Sorting, pages, empty lists | Tested, not production-verified | `api/search.py` | `test_search_api_postgres`, `public.spec` | - |
 | D-24 | Saved searches | Tested, not production-verified | `api/saved_searches.py` | `test_saved_searches_postgres` | Date filter and order are not kept. Release of D-173 with D-174, before alerts are switched on: approved neither for merge nor deployment. Known: a round withdrawn and recorded again alerts twice, and a withdrawn one can leave a "Reopened job" alert |
-| D-25 | Matching by role in three levels | Tested, not production-verified | `matching/engine.py` (D-167, D-168, D-176) | `test_role_search_postgres`, `test_matching_unit` | Release; all matches are calculated again. Jobs that share only the function are no match any more for users with target titles: the owner confirms this |
+| D-25 | Matching by role in three levels | Tested, not production-verified | `matching/engine.py` (D-167, D-168, D-176, D-184) | `test_role_search_postgres`, `test_matching_unit`, `test_matching_quality` | Release; all matches are calculated again. Jobs that share only the function are no match any more for users with target titles: the owner confirms this |
 | D-26 | Duties for further roles | Tested, not production-verified | `intelligence/roles.py` | `test_roles_unit` | Release |
 | D-27 | Matching by skills, experience, level, place | Tested, not production-verified | `matching/engine.py`, `matching/service.py` | `test_matching_unit`, `test_job_freshness_postgres` | Only the newest 5,000 candidates are scored, and beside them the jobs that verified employer evidence keeps on offer, without an upper limit (D-174); measure before changing |
 | D-28 | Matching by industry and qualifications | Tested, not production-verified | `intelligence/education.py` (D-180) | `test_education_unit`, `test_matching_postgres` | Release. Education is shown, not scored; industry is not used, no source gives it. The owner can decide otherwise |

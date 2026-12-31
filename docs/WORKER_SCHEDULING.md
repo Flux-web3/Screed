@@ -171,6 +171,24 @@ A run that never starts cannot report itself. Two watchers can, and **both are o
 | `rate_limited` | GitHub asked to slow down | None unless it repeats |
 | `unconfirmed` | No confirmation. After a timeout or 5xx it looked for the run and asked once more; an acceptance without a run ID is never repeated | Check GitHub Actions and githubstatus.com |
 
+### Proposed: the run checks itself (not approved, nothing built)
+
+After the release of 30 December the runs were watched from outside, by a temporary program that had to prove within 140 seconds that a run was safe and cancelled it otherwise. It has ended. It is not a good permanent answer: it depends on another machine, can itself fail, and could cancel a healthy import. The proposal moves every check into the run, before the first task:
+
+| Check | Where | If it fails |
+|---|---|---|
+| Started by the schedule (or, once approved, by the Vercel schedule), on `main` | First step of `worker.yml`, from GitHub's own event | Ends before the database address is read |
+| The commit is the one in production | The same step compares it with the version the API reports (#85 has this) | Ends, imports nothing |
+| Retention is off and no bot token is present, unless a reviewed file in the repository says that the owner approved it. A repository variable alone is then not enough | The same step | Ends, imports nothing |
+| Schema, privileges of the database role | Exists: exit codes 3 and 4 | Ends, imports nothing |
+| Database size under the storage limit | Exists: imports stop, nothing is deleted | Imports stop, the rest goes on |
+
+- **Long runs may finish.** No limit is shorter than the two that exist: no new task after 13 minutes, the job is killed at 20. What is left stays due, and a killed run's lease expires after 25 minutes.
+- **Failure is noticed** by `WORKER_HEARTBEAT_URL` (below 6 hours, also when no run starts at all) and by GitHub's e-mail for a failed run.
+- **Recovery:** the next run repeats what was left. After two failed runs in a row somebody looks before anything is switched. Switching the workflow off remains the emergency stop.
+
+It needs the owner's approval for the change of `worker.yml`, the merge of #85 and the address of a free heartbeat check.
+
 ## Database use
 
 - **When a source is imported.** A due source is read at the next start, whatever starts it. Its own interval, the provider's minimum between starts and any wait the provider asked for are kept in the database, so more starts never mean more requests than allowed.

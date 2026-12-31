@@ -358,12 +358,12 @@ jobs:
               "greenhouse-monzo", "greenhouse-mozilla", "greenhouse-okx", "greenhouse-oneacrefund",
               "greenhouse-payoneer", "greenhouse-ripple", "greenhouse-stripe",
               "greenhouse-teachforall", "greenhouse-thunes", "greenhouse-wikimedia", "himalayas",
-              "hotnigerianjobs", "jobicy", "jobsly", "jobzilla", "myjobmag-ng", "myjobnigeria",
+              "hotnigerianjobs", "jobicy", "jobsly", "jobzilla", "myjobmag-ng",
               "nelex", "nycjobs", "pinpoint-sunking", "platsbanken", "pythonorg",
               "realworkfromanywhere", "remotefirstjobs", "remoteok",
               "smartrecruiters-huskpowersystems", "teachingvacancies", "usajobs", "web3career",
               "weworkremotely", "workable-kuda")]
-          assert len(first) == 76
+          assert len(first) == 75
           unfinished = sorted((r["task_key"], r["status"]) for r in first if r["status"] != "succeeded")
           assert unfinished == [(key, "skipped") for key in off]
           assert second == []
@@ -634,7 +634,7 @@ jobs:
             INSERT INTO saved_jobs (user_id, job_id, saved_at)
             SELECT u.id, j.id, now() FROM u, (SELECT id FROM jobs ORDER BY id LIMIT 3) j"
           screed-worker once > worker.json
-          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 76, r"
+          python -c "import json; r=json.load(open('worker.json'))['ran']; assert len(r) == 75, r"
 
       - name: Back up with the recovery CLI
         run: |
