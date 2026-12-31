@@ -328,7 +328,7 @@ def test_job_detail_carries_jobicy_attribution(harness: Harness) -> None:
     )
     harness.run(connector)
     job_id = harness.listings("jobicy")[0].job_id
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     detail = client.get(f"/v1/jobs/{job_id}").json()
     listing = detail["listings"][0]
     assert listing["attribution"] == "Jobicy"
@@ -345,7 +345,7 @@ def test_every_job_surface_credits_jobicy(harness: Harness) -> None:
     )
     harness.run(connector)
     job_id = harness.listings("jobicy")[0].job_id
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     credit = {"name": "Jobicy", "url": "https://jobicy.com"}
     items = client.get("/v1/jobs").json()["items"]
     assert items and all(item["source_credit"] == credit for item in items)
@@ -398,7 +398,7 @@ def test_admin_sources_explain_state_without_secrets(harness: Harness) -> None:
 def test_kill_switch(harness: Harness) -> None:
     with harness.factory() as session, session.begin():
         sync_registered_sources(session, build_default_registry(harness.settings))
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     url = "/v1/admin/sources/{}/status"
     assert client.post(url.format("jobicy"), json={"enabled": True}).status_code == 401
     assert (

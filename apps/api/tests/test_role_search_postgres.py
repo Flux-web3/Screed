@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -46,8 +47,9 @@ ADVERTS = [
 
 @pytest.fixture()
 def client(pg_session_factory: sessionmaker[Session]) -> TestClient:
-    ingest(pg_session_factory, "fixture_board_a")
-    ingest(pg_session_factory, "fixture_board_b")
+    now = datetime.now(UTC)  # The search leaves out what is older than 30 days.
+    ingest(pg_session_factory, "fixture_board_a", at=now)
+    ingest(pg_session_factory, "fixture_board_b", at=now)
     with pg_session_factory.begin() as session:
         jobs = list(session.scalars(select(Job).order_by(Job.id)))
         for number in range(len(ADVERTS) + 1 - len(jobs)):

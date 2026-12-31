@@ -60,7 +60,7 @@ def harness(pg_session_factory) -> Harness:  # noqa: ANN001
 
 
 def coverage(harness: Harness, **params) -> dict:  # noqa: ANN003
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     response = client.get("/v1/admin/coverage", params=params, headers=HEADERS)
     assert response.status_code == 200, response.text
     return response.json()
@@ -195,7 +195,7 @@ def test_failed_run_creates_no_coverage(harness: Harness) -> None:
     assert harness.run(ready(harness, failing)).status == "failed"
     assert coverage(harness)["measurable"] is False
 
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     quality = client.get("/v1/admin/coverage/quality", headers=HEADERS).json()
     rows = {row["source_key"]: row for row in quality["sources"]}
     assert (rows["adzuna-za"]["failed"], rows["adzuna-za"]["succeeded"]) == (1, 0)
@@ -226,7 +226,7 @@ def test_quality_report_counts_runs_and_rejection_reasons(harness: Harness) -> N
     harness.run(connector)
     ingest(harness.factory, "fixture_board_a")
 
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     quality = client.get("/v1/admin/coverage/quality", headers=HEADERS).json()
     rows = {row["source_key"]: row for row in quality["sources"]}
     assert "fixture_board_a" not in rows  # synthetic excluded by default
@@ -304,7 +304,7 @@ def test_readiness_matrix_reports_blockers_and_unknowns(harness: Harness) -> Non
 
 
 def test_unsynced_registered_source_is_listed_disabled(harness: Harness) -> None:
-    client = make_client(harness.factory)  # nothing synced yet
+    client = make_client(harness.factory, now=harness.time)  # nothing synced yet
     rows = {
         row["source_key"]: row
         for row in client.get("/v1/admin/sources/readiness", headers=HEADERS).json()["items"]
@@ -326,7 +326,7 @@ def test_approval_never_enables_a_source(harness: Harness) -> None:
 
 
 def test_admin_coverage_endpoints_require_the_admin_token(harness: Harness) -> None:
-    client = make_client(harness.factory)
+    client = make_client(harness.factory, now=harness.time)
     paths = ("/v1/admin/sources/readiness", "/v1/admin/coverage", "/v1/admin/coverage/quality")
     for path in paths:
         assert client.get(path).status_code == 401
