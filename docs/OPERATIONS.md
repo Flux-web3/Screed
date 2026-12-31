@@ -10,7 +10,7 @@
 
 ## Website and Mini App (Batch 5)
 
-Launch dependencies (owner actions; none done):
+What a new installation needs (production has it, on Vercel):
 
 1. Host the web service on HTTPS at the public origin. Set:
    - `NEXT_PUBLIC_SITE_URL` to that origin, and the API's `APP_BASE_URL` to the same value (email links);

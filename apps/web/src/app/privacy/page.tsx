@@ -47,16 +47,16 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Applications:</strong> the jobs you track, with their stage and history, notes,
-            interviews, follow-ups and reminders, and any contact person you enter. Enter only what
-            you need about other people.
+            interviews, follow-ups and reminders, an offer with its pay and your decision, and any
+            contact person you enter. Enter only what you need about other people.
           </li>
           <li>
             <strong>Reports:</strong> what you send when you report a job.
           </li>
           <li>
-            <strong>Saved, viewed and hidden jobs, and match results:</strong> the jobs you save,
-            the jobs you open while signed in, the jobs you hide, and the scores SCREED calculates
-            against your preferences.
+            <strong>What you do with jobs, and match results:</strong> the jobs you save, the jobs
+            you open while signed in, the jobs you hide or mark as not interesting, and the scores
+            SCREED calculates against your preferences.
           </li>
           <li>
             <strong>Telegram, which is how you normally sign in:</strong> your Telegram user id,
