@@ -76,10 +76,12 @@ test("saved jobs: filtered and sorted by date posted, and an old advert stays @m
   await expect(titles(page)).toHaveCount(4);
   for (const title of ["Archivist", "Curator"])
     await expect(page.locator(".job-card", { hasText: title })).toContainText("No longer active");
-  await page.getByLabel("Status").selectOption("open");
+  await page.getByLabel("Status").selectOption("true");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(titles(page)).toHaveText(["Senior Backend Engineer", "Frontend Engineer"]);
   await expectAccessible(page);
 
+  await page.getByLabel("Status").selectOption("");
   await page.getByLabel("Sort by").selectOption("posted");
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(titles(page)).toHaveText([

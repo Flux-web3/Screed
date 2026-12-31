@@ -579,6 +579,7 @@ def test_admin_health_reports_leases_unclean_stops_sources_and_storage(
         "myjobmag-ke",
         "myjobmag-ng",
         "myjobmag-za",
+        "myjobnigeria",
         "naturecareers",
         "nelex",
         "nhsjobs",
