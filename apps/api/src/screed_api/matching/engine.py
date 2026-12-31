@@ -231,12 +231,18 @@ def title_similarity(preferred: str, job_title: str) -> float:
     return roles.similarity(preferred, job_title)
 
 
+#: Runs a shop's back end or teaches a language: no engineer, whatever the title mentions.
+_NOT_BUILDING = re.compile(r"\b(?:operations|training|trainer|instructor)\b", re.I)
+
+
 def related_titles(preferred: str, job_title: str) -> bool:
     """Different titles for work in the same field: "Software Engineer", "Python Developer".
     Titles that name different kinds of it ("Backend Engineer", "Frontend Engineer") are not."""
+    if roles.different_kinds(preferred, job_title):
+        return False
     if roles.is_related(preferred, job_title):
         return True
-    if roles.different_kinds(preferred, job_title):
+    if _NOT_BUILDING.search(job_title):
         return False
     return bool(titles.role_fields(preferred) & titles.role_fields(job_title))
 

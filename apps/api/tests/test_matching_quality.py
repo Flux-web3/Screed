@@ -12,6 +12,7 @@ import pytest
 
 from screed_api import geo
 from screed_api.ingestion.connectors.common import who_may_apply
+from screed_api.intelligence import roles
 from screed_api.matching.engine import (
     DEFAULT_CONFIG,
     JobFacts,
@@ -27,6 +28,10 @@ EXACT = [
     ("Product Manager", "Product Manager", "same"),
     ("Accountant", "Accountant", "same"),
     ("Registered Nurse", "registered nurse", "same"),
+    ("Executive Assistant", "Executive Assistant", "same"),
+    ("Executive Assistant", "Executive Assistant to the CEO", "same"),
+    ("Administrative Officer", "Admin Officer", "same"),
+    ("Storekeeper", "Store Keeper", "same"),
 ]
 SYNONYMS = [
     ("Software Engineer", "Software Developer", "same"),
@@ -52,7 +57,10 @@ SYNONYMS = [
     ("Technical Writer", "Documentation Specialist", "related"),
     # The same field, under another name for the same position.
     ("IT Support Officer", "IT Support Specialist", "related"),
+    ("IT Support Officer", "2nd Line IT Support Engineer / Analyst", "related"),
     ("HR Officer", "HR Executive", "related"),
+    ("Customer Service Representative", "Customer Experience Officer", "related"),
+    ("Procurement Officer", "Senior Purchaser", "related"),
     ("Loan Officer", "Loan Specialist - Lagos", "related"),
 ]
 SENIORITY = [
@@ -103,6 +111,7 @@ PRODUCT_MANAGERS = [
     # "Product" says what another role works on.
     ("Product Manager", "Customer Success Manager, Product", "no"),
     ("Product Manager", "Engineering Manager, Product Engineering", "no"),
+    ("Product Manager", "Business Manager, Product Pricing", "no"),
     ("Product Manager", "Product Counsel", "no"),
     ("Product Lead", "Lead Product Designer, Growth", "no"),
     ("Product Lead", "Senior Data Scientist, Product", "no"),
@@ -122,7 +131,18 @@ SAME_INDUSTRY_ONLY = [
     ("Construction Manager", "Retail Store Manager", "no"),
     ("Sales Executive", "Sales Training Officer", "no"),
     ("Executive Assistant", "Sales Executive", "no"),
+    ("Executive Assistant", "Assistant Executive Officer (Accounts)", "no"),
+    ("Executive Assistant", "Sales Executive / Assistant Manager", "no"),
     ("Sales Manager", "Marketing Manager", "no"),
+    ("Administrative Officer", "System Administrator", "no"),
+    ("Administrative Officer", "Library Officer", "no"),
+    ("Security Guard", "Security Analyst", "no"),
+    ("IT Support Officer", "Learning Support Officer", "no"),
+    ("Business Development Manager", "Business Analyst Manager", "no"),
+    ("Customer Service Representative", "Sales Representative - Marketing Services", "no"),
+    ("Civil Engineer", "Senior Site Reliability Engineer", "no"),
+    ("Frontend Developer", "Software Engineer - Backend", "no"),
+    ("Backend Developer", "Supply Chain & Backend Operations Manager", "no"),
 ]
 PLACE_IN_THE_TITLE = [
     ("Product Manager", "Product Manager (Remote)", "same"),
@@ -143,6 +163,11 @@ CASES = [
     *EXACT, *SYNONYMS, *SENIORITY, *INDUSTRIES, *PRODUCT_MANAGERS, *SAME_INDUSTRY_ONLY,
     *PLACE_IN_THE_TITLE, *UNCLEAR,
 ]  # fmt: skip
+
+
+def test_every_target_title_accepts_itself() -> None:
+    wanted = {case[0] for case in CASES} | set(roles._NEAR) | {"Principal", "Manager"}
+    assert [title for title in wanted if title_similarity(title, title.upper()) < 1.0] == []
 
 
 def level(wanted: str, title: str) -> str:

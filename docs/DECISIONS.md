@@ -840,7 +840,7 @@ Built and tested locally on 2026-12-29 at the owner's request to correct wrong l
 **To decide before alerts are switched on.** Related titles can score 50 to 64, so with the default threshold of 50 they could bring alerts that the version before did not send. Many unrelated jobs no longer could. Alerts are off and nothing about them was changed here.
 
 ### D-177 — Facts are read from the whole advert; the text is not kept
-Built and tested locally on 2026-12-30 after the owner's decision of 28 December. Not merged, not deployed. Needs migration `0020_advert_facts`.
+Built and tested locally on 2026-12-30 after the owner's decision of 28 December. In draft pull request #95, not merged, not deployed. Needs migration `0020_advert_facts`.
 
 - **What changes.** For boards listed as a search result (D-140) the import used to cut the advert to its extract first and read the facts from that. It now reads skills, duties and qualifications from the whole text in memory, then keeps the extract. Of duties and qualifications at most 8 lines of 160 characters each are kept, so that they do not become a copy of the advert. Personal contact details are removed before anything is read.
 - **Jobs stored before** are read when their source lists them again, at most 250 per page of an import. A digest of the text says whether it was read, and by which rules. A text that changes without changing a fact writes nothing.
@@ -861,7 +861,7 @@ The owner decided on 28 December 2026 that "Not interested" is distinct from Hid
 - **Not done:** SCREED does not lower the score of similar jobs because of one mark. That would be a guess about the reason. (2026-12-30)
 
 ### D-179 — Screening, archive, contacts and offers of an application
-Built and tested locally on 2026-12-30 for C-07, C-10, C-13 and C-17. Not merged, not deployed. Needs migration `0021_career_details`.
+Built and tested locally on 2026-12-30 for C-07, C-10, C-13 and C-17. In draft pull request #95, not merged, not deployed. Needs migration `0021_career_details`.
 
 - **Screening** is a stage between Applied and Assessment. It counts as an answer from the employer. A wrong stage can be corrected, and the figures follow (D-172).
 - **The archive is not a stage.** An archived application keeps its stage, history and place in the figures, but leaves the board, the overview, the calendar and the bot's lists, and its reminders are cancelled. A new stage, a new interview, or pressing Apply on a job that was only opened takes it back out, and so does the button.
@@ -869,10 +869,10 @@ Built and tested locally on 2026-12-30 for C-07, C-10, C-13 and C-17. Not merged
 - **Contacts:** up to 20 per application, beside the main contact that was there before. The history names the fields that changed, never the person.
 - **An offer** holds the pay as entered, benefits, dates and the decision. The last day to answer is in the calendar while it is undecided. Offers stand side by side on `/applications/offers`. SCREED converts no currency, works out no tax and does not say which is better; a yearly figure is shown only for pay by the week, month or year.
 - **Neither changes the other:** the offer's decision and the stage are both the user's to set.
-- **Known limit, as in D-169.** The release before does not know `screening`. If it runs again after someone used the stage, those applications cannot be read by it until the newer release is back. The downgrade of the database is refused in that case. (2026-12-30)
+- **Known limit, as in D-169.** The release before does not know `screening`. If it runs again after someone used the stage, it still reads and changes those applications, but shows them as "Applied" and leaves them off its board until the newer release is back. The downgrade of the database is refused in that case. (2026-12-30)
 
 ### D-180 — Education is compared, not scored; industry is not used
-Built and tested locally on 2026-12-30 for D-28. Not merged, not deployed. No migration.
+Built and tested locally on 2026-12-30 for D-28. In draft pull request #95, not merged, not deployed. No migration.
 
 - **Education.** The job page shows what the advert asks for, in its own words, beside the highest level in the user's profile: met, not met, or nothing to compare with. "Or equivalent experience", "preferred" and "a plus" count as asking for none. Where several levels are accepted, the lowest counts ("B.Sc/HND": HND).
 - **It changes no score and hides no job.** Adverts state education loosely, employers differ in how strict they are, and most adverts in the extract state none. A score that falls for it would hide jobs a user can get. The owner can decide otherwise; the level is then one more dimension of the engine.
@@ -881,7 +881,7 @@ Built and tested locally on 2026-12-30 for D-28. Not merged, not deployed. No mi
 - **While a page loads** a line runs along the top after 0.2 seconds, on every page. (2026-12-30)
 
 ### D-181 — Seven functions for work outside the office
-Built and tested locally on 2026-12-30 for D-10. Not merged, not deployed. No migration.
+Built and tested locally on 2026-12-30 for D-10. In draft pull request #95, not merged, not deployed. No migration.
 
 - **Healthcare, education, administration, hospitality, transport, trades and facilities** join the twelve functions in search, preferences, saved searches and matches. More than half of the open Nigerian jobs had no function, so nobody could look for a teaching or nursing job by it. The rules are in [CLASSIFICATION.md](CLASSIFICATION.md).
 - **Nothing that had a function gets another one**, except joint titles that begin with an assistant's role.
@@ -890,7 +890,7 @@ Built and tested locally on 2026-12-30 for D-10. Not merged, not deployed. No mi
 - New rules (`rules-2026.12.12`): all jobs are classified again, 10,000 in each run of the worker.
 
 ### D-182 — A run of the worker does first what users wait for
-Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
+Built and tested locally on 2026-12-31. In draft pull request #95, not merged, not deployed. No migration.
 
 The first scheduled run after the release of 30 December ended as a success without calculating a match: 35 imports, 10,000 classifications and 544 seconds of merging 184 duplicates had used up its 13 minutes. The next run did it, but that one can be hours away.
 
@@ -899,7 +899,7 @@ The first scheduled run after the release of 30 December ended as a success with
 - The limits of 13 and 20 minutes stay. The gain is not measured in production. (2026-12-31)
 
 ### D-183 — Small gaps the audit of 31 December found
-Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
+Built and tested locally on 2026-12-31. In draft pull request #95, not merged, not deployed. No migration.
 
 - **MyJobNigeria cannot be switched on.** D-148 decided to link to it only, but the code still listed it as approved, so one press would have imported it. It is now in `WITHHELD_SOURCES`: every path refuses it until a reviewed change names the written permission.
 - **Saved jobs are filtered by the server** (`q`, `offered`), over all of them and not over the 100 on the page.
@@ -909,7 +909,7 @@ Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
 - **Not done:** functions of their own for agriculture, science and construction. In production they would place 56 of 1,870 open Nigerian jobs.
 
 ### D-184 — The stricter title rule is approved, with a test for every kind of wording
-Owner decision (2026-12-31): the rule of D-168 stays, if it does not reject relevant jobs because of their wording. Broad industry is no substitute for the title. Not merged, not deployed. No migration.
+Owner decision (2026-12-31): the rule of D-168 stays, if it does not reject relevant jobs because of their wording. Broad industry is no substitute for the title. In draft pull request #95, not merged, not deployed. No migration.
 
 The titles of open production jobs were read, without changing anything, and compared with common target titles. The rule was too strict in some places and too loose in others.
 
@@ -919,5 +919,8 @@ The titles of open production jobs were read, without changing anything, and com
 - **Shown lower:** "Product Marketing Manager" and "Product Operations Manager" for a "Product Manager". Before, they counted almost as the role itself.
 - **Unclear titles** ("Manager", "Various Positions", an empty one) match nothing. Remote jobs that do not say who may apply are offered and marked as unknown; those open only elsewhere are not.
 - **The search** uses the same lists of close roles, but not the rule for officers and specialists: it looks for the words that were typed.
+
+- **A second, separate sample** of 900 open titles against 42 common targets found more: "Store Keeper", "IT Support Engineer" and "Senior Purchaser" were missed; a "System Administrator" was offered to an "Administrative Officer" and a "Security Analyst" to a "Security Guard". Corrected and in the tests. A title always accepts itself.
+- **Known and left:** joint titles count for each of their roles; "Accounts Executive" counts as sales, though some employers mean an accountant; a secretary is not offered to an executive assistant.
 
 The cases are in `tests/test_matching_quality.py`.

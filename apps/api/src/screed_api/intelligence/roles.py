@@ -41,6 +41,7 @@ FAMILIES: tuple[tuple[str, ...], ...] = (
     ("writer", "writing"),
     ("cleaner", "cleaning", "housekeeper", "housekeeping"),
     ("cook", "chef"),
+    ("storekeeper", "store keeper", "stores officer", "store officer"),
     ("lawyer", "attorney", "solicitor"),
     ("intern", "internship"),
     ("hr", "human resource", "human resources"),
@@ -79,7 +80,7 @@ POSITIONS = frozenset(
     "manager engineer developer analyst officer specialist associate assistant director executive "
     "coordinator consultant administrator representative technician supervisor expert advisor "
     "adviser agent designer architect scientist trainer owner operator strategist writer editor "
-    "partner planner researcher tester controller clerk counsel photographer".split()
+    "partner planner researcher tester controller clerk counsel photographer guard".split()
 )
 
 #: What kind of the role, or in which trade. "Technical Product Manager" and "Healthcare
@@ -89,7 +90,7 @@ QUALIFIERS = frozenset(
     "technical ai ml digital growth global regional international corporate web3 blockchain "
     "crypto fintech healthcare health medical pharmaceutical bank banking insurance construction "
     "retail ecommerce telecom energy oil gas agriculture agritech hospitality hotel real estate "
-    "education manufacturing automotive government ngo".split()
+    "education manufacturing automotive government ngo business support service".split()
 )
 #: Occupations whose name is no position: with one of these positions it is other work.
 #: "Business Driver Analyst", "Nurse Recruiter".
@@ -99,7 +100,7 @@ _OTHER_WORK = frozenset({"analyst", "architect", "designer", "developer", "engin
 #: Two words that together name another occupation than the first one alone.
 _ANOTHER = re.compile(
     r"\bproduct (?:marketing|support|sales|operations|partnerships?|compliance|engineering|design)\b"
-    r"|\bproject (?:accounting|finance)\b"
+    r"|\bproject (?:accounting|finance)\b|\bteach(?:er|ing)s? assistant\b"
 )
 _LEADS = re.compile(r"\b(?:lead|head|vp|vice president)\b", re.I)
 #: Employers use these for the same work: "IT Support Officer", "IT Support Specialist".
@@ -107,6 +108,8 @@ _LEADS = re.compile(r"\b(?:lead|head|vp|vice president)\b", re.I)
 _STAFF = frozenset("officer specialist executive representative associate agent".split())
 #: The most such a title gets: shown as a partial match, never as the role itself.
 _ANOTHER_AT_MOST = 0.4
+#: Administers computers, not an office.
+_SYSTEMS = re.compile(r"\b(?:systems?|databases?|network|server|salesforce|cloud) administrat")
 
 #: Words that say nothing about the role itself.
 FILLER = frozenset(
@@ -167,7 +170,10 @@ def _manages_something_else(wanted: frozenset[str], job_title: str) -> bool:
     for at, name in enumerate(names):
         if name == "manager":
             before = names[:at]
-            if field & set(before) or not set(before) - QUALIFIERS - {"assistant", "associate"}:
+            if field & set(before) or not set(before) - (QUALIFIERS - {"business"}) - {
+                "assistant",
+                "associate",
+            }:
                 return False
             found = True
     return found
@@ -177,6 +183,8 @@ def _manages_something_else(wanted: frozenset[str], job_title: str) -> bool:
 def similarity(preferred: str, job_title: str) -> float:
     """How well a job's title fits a target title: 0 when it is another role, 1 when it is
     the same one. Discounted when the job's title has many words of its own."""
+    if preferred.strip() and preferred.strip().casefold() == job_title.strip().casefold():
+        return 1.0
     wanted, have = role_words(preferred), role_words(job_title)
     if not wanted or not have:
         return 0.0
@@ -199,13 +207,21 @@ def similarity(preferred: str, job_title: str) -> float:
     leads = {"manager", "director"}
     if here and there and not here & there and not (field and here & leads and there & leads):
         return 0.0
+    if "administrator" in wanted and _SYSTEMS.search(job_title.casefold()):
+        if not _SYSTEMS.search(preferred.casefold()):
+            return 0.0
     if _manages_something_else(wanted, job_title):
         return 0.0
     if wanted & _PRACTISED and (have - wanted) & _OTHER_WORK:
         return 0.0
     common = wanted & have
-    if not common or (len(wanted) > 1 and not field and common <= _STAFF | {"assistant"}):
-        return 0.0  # The second: an "Executive Assistant" is no "Sales Executive".
+    if not common or (common < wanted and not field and common <= _STAFF | {"assistant"}):
+        return 0.0  # A "Library Officer" is no "Administrative Officer".
+    if len(wanted) > 1 and wanted <= _STAFF | {"assistant"}:
+        # An "Executive Assistant" is no "Sales Executive" and no "Assistant Executive Officer".
+        words = r"[\s-]+".join(map(re.escape, _WORD.findall(preferred.casefold())))
+        if not re.search(rf"\b{words}s?\b", job_title.casefold()):
+            return 0.0
     score = len(common) / len(wanted) * (0.7 + 0.3 * len(common) / len(have))
     shift = _ANOTHER.search(join_phrases(job_title))
     if shift and not role_words(shift[0]) <= wanted:
@@ -288,13 +304,13 @@ _GROUPS: tuple[tuple[str, ...], ...] = (
     ("supply chain manager", "logistics manager"),
     ("supply chain officer", "logistics officer"),
     ("procurement officer", "procurement specialist", "purchasing officer",
-     "purchasing specialist"),
+     "purchasing specialist", "purchaser"),
     ("procurement manager", "purchasing manager"),
     ("administrator assistant", "administrator officer", "office assistant"),
     ("receptionist", "front desk"),
     ("customer service", "customer support", "customer care", "client service",
      "client support", "call center", "call centre", "customer experience associate",
-     "customer experience representative", "customer experience specialist"),
+     "customer experience officer", "customer experience representative", "customer experience specialist"),
     ("data analyst", "bi analyst", "reporting analyst", "insight analyst",
      "analytics specialist"),
     ("ml engineer", "ai engineer"),
@@ -443,6 +459,12 @@ def _staff_fields(title: str) -> frozenset[tuple[str, ...]]:
 @lru_cache(maxsize=2048)
 def _related_pattern(preferred: str) -> re.Pattern[str] | None:
     near = [_pattern(role) for _, others in related_roles(preferred) for role in others]
+    # "IT Support Officer" and "IT Support Engineer": the known name, which has no position.
+    near += [
+        _pattern(role)
+        for role, _ in related_roles(preferred)
+        if " " in role and not role_words(role) & POSITIONS
+    ]
     return _compiled(near) if near else None
 
 

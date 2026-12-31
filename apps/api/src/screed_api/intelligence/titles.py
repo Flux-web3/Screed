@@ -521,7 +521,9 @@ _FIELDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "civil",
-        _rx(r"\b(civil|structural|construction|site|highway|geotechnical)\ .*engineers?\b"),
+        _rx(
+            r"\b(civil|structural|construction|site(?!\ reliability)|highway|geotechnical)\ .*engineers?\b"
+        ),
     ),
     ("electrical", _rx(r"\b(electrical|electronics?|instrumentation|power)\b.*\bengineers?\b")),
     ("mechanical", _rx(r"\b(mechanical|hvac|rotating|automotive|marine)\b.*\bengineers?\b")),

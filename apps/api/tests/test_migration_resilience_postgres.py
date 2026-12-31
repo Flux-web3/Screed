@@ -261,6 +261,37 @@ def test_the_freshness_columns_change_no_row(head_schema: dict[str, Any]) -> Non
         assert schema(url) == head_schema
 
 
+def test_0019_to_0021_change_nothing_a_user_has_recorded(head_schema: dict[str, Any]) -> None:
+    """From production's revision and back: every value of every row stays as it was."""
+    tables = ("users", "jobs", "applications", "application_events", "saved_jobs", "hidden_jobs")
+    with scratch_database("screed_records") as url:
+        alembic(url, "upgrade", "0018_job_retention")
+        seed_at(url, "0018_job_retention")
+        execute(
+            url,
+            "INSERT INTO applications (user_id, job_id, company_name, job_title, applied_on, "
+            "status, status_changed_at, notes, dedupe_key, created_at, updated_at) "
+            "SELECT u.id, j.id, 'A', 'B', '2026-12-01', 'interview', now(), 'Mine', 'a|b', "
+            "now(), now() FROM users u, jobs j",
+            "INSERT INTO application_events (application_id, user_id, kind, details, created_at) "
+            "SELECT id, user_id, 'created', '{}', now() FROM applications",
+            "INSERT INTO saved_jobs (user_id, job_id, saved_at) "
+            "SELECT u.id, j.id, now() FROM users u, jobs j",
+            "INSERT INTO hidden_jobs (user_id, job_id, title, title_key, source_ids, hidden_at) "
+            "SELECT u.id, j.id, j.title, 'k', '[]', now() FROM users u, jobs j",
+        )
+        before = {t: scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {t} t") for t in tables}
+        assert all(len(rows) == 1 for rows in before.values())
+        alembic(url, "upgrade", "head")
+        assert schema(url) == head_schema
+        for table, rows in before.items():
+            now = scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {table} t")
+            assert {key: now[0][key] for key in rows[0]} == rows[0], table
+        alembic(url, "downgrade", "0018_job_retention")
+        after = {t: scalar(url, f"SELECT json_agg(to_jsonb(t)) FROM {t} t") for t in tables}
+        assert after == before
+
+
 def test_a_downgrade_never_drops_an_application_in_progress() -> None:
     """0019 allows one more status. With such an application the downgrade is refused whole."""
     with scratch_database("screed_started") as url:
