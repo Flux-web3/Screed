@@ -144,7 +144,7 @@ def test_only_reviewed_sources_are_approved(shipped: Settings) -> None:
         for key in registry.keys()
         if registry.descriptor(key).authorization_status is AuthorizationStatus.APPROVED
     ]
-    assert approved == sorted(reviewed + decided)
+    assert approved == sorted({*reviewed, *decided} - {"myjobnigeria"})
 
 
 @pytest.mark.postgres

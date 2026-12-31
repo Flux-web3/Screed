@@ -492,6 +492,7 @@ def test_bot_creates_a_telegram_first_account(env: NotifyEnv) -> None:
                     value=value,
                     position=position,
                     active=active,
+                    created_at=env.clock(),
                     updated_at=env.clock(),
                 )
             )

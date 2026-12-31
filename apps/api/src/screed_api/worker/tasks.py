@@ -403,7 +403,6 @@ IMPORT_FIRST = tuple(
         "nelex",
         "hotnigerianjobs",
         "jobzilla",
-        "myjobnigeria",
     )
 )
 

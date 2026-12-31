@@ -436,7 +436,7 @@ def test_worker_refuses_a_database_that_is_behind_the_code() -> None:
         ran = worker_cli(url)
         assert ran.returncode == 0, ran.stderr
         # Seven maintenance tasks, two fixtures, sixty approved-but-off live sources.
-        assert len(json.loads(ran.stdout)["ran"]) == 76
+        assert len(json.loads(ran.stdout)["ran"]) == 75
 
 
 def test_a_scheduled_run_that_a_pending_migration_stops_is_not_reported_as_a_success(
