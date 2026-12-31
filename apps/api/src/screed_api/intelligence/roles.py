@@ -127,7 +127,7 @@ _TRADES = re.compile(
 )
 #: "Accounts Executive" keeps the books; "Account Executive" sells. The plural decides, unless
 #: the title says that the accounts are customers.
-_BOOKS = re.compile(r"\baccounts (?=executives?\b)|\baccounts?(?= cum\b)|(?<=\bcum )accounts?\b")
+_BOOKS = re.compile(r"\baccounts (?=(?:executive|officer|assistant)s?\b)|\baccounts?(?= cum\b)|(?<=\bcum )accounts?\b")
 _CUSTOMERS = re.compile(
     r"\b(?:key|strategic|major|global|national|named|enterprise|commercial|corporate) accounts\b"
     r"|\b(?:sales|saas|b2b|clients?|customers?|business development)\b"
