@@ -705,7 +705,16 @@ const server = createServer(async (req, res) => {
     const days = Number(url.searchParams.get("posted_within_days") || 0);
     const items = [...u.saved.values()]
       .filter((saved) => F.postedWithin(saved.job, days))
-      .map((saved) => ({ ...saved, job: labelled(u, saved.job) }));
+      .map((saved) => ({ ...saved, job: labelled(u, saved.job) }))
+      .filter(({ job }) => {
+        const words = (url.searchParams.get("q") || "").toLowerCase();
+        const offered = url.searchParams.get("offered");
+        if (offered && String(job.availability === "active") !== offered) return false;
+        return [job.title, job.company?.name, job.location_text, ...job.skills]
+          .join("\n")
+          .toLowerCase()
+          .includes(words);
+      });
     if (url.searchParams.get("sort") === "posted") items.sort(newestFirst);
     return send(res, 200, { items, next_cursor: null, limit: 100 });
   }

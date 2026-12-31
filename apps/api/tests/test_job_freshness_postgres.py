@@ -197,6 +197,14 @@ def test_matches_and_saved_jobs_sort_by_date_posted(env: NotifyEnv) -> None:
     # Saved jobs past the limit stay in the list.
     change(env, jobs[0], published_at=now - 90 * DAY)
     assert jobs[0] in pages(saved)
+    # The filters look at every saved job, whichever page it is on.
+    assert pages(saved, offered=False) == [jobs[0]]
+    assert pages(saved, offered=True) == [i for i in pages(saved) if i != jobs[0]]
+    change(env, jobs[1], title="Head of 100% Goats", location_text="Jos", skills=["Milking"])
+    for words in ("100% goat", " GOATS ", "jos", "milk"):
+        assert pages(saved, q=words) == [jobs[1]], words
+    assert pages(saved, q="1000 goats") == pages(saved, q="100_") == []
+    assert pages(saved, q="goats", offered=False) == []
 
 
 @pytest.mark.postgres

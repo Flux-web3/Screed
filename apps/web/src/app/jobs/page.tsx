@@ -78,6 +78,11 @@ export default async function JobsPage({ searchParams }: Props) {
             <Results query={query} />
           </Suspense>
         </section>
+        {countries.length > 0 ? (
+          <p className="small muted">
+            Remote jobs that don&apos;t say where they hire are left out while a country is chosen.
+          </p>
+        ) : null}
         <p className="small muted">Every job links to the original posting, where you apply.</p>
         {countries.length === 0 || countries.includes("NG") ? (
           <p className="small muted">

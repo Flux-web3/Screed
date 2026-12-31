@@ -1,6 +1,6 @@
 # Completion register
 
-The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-182 are built and tested on one local branch and are not in production. Everything marked "Release" below is on it.
+The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-183 are built and tested on one local branch and are not in production. Everything marked "Release" below is on it.
 
 **How to read it**
 - *Production-verified*: seen working in production, on the release that runs there. A deployment alone is not proof.
@@ -13,10 +13,27 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 |---|---|---|---|
 | 1. Core job discovery and intelligence | 31 | 29 (94%) | 6 (19%) |
 | 2. Job and career management | 26 | 26 (100%) | 0 (0%) |
-| 3. User experience and platforms | 19 | 19 (100%) | 1 (5%) |
-| 4. Infrastructure, automation and reliability | 13 | 9 (69%) | 3 (23%) |
-| 5. Security and production readiness | 10 | 6 (60%) | 0 (0%) |
-| **All** | **99** | **89 (90%)** | **10 (10%)** |
+| 3. User experience and platforms | 21 | 21 (100%) | 1 (5%) |
+| 4. Infrastructure, automation and reliability | 14 | 10 (71%) | 3 (21%) |
+| 5. Security and production readiness | 11 | 6 (55%) | 0 (0%) |
+| **All** | **103** | **92 (89%)** | **10 (10%)** |
+
+### How much of the whole product is done
+
+The table above counts items, whatever their size. This one weighs them by importance and
+complexity, and counts parts of an item. It is made by `python docs/completion/calculate.py`
+from [inventory.tsv](completion/inventory.tsv), which also names the priority and dependency
+of what is left. Deferred items count here, because the whole product includes them. The
+percentages of each item are judgements against the evidence below, not measurements.
+
+| Workstream | Items | Weight | Built | Tested | Released | Seen in production | Overall |
+|---|---|---|---|---|---|---|---|
+| 1. Core job discovery and intelligence | 32 | 278 | 95% | 95% | 70% | 43% | 83% |
+| 2. Job and career management | 26 | 188 | 99% | 99% | 64% | 11% | 80% |
+| 3. User experience and platforms | 21 | 177 | 99% | 99% | 67% | 33% | 84% |
+| 4. Infrastructure, automation and reliability | 15 | 100 | 92% | 92% | 59% | 40% | 79% |
+| 5. Security and production readiness | 12 | 105 | 71% | 69% | 65% | 21% | 62% |
+| All | 106 | 848 | 93% | 93% | 66% | 31% | 80% |
 
 ## Order of work
 
@@ -46,7 +63,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 
 | ID | Requirement | Status | Where | Evidence | Left |
 |---|---|---|---|---|---|
-| D-01 | Source register, permissions, kill switch | Production-verified | `ingestion/registry.py`, `approvals.py` | 35 of 92 sources on; the last import of each, on 27 or 28 December, succeeded | Decision and code disagree about MyJobNigeria (link only, but still importable if switched on) |
+| D-01 | Source register, permissions, kill switch | Production-verified | `ingestion/registry.py`, `approvals.py` | 35 of 92 sources on; the last import of each, on 27 or 28 December, succeeded | Release of D-183: MyJobNigeria can no longer be switched on |
 | D-02 | Source coverage and quality reviewed | Partially implemented | `/admin/coverage`, SOURCE_INVENTORY.md | Counted in production on 28 and 30 December | Two sources that are on add nothing now and stay on (owner, 28 December). `myjobmag-gh`: the import works, but the board's newest advert is of 2 November. `golangprojects`: the feed gives no publication dates |
 | D-03 | Nigerian jobs | Partially implemented | `myjobmag-ng`, `hotnigerianjobs`, `jobzilla`, `nelex`, employers' boards | 1,968 of 28,858 open jobs (7%) on 30 December, after the import of that night | More approved Nigerian sources. Accepted when the share and daily intake are agreed and met |
 | D-04 | International jobs open to Nigerians | Tested, not production-verified | `geo.py`, `eligibility.py` | `test_remote_eligibility_unit` | Read the result for a Nigerian profile in production |
@@ -64,7 +81,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | D-16 | Unchanged listings are not rewritten | Production-verified | `persistence.py`, migration 0018 | `test_job_retention_postgres`; 9,913 of 12,805 listings left alone in the import of 30 December | - |
 | D-17 | Search by keyword and place | Tested, not production-verified | `api/search.py`, `intelligence/roles.py` (D-168) | `test_role_search_postgres`, `test_search_api_postgres` | Release |
 | D-18 | Several roles and places in one search | Tested, not production-verified | `api/search.py` (D-167) | `test_multi_search_postgres`, `multi-search.spec` | Release |
-| D-19 | Filters: work mode, type, level, date | Tested, not production-verified | `lib/search.ts` | `date-posted.spec`, `public.spec` | A country filter leaves out remote jobs that do not say where they hire, without saying so |
+| D-19 | Filters: work mode, type, level, date | Tested, not production-verified | `lib/search.ts` | `date-posted.spec`, `public.spec` | Release of the note that a country leaves out remote jobs that do not say where they hire |
 | D-20 | Salary filter and "Highest salary" | Tested, not production-verified | `lib/search.ts` (D-172) | `lib.test` | Release |
 | D-21 | Remote eligibility: worldwide, region, country, unknown | Tested, not production-verified | `eligibility.py` | `test_match_places_postgres` | - |
 | D-22 | Relocation and sponsorship offered by the job | Tested, not production-verified | `intelligence/advert.py` (D-177) | `test_advert_facts_postgres` | Release, migration 0020 |
@@ -83,7 +100,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 
 | ID | Requirement | Status | Where | Evidence | Left |
 |---|---|---|---|---|---|
-| C-01 | Save, saved jobs, state of the advert | Tested, not production-verified | `api/saved_jobs.py`, `/saved` | `test_job_states_postgres` | The filter covers the loaded 100 jobs only |
+| C-01 | Save, saved jobs, state of the advert | Tested, not production-verified | `api/saved_jobs.py`, `/saved` | `test_job_states_postgres` | Release of the filter over all saved jobs |
 | C-02 | Viewed, and back to not viewed | Tested, not production-verified | `catalogue/viewed.py` | `viewed.spec`, integration | Owner's signed-in check |
 | C-03 | Hidden, Hidden jobs, show again | Tested, not production-verified | `catalogue/hidden.py` | `hidden.spec`, integration | Owner's signed-in check |
 | C-04 | Not interested as a state of its own | Tested, not production-verified | `catalogue/not_interested.py`, `/not-interested` (D-178) | `test_job_states_postgres`, `not-interested.spec` | Release |
@@ -123,7 +140,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | U-07 | Workspace Settings: account, alerts, Telegram | Tested, not production-verified | `/account` | `account.spec`, `miniapp.spec` | - |
 | U-08 | Public registration through Telegram | Tested, not production-verified | `telegram/identity.py`, `/login` | `sign-in.spec`, `test_telegram_identity_postgres` | Email registration still exists, folded away |
 | U-09 | Sign-in survives the switch to Telegram | Tested, not production-verified | `TelegramLogin.tsx` (D-171) | `sign-in.spec`, `telegram-journeys.spec` (real API) | Release, then the owner's phone |
-| U-10 | Bot: commands, menus, links, linking | Tested, not production-verified | `telegram/bot.py` | `test_notifications_postgres`, `test_telegram_identity_postgres` | `/help` does not name the support contacts |
+| U-10 | Bot: commands, menus, links, linking | Tested, not production-verified | `telegram/bot.py` | `test_notifications_postgres`, `test_telegram_identity_postgres` | Release: `/help` names the support contacts |
 | U-11 | Bot buttons open the Mini App | Tested, not production-verified | `telegram/bot.py` (D-171) | `test_applications_postgres` | Release |
 | U-12 | Mini App: signed data checked, deep links, Back | Tested, not production-verified | `MiniAppEntry.tsx` | `test_miniapp_auth_postgres`, `miniapp.spec` | Owner's signed-in check in Telegram |
 | U-13 | Mini App: ended session is renewed | Tested, not production-verified | `MiniAppReturn.tsx` (D-171) | `miniapp.spec` | Release |
@@ -133,6 +150,8 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | U-17 | Feedback while a page loads | Tested, not production-verified | `PageProgress.tsx` (D-180) | `page-progress.test`, `experience.spec` | Release |
 | U-18 | Errors and empty lists | Tested, not production-verified | `error.tsx`, `EmptyState` | `experience.spec` | - |
 | U-19 | Share a job | Tested, not production-verified | `ShareJobButton.tsx` (D-169) | `apply-flow.spec` | Release |
+| U-20 | Alerts for new matches and saved searches | Tested, not production-verified | `notifications/`, `/notifications` | `test_notifications_postgres`, `test_saved_searches_postgres` | Release of D-173, then the owner switches them on. No message was ever sent in production |
+| U-21 | Every journey A to H is tested from start to end | Tested, not production-verified | `tests/e2e`, `tests/integration` | See Journeys below | - |
 
 ## 4. Infrastructure, automation and reliability
 
@@ -152,6 +171,7 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | I-12 | Reports of jobs reach the operator | Tested, not production-verified | `/admin/reports` (D-180) | `admin.spec`, `test_saved_searches_postgres` | Release |
 | I-13 | Use of Vercel and Neon | Partially implemented | OPERATIONS.md | Database size and writes measured | Monthly review of function time and transfer |
 | I-14 | A run of the worker ends within its 20 minutes | Tested, not production-verified | `worker/batch.py`, `catalogue/duplicates.py` (D-182) | `test_operations_postgres`, `test_discovery_postgres`. In production on 30 December the time was up before the matches; the next run calculated them | Release, then read the length of the next runs |
+| I-15 | Somebody is told when the worker stops | Tested, not production-verified | `WORKER_HEARTBEAT_URL` | `test_release_unit` | The owner sets the address of a free monitor. Until then nobody is told |
 
 ## 5. Security and production readiness
 
@@ -168,17 +188,18 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 | S-09 | Backup and restore | Partially implemented | RECOVERY.md | Recovery job in CI, synthetic data | Procedure and limits are in RECOVERY.md |
 | S-10 | Going back to an older release | Partially implemented | OPERATIONS.md, #85 | `test_release_order_unit` in #85 | Merge #85. Older code does not know newer states |
 | S-11 | Acceptance by real users | Not started | - | - | Journeys A to H in Telegram and in a browser, on the release |
+| S-12 | Terms of use | Partially implemented | `/terms` | - | A draft, marked as one; legal review by the owner |
 
 ## Journeys
 
 | | Journey | Covered by | Not covered yet |
 |---|---|---|---|
-| A | New user | `sign-in.spec`, `telegram-journeys.spec`, `account.spec`, integration, `test_onboarding_postgres` | One run from the bot to the first match |
-| B | Discovery | `public.spec`, `new-matches.spec`, integration | One run from a search to a saved job after signing in again |
+| A | New user | `sign-in.spec`, `telegram-journeys.spec`, `account.spec`, integration, `test_onboarding_postgres` | - |
+| B | Discovery | `public.spec`, `new-matches.spec`, integration | - |
 | C | Job states | `viewed.spec`, `hidden.spec`, `not-interested.spec`, integration | - |
-| D | Application | `applications.spec`, `apply-flow.spec`, `career-details.spec`, integration | One run through all of them |
-| E | Career | `profile.spec`, `documents.spec`, `prep.spec` | One run through all of them |
-| F | Returning user | `new-matches.spec`, integration | Overdue follow-up in the browser |
+| D | Application | `applications.spec`, `apply-flow.spec`, `career-details.spec`, integration | - |
+| E | Career | `profile.spec`, `documents.spec`, `prep.spec` | - |
+| F | Returning user | `new-matches.spec`, integration | - |
 | G | Import | `test_ingestion_postgres`, `test_lifecycle_worker_postgres`, `test_migration_resilience_postgres` | - |
 | H | Security | Integration, `telegram-journeys.spec`, `sign-in.spec`, `miniapp.spec` | - |
 

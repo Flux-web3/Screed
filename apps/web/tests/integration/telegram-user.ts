@@ -47,13 +47,12 @@ export class TelegramUser {
   private readonly message = { message_id: 1, date: 0, chat: { id: this.id, type: "private" } };
 
   /** Sends a message and returns the bot's answer. */
-  async say(text: string): Promise<Sent> {
-    await this.update({ message: { ...this.message, from: this.from, text } });
-    return this.lastAnswer();
+  say(text: string): Promise<Sent> {
+    return this.answerTo({ message: { ...this.message, from: this.from, text } });
   }
 
-  async press(button: Button): Promise<Sent> {
-    await this.update({
+  press(button: Button): Promise<Sent> {
+    return this.answerTo({
       callback_query: {
         id: String(this.updates),
         from: this.from,
@@ -61,13 +60,23 @@ export class TelegramUser {
         data: button.callback_data,
       },
     });
-    return this.lastAnswer();
   }
 
-  private async lastAnswer(): Promise<Sent> {
+  private async answers(): Promise<Sent[]> {
     const response = await this.page.request.get(`http://127.0.0.1:${TELEGRAM_PORT}/__sent`);
-    const mine = ((await response.json()) as Sent[]).filter((sent) => sent.chat_id === this.id);
-    return mine.at(-1)!;
+    return ((await response.json()) as Sent[]).filter((sent) => sent.chat_id === this.id);
+  }
+
+  /** The bot answers after it has accepted the update, so the answer is waited for. */
+  private async answerTo(content: Record<string, unknown>): Promise<Sent> {
+    const before = (await this.answers()).length;
+    await this.update(content);
+    for (let tries = 0; tries < 100; tries++) {
+      const now = await this.answers();
+      if (now.length > before) return now.at(-1)!;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error("the bot did not answer");
   }
 }
 

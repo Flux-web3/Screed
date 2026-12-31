@@ -42,6 +42,7 @@ from screed_api.models import (
     PreferenceProfile,
     SavedJob,
     SavedSearch,
+    SupportContact,
     User,
     UserNotificationSettings,
 )
@@ -57,6 +58,7 @@ from screed_api.notifications.render import (
     salary_text,
 )
 from screed_api.preferences import AlertSettingsUpdate, profile_criteria
+from screed_api.support.contacts import href
 from screed_api.telegram import identity
 
 LIST_LIMIT = 5
@@ -140,6 +142,22 @@ class _Ctx:
 
     def say(self, text: str, markup: dict[str, Any] | None = None) -> None:
         self.actions.append(Reply(self.chat_id, text, markup))
+
+
+def _support(session: Session) -> str:
+    """The people to ask, as on the website's Support page. Telegram has no phone links."""
+    lines = []
+    for contact in session.scalars(
+        select(SupportContact)
+        .where(SupportContact.active)
+        .order_by(SupportContact.position, SupportContact.created_at)
+        .limit(5)
+    ):
+        value, link = esc(contact.value), href(contact.kind, contact.value)
+        if link.startswith("https://"):
+            value = f'<a href="{esc(link)}">{value}</a>'
+        lines.append(f"{esc(contact.label)}: {value}")
+    return "\n\n<b>Support</b>\n" + "\n".join(lines) if lines else ""
 
 
 def _link_hint(settings: Settings) -> str:
@@ -247,7 +265,7 @@ def _on_message(
     if command == "/start":
         result.outcome = _start(ctx, argument, tg_user, username, created=account.created)
     elif command == "/help":
-        ctx.say(HELP, _menu_markup(settings))
+        ctx.say(HELP + _support(session), _menu_markup(settings))
         result.outcome = "help"
     elif command == "/menu":
         _cmd_menu(ctx, "")

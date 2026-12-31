@@ -244,11 +244,15 @@ test("save and unsave jobs; saved list keeps closed jobs and filters", async ({ 
 
   await page.goto("/saved");
   await expect(page.locator(".job-list > li")).toHaveCount(2);
-  await page.getByLabel("Status").selectOption("closed");
+  await page.getByLabel("Status").selectOption("false");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page).toHaveURL(/offered=false/);
   await expect(page.locator(".job-list > li")).toHaveCount(1);
   await expect(page.locator(".job-list > li")).toContainText("Data Analyst");
-  await page.getByLabel("Status").selectOption("all");
+  await page.getByLabel("Status").selectOption("");
   await page.getByLabel("Filter", { exact: true }).fill("backend");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page).toHaveURL(/q=backend/);
   await expect(page.locator(".job-list > li")).toHaveCount(1);
   await expectAccessible(page);
 

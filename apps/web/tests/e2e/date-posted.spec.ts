@@ -90,7 +90,9 @@ test("saved jobs: filtered and sorted by date posted, and an old advert stays @m
   ]);
   await posted(page).selectOption("1");
   await page.getByRole("button", { name: "Show", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "No saved jobs from these days" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No saved jobs match these filters" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "See all saved jobs" }).click();
   await expect(titles(page)).toHaveCount(4);
 });

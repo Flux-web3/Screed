@@ -23434,6 +23434,43 @@
             }
           },
           {
+            "description": "Part of the title, company, place or a skill",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the title, company, place or a skill",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Only jobs still offered, or only those that are not",
+            "in": "query",
+            "name": "offered",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs still offered, or only those that are not",
+              "title": "Offered"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,

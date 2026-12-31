@@ -578,7 +578,7 @@ One slow source used to hold up all the others. A batch now starts with the due 
 Hot Nigerian Jobs and Jobzilla carry many of the same adverts. Of both only the start is kept, and they introduce the job in different words, so the rule "practically the same text" never held: in a real import of 25 December, 155 jobs would have been shown twice. If only an extract is kept of at least one side, the same title, employer and country, both dated within two days, and no conflicting city, pay or work mode count as certain. If a source lists the title twice at that employer, an operator decides, as before. The copy that names a town is kept, and both links stay on the job. (2026-12-25)
 
 ### D-148 — MyJobNigeria is linked to, not imported
-MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25)
+MyJobNigeria's terms forbid showing its jobs without written permission, and none is held. On 25 December 2026 the owner decided to keep its import off and to send people to its own search instead. For Nigeria the job search links to MyJobNigeria's and to Jobberman's search, with the visitor's keywords. No listing of either is stored or shown. The connector stays, for the day permission arrives. (2026-12-25) Since D-183 the code refuses to switch it on.
 
 ### D-150 — "Not interested" hides a job, and its copies, for one user
 **Changed by D-164 and D-165:** the button that does this is now called "Hide", and "Not interested" no longer exists.
@@ -897,3 +897,13 @@ The first scheduled run after the release of 30 December ended as a success with
 - **Order.** Imports, classification, matches, then the other due tasks, most overdue first. Matches and alerts follow once more when merging or classifying changed jobs under them.
 - **Merging asks the database less.** One merge took about three seconds, because it runs some 25 statements over the network, and pairs that needed no decision any more were cleaned up after every one. Now one question settles whether any user has something on the copy; without it the seven updates of user records are left out. The clean-up runs once, at the end. Who has saved or applied to the copy keeps everything as before.
 - The limits of 13 and 20 minutes stay. The gain is not measured in production. (2026-12-31)
+
+### D-183 — Small gaps the audit of 31 December found
+Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
+
+- **MyJobNigeria cannot be switched on.** D-148 decided to link to it only, but the code still listed it as approved, so one press would have imported it. It is now in `WITHHELD_SOURCES`: every path refuses it until a reviewed change names the written permission.
+- **Saved jobs are filtered by the server** (`q`, `offered`), over all of them and not over the 100 on the page.
+- **`/help` names the active support contacts**, the same as the Support page.
+- **A search in a country says what it leaves out:** remote jobs that do not state where they hire.
+- **Journeys A, B, D, E and F each run in one test** through the real website, API, bot and database.
+- **Not done:** functions of their own for agriculture, science and construction. In production they would place 56 of 1,870 open Nigerian jobs.

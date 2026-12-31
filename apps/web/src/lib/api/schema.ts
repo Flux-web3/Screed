@@ -12617,6 +12617,10 @@ export interface operations {
                 sort?: "saved" | "posted";
                 /** @description By publication date */
                 posted_within_days?: number | null;
+                /** @description Part of the title, company, place or a skill */
+                q?: string | null;
+                /** @description Only jobs still offered, or only those that are not */
+                offered?: boolean | null;
                 limit?: number;
                 cursor?: string | null;
             };

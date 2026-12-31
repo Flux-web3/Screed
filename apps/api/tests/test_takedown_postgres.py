@@ -142,7 +142,7 @@ def test_an_import_keeps_only_a_search_result(
     key: str,
     kept: bool,
 ) -> None:
-    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS)
+    monkeypatch.setattr(approvals, "APPROVED_SOURCES", SHIPPED_APPROVALS | {"myjobnigeria"})
     secret = "SENTENCE-NOBODY-MAY-COPY"
     text = "Candidates count stock every day. " * 20 + secret
     answer = (

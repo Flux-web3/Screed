@@ -39,6 +39,7 @@ from screed_api.models import (
     PreferenceProfile,
     SavedJob,
     SecurityAuditEvent,
+    SupportContact,
     TelegramLinkChallenge,
     TelegramUpdate,
     User,
@@ -475,6 +476,32 @@ def test_bot_creates_a_telegram_first_account(env: NotifyEnv) -> None:
         assert len(session.scalars(select(User)).all()) == 1  # no duplicate account
     env.message("/help")
     assert "/recommendations" in env.telegram.texts()[-1]
+    assert "Support" not in env.telegram.texts()[-1]
+    with env.factory() as session:
+        for position, (kind, value, active) in enumerate(
+            [
+                ("telegram", "@screed_help", True),
+                ("email", "help@example.com", True),
+                ("phone", "+2348012345678", False),
+            ]
+        ):
+            session.add(
+                SupportContact(
+                    kind=kind,
+                    label=f"Desk <{position}>",
+                    value=value,
+                    position=position,
+                    active=active,
+                    updated_at=env.clock(),
+                )
+            )
+        session.commit()
+    env.message("/help")
+    assert env.telegram.texts()[-1].endswith(
+        "<b>Support</b>\n"
+        'Desk &lt;0&gt;: <a href="https://t.me/screed_help">@screed_help</a>\n'
+        "Desk &lt;1&gt;: help@example.com"
+    )
     env.message("/recommendations")
     assert "No current recommendations" in env.telegram.texts()[-1]
     env.callback("save:00000000-0000-0000-0000-000000000001")

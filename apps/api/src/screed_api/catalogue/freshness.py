@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, case, func, null, text
+from sqlalchemy import ColumnElement, and_, case, false, func, null, text
 from sqlalchemy.orm import Session
 
 from screed_api.catalogue.marks import title_key_sql
@@ -76,6 +76,11 @@ def is_dated(job: Any = Job) -> ColumnElement[bool]:
 def is_fresh(now: datetime, job: Any = Job) -> ColumnElement[bool]:
     """SQL condition on ``job``: young enough, or kept by evidence, to be offered."""
     return func.greatest(original_date(job), job.recruited_at, job.open_confirmed_at) >= oldest(now)
+
+
+def is_offered(now: datetime, job: Any = Job) -> ColumnElement[bool]:
+    """SQL: ``availability`` says "active". Never NULL, so it can be negated."""
+    return and_(job.status != "closed", func.coalesce(is_fresh(now, job), false()))
 
 
 def is_fresh_sql(alias: str) -> str:
