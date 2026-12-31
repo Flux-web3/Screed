@@ -920,7 +920,11 @@ The titles of open production jobs were read, without changing anything, and com
 - **Unclear titles** ("Manager", "Various Positions", an empty one) match nothing. Remote jobs that do not say who may apply are offered and marked as unknown; those open only elsewhere are not.
 - **The search** uses the same lists of close roles, but not the rule for officers and specialists: it looks for the words that were typed.
 
-- **A second, separate sample** of 900 open titles against 42 common targets found more: "Store Keeper", "IT Support Engineer" and "Senior Purchaser" were missed; a "System Administrator" was offered to an "Administrative Officer" and a "Security Analyst" to a "Security Guard". Corrected and in the tests. A title always accepts itself.
-- **Known and left:** joint titles count for each of their roles; "Accounts Executive" counts as sales, though some employers mean an accountant; a secretary is not offered to an executive assistant.
+- **Measured, not only tested.** 899 titles of open jobs were labelled by hand for 42 target titles before the rules changed. The release in production finds 74% of the fitting titles, and 70% of what it offers fits. With this rule it is 92% and 97%. The rules were corrected with these titles in view, so the figures are the upper end.
+- **Product and project managers** count as related (owner). Not if the project is a building, an installation, a relocation or a clinical trial: that is a construction manager's or another trade's work. "IT Project Manager" stays related.
+- **"Accounts Executive"** keeps the books and is related to an accountant; "Account Executive" sells. "Key Accounts Executive" and titles that name sales or clients stay with sales.
+- **Secretaries.** Who works for one person at the top ("Executive Secretary", "Confidential Secretary", "Secretary to the CEO", "PA to the Principal") is related to an "Executive Assistant". Company, legal and medical secretaries are not, and "Secretary" alone does not say enough.
+- **What follows a dash** does not make the role when the title has named one: "Sales Development Representative - Digital Marketing Services" is sales.
+- **Known and left:** building projects whose title does not say so; general software jobs in one language or for embedded systems, offered to frontend and backend developers; titles in other languages; specialist doctors.
 
 The cases are in `tests/test_matching_quality.py`.

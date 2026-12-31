@@ -34,7 +34,7 @@ FAMILIES: tuple[tuple[str, ...], ...] = (
     ("operations", "ops"),
     ("marketing", "marketer"),
     ("recruiter", "recruitment", "recruiting"),
-    ("nurse", "nursing"),
+    ("nurse", "nursing", "lpn", "lvn"),
     ("doctor", "physician"),
     ("teacher", "teaching"),
     ("driver", "driving", "chauffeur"),
@@ -44,6 +44,7 @@ FAMILIES: tuple[tuple[str, ...], ...] = (
     ("storekeeper", "store keeper", "stores officer", "store officer"),
     ("lawyer", "attorney", "solicitor"),
     ("intern", "internship"),
+    ("representative", "rep"),
     ("hr", "human resource", "human resources"),
     ("ml", "machine learning"),
     ("ai", "artificial intelligence"),
@@ -108,8 +109,45 @@ _LEADS = re.compile(r"\b(?:lead|head|vp|vice president)\b", re.I)
 _STAFF = frozenset("officer specialist executive representative associate agent".split())
 #: The most such a title gets: shown as a partial match, never as the role itself.
 _ANOTHER_AT_MOST = 0.4
-#: Administers computers, not an office.
-_SYSTEMS = re.compile(r"\b(?:systems?|databases?|network|server|salesforce|cloud) administrat")
+#: Administers computers or a programme, not an office.
+_SYSTEMS = re.compile(
+    r"\b(?:systems?|databases?|network|server|salesforce|cloud|programs?|programmes?) administrat"
+)
+
+#: What a "project manager" builds or installs. That one is a construction manager (O*NET
+#: 11-9021) and manages no product. Without such a word the two names are often one job.
+_TRADES = re.compile(
+    r"\b(?:construction|contractor|main con|buildings?|civil|electrical|mechanical|m ?& ?e|e ?& ?m"
+    r"|acmv|hvac|plumbing|hdb|bto|condo|landed|fit[ -]?out|renovation|interiors?|estates?|housing"
+    r"|multifamily|rental|bridges|viaduct|tunnel|mrt|geotechnical|mining|quarry|oil|gas|pipeline"
+    r"|solar|lighting|surveillance|cctv|low voltage|clean ?room|industrial|manufacturing"
+    r"|relocation|reinstatement|resident engineer|project engineer|site manager|capital development|data ?cent(?:er|re)s?|clinical"
+    r"|safety|maintenances?)\b",
+    re.I,
+)
+#: "Accounts Executive" keeps the books; "Account Executive" sells. The plural decides, unless
+#: the title says that the accounts are customers.
+_BOOKS = re.compile(r"\baccounts (?=executives?\b)|\baccounts?(?= cum\b)|(?<=\bcum )accounts?\b")
+_CUSTOMERS = re.compile(
+    r"\b(?:key|strategic|major|global|national|named|enterprise|commercial|corporate) accounts\b"
+    r"|\b(?:sales|saas|b2b|clients?|customers?|business development)\b"
+)
+_BOSS = (
+    r"(?:md|ceo|coo|cfo|chair(?:man|woman|person)?|managing director|director|president|principal"
+    r"|founder|registrar|head ?teacher|minister|partner)"
+)
+#: Who works for one person at the top is an executive assistant under another name (O*NET
+#: 43-6011). A company, legal or medical secretary is not.
+_SECRETARY = re.compile(
+    rf"\bsecretary to (?:the |our )?{_BOSS}\b|\b{_BOSS}['’]?s secretary\b"
+    r"|\b(?:confidential|private|personal|management) secretary\b"
+)
+#: "PA" is also a state and a physician assistant.
+_PA = re.compile(r"\bpa(?= (?:to|cum)\b)|(?<=assistant / )pa\b|(?<=['’]s )pa\b")
+_COMPANY_SECRETARY = re.compile(r"\b(?:company|corporate) secretar")
+_GUESTS = re.compile(r"\b(?:butler|guests?|hotel|concierge)\b.*\bservice desk\b")
+#: How somebody is hired, not what they do.
+_HIRING = re.compile(r"\bblind recruitment\b|\brecruitment (?:of|board)\b")
 
 #: Words that say nothing about the role itself.
 FILLER = frozenset(
@@ -144,6 +182,26 @@ def join_phrases(text: str) -> str:
         pattern = r"(?<!\w)" + r"[\s-]+".join(map(re.escape, phrase.split())) + r"(?!\w)"
         text = re.sub(pattern, _BY_WORD[phrase][0], text)
     return text
+
+
+@lru_cache(maxsize=8192)
+def _read(title: str) -> str:
+    """The title for matching, with the names that only their context explains written out."""
+    text = _HIRING.sub(" ", title.casefold())
+    if not _CUSTOMERS.search(text):
+        text = _BOOKS.sub(lambda m: "bookkeeper" + " " * m[0].endswith(" "), text)
+    text = _PA.sub("personal assistant", _SECRETARY.sub("executive secretary", text))
+    return text.replace("service desk", "") if _GUESTS.search(text) else text
+
+
+def _named_first(wanted: frozenset[str], job_title: str) -> str:
+    """The part of the title that names the role. In "Sales Representative - Digital
+    Marketing Services" that is what stands before the dash: the rest names no position."""
+    first, *rest = re.split(r"\s[-–—]\s|:\s", job_title, maxsplit=1)
+    role = role_words(first)
+    if not rest or not role & POSITIONS or not role - POSITIONS - QUALIFIERS:
+        return job_title
+    return job_title if role & wanted or role_words(rest[0]) & POSITIONS else first
 
 
 def _name(word: str) -> str:
@@ -185,6 +243,7 @@ def similarity(preferred: str, job_title: str) -> float:
     the same one. Discounted when the job's title has many words of its own."""
     if preferred.strip() and preferred.strip().casefold() == job_title.strip().casefold():
         return 1.0
+    preferred, job_title = _read(preferred), _read(job_title)
     wanted, have = role_words(preferred), role_words(job_title)
     if not wanted or not have:
         return 0.0
@@ -210,6 +269,13 @@ def similarity(preferred: str, job_title: str) -> float:
     if "administrator" in wanted and _SYSTEMS.search(job_title.casefold()):
         if not _SYSTEMS.search(preferred.casefold()):
             return 0.0
+    if "manager" in wanted and not there and re.search(r"\bintern(?:ship)?s?\b", job_title):
+        return 0.0
+    if "secretary" in wanted and _COMPANY_SECRETARY.search(job_title):
+        if not _COMPANY_SECRETARY.search(preferred):
+            return 0.0  # Answers for the company's legal duties.
+    if not wanted & role_words(_named_first(wanted, job_title)):
+        return 0.0
     if _manages_something_else(wanted, job_title):
         return 0.0
     if wanted & _PRACTISED and (have - wanted) & _OTHER_WORK:
@@ -222,7 +288,11 @@ def similarity(preferred: str, job_title: str) -> float:
         words = r"[\s-]+".join(map(re.escape, _WORD.findall(preferred.casefold())))
         if not re.search(rf"\b{words}s?\b", job_title.casefold()):
             return 0.0
-    score = len(common) / len(wanted) * (0.7 + 0.3 * len(common) / len(have))
+    # "Sales Director" for a "Sales Manager": the position counts half, whatever else is there.
+    fit = float(len(common))
+    if here & leads and there & leads and not here & there:
+        fit += 0.5 if field & role_words(job_title.partition("(")[0]) else 0.0
+    score = fit / len(wanted) * (0.7 + 0.3 * fit / len(have))
     shift = _ANOTHER.search(join_phrases(job_title))
     if shift and not role_words(shift[0]) <= wanted:
         return min(score, _ANOTHER_AT_MOST)
@@ -299,14 +369,17 @@ _GROUPS: tuple[tuple[str, ...], ...] = (
     ("product manager", "project manager"),  # named by the owner
     ("project manager", "program manager", "programme manager", "project lead",
      "delivery manager"),
-    ("executive assistant", "personal assistant", "virtual assistant"),
+    ("executive assistant", "personal assistant", "virtual assistant", "executive secretary",
+     "executive administrator assistant"),
     ("office manager", "administrator manager"),
     ("supply chain manager", "logistics manager"),
     ("supply chain officer", "logistics officer"),
     ("procurement officer", "procurement specialist", "purchasing officer",
      "purchasing specialist", "purchaser"),
     ("procurement manager", "purchasing manager"),
-    ("administrator assistant", "administrator officer", "office assistant"),
+    ("administrator assistant", "administrator officer", "office assistant",
+     "administrator secretary", "administrator coordinator", "administrator support",
+     "clerical officer", "clerical assistant"),
     ("receptionist", "front desk"),
     ("customer service", "customer support", "customer care", "client service",
      "client support", "call center", "call centre", "customer experience associate",
@@ -337,14 +410,17 @@ _GROUPS: tuple[tuple[str, ...], ...] = (
     ("payroll officer", "payroll specialist"),
     ("financial analyst", "finance analyst"),
     ("sales representative", "sales executive", "sales consultant", "account executive",
+     "sales development representative", "sales agent",
      "sales marketing officer", "sales and marketing officer", "sales marketing executive",
      "sales and marketing executive"),
     ("sales executive", "business development executive", "business development representative",
-     "business development officer"),
+     "business development officer", "business development associate"),
     ("sales manager", "business development manager"),
     ("marketing specialist", "marketing executive", "marketing officer"),
     ("social media manager", "social media specialist", "social media officer",
-     "social media strategist", "community manager"),
+     "social media strategist", "social media executive", "social media coordinator",
+     "community manager"),
+    ("digital marketing", "performance marketing", "paid media", "ppc"),
     ("content writer", "copywriter"),
     ("technical writer", "documentation specialist", "documentation writer"),
     ("graphic designer", "visual designer"),
@@ -470,8 +546,17 @@ def _related_pattern(preferred: str) -> re.Pattern[str] | None:
 
 def is_related(preferred: str, job_title: str) -> bool:
     """Whether the job's title names a role close to the target title."""
+    preferred, job_title = _read(preferred), _read(job_title)
+    wanted_words, have = role_words(preferred), role_words(job_title)
+    for product, project, title in (
+        (wanted_words, have, job_title),
+        (have, wanted_words, preferred),
+    ):
+        if "product" in product - project and "project" in project - product:
+            if _TRADES.search(title):
+                return False
     pattern = _related_pattern(preferred)
-    if pattern is not None and pattern.search(job_title):
+    if pattern is not None and pattern.search(_named_first(wanted_words, job_title)):
         return True
     wanted = _staff_fields(preferred)
     return bool(wanted) and not wanted.isdisjoint(_staff_fields(job_title))

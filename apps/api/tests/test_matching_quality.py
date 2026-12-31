@@ -159,9 +159,79 @@ UNCLEAR = [
     )
 ] + [("Product Manager", "Product", "partial"), ("Product Manager", "Manager, Product", "same")]  # fmt: skip
 
+#: Known errors of the evaluation on 900 production titles (D-184), and what must not be lost
+#: by correcting them.
+CORRECTED = [
+    # Builds or installs something: no product manager, but still a project manager.
+    ("Product Manager", "Construction Project Manager (Mining)", "no"),
+    ("Product Manager", "Project Manager - Interior Construction", "no"),
+    ("Product Manager", "Project Manager (Mechanical / ACMV)", "no"),
+    ("Product Manager", "Project Manager (Security & Surveillance Systems)", "no"),
+    ("Product Manager", "Senior Project Manager - Estates", "no"),
+    ("Product Manager", "Assistant Project Manager (Office Fit-Out & Renovation)", "no"),
+    ("Technical Product Manager", "M&E Project Manager (Main Contractor)", "no"),
+    ("AI Product Manager", "Data Center Project Manager", "no"),
+    ("Construction Project Manager", "Senior Product Manager", "no"),
+    ("Project Manager", "Construction Project Manager (Mining)", "same"),
+    ("Product Manager", "IT Project Manager (Agile/ CMS)", "related"),
+    ("Product Manager", "Senior Project Manager", "related"),
+    ("Technical Product Manager", "Technical Project Manager", "related"),
+    ("Product Manager", "Construction Product Manager", "same"),
+    ("AI Product Manager", "Technical Product Manager", "partial"),
+    ("AI Product Manager", "Senior Product Manager", "partial"),
+    ("Product Manager", "AI Product Manager, Agents & Orchestration", "same"),
+    # Bookkeeping and selling.
+    ("Sales Executive", "Accounts Executive (Construction, 5 days)", "no"),
+    ("Account Executive", "Accounts Executive (AR)", "no"),
+    ("Sales Executive", "Admin cum Accounts Executive", "no"),
+    ("Accountant", "Accounts Executive (Full Set / Month-End Closing)", "related"),
+    ("Sales Executive", "Enterprise Account Executive, DACH", "related"),
+    ("Sales Executive", "Key Accounts Executive", "related"),
+    ("Sales Executive", "Accounts Executive, SaaS Sales", "same"),
+    # Assistants and secretaries.
+    ("Executive Assistant", "Executive Secretary", "related"),
+    ("Executive Assistant", "Confidential Secretary Grade I", "related"),
+    ("Executive Assistant", "MD's Secretary", "related"),
+    ("Executive Assistant", "Secretary to the Managing Director", "related"),
+    ("Executive Assistant", "PA to the Principal", "related"),
+    ("Executive Assistant", "Executive Administrative Assistant", "related"),
+    ("Executive Assistant", "Company Secretary", "no"),
+    ("Executive Assistant", "Medical Secretary", "no"),
+    ("Executive Assistant", "Legal Secretary", "no"),
+    ("Executive Assistant", "Secretary", "no"),
+    ("Executive Assistant", "Oncology PA", "no"),
+    ("Administrative Assistant", "Administrative Secretary", "related"),
+    ("Secretary", "Corporate Secretary Executive", "no"),
+    ("Secretary", "School Secretary", "same"),
+    # The dash or the brackets add something; they do not name the role.
+    ("Digital Marketer", "Sales Development Representative - Digital Marketing Services", "no"),
+    ("Recruiter", "Fullstack Developer (Java, TypeScript) - Recruitment Tool", "no"),
+    ("Recruiter", "Senior Software Developer (blind recruitment)", "no"),
+    ("Teacher", "Sales Rep & Community Outreach: Tutors and Teachers", "no"),
+    ("IT Support Officer", "Guest Experience Expert - Butler Service Desk", "no"),
+    ("IT Support Officer", "Service Desk Technician Tier 1", "related"),
+    ("Recruiter", "Technical Recruiter - Engineering", "same"),
+    ("Executive Assistant", "Office Administrator - Executive Assistant", "same"),
+    ("Software Engineer", "Python Developer - Data Platform", "related"),
+    # Missed before.
+    ("Sales Manager", "Sales Director, DACH", "partial"),
+    ("Sales Manager", "Sales Director", "partial"),
+    ("Sales Executive", "Sales Development Representative (SDR) - Remote", "related"),
+    ("Sales Executive", "Direct Sales Agent", "related"),
+    ("Sales Executive", "Business Development Associate", "related"),
+    ("Administrative Officer", "Clerical Officer", "related"),
+    ("Administrative Officer", "Operations Administrative Coordinator", "related"),
+    ("Administrative Officer", "Rewards Program Administrator", "no"),
+    ("Social Media Manager", "Social Media Executive", "related"),
+    ("Digital Marketer", "Head of PPC", "related"),
+    ("Nurse", "LVN - Sonora", "same"),
+    ("Operations Manager", "HR & Business Operations Intern", "no"),
+]
+
 CASES = [
     *EXACT, *SYNONYMS, *SENIORITY, *INDUSTRIES, *PRODUCT_MANAGERS, *SAME_INDUSTRY_ONLY,
     *PLACE_IN_THE_TITLE, *UNCLEAR,
+    *CORRECTED,
 ]  # fmt: skip
 
 
