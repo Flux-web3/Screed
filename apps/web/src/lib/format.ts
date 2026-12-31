@@ -180,6 +180,13 @@ export const JOB_FUNCTION_LABELS: Record<string, string> = {
   people: "People",
   legal: "Legal",
   writing: "Writing",
+  healthcare: "Healthcare",
+  education: "Education and training",
+  administration: "Office and administration",
+  hospitality: "Hotels and catering",
+  transport: "Driving and delivery",
+  trades: "Skilled trades",
+  facilities: "Cleaning and security",
 };
 
 export const CATEGORY_LABELS: Record<string, string> = {

@@ -135,11 +135,13 @@ def claim_next(
     only: str | None = None,
     task_type: str | None = None,
     first: Sequence[str] = (),
+    in_order: bool = False,
     skip: Sequence[str] = (),
 ) -> ClaimedTask | None:
     """Atomically lease the most overdue task, or return ``None``. With ``only``,
     lease that task whether it is due or not. ``task_type`` limits the choice,
-    ``first`` names tasks that go before the others and ``skip`` tasks to leave."""
+    ``first`` names tasks that go before the others (with ``in_order``, one
+    after another as listed, not by how overdue they are) and ``skip`` tasks to leave."""
     row = session.execute(
         text(
             """
@@ -156,7 +158,10 @@ def claim_next(
                       AND (lease_expires_at IS NULL OR lease_expires_at < :now)
                       AND (CAST(:task_type AS text) IS NULL OR task_type = :task_type)
                       AND task_key <> ALL(CAST(:skip AS text[]))
-                    ORDER BY task_key = ANY(CAST(:first AS text[])) DESC, next_run_at, task_key
+                    ORDER BY task_key = ANY(CAST(:first AS text[])) DESC,
+                             CASE WHEN :in_order
+                                  THEN array_position(CAST(:first AS text[]), task_key::text) END,
+                             next_run_at, task_key
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
          RETURNING t.id, t.task_key, t.task_type, t.params, t.interval_seconds,
@@ -169,6 +174,7 @@ def claim_next(
             "lease_until": now + lease,
             "only": only,
             "task_type": task_type,
+            "in_order": in_order,
             "first": list(first),
             "skip": list(skip),
         },

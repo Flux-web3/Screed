@@ -18,7 +18,17 @@ How SCREED decides what kind of work a job is and at what level, how sure it is,
 | Search, saved searches, alert rules | `api/search.py`, `notifications/generation.py` | Filter on the first function and level only |
 
 ## Vocabulary
-Unchanged: 12 functions and 7 levels.
+19 functions and 7 levels. Since D-181 (2026-12-30) seven functions cover work outside the office:
+
+| Function | Shown as | Covers |
+|---|---|---|
+| `healthcare` | Healthcare | Nurses, doctors, pharmacists, therapists, laboratory and care staff |
+| `education` | Education and training | Teachers, lecturers, tutors, teaching assistants, trainers. Not "AI trainers", who label data |
+| `administration` | Office and administration | Assistants, secretaries, receptionists, clerks, storekeepers |
+| `hospitality` | Hotels and catering | Chefs, waiters, kitchen, hotel |
+| `transport` | Driving and delivery | Drivers, riders, couriers |
+| `trades` | Skilled trades | Electricians, mechanics, maintenance |
+| `facilities` | Cleaning and security | Cleaners, guards, facility managers |
 
 | Level | Covers |
 |---|---|
@@ -32,14 +42,15 @@ Unchanged: 12 functions and 7 levels.
 
 A bare **"Manager"** gives no level: a Product Manager, a Hostel Manager and a Territory Manager have no level in common. Principal and staff share a level, as do director and chief officer. Splitting them would change the order that matching measures distance in, and saved preferences.
 
-**Why no more functions now.** About half of all open jobs are outside the 12 functions: teaching, health, driving, hospitality, administration. They stay without a function. A full taxonomy exists on an unmerged branch (`d08d10a`), and a second, different one here would only have to be undone.
+Agriculture, science, media, construction and public administration still have no function. The full taxonomy of commit `d08d10a` (47 files, a tree of sectors and occupations) is not needed for this.
 
 ## How a title is read
 **Function** (`read_function`)
 1. The role is what stands before a spaced dash, comma or bar, without brackets. Later parts count only if the role names no function, with 0.1 less confidence.
-2. Roles outside the vocabulary (teacher, nurse, driver, secretary, …) end the search: a "Software Engineering Trainer" teaches.
+2. Whoever teaches, nurses, drives, cooks, cleans or assists does so whatever else the title names: a "Software Engineering Trainer" teaches. A presenter, librarian or coach has no function, and the search ends there.
 3. Whole role names come before single words: "sales engineer" before "engineer", "recruiter" before "data".
-4. "Sales & Marketing", "Marketer / Content Creator" and data engineers have two functions. The second goes to `also`.
+4. Only when none of the first twelve functions fits, single words place a job in the seven further ones, so that a "Medical Sales Representative" stays in sales.
+5. "Sales & Marketing", "Marketer / Content Creator" and data engineers have two functions. The second goes to `also`.
 
 **Seniority** (`read_seniority`)
 1. Next to each other the higher level counts: "Senior Director" is executive.
@@ -144,6 +155,15 @@ This uses mostly titles the rules were written with, so it is the better case.
 | Jobs matched again after an upgrade | all | 47 % |
 
 Not measured in production.
+
+**With seven more functions** (`rules-2026.12.12`, 2026-12-30). 128 labels changed from "none" to one of them. They were looked through one by one, but by whoever wrote the rules, so they are no independent proof.
+
+| Titles | Precision | Recall |
+|---|---|---|
+| 398, seen while writing | 1.000 | 0.993 |
+| 250, no longer fresh | 0.982 | 0.891 |
+
+A further 434 open titles without a function in production, never used for the rules: about 170 got a further function, two of them doubtful. Of the 1,968 open Nigerian jobs 1,120 had none before; the share after a release is not measured.
 
 ## Known limits
 - **Not read:** Chinese, Korean and most Swedish, Spanish and French titles outside software; misspellings ("Socal Media Manager").

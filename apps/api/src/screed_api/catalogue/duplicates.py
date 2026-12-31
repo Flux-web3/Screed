@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
@@ -426,6 +426,7 @@ def detect(
                                 actor=AUTO_ACTOR,
                                 now=now,
                                 note="near-identical posting on another source",
+                                supersede=False,  # once, at the end of the sweep
                             )
                     except ReviewError:
                         continue  # changed meanwhile: left for an operator
@@ -484,6 +485,7 @@ def decide(
     now: datetime,
     canonical_job_id: UUID | None = None,
     note: str | None = None,
+    supersede: bool = True,
 ) -> JobDuplicateCandidate:
     """Apply an operator decision: ``merge`` or ``distinct``."""
     candidate = session.scalar(
@@ -514,40 +516,15 @@ def decide(
     candidate.decided_at = now
     candidate.decision_note = note
     session.flush()
-    supersede_stale(session, now)
+    if supersede:
+        supersede_stale(session, now)
     return candidate
 
 
-def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now: datetime) -> None:
-    jobs = {
-        j.id: j
-        for j in session.scalars(
-            select(Job).where(Job.id.in_((canonical_id, duplicate_id))).with_for_update()
-        )
-    }
-    canonical, duplicate = jobs.get(canonical_id), jobs.get(duplicate_id)
-    if canonical is None or duplicate is None:
-        raise ReviewError("job not found")
-    if canonical.status == "closed" or duplicate.status == "closed":
-        raise ReviewError("both jobs must still be open to merge")
-    shared = session.scalar(
-        select(JobSource.id)
-        .where(
-            JobSource.job_id == duplicate_id,
-            JobSource.source_id.in_(
-                select(JobSource.source_id).where(JobSource.job_id == canonical_id)
-            ),
-        )
-        .limit(1)
-    )
-    if shared is not None:
-        raise ReviewError("the jobs share a source: they are distinct postings")
-
-    session.execute(
-        update(JobSource)
-        .where(JobSource.job_id == duplicate_id)
-        .values(job_id=canonical_id, updated_at=now)
-    )
+def _move_user_records(
+    session: Session, canonical_id: UUID, duplicate_id: UUID, now: datetime
+) -> None:
+    """What users have on the copy goes to the job that stays."""
     already_saved = select(SavedJob.user_id).where(SavedJob.job_id == canonical_id)
     session.execute(
         update(SavedJob)
@@ -595,6 +572,45 @@ def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now:
             .values(job_id=canonical_id)
             .execution_options(synchronize_session=False)
         )
+
+
+def merge_jobs(session: Session, *, canonical_id: UUID, duplicate_id: UUID, now: datetime) -> None:
+    jobs = {
+        j.id: j
+        for j in session.scalars(
+            select(Job).where(Job.id.in_((canonical_id, duplicate_id))).with_for_update()
+        )
+    }
+    canonical, duplicate = jobs.get(canonical_id), jobs.get(duplicate_id)
+    if canonical is None or duplicate is None:
+        raise ReviewError("job not found")
+    if canonical.status == "closed" or duplicate.status == "closed":
+        raise ReviewError("both jobs must still be open to merge")
+    shared = session.scalar(
+        select(JobSource.id)
+        .where(
+            JobSource.job_id == duplicate_id,
+            JobSource.source_id.in_(
+                select(JobSource.source_id).where(JobSource.job_id == canonical_id)
+            ),
+        )
+        .limit(1)
+    )
+    if shared is not None:
+        raise ReviewError("the jobs share a source: they are distinct postings")
+
+    session.execute(
+        update(JobSource)
+        .where(JobSource.job_id == duplicate_id)
+        .values(job_id=canonical_id, updated_at=now)
+    )
+    # Most copies belong to nobody. One question then saves seven updates, each a round trip
+    # from the worker. The lock on the job keeps anyone from adding something meanwhile.
+    held = (SavedJob, Application, PrepPlan, CareerDocument)
+    if session.scalar(
+        select(or_(*(exists().where(table.job_id == duplicate_id) for table in held)))
+    ):
+        _move_user_records(session, canonical_id, duplicate_id, now)
     if canonical.first_seen_at > duplicate.first_seen_at:
         canonical.first_seen_at = duplicate.first_seen_at
     canonical.last_seen_at = max(canonical.last_seen_at, duplicate.last_seen_at)

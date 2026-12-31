@@ -3503,7 +3503,7 @@ export interface components {
             /** Industries */
             industries?: string[];
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Locations */
             locations?: string[];
             /** Preferred Skills */
@@ -4782,7 +4782,7 @@ export interface components {
              */
             include_in_alerts: boolean;
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Min Score */
             min_score?: number | null;
         };
@@ -5970,7 +5970,7 @@ export interface components {
             /** Employment Types */
             employment_types?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[];
             /** Job Functions */
-            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[];
+            job_functions?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[];
             /** Location */
             location?: string | null;
             /** Locations */
@@ -8218,7 +8218,7 @@ export interface operations {
                 work_mode?: ("remote" | "hybrid" | "on_site")[] | null;
                 seniority?: ("intern" | "junior" | "mid" | "senior" | "lead" | "principal" | "executive")[] | null;
                 employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship" | "freelance")[] | null;
-                job_function?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing")[] | null;
+                job_function?: ("engineering" | "data" | "design" | "product" | "marketing" | "sales" | "customer_success" | "operations" | "finance" | "people" | "legal" | "writing" | "healthcare" | "education" | "administration" | "hospitality" | "transport" | "trades" | "facilities")[] | null;
                 /** @description Only jobs whose advert says that the employer offers this; repeatable, and a job must offer all of it. */
                 support?: ("visa_sponsorship" | "relocation")[] | null;
                 company_id?: string | null;

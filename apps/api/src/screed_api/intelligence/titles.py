@@ -87,10 +87,60 @@ _SMALL_WORD = re.compile(r"\s(?:in|of|for|to|with|at|till|mit|cum|and|&)\s")
 _GRADE = re.compile(r"(?:\s+(?:[ivx]+|\d+|#\S+))+$")
 
 
-def _outside(role: str) -> bool:
+def _head(role: str) -> str:
     # A slash joins two roles ("Secretary / Legal Adviser"): the last one counts.
-    head = _GRADE.sub("", _SMALL_WORD.split(role)[0]).strip(" /")
-    return bool(_OUTSIDE_NOUN.search(head) or _OUTSIDE_PHRASE.search(role))
+    return _GRADE.sub("", _SMALL_WORD.split(role)[0]).strip(" /")
+
+
+def _outside(role: str) -> bool:
+    """The role itself is none of the office and technology functions below."""
+    return bool(_OUTSIDE_NOUN.search(_head(role)) or _OUTSIDE_PHRASE.search(role))
+
+
+#: Which function such a role has, when it has one (D-181). Tested on the last word of the
+#: role first, then on the whole of it. A presenter or a librarian has none.
+_BY_ROLE: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "education",
+        _rx(
+            r"""\b(teachers?|lecturers?|professors?|professur|tutors?|instructors?
+            |(?<!\bai\ )trainers?)$
+            |\b(teacher\ of|professor\ (of|in)|lecturer\ in
+               |(teaching|graduate|class|nursery|learning\ support)\ (assistants?|assiastants?)
+               |learning\ support\ (worker|assistant)s?)\b"""
+        ),
+    ),
+    (
+        "healthcare",
+        _rx(
+            r"""\b(nurses?|midwi(fe|ves)|doctors?|physicians?|surgeons?|dentists?|therapists?
+            |pharmacists?|psychologists?|rn|lpn|carers?|caregivers?)$
+            |\b(residency\ training|(health\ ?care|care)\ support\ (worker|assistant)s?)\b"""
+        ),
+    ),
+    ("transport", _rx(r"\b(drivers?|riders?)$|\bsales\ drivers?\b")),
+    (
+        "hospitality",
+        _rx(r"\b(chefs?|cooks?|waiters?|waitress(es)?|bar(man|tenders?)|housekeepers?)$"),
+    ),
+    ("facilities", _rx(r"\b(cleaners?|janitors?|guards?|gate(man|men))$")),
+    (
+        "administration",
+        _rx(
+            r"""\b(receptionists?|secretar(y|ies))$
+            |\b(data\ (entry|capturers?|encoders?)
+               |(personal|executive|admin|administrative|virtual|office)\ (assistants?|assiastants?))\b"""
+        ),
+    ),
+)
+
+
+def _function_by_role(role: str) -> str | None:
+    head = _head(role)
+    for value, pattern in _BY_ROLE:
+        if pattern.search(head):
+            return value
+    return next((value for value, pattern in _BY_ROLE if pattern.search(role)), None)
 
 
 # --- functions -------------------------------------------------------------------------
@@ -228,6 +278,80 @@ _FUNCTIONS: tuple[tuple[str, str, float, re.Pattern[str]], ...] = (
         _rx(r"\b(operations?|logistics|supply\ chain|ops|procurement)\b"),
     ),
 )
+#: Work that only a word in the title places, tried after everything above, so that a
+#: "Medical Sales Representative" stays in sales (D-181).
+_BY_WORD: tuple[tuple[str, str, float, re.Pattern[str]], ...] = (
+    (
+        "trades",
+        "title:trades",
+        0.65,
+        _rx(
+            r"""\b(electricians?|plumbers?|welders?|carpenters?|masons?|bricklayers?|tilers?
+            |mechanics?|machinists?|painters?|fitters?|tailors?|handym(an|en)
+            |(ac|hvac|refrigeration|maintenance|mechanical|electrical|mechatronics?|automotive
+              |aircraft|generator|instrumentation|field\ service)\ technicians?
+            |maintenance\ (officer|personnel|supervisor|specialist|worker|engineer)s?)\b"""
+        ),
+    ),
+    (
+        "healthcare",
+        "title:healthcare",
+        0.65,
+        _rx(
+            r"""\b(nurs(e|es|ing)|medical\ (officers?|directors?|laborator\w+|imaging|specialists?|assistants?)
+            |clinical|clinicians?|pharmac(y|ists?)|physiotherap\w+|optometrists?|opticians?
+            |radiograph\w+|dental|audiologists?|dieti(c|t)ians?|paediatric\w*|pediatric\w*
+            |gynaecologist|ophthalmologist|health\ (assistant|attendant|extension\ worker)s?
+            |chew|phlebotomists?|psycholog\w*|psykolog\w*|nutritionists?
+            |(dental|ophthalmic|optical|medical\ laboratory)\ (technologist|technician)s?
+            |patient\ care|care\ (assistant|worker|home)s?)\b"""
+        ),
+    ),
+    (
+        "education",
+        "title:education",
+        0.65,
+        _rx(
+            r"""\b(teaching|teachers?|head\ ?teachers?|school|schools|academics?|montessori|eyfs
+            |vice\ principal|kindergarten)\b"""
+        ),
+    ),
+    (
+        "hospitality",
+        "title:hospitality",
+        0.65,
+        _rx(
+            r"""\b(chefs?|baristas?|mixologists?|bakers?|kitchen|restaurants?|catering|hotels?
+            |wait\ staff|lounge\ manager|f&b|porters?|housekeeping|food\ and\ beverage)\b"""
+        ),
+    ),
+    (
+        "transport",
+        "title:transport",
+        0.65,
+        _rx(r"\b(drivers?|couriers?|dispatch\ (rider|driver)s?|forklift|truck|messengers?)\b"),
+    ),
+    (
+        "facilities",
+        "title:facilities",
+        0.65,
+        _rx(
+            r"""\b(cleaners?|cleaning|janitorial|facilit(y|ies)\ (manager|officer|technician|supervisor)s?
+           |fumigat\w+|caretakers?
+            |security\ (guard|officer|supervisor)s?)\b"""
+        ),
+    ),
+    (
+        "administration",
+        "title:administration",
+        0.65,
+        _rx(
+            r"""\b(admin|administrative|administration|receptionists?|clerks?|clerical
+            |front\ (office|desk)|office\ (manager|administrator|coordinator|assistant)s?
+            |(executive|personal)\ assistants?|secretar(y|ies)|store\ ?keepers?|registrar)\b"""
+        ),
+    ),
+)
 #: "Sales & Marketing", "Digital Marketer / Content Creator": both, equally.
 _JOINT = re.compile(r"\s*(?:/|&|\+|\band\b|\bund\b)\s*")
 #: Roles that belong to two functions by what they are.
@@ -246,6 +370,11 @@ def read_function(title: str) -> Reading:
     parts = _parts(text) or [text]
     for index, part in enumerate(parts):
         if _outside(part):
+            if field := _function_by_role(part):
+                # "Administrative Assistant / Accountant" is the second one too.
+                pieces = (p for p in _JOINT.split(part) if not _outside(p))
+                also = dict.fromkeys(f[0] for f in map(_first, pieces) if f)
+                return Reading(field, tuple(also)[:2], 0.7, "title:role")
             return Reading(rule="title:outside", reason=OUTSIDE_VOCABULARY)
         found = _first(part)
         if found is None:
@@ -262,6 +391,10 @@ def read_function(title: str) -> Reading:
             also.append(_BOTH[rule][0])
         # What follows the role is weaker evidence than the role itself.
         return Reading(value, tuple(also[:2]), confidence - (0.1 if index else 0.0), rule)
+    for index, part in enumerate(parts):
+        for value, rule, confidence, pattern in _BY_WORD:
+            if pattern.search(part):
+                return Reading(value, (), confidence - (0.1 if index else 0.0), rule)
     return Reading()
 
 

@@ -1,6 +1,6 @@
 # Completion register
 
-The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 28 December 2026: `main` at `694a907c`, which is in production, with D-169 to D-174, none of which is released.
+The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-182 are built and tested on one local branch and are not in production. Everything marked "Release" below is on it.
 
 **How to read it**
 - *Production-verified*: seen working in production, on the release that runs there. A deployment alone is not proof.
@@ -11,28 +11,26 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 
 | Workstream | Items | Tested or better | Production-verified |
 |---|---|---|---|
-| 1. Core job discovery and intelligence | 31 | 21 (68%) | 3 (10%) |
-| 2. Job and career management | 26 | 15 (58%) | 0 (0%) |
-| 3. User experience and platforms | 19 | 16 (84%) | 1 (5%) |
-| 4. Infrastructure, automation and reliability | 12 | 6 (50%) | 3 (25%) |
+| 1. Core job discovery and intelligence | 31 | 29 (94%) | 6 (19%) |
+| 2. Job and career management | 26 | 26 (100%) | 0 (0%) |
+| 3. User experience and platforms | 19 | 19 (100%) | 1 (5%) |
+| 4. Infrastructure, automation and reliability | 13 | 9 (69%) | 3 (23%) |
 | 5. Security and production readiness | 10 | 6 (60%) | 0 (0%) |
-| **All** | **98** | **64 (65%)** | **7 (7%)** |
+| **All** | **99** | **89 (90%)** | **10 (10%)** |
 
 ## Order of work
 
 | | Package | Items | Needs |
 |---|---|---|---|
-| 1 | Imports run the released version, #85 | I-01, I-06, S-10 | Merge, then one setting by the owner |
-| 2 | Sign-in, account and import corrections | D-14, D-20, U-09, U-11, U-13, U-14, S-07 | Pull request, merge, deployment |
-| 3 | Role search and three match levels, #76 | D-17, D-18, D-25, D-26 | Merge, deployment, all matches calculated again |
-| 4 | "To apply", "Did you apply?", sharing | C-06, C-10, C-11, U-19 | Pull request, migration 0019 |
-| 5 | Calendar, then corrections of interviews, figures and reminders | C-15, C-16, C-18, C-19, D-29 | 4 |
-| 6 | Stages, contacts, offers, in slices from #57 | C-07, C-13, C-17 | 4; migrations from 0020 on |
-| 7 | Relocation, sponsorship, industry, qualifications, functions | D-10, D-22, D-28 | 3 |
-| 8 | Operator's console, loading feedback, more Nigerian sources | I-11, I-12, U-17, D-03 | Approval of each source |
-| 9 | Acceptance with real users, credentials, switching on retention and alerts | S-08, S-11, I-08, C-18 | Owner |
+| 1 | Release of everything that is built | All with "Release" | Review, pull request, merge, migrations 0019 to 0021, deployment, all matches calculated again |
+| 2 | Imports run the released version, #85 | I-01, I-06, S-10 | Merge, then one setting by the owner |
+| 3 | Imports on time and within the limit | I-02, I-14 | 1, then a week of runs |
+| 4 | More Nigerian sources | D-02, D-03 | Approval of each source |
+| 5 | Acceptance with real users | S-11, and every item "not production-verified" | 1, the owner |
+| 6 | Switching on alerts, reminders and retention | C-18, I-08 | 5, the owner |
+| 7 | Credentials, rehearsal of a restore | S-08, S-09 | The owner, last |
 
-#57 is not merged as a whole: 41 of its files conflict, its migration numbers are taken, and `main` has its own version of its scheduling part.
+#57 is not merged as a whole: what was needed from it is built again on this branch.
 
 ## Decisions of the owner (28 December)
 
@@ -42,44 +40,44 @@ The one list of what SCREED must do, how far each part is and what is left. It r
 4. **Start of imports** (I-02) stays with GitHub. #74 is judged on its own once imports are reliable.
 5. **MyJobMag Ghana and Golangprojects** (D-02) stay on while their data is looked into.
 
-None of them is built yet.
+1 to 3 are built and tested, not released: D-178, D-177 and D-168. 4 and 5 ask for no code.
 
 ## 1. Core job discovery and intelligence
 
 | ID | Requirement | Status | Where | Evidence | Left |
 |---|---|---|---|---|---|
 | D-01 | Source register, permissions, kill switch | Production-verified | `ingestion/registry.py`, `approvals.py` | 35 of 92 sources on; the last import of each, on 27 or 28 December, succeeded | Decision and code disagree about MyJobNigeria (link only, but still importable if switched on) |
-| D-02 | Source coverage and quality reviewed | Partially implemented | `/admin/coverage`, SOURCE_INVENTORY.md | Counted in production on 28 December | Two sources that are on add nothing now and stay on (owner, 28 December). `myjobmag-gh`: the import works, but the board's newest advert is of 2 November. `golangprojects`: the feed gives no publication dates |
-| D-03 | Nigerian jobs | Partially implemented | `myjobmag-ng`, `hotnigerianjobs`, `jobzilla`, `nelex`, employers' boards | 632 of 15,725 jobs on offer (4%) | More approved Nigerian sources. Accepted when the share and daily intake are agreed and met |
+| D-02 | Source coverage and quality reviewed | Partially implemented | `/admin/coverage`, SOURCE_INVENTORY.md | Counted in production on 28 and 30 December | Two sources that are on add nothing now and stay on (owner, 28 December). `myjobmag-gh`: the import works, but the board's newest advert is of 2 November. `golangprojects`: the feed gives no publication dates |
+| D-03 | Nigerian jobs | Partially implemented | `myjobmag-ng`, `hotnigerianjobs`, `jobzilla`, `nelex`, employers' boards | 1,968 of 28,858 open jobs (7%) on 30 December, after the import of that night | More approved Nigerian sources. Accepted when the share and daily intake are agreed and met |
 | D-04 | International jobs open to Nigerians | Tested, not production-verified | `geo.py`, `eligibility.py` | `test_remote_eligibility_unit` | Read the result for a Nigerian profile in production |
 | D-05 | Sources that need a key (Adzuna, Web3, USAJobs) | Explicitly deferred | `readiness.py` | Connectors tested on fixtures | Owner's keys and approval |
-| D-06 | Scheduled import | Production-verified | `worker.yml`, `worker/tasks.py` | Runs every day; GitHub starts them late | See I-02 |
-| D-07 | Parsing and normalisation | Tested, not production-verified | `pipeline.py`, `enrichment.py` | `test_ingestion_unit` | Facts are read from the extract of 200 characters for most boards, so skills and duties are thin. Approved on 28 December: read skills, duties and qualifications from the full text in memory, keep only the short text. To build |
+| D-06 | Scheduled import | Production-verified | `worker.yml`, `worker/tasks.py` | 35 imports on 30 December, none failed: 2,279 new jobs | See I-02 and I-14 |
+| D-07 | Parsing and normalisation | Tested, not production-verified | `pipeline.py`, `intelligence/advert.py` (D-177) | `test_advert_facts_unit`, `test_advert_facts_postgres` | Release, migration 0020 |
 | D-08 | Canonical addresses | Tested, not production-verified | `normalization.py` | `test_ingestion_unit` | - |
-| D-09 | Duplicates | Tested, not production-verified | `catalogue/duplicates.py` | `test_discovery_postgres` | D-29 |
-| D-10 | Employer, place, employment type | Partially implemented | `geo.py`, `taxonomy.py` | `test_intelligence_unit` | Job function is missing for nurses, teachers, drivers and trades. "Staff Nurse" is read as a very senior role |
+| D-09 | Duplicates | Production-verified | `catalogue/duplicates.py` | `test_discovery_postgres`; 184 merged in production on 30 December | See I-14 |
+| D-10 | Employer, place, employment type | Tested, not production-verified | `geo.py`, `titles.py` (D-176, D-181) | `test_titles_unit`, `test_classification_postgres` | Release of D-181. Agriculture, science and construction have no function |
 | D-11 | Salary | Tested, not production-verified | `ingestion/pay.py` | `test_pay_unit` | From structured fields only, by design |
-| D-12 | Original publication date, recruitment round, discovery and update kept apart (D-174); 30 days; undated jobs last by date posted and without points for freshness | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres`, `test_matching_unit`, `date-posted.spec`, `jsonld.test`, `found-not-new.test` | Draft #89. Marking it ready, merge and deployment: not approved. Known: "first published on null" for an undated job whose evidence ended, and "Recruiting again since" on cards of inactive jobs |
-| D-13 | Closed and expired jobs | Tested, not production-verified | `catalogue/lifecycle.py` | `test_lifecycle_worker_postgres` | - |
+| D-12 | Original publication date, recruitment round, discovery and update kept apart (D-174); 30 days; undated jobs last by date posted and without points for freshness | Tested, not production-verified | `catalogue/freshness.py` | `test_job_freshness_postgres`, `test_matching_unit`, `date-posted.spec`, `jsonld.test`, `found-not-new.test` | In production since 30 December; read an undated and an old job there. D-175 (one round, one alert) waits for the owner in #92 |
+| D-13 | Closed and expired jobs | Production-verified | `catalogue/lifecycle.py` | `test_lifecycle_worker_postgres`; 98 expired and 649 marked possibly stale in production on 31 December | - |
 | D-14 | An empty answer does not close a source's jobs | Tested, not production-verified | `pipeline.py` (D-172) | 2 new tests | Release |
 | D-15 | Rejected records and import history | Production-verified | `source_run_rejections`, `/admin/runs` | Read in production after each release | - |
-| D-16 | Unchanged listings are not rewritten | Tested, not production-verified | `persistence.py`, migration 0018 | `test_job_retention_postgres` | First import after the release of #84, compared with the figures from before |
-| D-17 | Search by keyword and place | Partially implemented | `api/search.py` | `test_search_api_postgres` | Matches a word anywhere in the advert. Role search is built in #76 |
-| D-18 | Several roles and places in one search | Partially implemented | #76 | `test_multi_search_postgres` in #76 | Release #76 |
+| D-16 | Unchanged listings are not rewritten | Production-verified | `persistence.py`, migration 0018 | `test_job_retention_postgres`; 9,913 of 12,805 listings left alone in the import of 30 December | - |
+| D-17 | Search by keyword and place | Tested, not production-verified | `api/search.py`, `intelligence/roles.py` (D-168) | `test_role_search_postgres`, `test_search_api_postgres` | Release |
+| D-18 | Several roles and places in one search | Tested, not production-verified | `api/search.py` (D-167) | `test_multi_search_postgres`, `multi-search.spec` | Release |
 | D-19 | Filters: work mode, type, level, date | Tested, not production-verified | `lib/search.ts` | `date-posted.spec`, `public.spec` | A country filter leaves out remote jobs that do not say where they hire, without saying so |
 | D-20 | Salary filter and "Highest salary" | Tested, not production-verified | `lib/search.ts` (D-172) | `lib.test` | Release |
 | D-21 | Remote eligibility: worldwide, region, country, unknown | Tested, not production-verified | `eligibility.py` | `test_match_places_postgres` | - |
-| D-22 | Relocation and sponsorship offered by the job | Not started | - | - | Read them from the advert, show and filter them. Accepted when unknown stays unknown |
+| D-22 | Relocation and sponsorship offered by the job | Tested, not production-verified | `intelligence/advert.py` (D-177) | `test_advert_facts_postgres` | Release, migration 0020 |
 | D-23 | Sorting, pages, empty lists | Tested, not production-verified | `api/search.py` | `test_search_api_postgres`, `public.spec` | - |
 | D-24 | Saved searches | Tested, not production-verified | `api/saved_searches.py` | `test_saved_searches_postgres` | Date filter and order are not kept. Release of D-173 with D-174, before alerts are switched on: approved neither for merge nor deployment. Known: a round withdrawn and recorded again alerts twice, and a withdrawn one can leave a "Reopened job" alert |
-| D-25 | Matching by role in three levels | Partially implemented | #76 (D-167, D-168) | `test_role_search_postgres` in #76 | Release #76. Then "Python developer" as a title related to "software engineer", below the exact role (owner, 28 December) |
-| D-26 | Duties for further roles | Partially implemented | #76, `roles.py` | Product and project manager reviewed | Next: software engineer, data analyst, accountant, customer support, sales, nurse |
+| D-25 | Matching by role in three levels | Tested, not production-verified | `matching/engine.py` (D-167, D-168, D-176) | `test_role_search_postgres`, `test_matching_unit` | Release; all matches are calculated again. Jobs that share only the function are no match any more for users with target titles: the owner confirms this |
+| D-26 | Duties for further roles | Tested, not production-verified | `intelligence/roles.py` | `test_roles_unit` | Release |
 | D-27 | Matching by skills, experience, level, place | Tested, not production-verified | `matching/engine.py`, `matching/service.py` | `test_matching_unit`, `test_job_freshness_postgres` | Only the newest 5,000 candidates are scored, and beside them the jobs that verified employer evidence keeps on offer, without an upper limit (D-174); measure before changing |
-| D-28 | Matching by industry and qualifications | Not started | - | Stored in the profile, not used | Use them in the score. Accepted with tests for wrong and missed matches |
-| D-29 | Merging a duplicate keeps saves, plans and documents | Partially implemented | `catalogue/duplicates.py` | `test_job_states_postgres` | A save on the closed copy can stay hidden; plans and documents are not moved |
+| D-28 | Matching by industry and qualifications | Tested, not production-verified | `intelligence/education.py` (D-180) | `test_education_unit`, `test_matching_postgres` | Release. Education is shown, not scored; industry is not used, no source gives it. The owner can decide otherwise |
+| D-29 | Merging a duplicate keeps saves, plans and documents | Tested, not production-verified | `catalogue/duplicates.py` | `test_career_corrections_postgres`, `test_discovery_postgres` | Release |
 | D-30 | Match explained | Tested, not production-verified | `matching/engine.py`, match page | `test_matching_unit`, `account.spec` | - |
 | D-31 | Found since your last visit, above the best matches | Tested, not production-verified | `matching/visits.py`, `matches/page.tsx` | `new-matches.spec` | Owner's signed-in check |
-| D-32 | Links to Jobberman and MyJobNigeria searches | Tested, not production-verified | `jobs/page.tsx` | `public.spec` | With #76: hide them when another country is chosen as a place |
+| D-32 | Links to Jobberman and MyJobNigeria searches | Tested, not production-verified | `jobs/page.tsx` | `public.spec` | - |
 
 ## 2. Job and career management
 
@@ -88,22 +86,22 @@ None of them is built yet.
 | C-01 | Save, saved jobs, state of the advert | Tested, not production-verified | `api/saved_jobs.py`, `/saved` | `test_job_states_postgres` | The filter covers the loaded 100 jobs only |
 | C-02 | Viewed, and back to not viewed | Tested, not production-verified | `catalogue/viewed.py` | `viewed.spec`, integration | Owner's signed-in check |
 | C-03 | Hidden, Hidden jobs, show again | Tested, not production-verified | `catalogue/hidden.py` | `hidden.spec`, integration | Owner's signed-in check |
-| C-04 | Not interested as a state of its own | Not started | Table kept, unused | - | Owner, 28 December: negative feedback for recommendations, apart from Hidden; it neither deletes nor hides the job. Replaces that part of D-165 |
+| C-04 | Not interested as a state of its own | Tested, not production-verified | `catalogue/not_interested.py`, `/not-interested` (D-178) | `test_job_states_postgres`, `not-interested.spec` | Release |
 | C-05 | Stages: applied to offer, rejected, withdrawn | Tested, not production-verified | `applications/service.py` | `test_applications_postgres` | - |
-| C-06 | Stage "to apply" | Partially implemented | Local branch, was #78 | `test_apply_flow_postgres`: 2,393 API tests pass | Pull request and release, migration 0019 |
-| C-07 | Stages: screening, archived; rules between stages | Not started | #57 has archiving | - | After "to apply". Accepted when a wrong stage can be corrected, figures included |
+| C-06 | Stage "to apply" | Tested, not production-verified | `applications/service.py` (D-169) | `test_apply_flow_postgres`, `apply-flow.spec` | Release, migration 0019 |
+| C-07 | Stages: screening, archived; rules between stages | Tested, not production-verified | `applications/details.py` (D-179) | `test_career_details_postgres`, `career-details.spec` | Release, migration 0021 |
 | C-08 | Fields, notes, history | Tested, not production-verified | `models/application.py` | `test_applications_postgres` | - |
 | C-09 | Records stay when the job disappears | Tested, not production-verified | Foreign keys, `retention.py` | `test_job_retention_postgres` | - |
-| C-10 | Opened link, then "Did you apply?" | Partially implemented | Local branch, was #78 | `apply-flow.spec` | As C-06. Untouched entries should expire |
-| C-11 | "Track application" does not claim that you applied | Partially implemented | `TrackApplicationButton.tsx` | - | It records "applied" today. Correct it together with C-06 |
-| C-12 | Applications found elsewhere | Tested, not production-verified | `ApplicationForm` | `applications.spec` | Reading them from a link or a file is in #57 |
-| C-13 | Several contacts | Partially implemented | One contact; #57 has more | - | From #57 |
+| C-10 | Opened link, then "Did you apply?" | Tested, not production-verified | `applications/details.py` (D-169, D-179) | `apply-flow.spec`, `test_career_details_postgres` | Release |
+| C-11 | "Track application" does not claim that you applied | Tested, not production-verified | `TrackApplicationButton.tsx` (D-169) | `apply-flow.spec` | Release |
+| C-12 | Applications found elsewhere | Tested, not production-verified | `ApplicationForm` | `applications.spec` | Reading them from a link or a file is not built |
+| C-13 | Several contacts | Tested, not production-verified | `ApplicationDetails.tsx` (D-179) | `test_career_details_postgres`, `career-details.spec` | Release, migration 0021 |
 | C-14 | Follow-ups, "To apply" included | Tested, not production-verified | `/applications/follow-ups`, `applications/service.py` | `test_applications_postgres`, `applications.spec`, `telegram-journeys.spec` | Release |
-| C-15 | Interviews | Partially implemented | `/applications/interviews`, `ApplicationDetailView.tsx` | `test_applications_postgres`, `applications.spec`, `telegram-journeys.spec` | The page cannot move or correct one; those of closed applications still show as coming up |
-| C-16 | Calendar | Not started | #57 | - | No migration needed. Accepted when interviews, follow-ups and closing dates appear in the user's time zone |
-| C-17 | Offers, pay, decision | Not started | #57 | - | From #57 |
-| C-18 | Reminders | Partially implemented | `applications/reminders.py` | `test_applications_postgres` | Off. An edit can send a delivered reminder again: correct it before they are switched on |
-| C-19 | Figures | Partially implemented | `service.analytics` | `test_applications_postgres` | A corrected stage and an ended offer distort them |
+| C-15 | Interviews | Tested, not production-verified | `/applications/interviews` | `test_career_corrections_postgres`, `applications.spec` | Release |
+| C-16 | Calendar | Tested, not production-verified | `applications/calendar.py`, `/applications/calendar` | `test_career_corrections_postgres`, `applications.spec` | Release |
+| C-17 | Offers, pay, decision | Tested, not production-verified | `/applications/offers` (D-179) | `test_career_details_postgres`, `career-details.spec` | Release, migration 0021 |
+| C-18 | Reminders | Tested, not production-verified | `applications/reminders.py` | `test_career_corrections_postgres` | Release. Off until the owner switches them on |
+| C-19 | Figures | Tested, not production-verified | `service.analytics` | `test_career_corrections_postgres` | Release |
 | C-20 | Profile: experience, education, skills, targets | Tested, not production-verified | `models/candidate.py` | `profile.spec` | - |
 | C-21 | Work authorisation, salary, work mode | Tested, not production-verified | `models/account.py`, `preferences.py` | `profile.spec` | They do not count towards completeness |
 | C-22 | Resume import and review | Tested, not production-verified | `api/candidate.py` | `test_candidate_postgres` | - |
@@ -118,7 +116,7 @@ None of them is built yet.
 |---|---|---|---|---|---|
 | U-01 | Workspace Dashboard: what is next | Tested, not production-verified | `/dashboard`, `/onboarding` | `experience.spec` | Going on with an application from here has no browser test |
 | U-02 | Workspace Discover: matches, search, saved, viewed, hidden | Tested, not production-verified | six sections | `public`, `hidden`, `viewed`, `new-matches` specs | - |
-| U-03 | Workspace Applications: pipeline and figures | Partially implemented | `/applications` | `applications.spec` | C-07, C-13, C-15 to C-19 |
+| U-03 | Workspace Applications: pipeline and figures | Tested, not production-verified | `/applications` | `applications.spec`, `career-details.spec` | Release |
 | U-04 | Workspace Interview prep: plans, answers, practice | Tested, not production-verified | `/prep` | `prep.spec` | - |
 | U-05 | Workspace Documents: resumes and letters | Tested, not production-verified | `/documents` | `documents.spec` | - |
 | U-06 | Workspace Profile: career information and targets | Tested, not production-verified | `/profile` | `profile.spec` | - |
@@ -132,9 +130,9 @@ None of them is built yet.
 | U-14 | Sign out on all devices | Tested, not production-verified | `AccountPanel.tsx` (D-171) | `sign-in.spec`, `telegram-journeys.spec` (real API) | Release |
 | U-15 | Website: landing, jobs, support, metadata | Production-verified | `app/page.tsx`, `sitemap.ts` | `public.spec`; live at normal speed on 28 December | Jobs are not in the sitemap |
 | U-16 | Phone layout and accessibility | Tested, not production-verified | All pages at 320 and 1360 px | axe WCAG 2.2 AA in 20 specs | Sign-in, terms and the Mini App's first screen by axe |
-| U-17 | Feedback while a page loads | Partially implemented | Search only | - | Every workspace page |
+| U-17 | Feedback while a page loads | Tested, not production-verified | `PageProgress.tsx` (D-180) | `page-progress.test` | Release |
 | U-18 | Errors and empty lists | Tested, not production-verified | `error.tsx`, `EmptyState` | `experience.spec` | - |
-| U-19 | Share a job | Partially implemented | Local branch, was #78 | `apply-flow.spec` | As C-06 |
+| U-19 | Share a job | Tested, not production-verified | `ShareJobButton.tsx` (D-169) | `apply-flow.spec` | Release |
 
 ## 4. Infrastructure, automation and reliability
 
@@ -150,9 +148,10 @@ None of them is built yet.
 | I-08 | Old jobs are deleted (retention) | Explicitly deferred | `catalogue/retention.py` | `test_job_retention_postgres` | Built, off. Owner's approval |
 | I-09 | Storage growth | Tested, not production-verified | `catalogue/capacity.py` | `test_operations_postgres` | D-16 |
 | I-10 | Health of API, worker, sources | Production-verified | `/health/*`, `monitor.yml` | 22 checks after the deployment | - |
-| I-11 | Import duration, limits reached, failed sign-ins | Partially implemented | Admin API only | - | Show them in the console. No alerts |
-| I-12 | Reports of jobs reach the operator | Partially implemented | Admin API only | - | Page in the console, and a line in the health report |
+| I-11 | Import duration, limits reached, failed sign-ins | Tested, not production-verified | `/admin/runs`, `/admin/reports` (D-180) | `admin.spec`, `test_saved_searches_postgres` | Release. No alerts |
+| I-12 | Reports of jobs reach the operator | Tested, not production-verified | `/admin/reports` (D-180) | `admin.spec`, `test_saved_searches_postgres` | Release |
 | I-13 | Use of Vercel and Neon | Partially implemented | OPERATIONS.md | Database size and writes measured | Monthly review of function time and transfer |
+| I-14 | A run of the worker ends within its 20 minutes | Tested, not production-verified | `worker/batch.py`, `catalogue/duplicates.py` (D-182) | `test_operations_postgres`, `test_discovery_postgres`. In production on 30 December the time was up before the matches; the next run calculated them | Release, then read the length of the next runs |
 
 ## 5. Security and production readiness
 
@@ -176,8 +175,8 @@ None of them is built yet.
 |---|---|---|---|
 | A | New user | `sign-in.spec`, `telegram-journeys.spec`, `account.spec`, integration, `test_onboarding_postgres` | One run from the bot to the first match |
 | B | Discovery | `public.spec`, `new-matches.spec`, integration | One run from a search to a saved job after signing in again |
-| C | Job states | `viewed.spec`, `hidden.spec`, integration | Not interested, see C-04 |
-| D | Application | `applications.spec`, integration | Return from the advert (C-10); follow-up and offer in the browser |
+| C | Job states | `viewed.spec`, `hidden.spec`, `not-interested.spec`, integration | - |
+| D | Application | `applications.spec`, `apply-flow.spec`, `career-details.spec`, integration | One run through all of them |
 | E | Career | `profile.spec`, `documents.spec`, `prep.spec` | One run through all of them |
 | F | Returning user | `new-matches.spec`, integration | Overdue follow-up in the browser |
 | G | Import | `test_ingestion_postgres`, `test_lifecycle_worker_postgres`, `test_migration_resilience_postgres` | - |

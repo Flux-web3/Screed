@@ -44,6 +44,13 @@ export const JOB_FUNCTIONS = [
   "people",
   "legal",
   "writing",
+  "healthcare",
+  "education",
+  "administration",
+  "hospitality",
+  "transport",
+  "trades",
+  "facilities",
 ] as const;
 export const SUPPORT = ["visa_sponsorship", "relocation"] as const;
 export const SORTS = ["relevance", "recent", "salary"] as const;

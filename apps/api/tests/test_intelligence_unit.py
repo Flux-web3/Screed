@@ -71,7 +71,7 @@ def test_inference_is_labelled_with_rule_and_confidence() -> None:
         ("Product Designer", None, None, "design"),
         ("Customer Success Manager", None, None, "customer_success"),
         ("Part-time Accountant", None, "part_time", "finance"),
-        ("Office Manager", None, None, None),
+        ("Office Manager", None, None, "administration"),
     ],
 )
 def test_title_rules(title, seniority, employment, function) -> None:

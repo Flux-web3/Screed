@@ -2578,7 +2578,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -6373,7 +6380,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -9989,7 +10003,14 @@
                 "finance",
                 "people",
                 "legal",
-                "writing"
+                "writing",
+                "healthcare",
+                "education",
+                "administration",
+                "hospitality",
+                "transport",
+                "trades",
+                "facilities"
               ],
               "type": "string"
             },
@@ -14800,7 +14821,14 @@
                       "finance",
                       "people",
                       "legal",
-                      "writing"
+                      "writing",
+                      "healthcare",
+                      "education",
+                      "administration",
+                      "hospitality",
+                      "transport",
+                      "trades",
+                      "facilities"
                     ],
                     "type": "string"
                   },

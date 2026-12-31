@@ -63,6 +63,13 @@ JobFunction = Literal[
     "people",
     "legal",
     "writing",
+    "healthcare",
+    "education",
+    "administration",
+    "hospitality",
+    "transport",
+    "trades",
+    "facilities",
 ]
 #: What the advert says the employer offers. Silence is not a no, and is never found.
 Support = Literal["visa_sponsorship", "relocation"]

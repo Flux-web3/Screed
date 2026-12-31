@@ -126,7 +126,7 @@ def test_the_query_reads_the_same_facts_as_the_job(pg_session_factory) -> None:
         {
             "Senior/ Principal Product Manager": None,
             "Sales & Marketing Officer": None,
-            "Office Driver": None,
+            "Pidgin English Presenter": None,
             "Flutter Developer": "mid",
             "Consultant": None,
         },
@@ -143,5 +143,8 @@ def test_the_query_reads_the_same_facts_as_the_job(pg_session_factory) -> None:
         assert facts.seniority_from_source == whole[title].seniority_from_source
     assert read["Senior/ Principal Product Manager"].also_seniorities == ("principal",)
     assert read["Sales & Marketing Officer"].also_functions == ("sales",)
-    assert read["Office Driver"].function_outside and not read["Consultant"].function_outside
+    assert (
+        read["Pidgin English Presenter"].function_outside
+        and not read["Consultant"].function_outside
+    )
     assert read["Flutter Developer"].seniority_from_source

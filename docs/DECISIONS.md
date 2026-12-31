@@ -879,3 +879,21 @@ Built and tested locally on 2026-12-30 for D-28. Not merged, not deployed. No mi
 - **Industry is not used.** No source says which industry an employer is in, and reading it from a company's name or an advert's text would be a guess. The profile keeps what the user entered. Accepted when a source gives it, or when the owner accepts a list of employers and their industries.
 - **The operator's console** shows what until now only the admin API gave: how long an import took, reported jobs with a decision, failed sign-ins, registrations and request limits. Counts only, no addresses and no accounts.
 - **While a page loads** a line runs along the top after 0.2 seconds, on every page. (2026-12-30)
+
+### D-181 — Seven functions for work outside the office
+Built and tested locally on 2026-12-30 for D-10. Not merged, not deployed. No migration.
+
+- **Healthcare, education, administration, hospitality, transport, trades and facilities** join the twelve functions in search, preferences, saved searches and matches. More than half of the open Nigerian jobs had no function, so nobody could look for a teaching or nursing job by it. The rules are in [CLASSIFICATION.md](CLASSIFICATION.md).
+- **Nothing that had a function gets another one**, except joint titles that begin with an assistant's role.
+- **Matches do not get broader.** For a user who chose functions, these jobs counted as "outside your functions" before and still do. Only a user who chooses a new function is offered them.
+- **An "AI trainer" labels data** and gets no function.
+- New rules (`rules-2026.12.12`): all jobs are classified again, 10,000 in each run of the worker.
+
+### D-182 — A run of the worker does first what users wait for
+Built and tested locally on 2026-12-31. Not merged, not deployed. No migration.
+
+The first scheduled run after the release of 30 December ended as a success without calculating a match: 35 imports, 10,000 classifications and 544 seconds of merging 184 duplicates had used up its 13 minutes. The next run did it, but that one can be hours away.
+
+- **Order.** Imports, classification, matches, then the other due tasks, most overdue first. Matches and alerts follow once more when merging or classifying changed jobs under them.
+- **Merging asks the database less.** One merge took about three seconds, because it runs some 25 statements over the network, and pairs that needed no decision any more were cleaned up after every one. Now one question settles whether any user has something on the copy; without it the seven updates of user records are left out. The clean-up runs once, at the end. Who has saved or applied to the copy keeps everything as before.
+- The limits of 13 and 20 minutes stay. The gain is not measured in production. (2026-12-31)

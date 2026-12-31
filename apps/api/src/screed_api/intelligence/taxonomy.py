@@ -25,6 +25,13 @@ JOB_FUNCTIONS = (
     "people",
     "legal",
     "writing",
+    "healthcare",
+    "education",
+    "administration",
+    "hospitality",
+    "transport",
+    "trades",
+    "facilities",
 )
 SALARY_PERIODS = ("year", "month", "week", "day", "hour")
 

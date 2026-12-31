@@ -5,7 +5,7 @@ PostgreSQL is the selected database model for the initial implementation. Neon i
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
-## Implemented schema (Alembic head: `0009_saved_searches_job_reports`)
+## Implemented schema (Alembic head: `0021_career_details`; production is at `0018_job_retention`)
 
 | Revision | Tables / changes |
 |---|---|

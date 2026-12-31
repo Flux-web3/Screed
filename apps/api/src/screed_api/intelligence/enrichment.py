@@ -34,7 +34,7 @@ from typing import Any, Protocol
 
 from screed_api.intelligence import advert, taxonomy, titles
 
-CLASSIFIER_VERSION = "rules-2026.12.11"
+CLASSIFIER_VERSION = "rules-2026.12.12"
 MIN_CONFIDENCE = 0.5
 #: A source's seniority label that the title neither confirms nor contradicts.
 SOURCE_LABEL_CONFIDENCE = 0.7

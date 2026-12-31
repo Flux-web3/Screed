@@ -2,7 +2,7 @@
 
 How the background worker is started, and how to set up, watch, repair and switch off the Vercel schedule. Decision: D-155.
 
-**Status.** The new GitHub schedule takes effect when this is merged. The Vercel schedule is built but not active: nothing dispatches until the owner completes "Setup". On 24 December 2026 the Vercel team had no connector and the project neither of the two variables. No run has ever been started by Vercel's schedule, so this route is not proven.
+**Status.** GitHub's schedule is what runs, and stays so (owner, 28 December). The Vercel schedule is built but not active: nothing dispatches until the owner completes "Setup". On 24 December 2026 the Vercel team had no connector and the project neither of the two variables. No run has ever been started by Vercel's schedule, so this route is not proven.
 
 **Does the free plan allow it?** Yes, by Vercel's documentation of 24 December 2026:
 
@@ -65,6 +65,8 @@ A run started by hand is named `Scheduled worker (manual)` and recorded as `manu
 4. The workflow runs `screed-worker batch` exactly as before: restricted `screed_app` role, 13-minute limit, source intervals, parallel imports (D-149), retries, and alerts only with `SCREED_ALERTS_ENABLED`.
 
 **No overlap.** All origins share the concurrency group `production-worker`: one run at a time, and at most one waiting. When another arrives, GitHub cancels the older *waiting* run (shown as cancelled); that is harmless, because the newer one does the same work. If two runs ever did overlap, task leases in the database let only one take each task, and every message is claimed by one worker (both tested with simultaneous runs). Jobicy's 61 minutes between starts and any wait it asked for are stored in the database (D-093), so more frequent runs cannot import sooner.
+
+**What a run does, in order** (D-182, not released). Imports; classification of jobs by new rules; matches; then whatever else is due, most overdue first; at the end matches and alerts once more, if something changed under them. No task starts after 13 minutes, and GitHub ends the run after 20. In the release of 30 December the most overdue task went first whatever it was: that night 35 imports, 10,000 classifications and nine minutes of merging duplicates used up the time, and matching ran only in the next run. Such a run ends as a success with `"outcome": "deadline_reached"`.
 
 ## Environment variables
 
