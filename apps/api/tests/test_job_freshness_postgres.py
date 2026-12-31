@@ -22,7 +22,7 @@ from test_search_api_postgres import ingest
 from screed_api.catalogue import duplicates as dup
 from screed_api.catalogue import evidence, freshness
 from screed_api.catalogue.lifecycle import freshness_snapshot
-from screed_api.ingestion.connectors.fixture import load_dataset
+from screed_api.ingestion.connectors.fixture import load_dataset, recent_dataset
 from screed_api.matching.service import candidate_query, recalculate
 from screed_api.models import (
     Job,
@@ -1012,7 +1012,8 @@ def test_the_real_clock_decides_without_a_test_clock(pg_session_factory: Any) ->
     """No cache or worker is involved: the request's own time is used."""
     from test_search_api_postgres import make_client
 
-    ingest(pg_session_factory, "fixture_board_a")
+    now = datetime.now(UTC)  # The bundled dates are fixed and grow older than 30 days.
+    ingest(pg_session_factory, "fixture_board_a", recent_dataset("fixture_board_a", now), at=now)
     client: TestClient = make_client(pg_session_factory)
     assert client.get("/v1/jobs").json()["items"]
     client.app.state.clock = lambda: datetime(2031, 1, 1, tzinfo=UTC)  # type: ignore[attr-defined]
