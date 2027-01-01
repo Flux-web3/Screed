@@ -11,4 +11,4 @@ screed-worker status   # schedules, outcomes and heartbeats
 
 It schedules ingestion (fixture sources outside production; live sources only once approved), lifecycle refresh, enrichment backfill, stale-run recovery and history pruning, using database-backed leases so several workers can run safely. It uses bounded batches, idempotent tasks and retry/backoff, fetches remote sources before opening database transactions, and sleeps until the next due task without polling or keepalive queries.
 
-Preference matching, the notification outbox and Telegram delivery are later batches. Operating details: `docs/OPERATIONS.md`.
+It also calculates matches and, when switched on, sends alerts and reminders over Telegram. In production GitHub Actions starts it as `screed-worker batch`; alerts and reminders are off. Operating details: `docs/OPERATIONS.md`, `docs/WORKER_SCHEDULING.md`.

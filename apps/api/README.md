@@ -65,7 +65,7 @@ Verification and reset emails are not sent: no email provider is configured, and
 
 ### Telegram linking, alerts and history (Batch 4)
 
-Tested against a mocked Telegram Bot API only; no real bot or webhook has been configured.
+Tests use a mocked Telegram Bot API. The bot and its webhook are live in production; the delivery of alerts is off and has never run there.
 
 - `GET /v1/me/telegram` — `{configured, linked, linked_at, username, channel_status, pending_link_expires_at}`.
 - `POST /v1/me/telegram/link` (201) → `{deep_link, code, expires_at}`; the deep link is `https://t.me/<TELEGRAM_BOT_USERNAME>?start=<code>`, valid 10 minutes, single use. 503 `telegram_unavailable` without a configured bot, 409 `already_linked`, 429 after 5 per hour.

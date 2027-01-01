@@ -3,6 +3,8 @@
 ## Architecture rule
 Start with a modular monolith and a separately deployed background worker. Do not introduce microservices, Redis, a vector database or a separate search service before a measured requirement justifies them.
 
+State of 1 January 2027: what is described here runs in production (`1e26c8cd`), unless it names a decision that [COMPLETION.md](COMPLETION.md) marks with "Release".
+
 ## Components
 
 ### Web application
@@ -14,12 +16,12 @@ Implemented in Batch 5 (`apps/web`): Next.js + React + TypeScript (D-037). It se
 API types are generated from the exported OpenAPI document. Mini App sign-in posts Telegram's raw `initData` to `POST /v1/auth/telegram/miniapp` (D-039).
 
 ### Backend API
-Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests. Implemented so far: health endpoints (Build 1), the read-only search, catalogue and operator endpoints (Batch 2) and the authenticated account, profile, preference, saved-job and recommendation endpoints (Batch 3). Applications and saved searches are later batches.
+Python + FastAPI. Owns authentication/authorization, search, job details, preferences, saved searches, saved jobs, applications and admin endpoints. Long-running work is enqueued, not executed inside user-facing HTTP requests. All of these are implemented, and beside them documents, interview preparation, job states (saved, viewed, hidden), the owner's dashboard and the Telegram webhook: `apps/api/src/screed_api/api/`.
 
 ### Ingestion framework (implemented, Build 2)
 `screed_api.ingestion` — connector contract, registry and authorization gate, rate limiter, retry with exponential backoff and full jitter, HTTP helper, normalization, batched persistence with conservative deduplication, and run lifecycle. Entry points: the `IngestionPipeline` class and the `screed-ingest` CLI. See `docs/SOURCES.md`.
 
-Live connectors (Batch 6, `ingestion/connectors/`): `greenhouse` (one source per configured employer board), `lever` (per employer site, global or EU host), `adzuna` (per configured country, needs credentials), `jobicy` (per region filter). They share `connectors/common.py` (HTML-to-text, explicit work-mode/employment/salary/date mapping, per-field provenance in `source_metadata.provenance`) and `HttpJsonClient` with a fixed host allowlist. `build_default_registry(settings)` registers fixtures plus every configured live connector; authorization comes from `ingestion/approvals.py` (empty: all live sources `pending_review`). The worker registers every source row at start (`sync_registered_sources`) so the admin API shows sources before they ever run, and schedules a source no more often than its `min_run_interval_seconds`. No live connector is enabled or has run against a real provider.
+Live connectors (Batch 6, `ingestion/connectors/`): `greenhouse` (one source per configured employer board), `lever` (per employer site, global or EU host), `adzuna` (per configured country, needs credentials), `jobicy` (per region filter). They share `connectors/common.py` (HTML-to-text, explicit work-mode/employment/salary/date mapping, per-field provenance in `source_metadata.provenance`) and `HttpJsonClient` with a fixed host allowlist. `build_default_registry(settings)` registers fixtures plus every configured live connector; authorization comes from `ingestion/approvals.py`: approved keys, keys whose permission is still open, and withheld ones. More connectors followed: [SOURCES.md](SOURCES.md). The worker registers every source row at start (`sync_registered_sources`) so the admin API shows sources before they ever run, and schedules a source no more often than its `min_run_interval_seconds`. 35 live sources are on in production (1 January 2027).
 
 ```mermaid
 sequenceDiagram
@@ -46,7 +48,7 @@ sequenceDiagram
 `screed_api.api` — public read endpoints `/v1/jobs`, `/v1/jobs/{id}`, `/v1/companies`, `/v1/companies/{id}`, `/v1/sources`; token-protected operator endpoints under `/v1/admin`. PostgreSQL full-text search over a generated, weighted `tsvector` (title A, description B) with a GIN index, employer names (their jobs first; skipped when the query excludes a word), JSONB skills containment (GIN), trigram location matching, keyset pagination for the default `recent` ordering and bounded offsets for `relevance`/`salary`. Each request runs in one read transaction with a `statement_timeout`. Synthetic (fixture) jobs are labelled `is_synthetic` and are excluded everywhere when fixtures are not allowed (production).
 
 ### Background worker (implemented, Batch 2)
-`screed-worker` (`screed_api.worker`) — an independent process, separate from the API, that runs scheduled tasks stored in PostgreSQL (`scheduled_tasks`): fixture/approved-source ingestion, lifecycle refresh, enrichment backfill, stale-run recovery, history and auth-record pruning, and match recalculation. Tasks are claimed with an expiring lease via `FOR UPDATE SKIP LOCKED`, so several workers can run safely and a crashed worker's task is reclaimed after its lease. Failures retry with capped exponential backoff and jitter; every attempt is recorded in `task_runs`; liveness is recorded in `worker_heartbeats`. Between tasks the worker sleeps until the next due task (bounded by `WORKER_MAX_SLEEP_SECONDS`) and closes its pooled connections first, so Neon can scale to zero. Telegram delivery is a later batch.
+`screed-worker` (`screed_api.worker`) — an independent process, separate from the API, that runs scheduled tasks stored in PostgreSQL (`scheduled_tasks`): fixture/approved-source ingestion, lifecycle refresh, enrichment backfill, stale-run recovery, history and auth-record pruning, and match recalculation. Tasks are claimed with an expiring lease via `FOR UPDATE SKIP LOCKED`, so several workers can run safely and a crashed worker's task is reclaimed after its lease. Failures retry with capped exponential backoff and jitter; every attempt is recorded in `task_runs`; liveness is recorded in `worker_heartbeats`. Between tasks the worker sleeps until the next due task (bounded by `WORKER_MAX_SLEEP_SECONDS`) and closes its pooled connections first, so Neon can scale to zero. In production it is started by GitHub Actions in bounded batches (`screed-worker batch`), not as a permanent process: [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md). Telegram delivery is built and off.
 
 ```mermaid
 flowchart LR
@@ -79,7 +81,7 @@ PostgreSQL. Neon is the initial hosting target. Keep provider-specific connectio
 ### Telegram
 Telegram Bot API for commands, alerts and digests. The Mini App is the same web frontend (`/miniapp` entry). Its initialization data is validated by the API using Telegram's official HMAC procedure, with freshness checks, and the account for that Telegram user is found or created (D-039, D-067; see TELEGRAM_FIRST.md).
 
-### Notifications and Telegram bot (implemented, Batch 4; mocked Telegram only)
+### Notifications and Telegram bot (implemented, Batch 4; the bot is live, alert delivery is off and was only tested against a mocked Telegram)
 - `screed_api.telegram.client` — a minimal client for the official Bot API over HTTPS (`httpx`), with timeouts, envelope validation, error classification (retryable, rate limited, blocked, invalid chat, invalid format, bad request, configuration) and no token in any error or log line. `SendThrottle` paces messages globally and per chat and honours `retry_after`.
 - `POST /v1/telegram/webhook` (`api/telegram_webhook.py`) — secret-token authenticated, idempotent per `update_id`, short database work only; replies are sent after the response. The bot (`telegram/bot.py`) handles `/start [code]`, `/help`, `/settings`, `/alerts`, `/pause`, `/resume`, `/minscore`, `/frequency`, `/quiet`, `/timezone`, `/recommendations`, `/top`, `/saved`, `/history`, `/unlink` and inline buttons (job details, why this match, save, unlink confirmation). It reads stored matches and the matching engine's explanation; it never runs matching or ingestion.
 - `notifications/service.py` — linking challenges, unlinking, channel state and alert settings, shared by the API and the bot.
@@ -106,13 +108,10 @@ Pipeline stages are separate: match detection (Batch 3 matching) → eligibility
 - The website names the visitor to the API through an authenticated relay header when a second proxy sits between them (D-051).
 
 ### Hosting
-Hosting is Vercel (D-066): the API as one Python function (`apps/api/vercel.json`, `index.py`) and the website as Next.js, both in Frankfurt; in production since December 2026 (`docs/PRODUCTION_LAUNCH.md`). The notes below predate the move:
-- API and website as two free web services. The website calls the API's public https URL on the free plan, because free services cannot receive private-network traffic.
-- A separate background worker. Not in the Blueprint, because Render workers are paid; the hosting option is an owner decision.
-- Shared external PostgreSQL database (Neon).
+Hosting is Vercel (D-066): the API as one Python function (`apps/api/vercel.json`, `index.py`) and the website as Next.js, both in Frankfurt; in production since December 2026 (`docs/PRODUCTION_LAUNCH.md`). The website calls the API's public https address. The worker is a scheduled GitHub workflow that checks out `main`, not the deployed release ([#85](https://github.com/Flux-web3/Screed/pull/85) would change that). The database is Neon. Before the move the plan was Render: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Data flow
-\`\`\`mermaid
+```mermaid
 flowchart TD
   S[Approved job sources] --> C[Source connectors]
   C --> N[Normalize and validate]
@@ -127,7 +126,7 @@ flowchart TD
   U[Browser: website / Telegram Mini App] --> BFF[Next.js server - BFF, HttpOnly session cookie]
   BFF --> API
   API --> DB
-\`\`\`
+```
 
 ## Workload separation
 - User requests are short, bounded API operations.

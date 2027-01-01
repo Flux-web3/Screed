@@ -7,6 +7,8 @@ How SCREED goes from one source to several. Terms, limits and data notes for eac
 **Implemented, released and live are three different things.** A source is live only after a scheduled production run has imported and stored real jobs that people can find in SCREED.
 
 ## Status (24 December 2026)
+> **Since then:** 35 sources are on and import in production (1 January 2027). The current list is in [SOURCES.md](SOURCES.md#current-status-1-january-2027). The states below are of 24 and 25 December 2026; the procedure still holds.
+
 | Source | Covers | Code | In production | Permission |
 |---|---|---|---|---|
 | Jobicy | Remote, mostly US | Released | **Live** since 23 December | Allowed; credit and link |

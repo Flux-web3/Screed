@@ -1,19 +1,18 @@
-# Deployment: Render + Neon (prepared, not applied)
+# Deployment: Render + Neon (historical, never applied)
 
 > **Hosting update (2026-12-22, D-066):** Render has been replaced by Vercel and
 > `render.yaml` removed. Render-specific steps below are historical; the current
 > procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
 
-Status: **prepared, not deployed.** Nothing in this document has been carried
-out. No Render service, Neon project, domain, webhook or secret exists for
-SCREED. Applying any of it needs the owner's explicit authorization. It creates
-resources on the owner's accounts and may incur cost.
+Status: **historical.** The Render part was never carried out. SCREED runs on
+Vercel and Neon since December 2026. Statements below that nothing is deployed
+are of 19 and 20 December 2026.
 
 The step-by-step launch runbook, with owner approval gates and the readiness
 assessment, is [`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10).
 
-The Blueprint is [`render.yaml`](../render.yaml).
-`apps/api/tests/test_deploy_config_unit.py` validates it in CI. The tests check that:
+The Blueprint was `render.yaml`, which has been removed. The tests in
+`apps/api/tests/test_deploy_config_unit.py` checked that:
 - no secret values are committed;
 - only free web services are declared;
 - every variable is one the code reads and `.env.example` documents;

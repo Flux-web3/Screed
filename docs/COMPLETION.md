@@ -1,6 +1,10 @@
 # Completion register
 
-The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 31 December 2026: `main` at `1e26c8cd`, which is in production. D-167 to D-173, D-175 and D-177 to D-184 are built and tested on one branch, draft pull request #95. They are not merged and not in production. Everything marked "Release" below is on it.
+The one list of what SCREED must do, how far each part is and what is left. It replaces the status tables that used to be in ROADMAP.md and README.md. State of 1 January 2027: `main` at `1e26c8cd`, which is in production with schema `0018_job_retention`. D-167 to D-173, D-175 and D-177 to D-184 are built and tested on one branch, draft pull request #95. They are not merged and not in production. Everything marked "Release" below is on it.
+
+Its head `835e62b0` passed every required check in [run 52956440227](https://github.com/Flux-web3/Screed/actions/runs/52956440227) on 31 December: 3,224 and 21 API tests, 249 unit and 310 browser tests of the website, 43 integration tests, the recovery job. That proves the code on test data, not in production. A result belongs to its commit: a later one needs its own run.
+
+Where the evidence is: tests named `test_…` are in [apps/api/tests](../apps/api/tests), `….spec` in [apps/web/tests](../apps/web/tests); decisions (D-100 and up) are in [DECISIONS.md](DECISIONS.md), not to be confused with the requirements D-01 to D-32 here. Figures called "in production" were read there without changing anything, on the date given.
 
 **How to read it**
 - *Production-verified*: seen working in production, on the release that runs there. A deployment alone is not proof.
@@ -39,7 +43,7 @@ percentages of each item are judgements against the evidence below, not measurem
 
 | | Package | Items | Needs |
 |---|---|---|---|
-| 1 | Release of everything that is built | All with "Release" | #95 is a draft. Review, merge, migrations 0019 to 0021, deployment, all matches calculated again |
+| 1 | Release of everything that is built | All with "Release" | A verified independent backup first (S-09). #95 is a draft. Review, merge, migrations 0019 to 0021, deployment, all matches calculated again |
 | 2 | Imports run the released version, #85 | I-01, I-06, S-10 | Merge, then one setting by the owner |
 | 3 | Imports on time and within the limit | I-02, I-14 | 1, then a week of runs |
 | 4 | More Nigerian sources | D-02, D-03 | Approval of each source |
@@ -63,12 +67,12 @@ percentages of each item are judgements against the evidence below, not measurem
 
 | ID | Requirement | Status | Where | Evidence | Left |
 |---|---|---|---|---|---|
-| D-01 | Source register, permissions, kill switch | Production-verified | `ingestion/registry.py`, `approvals.py` | 35 of 92 sources on; the last import of each, on 27 or 28 December, succeeded | Release of D-183: MyJobNigeria can no longer be switched on |
+| D-01 | Source register, permissions, kill switch | Production-verified | `ingestion/registry.py`, `approvals.py` | 35 of 90 live sources on (two more are test sources); all healthy on 1 January | Release of D-183: MyJobNigeria can no longer be switched on |
 | D-02 | Source coverage and quality reviewed | Partially implemented | `/admin/coverage`, SOURCE_INVENTORY.md | Counted in production on 28 and 30 December | Two sources that are on add nothing now and stay on (owner, 28 December). `myjobmag-gh`: the import works, but the board's newest advert is of 2 November. `golangprojects`: the feed gives no publication dates |
-| D-03 | Nigerian jobs | Partially implemented | `myjobmag-ng`, `hotnigerianjobs`, `jobzilla`, `nelex`, employers' boards | 1,968 of 28,858 open jobs (7%) on 30 December, after the import of that night | More approved Nigerian sources. Accepted when the share and daily intake are agreed and met |
+| D-03 | Nigerian jobs | Partially implemented | `myjobmag-ng`, `hotnigerianjobs`, `jobzilla`, `nelex`, employers' boards | 1,862 of 29,590 open jobs (6%) on 1 January; 1,968 of 28,858 (7%) on 30 December | More approved Nigerian sources. Accepted when the share and daily intake are agreed and met |
 | D-04 | International jobs open to Nigerians | Tested, not production-verified | `geo.py`, `eligibility.py` | `test_remote_eligibility_unit` | Read the result for a Nigerian profile in production |
 | D-05 | Sources that need a key (Adzuna, Web3, USAJobs) | Explicitly deferred | `readiness.py` | Connectors tested on fixtures | Owner's keys and approval |
-| D-06 | Scheduled import | Production-verified | `worker.yml`, `worker/tasks.py` | 35 imports on 30 December, none failed: 2,279 new jobs | See I-02 and I-14 |
+| D-06 | Scheduled import | Production-verified | `worker.yml`, `worker/tasks.py` | 132 imports in the 24 hours to 1 January, 01:30 UTC, none failed: 2,892 new jobs | See I-02 and I-14 |
 | D-07 | Parsing and normalisation | Tested, not production-verified | `pipeline.py`, `intelligence/advert.py` (D-177) | `test_advert_facts_unit`, `test_advert_facts_postgres` | Release, migration 0020 |
 | D-08 | Canonical addresses | Tested, not production-verified | `normalization.py` | `test_ingestion_unit` | - |
 | D-09 | Duplicates | Production-verified | `catalogue/duplicates.py` | `test_discovery_postgres`; 184 merged in production on 30 December | See I-14 |
@@ -126,6 +130,8 @@ percentages of each item are judgements against the evidence below, not measurem
 | C-24 | Nothing invented in documents | Tested, not production-verified | `documents/builder.py` | `test_documents_postgres` | - |
 | C-25 | Documents attached to an application | Tested, not production-verified | `ApplicationMaterials.tsx` | `test_documents_postgres` | - |
 | C-26 | Interview preparation, answers, practice | Tested, not production-verified | `prep/` | `prep.spec` | - |
+
+**Approved in the career PRD, not built on `main` or in #95, and not counted in the percentages:** suggested follow-up dates with their reason and a message draft; emails, calls and messages as events of their own; corrections that keep the first version; one timeline over all applications; a second attempt for the same listed job; an interview's round and time zone; time in each stage and results by source. Drafts #38 and #40 hold earlier versions of most of them. The owner decides whether they follow the release.
 
 ## 3. User experience and platforms
 
@@ -185,7 +191,7 @@ percentages of each item are judgements against the evidence below, not measurem
 | S-06 | Export and deletion | Tested, not production-verified | `account_export.py` | `test_account_data_postgres`: every column | - |
 | S-07 | Privacy notice says what is stored | Partially implemented | `/privacy` | Corrected against the export (D-171) | Release; legal review by the owner |
 | S-08 | Credential rotation | Explicitly deferred | PRODUCTION_LAUNCH.md | - | Owner: after everything is built |
-| S-09 | Backup and restore | Partially implemented | RECOVERY.md | Recovery job in CI, synthetic data | Procedure and limits are in RECOVERY.md |
+| S-09 | Backup and restore | Partially implemented | RECOVERY.md | Recovery job in CI, synthetic data. The full backup passed on a test database of production's size (31 December) | A verified run on production, opened with the owner's key; then a rehearsed restore. [RECOVERY.md](RECOVERY.md#full-encrypted-backup-before-a-release) |
 | S-10 | Going back to an older release | Partially implemented | OPERATIONS.md, #85 | `test_release_order_unit` in #85 | Merge #85. Older code does not know newer states |
 | S-11 | Acceptance by real users | Not started | - | - | Journeys A to H in Telegram and in a browser, on the release |
 | S-12 | Terms of use | Partially implemented | `/terms` | - | A draft, marked as one; legal review by the owner |

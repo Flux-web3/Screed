@@ -524,6 +524,8 @@ Support must not delete an account or change a password on request, because it h
 - 30–60 minute initial ingestion cadence for development/beta.
 
 ## Open decisions
+*Note of 1 January 2027: this list is from before the launch and is kept as it was. Since decided: launch geography (Nigeria first), first sources (D-107, D-140, D-157), worker hosting (D-155), deployment and bot (D-066, D-067). What is open now: [COMPLETION.md](COMPLETION.md) and [HANDOFF.md](HANDOFF.md).*
+
 - Launch geography and first job categories.
 - Approved initial source list and legal/contractual use rights.
 - Authentication provider for launch: built-in auth is implemented (D-021); keep it or adopt a provider? No paid service introduced.
@@ -928,3 +930,13 @@ The titles of open production jobs were read, without changing anything, and com
 - **Known and left:** building projects whose title does not say so; general software jobs in one language or for embedded systems, offered to frontend and backend developers; titles in other languages; specialist doctors.
 
 The cases are in `tests/test_matching_quality.py`.
+
+### D-185 — A full encrypted backup outside Neon comes before #95 is merged or deployed
+Owner decision (2026-12-31), instead of a paid Neon plan: a complete, encrypted copy of production, kept outside Neon, is made and proven by a restore before #95 and its migrations 0019 to 0021 are merged or deployed.
+
+**Set by the owner:** encrypted before it is stored, with a key that is never kept beside it; restored into a throwaway PostgreSQL, not a Neon branch; one run at a time, started by the owner after an approval of its own, with no retry after a failure; the login for it only reads, is on for three hours at most, and is switched off when the run ends; all Neon branches and the snapshot stay.
+
+**How it is built** (implementation, not a decision): `RECOVERY.md`, "Full encrypted backup before a release". The daily backup of D-098 is not changed by this.
+
+### D-186 — Five permanent workstreams, one register
+Owner decision (first given 2026-12-27). The workstreams are core job discovery and intelligence; job and career management; user experience and platform experience; infrastructure, automation and reliability; security and production readiness. Release management is cross-cutting, not a sixth. There is one completion register, `COMPLETION.md`, and no competing one.

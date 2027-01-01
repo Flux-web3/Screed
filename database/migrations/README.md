@@ -8,4 +8,4 @@ All schema changes must be version-controlled and repeatable against a fresh Pos
 - Never include production data or secrets.
 - Runtime uses a pooled database URL; migration commands may use a direct URL when required.
 
-Initial schema work begins in Build 1.
+The migrations themselves are in `apps/api/migrations/versions/`; what each one does is in `docs/DATABASE.md`.

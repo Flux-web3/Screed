@@ -14,6 +14,6 @@ Commands from apps/api:
 - alembic upgrade head
 - alembic current
 - alembic history
-- alembic downgrade -1
+- alembic downgrade -1 (disposable databases only, never production)
 
-The first revision creates sources, source_runs, companies, jobs and job_sources. `0002_ingestion_framework` adds source authorization/health/sync state, run telemetry, `source_run_rejections` and listing provenance columns (additive only).
+The first revision creates sources, source_runs, companies, jobs and job_sources. `0002_ingestion_framework` adds source authorization/health/sync state, run telemetry, `source_run_rejections` and listing provenance columns (additive only). All later ones are listed in `docs/DATABASE.md`.

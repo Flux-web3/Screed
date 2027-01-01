@@ -3,9 +3,9 @@
 This document explains how SCREED measures what its job sources actually cover, how it reports what blocks each source, and how an owner should read those figures before approving a source.
 
 **Current state:**
-- Approved sources are listed in [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md); only `jobicy` has run in production. Check `GET /v1/admin/sources` for the current state.
-- Every coverage figure in a development or test database is therefore "not yet measurable", because only synthetic fixtures exist.
-- None of this is evidence about any market.
+- 35 sources import in production (1 January 2027): [SOURCES.md](SOURCES.md#current-status-1-january-2027). `GET /v1/admin/sources` has the current state, `/v1/admin/coverage` measures them.
+- Every coverage figure in a development or test database is "not yet measurable", because only synthetic fixtures exist.
+- Figures from such a database are no evidence about any market.
 
 Everything here is read-only. Nothing in readiness or coverage approves, enables or runs a source.
 

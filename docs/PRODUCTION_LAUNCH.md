@@ -45,7 +45,7 @@ a second free workspace needs a card, and Koyeb no longer offers a free plan.
 | PostgreSQL | Neon free project `screed-production` (Frankfurt, PG 16), branch `production` | owner account (created) | Pooled `screed_app` URL for the API and worker, direct `screed_owner` URL for migrations and backups. |
 | API host | Vercel Hobby project **`screed-api`**, Root Directory `apps/api` (`apps/api/vercel.json`, `index.py`) | 🔒 owner account | One Python function in `fra1`. Starts per request (about 1–3 s when cold); there is no always-on process. Git never deploys it. |
 | Website and Mini App host | Vercel Hobby project **`screed`**, Root Directory `apps/web` (`apps/web/vercel.json`) | 🔒 owner account | Next.js in `fra1`. Pull requests get previews; `main` never deploys by itself. `/healthz` never calls the API. |
-| Background worker | GitHub Actions `worker.yml` (free, scheduled twice an hour, often started later by GitHub, off until `SCREED_WORKER_ENABLED=true`) | 🔒 owner enables | Unchanged by the hosting move. |
+| Background worker | GitHub Actions `worker.yml` (free, 12 starts a day, often started later by GitHub, off until `SCREED_WORKER_ENABLED=true`; on since December 2026) | 🔒 owner enables | Unchanged by the hosting move. |
 | Domain and HTTPS | `*.vercel.app` names work; a custom domain is optional | 🔒 owner decision | Vercel provides certificates. **Deployment Protection must be off for production** on both projects, or visitors and Telegram get a Vercel login page. |
 | Telegram bot | Created by the owner | owner | Webhook `https://<api>/v1/telegram/webhook`, registered only with approval. |
 | Email provider | None (`EMAIL_BACKEND=none`) | 🔒 owner decision | Unchanged. |
@@ -152,6 +152,8 @@ schema exits with code 3 (`schema_not_ready`) instead of running against it.
 Migrate first, then start the worker.
 
 ## 5. Worker deployment procedure
+
+> **Decided:** option C, as `screed-worker batch` in `worker.yml`, is what runs. The rest of this section is from before the launch. Current: [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md).
 
 The worker (`screed-worker run`, or one pass with `screed-worker once`) runs
 ingestion, job lifecycle, match refresh, alert generation and delivery, and
@@ -324,7 +326,10 @@ Limits:
 
 ## 12. Owner approval gates
 
-Nothing below has been approved. Each needs the owner's explicit decision.
+Each needs the owner's explicit decision, and an approval covers one occasion. State on 1 January 2027:
+
+- **Done once:** G1 (through #14), G2 (Neon and Vercel instead of Render), G3 (`*.vercel.app`), G4, G5 (option C), G6 (35 sources on), G7. Each further merge, migration, deployment, source or change of the webhook needs a new approval.
+- **Open:** G8, G9 (independent backup prepared, not verified), G10, G11, G12 (console off), G13, G14.
 
 | # | Decision | Blocks |
 |---|---|---|
@@ -344,6 +349,8 @@ Nothing below has been approved. Each needs the owner's explicit decision.
 | G14 | Any paid upgrade (Render instance, Neon plan) | Reliability beyond the free plan |
 
 ## 13. Release acceptance evidence
+
+> Written for the release candidate of 20 December 2026. Evidence for each requirement today: [COMPLETION.md](COMPLETION.md).
 
 The 13-step release journey, with the automated tests that cover it. All run
 in CI on every commit, against PostgreSQL 16 with synthetic data and mocked
@@ -374,6 +381,8 @@ real domain, with a real Telegram client or bot, with real email, or with any
 real job source. None of those has been exercised.
 
 ## Readiness assessment
+
+> **Historical**, from before the first deployment: an empty catalogue, no worker and no Telegram no longer hold. What is ready and what is missing today: [COMPLETION.md](COMPLETION.md).
 
 Categories: **Ready** (implemented and verified in CI; needs nothing but a
 deploy) · **Ready after owner configuration** (prepared; needs an account,

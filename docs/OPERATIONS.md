@@ -1,8 +1,26 @@
 # SCREED Operations and Observability
 
+## Production today
+
+Read on 1 January 2027, 01:28 to 01:35 UTC, without changing anything.
+
+| | |
+|---|---|
+| Website, API | `1e26c8cd` on Vercel Hobby, projects `screed` and `screed-api`. `main` never deploys by itself: `deploy.yml` and `deploy-website.yml` are started by hand and wait for the owner |
+| Database | Neon Free, PostgreSQL 16, schema `0018_job_retention`, 411 MB of 1 GB |
+| Worker | `worker.yml`, 12 starts a day at minute 34 of every odd hour UTC; GitHub starts them late and skips some: 8 runs between 13:25 UTC on 31 December and 01:00 UTC, all successful, 3 to 7 minutes each. It checks out `main`, not the deployed release |
+| Sources | 35 on, all healthy: 15 approved, 7 of them on the owner's decision alone, and 20 whose publisher has not answered ([SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md)) |
+| Alerts | Off (`SCREED_ALERTS_ENABLED`): the worker gets no bot token, so the two sending tasks are not scheduled. None was ever sent |
+| Job retention | Off (`SCREED_JOB_RETENTION_ENABLED`) |
+| Application reminders | Off: the workflow does not pass `APPLICATION_REMINDERS_ENABLED` on |
+| Monitor, Vercel schedule | Not switched on |
+| Free-plan limits that matter | Neon: 1 GB storage, 100 compute hours and 5 GB transfer a month, 10 branches, 1 manual snapshot, 6 hours of history. Vercel Hobby: non-commercial use, 60 seconds a request, monthly caps. How much of Vercel's caps is used was **not verified** |
+
+The owner decides each time about switching any of these, and about running or pausing the worker: [HANDOFF.md](HANDOFF.md#what-needs-the-owners-approval-each-time).
+
 ## Processes
 
-- Web (Next.js, `apps/web`): serves the website and Mini App and holds no state. `npm ci && npm run build && npm run start`. It needs `SCREED_API_URL`, `NEXT_PUBLIC_SITE_URL` and, behind Render's proxy, `SCREED_TRUST_PROXY_HEADERS=true`. See apps/web/README.md.
+- Web (Next.js, `apps/web`): serves the website and Mini App and holds no state. `npm ci && npm run build && npm run start`. It needs `SCREED_API_URL`, `NEXT_PUBLIC_SITE_URL` and, behind a proxy such as Vercel's, `SCREED_TRUST_PROXY_HEADERS=true`. See apps/web/README.md.
 - API: interactive requests only; keep request work bounded.
 - Worker: scheduled ingestion, matching, verification and Telegram notifications.
 - Database: shared Neon PostgreSQL.
@@ -15,12 +33,12 @@ What a new installation needs (production has it, on Vercel):
 1. Host the web service on HTTPS at the public origin. Set:
    - `NEXT_PUBLIC_SITE_URL` to that origin, and the API's `APP_BASE_URL` to the same value (email links);
    - the API's `PUBLIC_WEB_URL` to the same value ("View on SCREED" buttons).
-2. Point `SCREED_API_URL` at the API's private-network address on paid plans, or at its public https URL on Render's free plan. Set:
+2. Point `SCREED_API_URL` at the API's public https address. Set:
    - `SCREED_TRUST_PROXY_HEADERS=true` on the web service;
    - `API_TRUST_PROXY_HEADERS=true` on the API;
    - the same random `SCREED_CLIENT_IP_RELAY_SECRET` / `API_CLIENT_IP_RELAY_SECRET` on both (Batch 7, D-051).
 
-   Together these make rate limits apply per visitor. See `docs/DEPLOYMENT.md`.
+   Together these make rate limits apply per visitor. See `docs/PRODUCTION_LAUNCH.md`, section 2.
 
 3. In BotFather, set the bot's Mini App / menu button URL to `<origin>/miniapp`. Deep links use `startapp=<param>`, where param is `job_<uuid>`, `dashboard`, `jobs`, `saved`, `alerts`, `preferences` or `telegram`.
 4. Smoke test in a real Telegram client:
@@ -151,7 +169,7 @@ No import starts while the server's databases hold `INGESTION_STORAGE_STOP_MB` (
 
 ### Live sources (Batch 6)
 
-`jobicy` (in production) and nine more, plus the Nigerian sources but MyJobNigeria on the owner's decision (D-140), (off; the list is in [SOURCES.md](SOURCES.md#current-status-2026-12-24)) are approved in code. So are the sources of D-157. A source that is built but not approved, or withheld (`WITHHELD_SOURCES`: `myjobnigeria`, D-183), is refused on every path, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. The other sources in `OPEN_PERMISSIONS` (23 keys) are off too; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
+35 sources are on in production; the list is in [SOURCES.md](SOURCES.md#current-status-1-january-2027). Jobicy and nine more, and the Nigerian sources but MyJobNigeria on the owner's decision (D-140), are approved in code. So are the sources of D-157. A source that is built but not approved, or withheld (`WITHHELD_SOURCES`: `myjobnigeria`, D-183), is refused on every path, the switch with 409 also when the request carries `"acknowledge_open_permission": true`. Each refused request is logged as `source enable refused`, with the source and the reason. If its row is switched on in the data, for example by a restore, `/v1/admin/health` fails with `source_enabled_without_approval` and it still does not run. Of the sources in `OPEN_PERMISSIONS` (23 keys), 20 are on; the switch asks for the acknowledgement, and `/v1/admin/health` lists one that is on under `enabled_with_open_permission`. An approved source stays off until an operator enables it; a release or a worker start never does (D-107). Order and checks: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md). Activation follows `docs/SOURCES.md` → "Activation procedure" (owner approval → `APPROVED_SOURCES` code change → configuration → deploy → verify in `/v1/admin/sources` → enable). Check before and after enabling:
 
 - `GET /v1/admin/sources`: `not_runnable_reason` (`source_not_approved`, `credentials_missing`, `source_disabled`, `fixture_not_allowed`, `not_registered` for a row whose connector is no longer configured), `credentials_configured` (presence only, never values), `full_snapshot`, `min_run_interval_seconds`, listing counts (`present`, `missing`, `stale_jobs`, `closed_jobs`) and the latest run with its rejection reasons.
 - Alerting in admin health: see "When a failed import is reported" below. In the log, three consecutive failed runs set `health_status=failing` and log one ERROR record `source is failing` with `alert=source_failing` and the `source_key`; route that log field to the on-call channel. A run refused by a gate creates no run row and no failure.
@@ -295,7 +313,7 @@ A release with another `CLASSIFIER_VERSION` or matching version needs no command
 
 ## Telegram bot and alerts (Batch 4)
 
-Nothing below has been run against a real bot: no token has been provided, no webhook is registered, and delivery is verified only against a mocked Bot API. Each step changes a live external service and needs owner authorization.
+The bot `@ScreedAi_bot` is live, with its webhook and Mini App. **Delivery of alerts has never run against Telegram:** it is off and tested only against a mocked Bot API. The steps are for a new bot or a changed address. Each changes a live service and needs the owner's approval.
 
 1. Create the bot with @BotFather (owner), then set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, a random `TELEGRAM_WEBHOOK_SECRET` (1–256 of `A-Z a-z 0-9 _ -`) and `PUBLIC_WEB_URL` on the API **and** worker services. Never commit them.
 2. Deploy the API over HTTPS, then from `apps/api` with the same environment:
@@ -351,7 +369,7 @@ Logs: set `LOG_FORMAT=json` in deployed environments for one JSON object per lin
 
 ## Initial ingestion cadence
 
-Start with configurable 30–60 minute batches during development and beta. Tune per-source cadence to source rules, freshness needs and measured Neon consumption. Do not hard-code a universal 15-minute fetch cadence before measuring.
+*Written before the launch. Production runs in batches, 12 starts a day; see "Production today".* Start with configurable 30–60 minute batches during development and beta. Tune per-source cadence to source rules, freshness needs and measured Neon consumption. Do not hard-code a universal 15-minute fetch cadence before measuring.
 
 ## Health and observability (Batch 7)
 
@@ -394,11 +412,11 @@ Batch 10 adds:
 - **The deployed commit** in `/health/live` and the website's `/healthz`.
 - **`python -m screed_api.release monitor`** and the hourly **Production monitor** workflow. Setup: `PRODUCTION_LAUNCH.md` section 11. The output carries only status and reason codes.
 
-Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neon on the admin-health queries. That is roughly 24 short Neon wake-ups a day. Lower the schedule if compute hours run short.
+Free-plan caveat: the hourly check wakes Neon with its admin-health queries. That is roughly 24 short Neon wake-ups a day. Lower the schedule if compute hours run short.
 
 | Reason                                                                              | Severity | First response                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api_unreachable` (monitor)                                                         | failing  | Open the Render dashboard: is the service live, crashed or deploying? Check its logs by request ID. A cold start longer than 120 s on the free plan also shows here; repeated occurrences mean the free plan is not adequate (owner decision).                                                    |
+| `api_unreachable` (monitor)                                                         | failing  | Open the Vercel project `screed-api`: is the latest production deployment ready, or the project paused? Check its runtime logs by request ID.                                                    |
 | `admin_token_missing` / `admin_token_rejected` (monitor) | failing | The monitor secret is missing or wrong (rotated `ADMIN_API_TOKEN`?), or the API has none. |
 | `database_unavailable` (monitor) | failing | The API answers but cannot reach the database. Neon console: is the project suspended (compute hours or transfer used up)? Then `RECOVERY.md` section 1. |
 | `admin_health_unavailable` (monitor) | failing | The API answered with an error or without a status. Check `/health/ready` and the API's runtime logs. |
@@ -422,7 +440,7 @@ Free-plan caveat: on Render Free the hourly check wakes the API, and with it Neo
 | `notification_backlog` / `notification_leases_expired` / `notifications_failed_24h` | degraded | `RECOVERY.md` section 5 (notification backlog).                                                                                                                                                                                                                                                   |
 | `database_size_high`                                                                | degraded | Check `storage.largest_tables` in admin health. Confirm the prune task runs. Unexpected growth from one source: disable it. Capacity increase is an owner decision.                                                                                                                               |
 | `large_objects_found` | degraded | Treat the backup password as stolen: `RECOVERY.md` section 7, "The backup password was changed or stolen". Its query names the owner; another role as owner means that role's password. |
-| `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the `screed-web` service on Render; a cold start longer than 120 s also shows here.                                                                                                                                            |
+| `web_unreachable` (monitor)                                                         | failing  | The website's `/healthz` did not answer 200 within the wait. Check the Vercel project `screed`.                                                                                                                                            |
 | `worker_runs_missing` | failing | Scheduled worker: no batch **finished** within `OPS_WORKER_MAX_GAP_MINUTES` (default 720: GitHub starts free schedules hours late). Open the **Scheduled worker** workflow: disabled (`SCREED_WORKER_ENABLED`), failing (exit codes below), killed mid-run, or skipped by GitHub. Run it manually to recover. |
 | `ingestion_stale`                                                                   | degraded | An enabled live source has no successful ingestion for `OPS_INGESTION_STALE_HOURS` (default 36). `ingestion.stale_enabled_sources` names it; check `/v1/admin/sources` and the worker's ingestion task.                                                                                           |
 | `api_server_errors`                                                                 | degraded | Search the logs for `"status": 5` around the time; use request IDs. A new release causing it: roll back (`PRODUCTION_LAUNCH.md` section 9).                                                                                                                                                       |
@@ -434,7 +452,7 @@ The worker and the monitor run only for `main`, only after the owner opts in wit
 | Workflow                                | Opt-in variable          | Environment          | Schedule        | What it does                                                                                                                            |
 | --------------------------------------- | ------------------------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Scheduled worker (`worker.yml`)         | `SCREED_WORKER_ENABLED`  | `production-worker`  | every two hours | `screed-worker batch --max-seconds 780` with the restricted `screed_app` pooled URL (`WORKER_DATABASE_URL`)                             |
-| Encrypted backup (`ops/backup-repository`, in a separate **private** repository) | `SCREED_BACKUP_ENABLED` | none (repository secrets) | daily 03:41 UTC | One-snapshot dump, encrypt, store, reopen, restore on the runner, compare, retention. Set-up: `ops/backup-repository/README.md` |
+| Daily encrypted backup of user data, not set up (`ops/backup-repository`, in a separate **private** repository; the full backup before a release is another workflow: [RECOVERY.md](RECOVERY.md#full-encrypted-backup-before-a-release)) | `SCREED_BACKUP_ENABLED` | none (repository secrets) | daily 03:41 UTC | One-snapshot dump, encrypt, store, reopen, restore on the runner, compare, retention. Set-up: `ops/backup-repository/README.md` |
 | Production monitor (`monitor.yml`) | `SCREED_MONITOR_ENABLED` | `production-monitor` | hourly | API, website, admin health and Telegram webhook; deduplicated Telegram alert to `TELEGRAM_OPS_CHAT_ID`; heartbeat |
 
 **How health judges the worker (D-094).** `OPS_WORKER_MODE=auto`, the default, takes the mode from the worker's own latest heartbeat (`worker.mode` in admin health), so no setting on the API has to match.
@@ -525,7 +543,7 @@ These are internal guardrails, not Neon limits or guarantees.
 - Database exhaustion: alert, stop nonessential ingestion, preserve collected work and follow the capacity decision. Do not silently drop notifications.
 - Worker resilience (Batch 8): SIGTERM finishes the current task and records a clean stop; a database outage makes `run` wait and retry (5 s doubling to 300 s) instead of exiting; the worker exits 3 if the schema is behind the code. `/v1/admin/health` reports the oldest lease, unclean stops, disabled sources, revisions and storage.
 - Data recovery: the runbook is `docs/RECOVERY.md` (database restore, migration failure, bad release, worker outage, notification backlog, accidental source activation, credential compromise, account-data requests). Backup, restore and verify are CI-tested on disposable PostgreSQL; nothing has been rehearsed on Neon.
-- Deployment, rollback and the launch checklist: `docs/PRODUCTION_LAUNCH.md`, `docs/DEPLOYMENT.md` and `docs/LAUNCH_READINESS.md`.
+- Deployment and rollback: `docs/PRODUCTION_LAUNCH.md`.
 
 ## Application reminders
 

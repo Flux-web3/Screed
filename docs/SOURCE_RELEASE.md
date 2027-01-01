@@ -17,6 +17,8 @@ State on 25 December 2026. What each publisher says: [SOURCE_INVENTORY.md](SOURC
 | Successfully importing in production | A production run has stored its jobs |
 
 ## Register: 42 sources
+> **Since then:** 35 sources are on and import in production (1 January 2027). The current list is in [SOURCES.md](SOURCES.md#current-status-1-january-2027). The states below are of 24 and 25 December 2026; the procedure still holds.
+
 All 42 are implemented and unit tested. **Only `jobicy` is deployed, enabled, active and importing in production.** The other 41 are none of these.
 
 The read and stored numbers come from Import 1, 24 December, 15:42 to 15:51 UTC, on a local database: 33 sources, 13,685 jobs. The search check covered up to six jobs of each of the 33. The website and the Mini App use the same search; the Mini App was not checked for each source separately, and not on a real phone.

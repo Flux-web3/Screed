@@ -1,6 +1,6 @@
 # Launch readiness checklist (Batch 7, updated in Batches 8–10)
 
-> **Historical.** State before the first deployment. SCREED has been in production since December 2026, so "nothing is deployed" no longer holds. Current status and order of work: [COMPLETION.md](COMPLETION.md).
+> **Historical.** State before the first deployment. SCREED has been in production since December 2026, so "nothing is deployed" no longer holds. Migrations end at 0008 here; production is at 0018. Render was never used. Current status and order of work: [COMPLETION.md](COMPLETION.md); takeover: [HANDOFF.md](HANDOFF.md).
 
 The launch runbook and the overall readiness assessment are in
 [`PRODUCTION_LAUNCH.md`](PRODUCTION_LAUNCH.md) (Batch 10). It separates technical

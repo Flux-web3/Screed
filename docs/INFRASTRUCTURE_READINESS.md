@@ -4,8 +4,9 @@
 > `render.yaml` removed. Render-specific steps below are historical; the current
 > procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
 
-Status: **assessment only.** No Neon or Render resource exists, nothing is deployed, no
-secret has been generated, and no backup has been taken on real infrastructure. Every
+Status: **historical assessment of 20 December 2026.** SCREED has since been deployed on
+Vercel and Neon. At that time no Neon or Render resource existed, nothing was deployed, no
+secret had been generated, and no backup had been taken on real infrastructure. Every
 statement about the repository below was checked against `main` at `4e16c63`; every
 provider fact cites the official page read on **2026-12-20**. Provider limits change:
 re-read the cited page before acting on a number.

@@ -4,6 +4,7 @@ How to recover SCREED from database loss, failed migrations, bad releases, worke
 
 **Status.** The procedures marked *CI-tested* run in CI against disposable PostgreSQL 16 with synthetic data (see [Evidence](#evidence)).
 - None has been rehearsed on production data or on Neon.
+- Production runs on Vercel and Neon since December 2026. Where a step still names Render, the Vercel project of the same service is meant.
 - Steps that touch a real Neon project are written from Neon's documentation (audited on 2026-12-19, [Neon facts](#neon-facts-audited)) and have **not** been rehearsed.
 
 **Approval rule.** Anything listed under *Requires owner approval* must not be done without the owner's explicit go-ahead for that specific incident. Previous approval does not carry over. Record the approval, the time and what will be lost in the incident log before acting.
@@ -433,7 +434,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 - `/v1/admin/sources`.
 - `/v1/admin/health` (`ingestion.disabled_sources`).
 - `/v1/admin/runs?source_key=<key>`.
-- Check `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` at the deployed commit. It is a reviewed code constant, not configuration, and it must list only sources the owner approved (today: `jobicy`, D-068).
+- Check `APPROVED_SOURCES` in `apps/api/src/screed_api/ingestion/approvals.py` at the deployed commit. It is a reviewed code constant, not configuration, and it must list only sources the owner approved (D-068, D-107, D-140, D-157). Sources in `OPEN_PERMISSIONS` run only after a person acknowledged the open question.
 
 **Recovery steps**
 1. Kill switch, immediate and durable:
@@ -706,15 +707,27 @@ Neon suggests 7 days for production.
 
 **Implications for SCREED**
 - On the Free plan, a mistake noticed more than 6 hours later can only be repaired from a `pg_dump` file or a manual snapshot.
-- The independent copy is the encrypted backup in a private repository (`ops/backup-repository/README.md`). It is off until the owner sets it up.
+- The independent copy is the encrypted backup in a private repository (`ops/backup-repository/README.md`). The daily form, user data only, is off until the owner sets it up. The full form is below.
 
-**Restore points and the branch limit.** Neon Free allows 10 branches, and on 23 December 2026 all 10 were in use: `production` and nine `pre-deploy-*` / `pre-redeploy-*` branches.
+### Full encrypted backup before a release
+Decided for the release of #95 (D-185): it waits for a complete copy of production **outside Neon**. It adds to the daily design above and does not replace it.
+
+- **Where.** A workflow in a private repository of the owner, started by hand, one run at a time. Nothing runs from, or is stored in, this public repository.
+- **Who can read it.** Only the owner. The file is encrypted with `age` to the owner's public key; the private key never leaves the owner's devices.
+- **Login.** `screed_backup` can read every table and cannot change SCREED's data ([SECURITY.md](SECURITY.md#the-backup-role)). It is switched off and is on only for the hours of an approved run.
+- **What a run does.** Takes a full `pg_dump` and a checksum of every table from one snapshot; encrypts; restores the copy of the same run into an empty throwaway PostgreSQL 16 and compares every row and definition; only then stores the encrypted file, for 90 days; applies the waiting migrations to the restored copy; deletes the readable files, also after a failure.
+- **What proves it.** Four things: the run is green, the restore check in it passed, the stored file has the recorded checksum, and the owner opened it and got the same checksum of the content. **Until all four are recorded, count it as no backup.** As of 1 January 2027 they are not: the workflow passed on a test database of production's size, and no run on production is verified. The record is kept privately.
+- **Approval.** Switching the login on and each single run, every time. No retry after a failure: stop and report.
+- **How old it is.** Everything written later is missing from it. Recommended, for the owner to decide: a second copy after the worker is paused, just before the migration.
+- **To restore it,** use path B of section 1 with the full file. There is no `.rows.gz`.
+
+**Restore points and the branch limit.** Neon Free allows 10 branches, and all 10 are in use (1 January 2027): `production` and nine `pre-deploy-*` branches. The one manual snapshot is used too.
 - Backups and their restore check no longer need a branch, so the limit does not affect them.
 - **An instant restore does need one:** Neon keeps the previous state [in a new branch](https://neon.com/docs/postgres/backup-restore/branch-restore#automatic-backups). With all 10 in use it may be refused. Until a branch is free or the independent backup runs, do not count on the 6-hour history.
 - A deployment does not need a new branch either. Its workflow asks for the *name* of a restore point. Before a deployment **without** a migration, the 6-hour history covers a mistake. Before one **with** a migration, run the backup by hand and wait for it to pass, or take the one manual snapshot Neon Free includes, and give that name.
 - So backups and deployments do not wait for a branch to be deleted; a quick recovery by path A may. A branch is the only copy of its moment once the 6-hour history has passed, and deleting it is permanent.
-- The four oldest (`pre-deploy-a377f8f`, `pre-deploy-cbca873`, `pre-deploy-c9137cd`, `pre-redeploy-c9137cd`) were taken before the oldest account that exists today and before the first job import. `pre-deploy-5f56cf3` and `pre-deploy-8106b97` were taken after an account existed.
-- Keep all of them until one independent backup has been restored with the owner's own key. After that, removing the oldest costs no recovery coverage worth having. It still needs the owner's approval.
+- Six branches that this page used to name (`pre-deploy-a377f8f`, `-cbca873`, `-c9137cd`, `-5f56cf3`, `-8106b97`, `pre-redeploy-c9137cd`) no longer exist. The oldest that is left is of 23 December 2026.
+- Keep all of them until one independent backup has been restored with the owner's own key. Removing any, also after that, needs the owner's approval.
 
 ---
 
@@ -747,7 +760,7 @@ All on disposable PostgreSQL 16 with synthetic data: fixture jobs, test accounts
 ## Limitations and owner decisions
 
 **Not verified against real infrastructure.**
-- No restore from Neon and no `pg_dump` against Neon has been run. Whether Neon Free allows an instant restore while all 10 branches are in use is unknown. The backup workflow has never run on GitHub.
+- No restore from Neon and no `pg_dump` against Neon has been run. Whether Neon Free allows an instant restore while all 10 branches are in use is unknown. No backup of production is verified yet.
 - No Render deploy or rollback has been run.
 - Timings (restore duration, lease expiry) are from local or CI runs only.
 

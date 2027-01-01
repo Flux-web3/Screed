@@ -4,7 +4,8 @@
 > `render.yaml` removed. Render-specific steps below are historical; the current
 > procedure is `PRODUCTION_LAUNCH.md` sections 1–3.
 
-Status: **plan only. Nothing in this runbook has been executed.** Each step marked 🔒 needs
+Status: **historical plan, abandoned.** A separate staging environment was given up in
+December 2026; releases go through `PRODUCTION_LAUNCH.md`. Nothing in this runbook has been executed as written. Each step marked 🔒 needs
 the owner's explicit authorization at the time it is run. Provider facts and gaps (G-1…G-7)
 are in `INFRASTRUCTURE_READINESS.md`; variable names in `PRODUCTION_LAUNCH.md` §2; deploy
 mechanics in `DEPLOYMENT.md`; recovery in `RECOVERY.md`.

@@ -1,6 +1,24 @@
-# SCREED Roadmap and Acceptance Gates
+# SCREED Roadmap
 
-> **Historical.** This describes the builds up to 20 December 2026, before the first deployment. Its statements about what is deployed, approved or verified no longer hold. Current status and order of work: [COMPLETION.md](COMPLETION.md).
+State of 1 January 2027. Every requirement with its evidence is in [COMPLETION.md](COMPLETION.md); this page only groups it. "Release" means the release of draft [#95](https://github.com/Flux-web3/Screed/pull/95) (head `835e62b0`, migrations 0019 to 0021): built, tested in CI, **not merged and not deployed**.
+
+| Workstream | Requirements | Implementation | In production now | In #95, not released | Left after the release |
+|---|---|---|---|---|---|
+| 1. Core job discovery and intelligence | D-01 to D-32; [SOURCES.md](SOURCES.md), [CLASSIFICATION.md](CLASSIFICATION.md) | `ingestion/`, `intelligence/`, `matching/`, `catalogue/`, `api/search.py` | 35 sources, search, filters, matches, duplicates, the 30-day rule | Several roles and places (D-167), search by role (D-168, D-184), facts from the whole advert (D-177), education shown (D-180), further functions (D-181) | More Nigerian sources (D-02, D-03); sources with a key (D-05); acceptance |
+| 2. Job and career management | C-01 to C-26; the Notion career PRD | `applications/`, `documents/`, `prep/`, `api/candidate.py` | Saved, viewed, hidden; applications, interviews, documents, interview preparation, profile | "To apply" and the question after applying (D-169), screening, archive, contacts, offers (D-179), "Not interested" (D-178), calendar | Reminders switched on (C-18); reading an application from a link or file (C-12); acceptance |
+| 3. User experience and platform experience | U-01 to U-21; [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), [TELEGRAM_FIRST.md](TELEGRAM_FIRST.md) | `apps/web`, `telegram/` | Website, Mini App, bot, seven workspaces | Sign-in that survives the switch to Telegram (D-171), bot buttons, share, page progress | Alerts switched on (U-20); acceptance on real phones |
+| 4. Infrastructure, automation and reliability | I-01 to I-15; [OPERATIONS.md](OPERATIONS.md), [WORKER_SCHEDULING.md](WORKER_SCHEDULING.md) | `worker/`, `.github/workflows`, migrations | Worker, health, deploy gate | The worker does first what users wait for (D-182) | [#85](https://github.com/Flux-web3/Screed/pull/85), punctual imports ([#74](https://github.com/Flux-web3/Screed/pull/74)), retention (I-08), usage review (I-13), an outside check (I-15) |
+| 5. Security and production readiness | S-01 to S-12; [SECURITY.md](SECURITY.md), [RECOVERY.md](RECOVERY.md) | `auth/`, `ratelimit/`, `recovery.py`, `after_restore.py` | Sign-in, sessions, limits, export, deletion | Privacy notice corrected | Verified backup and a rehearsed restore (S-09), acceptance (S-11), legal texts (S-07, S-12), credentials (S-08, last) |
+
+An item is accepted when it was seen working in production on the released version and nothing is left in its row. Releasing is part of every workstream, not one of its own (D-186).
+
+**Order:** verified backup, release of #95, acceptance, #85, sources, alerts and retention, credentials. Details and approvals: [HANDOFF.md](HANDOFF.md).
+
+---
+
+# History: builds up to 20 December 2026
+
+> **Historical.** This describes the builds before the first deployment. Its statements about what is deployed, approved or verified no longer hold.
 
 ## Delivery batches and status
 Status vocabulary: *implemented* (code exists), *locally tested*, *CI verified*, *integrated* (merged to `main`), *deployed*, *production verified*. These are never used interchangeably.

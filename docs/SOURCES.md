@@ -3,10 +3,20 @@
 ## Strategy
 Use modular connectors. Each connector owns retrieval from one source and maps the result into SCREED's canonical job format. Everything else — rate limiting, retries, run lifecycle, company resolution, deduplication and persistence — is shared pipeline code in `apps/api/src/screed_api/ingestion/`.
 
-## Current status (2026-12-24)
-- **`jobicy` is the only source that has imported jobs in production** (D-068), since 2026-12-23.
-- **Nine more are approved in code and off** (D-107): `himalayas`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies`, and, once a free key is set, `usajobs` and `web3career`. **Eight Nigerian sources are approved on the owner's decision alone, as search results** (D-140, [Nigeria](#nigeria)); also off. **Built and off, permission open:** 21 source keys (`myjobmag-gh`, `-ke`, `-za` and most boards read through [one connector](#boards-read-through-one-connector)), and, new on 25 December, `djangojobs` and `elixirjobs`. **`remoteok`, `weworkremotely`, `authenticjobs`, `cryptojobslist` and 37 more employer boards** were added on the owner's decision, and `pythonorg` was approved (D-157); all off. A release starts none of them: an operator enables each one. None has run in production. How to do it, and what to check: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
-- Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
+## Current status (1 January 2027)
+Read in production at 01:28 UTC. **35 sources are on and import; all 35 are healthy.** 55 more are registered and off.
+
+| Why it may run | Sources that are on |
+|---|---|
+| Published terms were read and allow it (8) | `himalayas`, `jobicy`, `jobsly`, `nycjobs`, `platsbanken`, `realworkfromanywhere`, `remotefirstjobs`, `teachingvacancies` |
+| The owner's decision alone, shown as search results (D-140) (7). The publishers have **not** agreed | `bamboohr-flutterwavego`, `greenhouse-moniepoint`, `hotnigerianjobs`, `jobzilla`, `myjobmag-ng`, `nelex`, `workable-kuda` |
+| Permission open; switched on with the acknowledgement that the publisher has **not** confirmed the use (20) | `devitjobs-ch`, `-de`, `-uk`, `-us`, `euraxess`, `getonboard`, `golangprojects`, `jobweb-gh`, `-ke`, `mycareersfuture`, `myjobmag-gh`, `-ke`, `-za`, `naturecareers`, `nhsjobs`, `sciencecareers`, `ugandanjobline`, `vuejobs`, `wordpressjobs`, `workingnomads` |
+
+- **Off:** the sources of D-157 (`remoteok`, `weworkremotely`, `authenticjobs`, `cryptojobslist`, `pythonorg` and 37 employer boards), `myjobnigeria`, `djangojobs`, `elixirjobs`, `usajobs` and `web3career` (need a free key), and others.
+- **Linked, never imported:** Jobberman, and MyJobNigeria (D-148). The candidate #95 also makes it impossible to switch MyJobNigeria on (D-183).
+- **Nigeria:** 1,862 of 29,590 open jobs. More Nigerian sources are the main gap of workstream 1 (D-02, D-03 in [COMPLETION.md](COMPLETION.md)).
+- A release starts no source. An operator switches each one on or off, with the owner's approval: [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+- Every source researched, with its permission and status: [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md). Permission classes: [SOURCE_PERMISSIONS.md](SOURCE_PERMISSIONS.md). (Its text still says that only Jobicy is on; it is generated from code.) Adding a source: [SOURCE_INTEGRATION.md](SOURCE_INTEGRATION.md).
 - CI never calls a provider: connectors are tested against sanitized fixtures. Adzuna and every employer board (Greenhouse, Lever, Ashby and the others) are `pending_review` and cannot run until the owner approves them (see [Activation procedure](#activation-procedure)).
 - Fixture sources: `fixture_board_a`, `fixture_board_b` (synthetic, see [Fixture sources](#fixture-sources)).
 - The assessments below are a research record from the providers' public documentation, retrieved **2026-12-19**. They are not legal advice, and nothing in this document is an approval or a representation on the owner's behalf.
@@ -298,7 +308,7 @@ The import removes personal e-mail addresses and phone numbers from the title, t
 See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md).
 
 ## Coverage assessment
-**No coverage is claimed for a source that has not run in production.** Only Jobicy has; its jobs are for remote work and none names Nigeria. What one test import of the other four contained is in [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
+*Assessed on 24 December 2026, when only Jobicy ran. Now: "Current status" above.* **No coverage is claimed for a source that has not run in production.** What one test import of the other four contained is in [GLOBAL_DISCOVERY.md](GLOBAL_DISCOVERY.md).
 
 Since Batch 9, measured coverage and per-source readiness are reported by `GET /v1/admin/coverage`, `/v1/admin/coverage/quality` and `/v1/admin/sources/readiness`, and shown in the operator console. The counting rules, readiness states and how to read them are in `docs/SOURCE_COVERAGE.md`. With only fixture data stored, the report says "not yet measurable".
 

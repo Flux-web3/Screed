@@ -1,18 +1,6 @@
-# Render Deployment
+# Render (historical)
 
-Render is the proposed initial hosting platform. The Blueprint is
-[`render.yaml`](../../render.yaml) at the repository root, and the full procedure
-(environment contract, migrations, worker options, health checks, free-tier
-limits, rollback) is in [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md).
+Render was the first hosting plan and was never used. SCREED runs on Vercel and Neon since December 2026 (D-066), and `render.yaml` has been removed.
 
-Status: **prepared, not applied.** Nothing has been deployed, and applying the
-Blueprint needs the owner's explicit authorization.
-
-- `screed-api` and `screed-web` are free web services.
-- The background worker is not in the Blueprint, because Render background
-  workers are paid. Choosing between that and a free alternative is an owner
-  decision.
-- Keep environment variables and secrets in Render's environment configuration.
-  Never commit credentials.
-- Render's health check uses `/health/live`, which does not query Neon.
-  `/health/ready` is checked after each deploy.
+- Current procedure: [`docs/PRODUCTION_LAUNCH.md`](../../docs/PRODUCTION_LAUNCH.md)
+- The old plan: [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md)

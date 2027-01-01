@@ -1,6 +1,6 @@
 # Job function and seniority
 
-How SCREED decides what kind of work a job is and at what level, how sure it is, and how matching uses it. Decision D-176. **Built and tested locally on 2026-12-29; not merged, not deployed.**
+How SCREED decides what kind of work a job is and at what level, how sure it is, and how matching uses it. Decision D-176. **The first version was merged and deployed on 30 December 2026 (`1e26c8cd`); the additions of D-181 and D-184 are in draft #95, not merged, not deployed.**
 
 ## In short
 - **Rules, no AI, no outside service.** The same title always gives the same answer.

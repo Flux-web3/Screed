@@ -1,11 +1,13 @@
 # SCREED Database Design and Neon Operating Model
 
 ## Provider and data model
-PostgreSQL is the selected database model for the initial implementation. Neon is the initial provider target; keep provider selection isolated from product and data-access code.
+PostgreSQL 16 on Neon Free, in production since December 2026. Keep provider selection isolated from product and data-access code.
 
 Use one shared multi-tenant database. All users share the canonical job catalogue. User-specific preferences, saved searches, saved jobs and applications are scoped to the authenticated user.
 
 ## Implemented schema (Alembic head: `0021_career_details`; production is at `0018_job_retention`)
+
+**Production verified on 1 January 2027, 01:28 UTC:** `0018_job_retention`, 64 tables, 197 indexes. Migrations 0019 to 0021 exist only on draft [#95](https://github.com/Flux-web3/Screed/pull/95); CI applied them to test databases, and none of them has touched production.
 
 | Revision | Tables / changes |
 |---|---|
@@ -18,6 +20,12 @@ Use one shared multi-tenant database. All users share the canonical job catalogu
 | `0007_source_kill_switch` (Batch 6, additive) | `sources.disabled_reason` (TEXT, nullable, check `ck_sources_disabled_reason_length` ≤ 500 characters) and `sources.enabled_changed_at` (timestamptz, nullable): why and when an operator last switched a source. Existing rows keep their `is_enabled` value and get NULLs (no invented reason). The downgrade drops both columns and keeps every source row (verified in CI, `scripts/migration_probe_0007.py`). |
 | `0008_shared_rate_limits` (Batch 7, additive) | New table `rate_limit_counters`. Columns: `key_hash` (64-char HMAC-SHA-256, primary key), `scope`, `period_seconds`, `window_start`, `current_count`, `previous_count`, `expires_at`. Checks `ck_rate_limit_counters_nonnegative_counts` and `ck_rate_limit_counters_positive_period`; index `ix_rate_limit_counters_expires_at` for pruning. Holds shared rate-limit state across API instances (D-047). No raw IP addresses or emails, only keyed hashes. Rows expire after two windows and are pruned by the worker. Existing data is untouched; the downgrade drops only this table (verified in CI, `scripts/migration_probe_0008.py`). |
 | `0009_saved_searches_job_reports` (additive) | New table `saved_searches` (`user_id` → users ON DELETE CASCADE, `name` unique per user, `query` JSON of `GET /v1/jobs` filters, `alerts_enabled`, `checked_through` alert watermark; partial index `ix_saved_searches_alerts`). New table `job_reports` (one per user and job, `reason` ∈ expired/spam/inaccurate/duplicate/other, `status` open/resolved/dismissed). Notification kind `saved_search` added to `ck_notifications_valid_kind`. The downgrade deletes saved-search notifications and drops both tables. |
+| `0010_duplicate_review` (additive) | New table `job_duplicate_candidates` and column `jobs.duplicate_of_job_id`; the closed reason `duplicate`. The downgrade labels such jobs `delisted` and loses the review history. |
+| `0011_applications` (additive) | New tables `applications`, `application_events`, `application_interviews`, `application_reminders`; `user_notification_settings.reminders_enabled`. The downgrade deletes users' applications. |
+| `0012_candidate_profile` (additive) | New tables `profile_experiences`, `profile_education`, `profile_certifications`, `profile_projects`, `profile_languages`, `candidate_skills`, `resume_documents`, `resume_extractions`, `profile_change_events`; new columns on `user_profiles` and `applications`. Resume files are not stored. |
+| `0013_interview_prep` (additive) | New tables `prep_plans`, `prep_tasks`, `prep_questions`, `star_answers`, `practice_sessions`, `practice_responses`, `prep_events`. |
+| `0014_career_documents` (additive) | New tables `career_documents`, `document_versions`, `application_documents`, `document_events`. Generated files are not stored. |
+| `0015_telegram_login` (additive) | New table `telegram_login_requests`: website sign-in approved in the bot (D-067). |
 | `0016_remote_eligibility` (additive) | `jobs.remote_scope` (nullable; check `ck_jobs_valid_remote_scope`: worldwide, countries, regions, unspecified), `eligible_countries` and `eligible_regions` (JSONB lists, default `[]`): who may apply to a remote job (D-069). Older code still runs. |
 | `0016a_hidden_jobs` (additive) | New table `hidden_jobs`: the jobs a user hid (D-150; the button was called "Not interested" until D-164). `user_id` → users ON DELETE CASCADE, unique `(user_id, job_id)`, index `(user_id, hidden_at, id)`. `job_id` is not a foreign key and the row stores title, company, place, work mode, employment type and source ids, so hiding never keeps a job in the catalogue and is not forgotten when a job is dropped and imported again. No existing table changes and older code still runs; the downgrade drops only this table. |
 | `0016b_owner_dashboard` (additive) | New table `user_roles` (`user_id` → users ON DELETE CASCADE, `role` checked to be `owner`, `granted_at`; primary key `(user_id, role)`). New table `apply_clicks`: one row per press on a link to a job's original advert (D-152), with the job's and source's names at the time and a visitor key that changes daily; indexes on `clicked_at` and on visitor, job, source and time. It has no foreign key. No existing table changes and older code still runs; the downgrade drops both tables. |
@@ -76,7 +84,7 @@ Downgrading 0003 drops its columns, indexes and tables but deliberately leaves t
 ### Worker state
 Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A failed or interrupted upgrade leaves the previous revision intact, and concurrent upgrades are serialised. Upgrades from every earlier revision are tested to converge on the fresh-install schema, and downgrades of 0007 and 0008 drop only what they added, with its data (Batch 8; `docs/RECOVERY.md`).
 
-`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. `worker_heartbeats` of workers silent for the same period are pruned too (Batch 8). Catalogue rows (jobs, listings, companies, source runs) are never pruned. The full retention classification and the backup and restore tooling are in `docs/RECOVERY.md`.
+`scheduled_tasks` holds one row per task key (`ingest:<source_key>`, `maintenance:*`) with interval, next run, lease owner/expiry and failure streak; schedules that are no longer desired are disabled, never deleted. `task_runs` is append-only history pruned after `WORKER_HISTORY_RETENTION_DAYS` (default 30), together with `source_run_rejections` of runs older than that. `worker_heartbeats` of workers silent for the same period are pruned too (Batch 8). Companies and source runs are never pruned; jobs and their listings only by job retention, which is off. The full retention classification and the backup and restore tooling are in `docs/RECOVERY.md`.
 
 ### Ingestion write pattern
 - Per page: fetch with no connection checked out → validate in memory → one transaction with a constant number of statements (company upsert + lookup, listing lookup, cross-source lookup, one batched `INSERT` per table, batched `UPDATE`s, run counters).
@@ -86,7 +94,9 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 - Enrichment runs in memory before the write; its columns are part of the same batched statements. Changing `CLASSIFIER_VERSION` changes the content fingerprint, so the first run after an upgrade reports existing jobs as `updated` once.
 - Successful full-snapshot runs mark absent listings `missing_since` in one set-based `UPDATE`.
 
-## Proposed entities
+## Entities
+The main tables. `job_history`, `notification_outbox`, `notification_logs` and `taxonomy` were planned under these names and never built.
+
 | Entity | Purpose |
 |---|---|
 | source_run_rejections | Bounded sample of rejected candidates with reason codes (implemented) |
@@ -98,7 +108,6 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | source_runs | Connector execution history and counts |
 | jobs | Canonical vacancy |
 | job_sources | Original source records and provenance |
-| job_history | Material changes to a job |
 | saved_searches | User-owned search and alert rules |
 | saved_jobs | User bookmarks (implemented, Batch 3) |
 | hidden_jobs | Jobs a user hid from their lists (D-150, D-166) |
@@ -112,9 +121,8 @@ Migrations run in one transaction under a PostgreSQL advisory lock (D-053). A fa
 | applications | User-managed application pipeline |
 | application_contacts | People at the employer, up to 20 per application (D-179) |
 | application_offers | The offer of an application as the user wrote it down (D-179) |
-| notification_outbox | Durable pending notification intents |
-| notification_logs | Delivery outcomes and retries |
-| taxonomy | Controlled role, industry and seniority classifications |
+| notifications, notification_transitions | Alerts waiting, sent or failed, and every change of their state. Empty in production: alerts are off |
+| removed_listings | Hashes of listings that job retention removed (D-142). Empty while it is off |
 
 ## Data rules
 - Keep salary amount, currency and pay period separate.
@@ -159,6 +167,14 @@ A fixed number of CU-hours does not guarantee a user count. Concurrent traffic, 
 
 ## Initial Free-tier guardrails
 Internal alert suggestions: 60 CU-hours/month (warning), 80 (high warning), and define a corrective action before 90. These are SCREED guardrails, not provider-enforced limits.
+
+## Storage and retention
+Read in production on 1 January 2027, 01:34 UTC. The server's databases hold 411 MB of the free plan's 1 GB. Largest tables, with indexes: `jobs` 282 MB, `job_sources` 56 MB, `job_matches` 31 MB; all others are under 3 MB each.
+
+- **Growth.** Almost all of it is the catalogue, and it grows with the number of sources. Unchanged listings are not rewritten (D-16 in COMPLETION.md).
+- **Stops.** Health warns at 750 MB. Imports stop at 900 MB; everything else goes on.
+- **Job retention** (D-142) would remove adverts older than 30 days that no user record refers to. It is built and **off**; switching it on is the owner's decision. Everything users entered is kept whatever its age.
+- **Other periods:** RECOVERY.md, "Retention".
 
 ## Capacity policy
 - Development: Neon Free with sample data, autosuspend and strict metering.

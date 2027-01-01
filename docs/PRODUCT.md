@@ -1,7 +1,7 @@
 # SCREED Product Requirements
 
 ## Product summary
-SCREED is an automated job-discovery platform. It aggregates vacancies from public and authorized sources, standardizes and deduplicates them, and distributes relevant opportunities through a searchable website, Telegram bot and Telegram Mini App.
+SCREED is an automated job-discovery and career-management platform, Telegram first. It aggregates vacancies from public and authorized sources, standardizes and deduplicates them, and distributes relevant opportunities through a searchable website, Telegram bot and Telegram Mini App.
 
 The Mini App is the same responsive web product opened inside Telegram, not a separate app with a separate backend.
 
@@ -74,6 +74,9 @@ Alerts are built and tested, and switched off in production until the owner turn
 - Hosting on Vercel and Neon; imports on GitHub Actions (D-066).
 
 Open decisions are listed in [COMPLETION.md](COMPLETION.md). The controller identity, legal bases, governing law and retention commitments of the privacy notice and the terms, and pricing, still await the owner.
+
+## Requirements in Notion
+The approved intent in full: [Product & Technical Blueprint](https://app.notion.com/p/43a1ae148ede81d5a422e1a80ddc7ee5), [Engineering Architecture](https://app.notion.com/p/43a1ae148ede81be82d8f44632f7279b), [Career Management PRD](https://app.notion.com/p/43f1ae148ede813dbf94d6f6fde406da) (private to the owner). They say what is wanted, not what is built.
 
 ## Status
 SCREED is in production. See [COMPLETION.md](COMPLETION.md) for what is verified and what is left.

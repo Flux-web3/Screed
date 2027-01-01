@@ -2,7 +2,7 @@
 
 The SCREED website and Telegram Mini App: one Next.js + React + TypeScript application (D-037). The Mini App is the same routes and components in a Telegram-aware mode, not a second frontend.
 
-**Status (Batch 5):** implemented and tested against a mock of the SCREED API (unit, contract and Playwright end-to-end tests). Not deployed. Not verified inside a real Telegram client: that needs an owner-authorized bot with its Mini App URL set in BotFather (see [docs/OPERATIONS.md](../../docs/OPERATIONS.md)).
+**Status:** in production on Vercel since December 2026, as a website and as the Mini App of `@ScreedAi_bot`. What is verified there and what is not: [docs/COMPLETION.md](../../docs/COMPLETION.md).
 
 ## What it does
 
