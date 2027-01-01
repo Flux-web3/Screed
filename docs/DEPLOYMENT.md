@@ -163,7 +163,7 @@ The gated form of this procedure is `release preflight` followed by `release mig
 3. Deploy the services (below), then check `GET /health/ready` on the API. The `migrations` field must be `ok`.
 
 Migrations are additive (`docs/DATABASE.md`), so the previous release keeps working against the new schema.
-The upgrade runs in one transaction under an advisory lock. If it fails or the process dies, the database stays at the previous revision and the command can simply be rerun. A worker started before the migration exits with code 3 until it is applied (`docs/RECOVERY.md` section 2).
+The upgrade runs in one transaction under an advisory lock. If it fails or the process dies, the database stays at the previous revision and the command can simply be rerun. A worker started before the migration exits with code 3 until it is applied (`docs/RECOVERY.md` section 2). The scheduled worker avoids this by running the deployed release rather than `main` (`OPERATIONS.md`, "Which code the scheduled worker runs").
 A downgrade is a destructive operation and needs owner approval.
 
 ## Deploy procedure (when authorized)

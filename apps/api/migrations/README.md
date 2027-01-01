@@ -9,6 +9,13 @@ Alembic migrations live in apps/api/migrations and are executed from apps/api.
 - Test upgrades and downgrades against disposable databases.
 - Never include production data or credentials in migration files.
 
+Numbering: each file is `<number>_<name>.py` (four digits, an optional letter as in
+`0016a`), its `revision` is the file name without `.py`, and it revises the current
+head. Two branches that take the same number both pass alone and give Alembic two
+heads once merged, so CI (`scripts/check_migration_numbers.py`, in "Foundation
+integrity") fails a pull request whose merge with main breaks this. The branch that
+merges second takes the next free number and revises the new head.
+
 Commands from apps/api:
 
 - alembic upgrade head

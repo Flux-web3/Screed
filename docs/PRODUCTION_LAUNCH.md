@@ -105,7 +105,9 @@ set it by hand.
 | `SCREED_ADMIN_UI_ENABLED` | variable | `false` unless the console is on |
 
 `production-worker` and `production-monitor`: see the workflow headers and
-`OPERATIONS.md`. Restrict all three environments to `main`. Backups run in a
+`OPERATIONS.md`. Give `production-worker` the variable `SCREED_API_URL` too
+(the same address): the worker then runs the release the API serves, not
+`main` (`OPERATIONS.md`, "Which code the scheduled worker runs"). Restrict all three environments to `main`. Backups run in a
 separate private repository with its own secrets
 (`ops/backup-repository/README.md`), so `production-backup` is not used.
 
@@ -148,7 +150,12 @@ approval (🔒).
 
 **Worker and schema compatibility:** a worker started on code newer than the
 schema exits with code 3 (`schema_not_ready`) instead of running against it.
-Migrate first, then start the worker.
+Migrate first, then start the worker. The scheduled worker does this by
+itself: with `SCREED_API_URL` set in `production-worker` it runs the commit
+the API serves, which this workflow deployed after migrating, so merging a
+migration to `main` no longer stops imports until the next deploy. Merge and
+deploy can then happen in either order; the worker moves to the new code with
+the deploy.
 
 ## 5. Worker deployment procedure
 

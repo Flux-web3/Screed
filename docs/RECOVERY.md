@@ -307,6 +307,7 @@ Never remove the mark or `not_before` by hand to save time. Never start a worker
 **Recovery steps**
 1. **Code:** run the *Deploy to production (manual)* workflow with the previous commit (Batch 10). Its preflight sees the schema `ahead`, skips migration, and verifies with `release verify --rollback`, which accepts exactly that state and nothing else. Or redeploy the previous commit from Render's deploy history and run `release verify --rollback` by hand.
    - Migrations are additive, so the old code runs against the new schema.
+   - The scheduled worker goes back with the API when `SCREED_API_URL` is set for it. Before going back past `0018_job_retention`, switch job retention off (`docs/OPERATIONS.md`, "Job retention").
    - A database that is "ahead" of the code is reported as `migrations: ahead`: readiness returns 503 so the mismatch is visible, while the worker logs a warning and keeps running (CI-tested).
 2. **Configuration:** revert the environment variable and redeploy.
 3. **Data written by the bad release:** decide whether to correct it with a reviewed script (preferred) or with a point-in-time restore (section 1, destructive).
